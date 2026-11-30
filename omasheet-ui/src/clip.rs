@@ -1289,6 +1289,16 @@ mod tests {
     }
 
     #[test]
+    fn a_grouped_number_is_copied_without_its_grouping() {
+        let style = omasheet_engine::omx::date::Style::ISO.numbers('.', ',');
+        let src = "sheet T\n\nB : Fraction\n\n| A       | B         |\n| ------- | --------- |\n| 1234567 | 1_234_567 |\n";
+        let doc = Document::with_style(src, style);
+        let mut clip = Clip::default();
+        let written = clip.copy(&doc, 0, (0, 0), (0, 1));
+        assert_eq!(clip.clipboard_out(&written), "1234567\t1234567");
+    }
+
+    #[test]
     fn a_block_is_pasted_turned_about() {
         let mut doc = doc();
         let mut clip = Clip::default();

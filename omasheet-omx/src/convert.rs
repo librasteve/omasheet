@@ -204,18 +204,25 @@ fn too_large_for(d: &Dec, scale: u8) -> String {
     )
 }
 
-/// Whether the number `d` fits a column that keeps `scale` places of 38
-/// digits: it is held exactly or it is refused, with the type that would
-/// hold it. This is the gate for a cell; a conversion rounds instead.
-pub fn fits_scale(d: &Dec, scale: u8) -> Result<(), String> {
+/// Whether the number `d`, written `text`, fits a column that keeps `scale`
+/// places of 38 digits: it is held exactly or it is refused, with why and the
+/// type that would hold it. This is the gate for a cell; a conversion rounds
+/// instead.
+pub fn fits_scale(d: &Dec, text: &str, scale: u8) -> Result<(), (String, String)> {
+    let name = scale_name(scale);
     match d.rescale(scale as i32) {
-        None => Err(too_large_for(d, scale)),
+        None => Err((
+            format!(
+                "`{text}` is too large for `{name}`, which holds {} digits before the point",
+                38 - scale as i32
+            ),
+            "use `Fraction`".to_string(),
+        )),
         Some(r) if r.cmp_dec(*d) != std::cmp::Ordering::Equal => {
             let places = d.trimmed().scale().max(0);
-            Err(format!(
-                "{} has more places than {} keeps; use Decimal[{places}] or Fraction",
-                d.to_plain_string(),
-                scale_name(scale)
+            Err((
+                format!("`{text}` has more places than `{name}` keeps, which is {scale}"),
+                format!("use `Decimal[{places}]` or `Fraction`"),
             ))
         }
         Some(_) => Ok(()),
@@ -510,8 +517,8 @@ mod tests {
             convert(&lit("0.125"), S::Decimal(2)),
             Ok(Lit::Decimal(Dec::parse("0.13").unwrap()))
         );
-        assert!(fits_scale(&Dec::parse("0.125").unwrap(), 2).is_err());
-        assert!(fits_scale(&Dec::parse("0.12").unwrap(), 2).is_ok());
+        assert!(fits_scale(&Dec::parse("0.125").unwrap(), "0.125", 2).is_err());
+        assert!(fits_scale(&Dec::parse("0.12").unwrap(), "0.12", 2).is_ok());
         assert_eq!(convert(&lit("0.125"), S::Fraction), Ok(lit("1/8")));
         assert_eq!(
             convert(&lit("3"), S::Fraction),

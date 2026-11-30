@@ -319,8 +319,10 @@ quantity and the other math functions need a number with no unit. `sum`, `mean`,
 the first; `std` and `var` do not. `x.to('g')` and `to(x, 'g')` give a
 quantity in another unit, and `x.Float` gives the number of a quantity with no
 dimension. `x.unit()` gives the unit as text, `5kg.unit()` is `kg`, and
-`x.value()` gives the number in that unit with its uncertainty, as a
-`Scientific`: `10.5(3)kg.value()` is `10.5(3)`. Together they take a quantity
+`x.value()` gives the number in that unit without its uncertainty, as a
+`Float`: `10.5(3)kg.value()` is `10.5`. It takes a plain number too: a
+`Scientific` gives its base number, `10.5(3).value()` is `10.5`, and any other
+is unchanged. Together they take a quantity
 apart, and `x.to('g').value()` is its number of grams.
 
 A kind of quantity, such as `Length`, `Mass` or `Energy`, and `Duration` are also

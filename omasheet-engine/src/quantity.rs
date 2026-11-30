@@ -493,16 +493,24 @@ pub fn dms(v: &Value, places: usize) -> Result<Value, String> {
     }
 }
 
-/// `unit(x)` as text, or `value(x)` as a `Scientific`: the two halves of a
-/// quantity.
+/// `unit(x)` as text, or `value(x)` as a number: the two halves of a
+/// quantity. The value is without its uncertainty, and a plain number is its
+/// own.
 pub fn part(v: &Value, unit: bool) -> Result<Value, String> {
     match v {
         Value::Null => Ok(Value::Null),
         Value::Quantity(q) if unit => Ok(Value::text(&q.unit().to_string())),
-        Value::Quantity(q) => Ok(Value::Scientific(q.value(), q.sigma())),
+        Value::Quantity(q) => Ok(Value::Float(q.value())),
+        Value::Scientific(x, _) if !unit => Ok(Value::Float(*x)),
+        Value::Int(..) | Value::Decimal(_) | Value::Fraction(_) | Value::Percent(_) | Value::Float(_)
+            if !unit =>
+        {
+            Ok(v.clone())
+        }
         other => Err(format!(
-            "`{}` needs a quantity, found {}",
+            "`{}` needs {}, found {}",
             if unit { "unit" } else { "value" },
+            if unit { "a quantity" } else { "a number or a quantity" },
             other.kind()
         )),
     }

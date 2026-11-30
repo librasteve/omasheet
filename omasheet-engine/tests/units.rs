@@ -816,12 +816,16 @@ fn a_quantity_gives_its_unit_and_its_value() {
     assert_eq!(shown("unit(9.81m.s^-2)"), "m.s^-2");
     assert_eq!(shown("5kg.value()"), "5");
     assert_eq!(shown("(5kg).to('g').value()"), "5000");
-    // The uncertainty goes with the number.
-    assert_eq!(full("(10.5(3)kg).value()"), "10.5 ± 0.3");
+    // The uncertainty is left behind.
+    assert_eq!(full("(10.5(3)kg).value()"), "10.5");
+    assert_eq!(full("(10.5(3)).value()"), "10.5");
+    // A plain number is its own value.
+    assert_eq!(shown("3.value()"), "3");
+    assert_eq!(shown("(1/3).value() * 3"), "1");
     // And the number is one to calculate with.
     assert_eq!(shown("(5kg).value() * 2"), "10");
     assert!(fails("3.unit()").contains("needs a quantity"));
-    assert!(fails("'kg'.value()").contains("needs a quantity"));
+    assert!(fails("'kg'.value()").contains("needs a number or a quantity"));
 }
 
 #[test]

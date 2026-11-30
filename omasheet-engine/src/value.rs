@@ -1600,20 +1600,35 @@ fn exponent(e: i64) -> String {
     format!("e{}{:02}", if e < 0 { '-' } else { '+' }, e.abs())
 }
 
-/// A positive exact number in e notation, with every significant digit; cut
-/// to [`WIDTH`] and marked with [`MORE`] where that is too wide.
+/// A positive exact number in e notation, its mantissa cut as any other
+/// number is, to [`SHOWN_DIGITS`] places, `2.028e+17·`.
 fn scientific(r: &Dec) -> String {
     let (digits, e) = r.digits_and_exponent();
     let mantissa = match digits.split_at(1) {
         (first, "") => first.to_string(),
         (first, rest) => format!("{first}.{rest}"),
     };
-    let exp = exponent(e);
-    if mantissa.len() + exp.len() <= WIDTH {
-        return format!("{mantissa}{exp}");
+    e_notation(&mantissa, e, true)
+}
+
+/// A positive mantissa and its exponent, the mantissa cut to
+/// [`SHOWN_DIGITS`] places where `cut`; where rounding carries it to ten it
+/// is one of the next power.
+fn e_notation(mantissa: &str, mut e: i64, cut: bool) -> String {
+    let mut mantissa = match cut.then(|| cut_places(mantissa)).flatten() {
+        Some(short) if short.starts_with("10.") => {
+            e += 1;
+            format!("1.{}{MORE}", "0".repeat(SHOWN_DIGITS))
+        }
+        Some(short) => short,
+        None => mantissa.to_string(),
+    };
+    // The mark goes last, after the exponent: it is the number that is cut.
+    let mut more = String::new();
+    if mantissa.ends_with(MORE) {
+        more.extend(mantissa.pop());
     }
-    let keep = WIDTH - exp.len() - 1;
-    format!("{}{exp}{MORE}", &mantissa[..keep])
+    format!("{mantissa}{}{more}", exponent(e))
 }
 
 /// How many characters `text` is.
@@ -1776,27 +1791,12 @@ fn float_to(f: f64, exact: bool, sep: Option<char>, cut: bool) -> String {
     }
     let scientific = format!("{f:e}");
     let (mantissa, e) = scientific.split_once('e').unwrap_or((&scientific, "0"));
-    let mut e: i64 = e.parse().unwrap_or(0);
+    let e: i64 = e.parse().unwrap_or(0);
     let (sign, size) = match mantissa.strip_prefix('-') {
         Some(size) => ("-", size),
         None => ("", mantissa),
     };
-    // The mantissa is cut like any other number, to three places; where
-    // rounding carries it to ten it is one of the next power.
-    let mantissa = match (cut && !exact).then(|| cut_places(size)).flatten() {
-        Some(short) if short.starts_with("10.") => {
-            e += 1;
-            format!("1.{}{MORE}", "0".repeat(SHOWN_DIGITS))
-        }
-        Some(short) => short,
-        None => size.to_string(),
-    };
-    // The mark goes last, after the exponent: it is the number that is cut.
-    let (mantissa, more) = match mantissa.strip_suffix(MORE) {
-        Some(m) => (m.to_string(), MORE.to_string()),
-        None => (mantissa, String::new()),
-    };
-    format!("{sign}{mantissa}{}{more}", exponent(e))
+    format!("{sign}{}", e_notation(size, e, cut && !exact))
 }
 
 /// Shortened to `room` characters and marked with [`MORE`]: a number in e

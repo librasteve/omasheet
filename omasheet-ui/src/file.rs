@@ -1461,7 +1461,7 @@ impl qobject::File {
 
     fn set_columns_width(self: Pin<&mut Self>, sheet: i32, first: i32, count: i32, width: i32) {
         self.edit_sheet(sheet, |doc| {
-            doc.set_columns_width(index(sheet), index(first), index(count), width.clamp(0, 200) as u16)
+            doc.set_columns_width(index(sheet), index(first), index(count), width.clamp(0, 999) as u16)
         });
     }
 

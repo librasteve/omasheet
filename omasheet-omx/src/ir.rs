@@ -273,8 +273,8 @@ pub enum Func {
     ToUnit,
     /// The unit of a quantity as text: `5kg.unit()` is `"kg"`.
     UnitOf,
-    /// The number of a quantity in its own unit, as a `Scientific` that
-    /// carries its uncertainty: `10.5(3)kg.value()` is `10.5(3)`.
+    /// The number of a quantity in its own unit, as a `Float` without its
+    /// uncertainty: `10.5(3)kg.value()` is `10.5`. A plain number is its own.
     ValueOf,
     /// An angle as text in degrees, minutes and seconds: `45.5°.dms()` is
     /// `45°30′0″`. An optional second argument is the places of the seconds.

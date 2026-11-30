@@ -1120,7 +1120,12 @@ ApplicationWindow {
     // The grid's view alone, like folding: the file is not touched.
     property var colView: ({})
     property int colViewRev: 0
-    readonly property var widthChoices: [4, 6, 8, 10, 12, 16, 20, 24, 30, 40, 60]
+    readonly property var widthChoices: [4, 6, 8, 10, 12, 16, 20, 24, 30, 40, 60, 80, 100, 130, 160]
+    // The width, in characters, of a column that fills the sheet's view
+    // beside the row numbers.
+    function fullWidthChars() {
+        return Math.max(4, Math.min(999, Math.floor((hflick.width - gutterWidth - 14) / metrics.averageCharacterWidth)));
+    }
     function viewOf(kind, name) {
         colViewRev;
         var v = sheet ? colView[sheet.name] : null;
@@ -3009,6 +3014,16 @@ ApplicationWindow {
         ? { cut: false, count: marked.right - marked.left + 1 }
         : null
 
+    // The name of what is selected, as text for a formula. It takes the
+    // clipboard from any cells copied before.
+    function copyReference(text) {
+        clipboard.putSheet(text);
+        marked = null;
+        movedOnce = false;
+        file.status = "Copied " + text;
+        barMessage.statusShown = true;
+    }
+
     function mark(text, cut) {
         movedOnce = false;
         marked = { tab: tab, top: selTop, left: selLeft, bottom: selBottom, right: selRight, text: text, cut: !!cut, columns: selKind === "column", rows: selKind === "row",
@@ -4651,19 +4666,36 @@ ApplicationWindow {
                     // is in a calculated column, and neither for a cell
                     // that holds what is written in it.
                     readonly property string mark: win.sheet.view || (column && column.computed) ? " :=" : ""
-                    text: win.sheet.isConsts
+                    // What a click copies: the label without its mark, to
+                    // paste into a formula.
+                    readonly property string reference: win.sheet.isConsts
                         ? (column && win.curRow < win.sheet.nrows ? win.sheet.rows[win.curRow][0].d : "")
-                        : win.sheet.view ? win.sheet.name + mark
+                        : win.sheet.view ? win.sheet.name
                         : across.length === 0 ? ""
                         : win.sheet.name + (win.selKind === "all" ? ""
                             : win.selKind === "row" ? "[; " + down + "]"
                             : win.selKind === "column" ? "[" + across + "]"
-                            : "[" + across + "; " + down + "]") + mark
+                            : "[" + across + "; " + down + "]")
+                    text: reference + (win.sheet.isConsts ? "" : mark)
                     color: win.mutedColor
                     font: win.font
                     Layout.minimumWidth: 150
                     Layout.alignment: Qt.AlignVCenter
                     elide: Text.ElideRight
+                    HoverHandler {
+                        id: refHover
+                        enabled: parent.reference.length > 0
+                        cursorShape: Qt.PointingHandCursor
+                        onHoveredChanged: win.hover(refHover, hovered ? "Click to copy " + parent.reference : "", false)
+                    }
+                    TapHandler {
+                        enabled: parent.reference.length > 0
+                        onTapped: {
+                            win.copyReference(parent.reference);
+                            // The pointer is still here, and its hint covers the status.
+                            win.hover(refHover, file.status, false);
+                        }
+                    }
                 }
 
                 // The formula box. One line until the caret beside it is
@@ -5038,6 +5070,19 @@ ApplicationWindow {
                                 text: modelData
                                 current: win.selWidth === modelData
                                 onTriggered: win.setWidth(modelData)
+                            }
+                        }
+                        StyleEntry {
+                            id: fullWidthEntry
+                            // Worked out each time the list opens: the window
+                            // may have changed size since.
+                            property int chars: 0
+                            text: "full"
+                            current: chars > 0 && win.selWidth === chars
+                            onTriggered: win.setWidth(win.fullWidthChars())
+                            Connections {
+                                target: widthMenu
+                                function onAboutToShow() { fullWidthEntry.chars = win.fullWidthChars() }
                             }
                         }
                     }

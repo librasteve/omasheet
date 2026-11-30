@@ -47,6 +47,7 @@ Value : Quantity[; _.10s]
 | muon magnetic moment anomaly               | amu     | 1.165_920_62(41)e-3            | measured |
 | proton magnetic moment to nuclear magneton | mup/muN | 2.792_847_344_63(82)           | measured |
 
+
 // Derived constants worked out from the exact ones, set beside the
 // published values, which the chart prints to ten digits or so. The format
 // `[; .9s]` names no unit, so each value keeps its own, and shows nine

@@ -4,6 +4,7 @@ Notes for the release after 0.1.12, kept here until it is cut. The items marked 
 
 ## App
 
+- **Copy a reference:** a click on the name at the left of the formula bar (`Orders[Qty; 1]`) copies it, to paste into a formula.
 - **One app, many files.** A new file (Ctrl+N) or an opened one (Ctrl+O) is a window of its own in the running app, as in most apps, and Cmd+Q on a Mac closes them all. On Windows and Linux a second launch hands its file to the running app, which opens it in a new window; `OMASHEET_NEW_INSTANCE` starts a separate copy. A file already open is brought forward. On Windows and macOS there is a File menu.
 - **Copy sheet, Paste sheet:** in a sheet tab's right-click menu. A sheet goes on the clipboard as its own text and is pasted, as one undo step, into another file or the same one, as `Name_001` where the name is taken; a footer warning names the constants, functions and sheets its formulas use that the file lacks.
 
@@ -74,3 +75,5 @@ Each is an exact multiple of an SI unit (or a conventional value), and each take
 - **Left out on purpose:** cgs units (`dyn`, `erg`, `G`, `Mx`, `Oe`, `Gal`, `P`, `St`), the rad of dose, `g0` (use the constant `gn`), `kgf`, solid-angle `deg²` and `spat`.
 - **The unit picker** is regrouped and ordered by hand: SI Base, Data, Angle, Timespan, Magnitude, Mechanical, Physical, Thermal, Electromagnetic, Astronomical, Chemical, Contextual and Radiation, with the units in each in a fixed order. The picker and the quantity-type picker read one file, siquant's `resources/menu.txt`, and the type picker files a type under the heading of its preferred unit. A unit is named for the kind of its group (`Radioactivity`, not `Frequency`, for the curie).
 - `lm` (lumen) and `lx` (lux), with the `LuminousFlux` and `Illuminance` kinds, are now in the Radiation group of the unit picker, and the empty Light group is gone. The units come from siquant 0.1.6.
+- **Wider columns**: the ⇔ menu goes to 160 characters, and `full` fills the window's width.
+- **`value()` takes plain numbers** and gives the base number without its uncertainty: `10.5(3)kg.value()` is now `10.5`, not `10.5(3)`.

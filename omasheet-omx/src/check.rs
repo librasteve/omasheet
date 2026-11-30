@@ -3362,6 +3362,20 @@ impl<'a> Checker<'a> {
                 _ => Lit::String(text.to_string()),
             });
         }
+        // In a column of exact numbers, e notation is the number its digits
+        // say, not the nearest `Float`: `1.5e3` is the whole number 1500 and
+        // `2.5e-16` is itself.
+        let exact = matches!(want, S::Decimal(_) | S::Percent | S::Fraction) || want.is_int();
+        let parsed = match parsed {
+            Some(Lit::Float(f)) if exact => Some(
+                crate::decimal::Dec::parse(&text.replace('_', "")).map_or(Lit::Float(f), |d| {
+                    d.to_i64()
+                        .filter(|n| Dec::from_i64(*n).cmp_dec(d) == std::cmp::Ordering::Equal)
+                        .map_or(Lit::Decimal(d), |n| Lit::Int(n, Base::Dec))
+                }),
+            ),
+            other => other,
+        };
         let fitted = match (parsed, want) {
             // A whole number takes the base of its column, whichever it
             // was written in.
@@ -3382,14 +3396,38 @@ impl<'a> Checker<'a> {
             (Some(l @ Lit::Decimal(r)), S::Decimal(places)) => {
                 // A column that says how many places it keeps holds a cell
                 // of that many or fewer; more is refused, not rounded.
-                if let Err(said) = crate::convert::fits_scale(&r, places) {
-                    self.err(span, said);
+                if let Err((said, help)) = crate::convert::fits_scale(&r, text, places) {
+                    self.err_help(span, said, help);
                     return None;
                 }
                 Some(l)
             }
             (Some(l @ Lit::Fraction(_) | l @ Lit::Percent(_)), S::Decimal(_)) => {
                 crate::convert::convert(&l, S::DECIMAL).ok()
+            }
+            // A number a column of whole numbers cannot hold says why: it
+            // has a part after the point, or it is past 64 bits.
+            (Some(l @ (Lit::Decimal(_) | Lit::Fraction(_))), want) if want.is_int() => {
+                let article = if matches!(want, S::Int | S::Octal) { "an" } else { "a" };
+                let part = match &l {
+                    Lit::Decimal(d) => d.trimmed().scale() > 0,
+                    Lit::Fraction(r) => !r.is_integer(),
+                    _ => false,
+                };
+                if part {
+                    self.err_help(
+                        span,
+                        format!("`{text}` is not {article} `{want}`"),
+                        "use `Decimal` or `Fraction`",
+                    );
+                } else {
+                    self.err_help(
+                        span,
+                        format!("`{text}` is too large for `{want}`, which holds 64 bits: up to about 9.2e18"),
+                        "use `Fraction`",
+                    );
+                }
+                return None;
             }
             (Some(l @ Lit::Percent(_)), S::Percent) => Some(l),
             (Some(Lit::Int(n, _)), S::Percent) => Some(Lit::Percent(Dec::from_i64(n))),
@@ -5683,23 +5721,27 @@ impl<'a> Checker<'a> {
                     return fail;
                 }
                 let (arg, aty) = self.lower(&args[0], sc);
-                let out = if name == "unit" {
-                    S::String
-                } else {
-                    S::Scientific
+                // `unit` is a quantity's alone. `value` takes a plain number
+                // too, which is its own value, and drops an uncertainty.
+                let unit = name == "unit";
+                let out = |s: S| match s {
+                    S::Quantity(_) if unit => Some(S::String),
+                    _ if unit => None,
+                    S::Quantity(_) | S::Scientific => Some(S::Float),
+                    S::Complex => None,
+                    s if s.is_numeric() => Some(s),
+                    _ => None,
                 };
                 let ty = match aty {
                     Ty::Any | Ty::Scalar(S::Any) => Ty::Any,
-                    Ty::Scalar(S::Quantity(_)) => Ty::Scalar(out),
-                    Ty::Vector(S::Quantity(_), n) => Ty::Vector(out, n),
+                    Ty::Scalar(s) if out(s).is_some() => Ty::Scalar(out(s).unwrap_or(s)),
+                    Ty::Vector(s, n) if out(s).is_some() => Ty::Vector(out(s).unwrap_or(s), n),
                     other => {
                         if !matches!(arg.kind, Ir::Error) {
+                            let needs = if unit { "a quantity" } else { "a number or a quantity" };
                             self.err_help(
                                 args[0].span,
-                                format!(
-                                    "`{name}` needs a quantity, but this is {}",
-                                    other.describe()
-                                ),
+                                format!("`{name}` needs {needs}, but this is {}", other.describe()),
                                 "a quantity is a number with an SI unit, `5kg`",
                             );
                         }

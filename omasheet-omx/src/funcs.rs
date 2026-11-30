@@ -1034,7 +1034,7 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         UNITS,
         "value",
         ".value()",
-        "The number of a quantity in its own unit, with its uncertainty: 10.5(3)kg.value() gives 10.5(3).",
+        "The number of a quantity in its own unit, or of a plain number, without uncertainty: 10.5(3)kg.value() gives 10.5.",
     ),
     doc(
         UNITS,

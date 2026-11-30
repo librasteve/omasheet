@@ -477,8 +477,11 @@ fn exact_text(v: &Value, quoted: bool, shown: &str, style: &Style) -> Option<Str
         | Value::Complex(..)
         | Value::Vector(_) => format_exact(v, quoted, style),
         // A fraction is shown as itself, `2 3/4`, or as a decimal marked cut:
-        // only a cut one has more to say.
-        Value::Fraction(_) if shown.ends_with('·') => format_exact(v, quoted, style),
+        // only a cut one has more to say, or a whole one, whose digits may be
+        // grouped.
+        Value::Fraction(r) if r.is_integer() || shown.ends_with('·') => {
+            format_exact(v, quoted, style)
+        }
         _ => return None,
     };
     (full != shown).then_some(full)
@@ -6363,10 +6366,12 @@ impl Document {
                     .filter(|d| d.span == cell.span && d.message.ends_with("` literal"));
                 for d in misfits.filter(|_| !hint.is_empty()) {
                     d.message = format!(
-                        "{} has type {}, {} does not match",
+                        "column `{}` is `{}` and cannot hold `{}`",
                         col.name, col.ty, cell.text
                     );
-                    d.help = Some(hint.clone());
+                    // The hint starts with the type, which is already said.
+                    let takes = hint.split_once([':', ',']).map_or(hint.as_str(), |(_, rest)| rest);
+                    d.help = Some(format!("expected {}", takes.trim()));
                 }
             }
         }
@@ -9713,8 +9718,8 @@ mod tests {
         assert_eq!(
             rows[1][0].error.as_deref(),
             Some(
-                "Contact has type Email, nope does not match \
-                 (Email: an email address, e.g. name@example.com)"
+                "column `Contact` is `Email` and cannot hold `nope` \
+                 (expected an email address, e.g. name@example.com)"
             )
         );
         // The rest of the sheet is still there.
@@ -9994,13 +9999,14 @@ mod tests {
         assert_eq!(
             doc.snapshot().sheets[0].rows[0][0].error.as_deref(),
             Some(
-                "On has type Date, soon does not match (Date: MM/DD/YYYY, e.g. 01/31/2025 or ISO)"
+                "column `On` is `Date` and cannot hold `soon` \
+                 (expected MM/DD/YYYY, e.g. 01/31/2025 or ISO)"
             )
         );
         assert!(
             doc.snapshot().problems[0]
                 .message
-                .contains("On has type Date")
+                .contains("column `On` is `Date`")
         );
         // Every example is accepted as an entry for its type.
         for ty in ["Date", "Time", "Datetime"] {
