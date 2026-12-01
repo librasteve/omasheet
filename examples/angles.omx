@@ -10,6 +10,8 @@
 
 sheet Literals
 
+Value : [General]
+
 | Name          | Value             |
 | ------------- | ----------------- |
 | degrees       | 45°               |
@@ -25,6 +27,8 @@ sheet Literals
 | celsius       | 20°C              |
 
 sheet Arithmetic
+
+Value : [General]
 
 | Name             | Value                     |
 | ---------------- | ------------------------- |
@@ -48,6 +52,8 @@ sheet Arithmetic
 // larger side, is true. Converting to radians and back comes home too.
 sheet Trigonometry
 
+
+Value : [General]
 
 | Name                           | Value                                 |
 | ------------------------------ | ------------------------------------- |

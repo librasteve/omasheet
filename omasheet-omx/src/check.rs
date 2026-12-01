@@ -147,7 +147,32 @@ impl Column {
     pub fn shown_format(&self) -> Option<std::borrow::Cow<'_, crate::colfmt::Format>> {
         use crate::colfmt::{Format, QuantityFormat};
         use std::borrow::Cow;
-        match (&self.format, self.ty) {
+        // `General` on a quantity or duration keeps the unit it has with no
+        // format, and asks for a number format, the usual one, so that the
+        // number is rounded rather than shown in full.
+        if matches!(self.format, Some(Format::General))
+            && matches!(self.ty, S::Quantity(_) | S::Duration)
+        {
+            let unit = match self.format_as(None).as_deref() {
+                Some(Format::Quantity(q)) => q.unit.clone(),
+                _ => None,
+            };
+            return Some(Cow::Owned(Format::Quantity(QuantityFormat {
+                unit,
+                number: Some(Default::default()),
+            })));
+        }
+        self.format_as(self.format.as_ref())
+    }
+
+    /// [`Column::shown_format`], were the column's format `format`.
+    fn format_as<'a>(
+        &self,
+        format: Option<&'a crate::colfmt::Format>,
+    ) -> Option<std::borrow::Cow<'a, crate::colfmt::Format>> {
+        use crate::colfmt::{Format, QuantityFormat};
+        use std::borrow::Cow;
+        match (format, self.ty) {
             (Some(Format::Quantity(q)), S::Quantity(id))
                 if q.unit.is_none() && self.declared && id.named().is_some() =>
             {
@@ -477,6 +502,11 @@ struct Checker<'a> {
     framewise: Vec<Vec<bool>>,
     /// And [`Column::duration_kinds`], by sheet and column.
     duration_kinds: std::collections::HashMap<(usize, usize), u8>,
+    /// The format of a column whose formula ends in `fmt`, by sheet and
+    /// column.
+    fmt_formats: std::collections::HashMap<(usize, usize), Format>,
+    /// The `fmt` last lowered: where it is, and the type it formats.
+    last_fmt: Option<(Span, S)>,
     /// For a column of a calculated sheet that is another sheet's column, as
     /// a view's are, the sheet and column it is: it is shown as that one is.
     origin: std::collections::HashMap<(usize, usize), (usize, usize)>,
@@ -1129,6 +1159,10 @@ fn derived_name(e: &Expr) -> Option<String> {
     let ExprKind::Call(func, _, args) = &e.kind else {
         return None;
     };
+    // Formatting changes how an aggregate is shown, not what it is of.
+    if func == "fmt" {
+        return args.first().and_then(derived_name);
+    }
     match args.first().map(|a| &a.kind) {
         Some(ExprKind::Name(col)) => Some(format!("{col}_{func}")),
         _ => None,
@@ -1221,6 +1255,8 @@ impl<'a> Checker<'a> {
             elementwise: Vec::new(),
             framewise: Vec::new(),
             duration_kinds: std::collections::HashMap::new(),
+            fmt_formats: std::collections::HashMap::new(),
+            last_fmt: None,
             origin: std::collections::HashMap::new(),
             row_reads: Vec::new(),
             view_state: Vec::new(),
@@ -2208,7 +2244,18 @@ impl<'a> Checker<'a> {
                 let (node, ty) = self.lower(e, &mut scope);
                 (node, ty, derived_name(e))
             };
+            let mut formatted = None;
+            if !apply && matches!(ty, Ty::Scalar(_)) {
+                node = match self.column_fmt(e, node) {
+                    Ok((value, of, format)) => {
+                        formatted = Some((of, format));
+                        value
+                    }
+                    Err(node) => node,
+                };
+            }
             let s = match ty {
+                _ if formatted.is_some() => formatted.as_ref().map_or(S::Any, |f| f.0),
                 Ty::Scalar(s) => s,
                 Ty::Any => S::Any,
                 // The mistake a reader makes first: a column where its
@@ -2332,6 +2379,11 @@ impl<'a> Checker<'a> {
                 return (Node::error(span), Ty::Any);
             }
             names.push((name.clone(), name_span));
+            if let Some((_, format)) = formatted {
+                // The columns go in after the loop, in this order.
+                let at = (t, self.sheets[t].cols.len() + columns.len());
+                self.fmt_formats.insert(at, format);
+            }
             columns.push((name, name_span, s, ColKind::Agg(node)));
             origins.push(None);
         }
@@ -2515,8 +2567,24 @@ impl<'a> Checker<'a> {
                 let cd = &decl.computed[k];
                 match &cd.expr {
                     Some(e) => {
-                        let (node, s) = self.lower_cell(e, t, c);
+                        let (mut node, mut s) = self.lower_cell(e, t, c);
+                        // A declared column keeps its type and format.
+                        if declared.is_none() {
+                            node = match self.column_fmt(e, node) {
+                                Ok((value, of, format)) => {
+                                    s = of;
+                                    self.fmt_formats.insert((t, c), format);
+                                    value
+                                }
+                                Err(node) => node,
+                            };
+                        }
+                        let before = self.cur.len();
                         let s = self.fit_declared(s, declared, e.span, &cd.name);
+                        // A result the column does not hold is not shown.
+                        if self.cur.len() > before {
+                            node = Node::error(e.span);
+                        }
                         (ColKind::Computed(node), s)
                     }
                     None => (
@@ -2657,10 +2725,14 @@ impl<'a> Checker<'a> {
                     match parse_expr(&cell.text[1..], self.src, at) {
                         Ok(e) => {
                             let mark = self.deps.len();
-                            let (node, s) = self.lower_cell(&e, t, c);
+                            let (mut node, s) = self.lower_cell(&e, t, c);
                             self.pin_rows(mark, t, c);
                             if declared.is_some() {
+                                let before = self.cur.len();
                                 self.fit_declared(s, declared, e.span, &name);
+                                if self.cur.len() > before {
+                                    node = Node::error(e.span);
+                                }
                             } else if s != S::Any || inferred.is_none() {
                                 inferred = Some(match inferred {
                                     None => s,
@@ -3269,37 +3341,34 @@ impl<'a> Checker<'a> {
         // when the value is stored (D233).
         let bare = found.is_numeric() && found != S::Complex && want.is_quantity();
         if !found.assignable_to(want) && !bare {
+            let an = |ty: &str| {
+                if ty.starts_with(['I', 'U', 'E', 'A', 'O']) {
+                    "an"
+                } else {
+                    "a"
+                }
+            };
+            let (wanted, given) = (want.to_string(), found.to_string());
+            // The conversion's name is the type's, without its places or unit.
+            let to = wanted.split('[').next().unwrap_or(&wanted);
             let help = match (found, want) {
-                (S::Int | S::Decimal(_) | S::Fraction | S::Percent, S::Float) => {
-                    "use `.Float` to convert to Float"
+                (S::Complex, S::Float) => "for the real part, write `re(...)`".to_string(),
+                _ if found.converts_to(want) => {
+                    let lost = if found == S::Scientific && want != S::Complex {
+                        " (drops the uncertainty)"
+                    } else {
+                        ""
+                    };
+                    format!("to convert the result, write `(...).{to}`{lost}")
                 }
-                (S::Int | S::Decimal(_) | S::Fraction | S::Percent | S::Float, S::Scientific) => {
-                    "use `.Scientific` to convert to Scientific, or write `value ± uncertainty`"
-                }
-                (S::Scientific, S::Float) => {
-                    "use `.Float` for the value alone, without its uncertainty"
-                }
-                (S::Int | S::Decimal(_) | S::Fraction | S::Percent | S::Float, S::Complex) => {
-                    "use `.Complex` to convert to Complex"
-                }
-                (S::Complex, S::Float) => {
-                    "use `.Float` where the imaginary part is zero, or `re(...)` for the real part"
-                }
-                // A division by zero, `1/0`, is a `Float`, which no exact
-                // column holds.
-                (S::Float, S::Decimal(_) | S::Fraction | S::Percent) => {
-                    "declare the column `Float` or leave out its type, use `.Decimal`, or guard \
-                     a division by zero"
-                }
-                (S::Percent, S::Int) => "declare the column as `Percent`, or use `.Integer`",
-                (S::Percent, S::Decimal(_)) => "declare the column as `Percent`, or use `.Decimal`",
-                (S::Decimal(_), S::Int) => "declare the column as `Decimal`, or use `.Integer`",
-                (S::Fraction, S::Int) => "declare the column as `Fraction`, or use `.Integer`",
-                _ => "change the declared type or the formula",
+                _ => "change the declared type or the formula".to_string(),
             };
             self.err_help(
                 span,
-                format!("column `{column}` is declared `{want}` but this is `{found}`"),
+                format!(
+                    "column `{column}` is `{wanted}`, but this formula gives {} `{given}`",
+                    an(&given)
+                ),
                 help,
             );
         }
@@ -3362,36 +3431,10 @@ impl<'a> Checker<'a> {
                 _ => Lit::String(text.to_string()),
             });
         }
-        // In a column of exact numbers, e notation is the number its digits
-        // say, not the nearest `Float`: `1.5e3` is the whole number 1500 and
-        // `2.5e-16` is itself.
-        let exact = matches!(want, S::Decimal(_) | S::Percent | S::Fraction) || want.is_int();
-        let parsed = match parsed {
-            Some(Lit::Float(f)) if exact => Some(
-                crate::decimal::Dec::parse(&text.replace('_', "")).map_or(Lit::Float(f), |d| {
-                    d.to_i64()
-                        .filter(|n| Dec::from_i64(*n).cmp_dec(d) == std::cmp::Ordering::Equal)
-                        .map_or(Lit::Decimal(d), |n| Lit::Int(n, Base::Dec))
-                }),
-            ),
-            other => other,
-        };
+        let parsed_as = parsed.clone();
         let fitted = match (parsed, want) {
-            // A whole number takes the base of its column, whichever it
-            // was written in.
-            (Some(Lit::Int(n, _)), want)
-                if want.is_exact() && !matches!(want, S::Percent | S::Fraction) =>
-            {
-                Some(Lit::Int(n, Base::of(want)))
-            }
-            // Setting a type puts one format on every cell: any exact number
-            // in a `Fraction` column is a fraction, in a `Percent` column a
-            // percentage (`0.4` is `40%`), and in a `Decimal` column the
-            // number it stands for.
-            (Some(Lit::Int(n, _)), S::Fraction) => Some(Lit::Fraction(Arc::new(Rat::from_i64(n)))),
-            (Some(Lit::Decimal(r) | Lit::Percent(r)), S::Fraction) => {
-                Some(Lit::Fraction(Arc::new(Rat::from_dec(r))))
-            }
+            // A whole number is written in the base of its column.
+            (Some(l @ Lit::Int(_, base)), want) if want.is_int() && base.ty() == want => Some(l),
             (Some(l @ Lit::Fraction(_)), S::Fraction) => Some(l),
             (Some(l @ Lit::Decimal(r)), S::Decimal(places)) => {
                 // A column that says how many places it keeps holds a cell
@@ -3402,67 +3445,20 @@ impl<'a> Checker<'a> {
                 }
                 Some(l)
             }
-            (Some(l @ Lit::Fraction(_) | l @ Lit::Percent(_)), S::Decimal(_)) => {
-                crate::convert::convert(&l, S::DECIMAL).ok()
-            }
-            // A number a column of whole numbers cannot hold says why: it
-            // has a part after the point, or it is past 64 bits.
-            (Some(l @ (Lit::Decimal(_) | Lit::Fraction(_))), want) if want.is_int() => {
-                let article = if matches!(want, S::Int | S::Octal) { "an" } else { "a" };
-                let part = match &l {
-                    Lit::Decimal(d) => d.trimmed().scale() > 0,
-                    Lit::Fraction(r) => !r.is_integer(),
-                    _ => false,
-                };
-                if part {
-                    self.err_help(
-                        span,
-                        format!("`{text}` is not {article} `{want}`"),
-                        "use `Decimal` or `Fraction`",
-                    );
-                } else {
-                    self.err_help(
-                        span,
-                        format!("`{text}` is too large for `{want}`, which holds 64 bits: up to about 9.2e18"),
-                        "use `Fraction`",
-                    );
-                }
+            // A whole number past 64 bits says so.
+            (Some(Lit::Decimal(d)), want)
+                if want.is_int() && d.trimmed().scale() <= 0 && d.to_i64().is_none() =>
+            {
+                self.err_help(
+                    span,
+                    format!("`{text}` is too large for `{want}`, which holds 64 bits: up to about 9.2e18"),
+                    "use `Fraction`",
+                );
                 return None;
             }
             (Some(l @ Lit::Percent(_)), S::Percent) => Some(l),
-            (Some(Lit::Int(n, _)), S::Percent) => Some(Lit::Percent(Dec::from_i64(n))),
-            (Some(Lit::Decimal(r)), S::Percent) => Some(Lit::Percent(r)),
-            (Some(Lit::Fraction(r)), S::Percent) => r
-                .to_dec(crate::types::DEFAULT_SCALE as i32)
-                .map(Lit::Percent),
-            (Some(Lit::Int(n, _)), S::Float) => Some(Lit::Float(n as f64)),
-            (Some(Lit::Decimal(r) | Lit::Percent(r)), S::Float) => Some(Lit::Float(r.to_f64())),
-            (Some(Lit::Fraction(r)), S::Float) => Some(Lit::Float(r.to_f64())),
             (Some(l @ Lit::Float(_)), S::Float) => Some(l),
-            // A number with no uncertainty in a `Scientific` column has an
-            // uncertainty of zero.
-            (
-                Some(
-                    l @ (Lit::Int(..)
-                    | Lit::Decimal(_)
-                    | Lit::Fraction(_)
-                    | Lit::Percent(_)
-                    | Lit::Float(_)),
-                ),
-                S::Scientific,
-            ) => crate::convert::convert(&l, S::Scientific).ok(),
             (Some(l @ Lit::Scientific(..)), S::Scientific) => Some(l),
-            // A real number in a `Complex` column has no imaginary part.
-            (
-                Some(
-                    l @ (Lit::Int(..)
-                    | Lit::Decimal(_)
-                    | Lit::Fraction(_)
-                    | Lit::Percent(_)
-                    | Lit::Float(_)),
-                ),
-                S::Complex,
-            ) => crate::convert::convert(&l, S::Complex).ok(),
             (Some(l @ Lit::Complex(..)), S::Complex) => Some(l),
             // A quantity in a column of quantities: of the column's
             // dimension, if it names one. It is converted to the column's
@@ -3492,32 +3488,16 @@ impl<'a> Checker<'a> {
                     | Lit::Scientific(..)),
                 ),
                 S::Quantity(q),
-            ) => match crate::convert::convert(&l, S::Scientific) {
+            ) if column.is_some() => match crate::convert::convert(&l, S::Scientific) {
                 Ok(Lit::Scientific(v, s)) => match crate::units::dress(v * bare_scale, s * bare_scale, None, q, column) {
                     Ok(Some((v, s, u))) => Some(Lit::Quantity(v, s, u)),
                     _ => Some(l),
                 },
                 _ => Some(l),
             },
-            // A `Complex` is a real number when its imaginary part is zero
-            // (D203); the conversion says when it is not.
-            (
-                Some(l @ Lit::Complex(..)),
-                S::Float
-                | S::Int
-                | S::Hex
-                | S::Octal
-                | S::Binary
-                | S::Decimal(_)
-                | S::Fraction
-                | S::Percent,
-            ) => match crate::convert::convert(&l, want) {
-                Ok(l) => Some(l),
-                Err(msg) => {
-                    self.err(span, msg);
-                    return None;
-                }
-            },
+            // A constant with no dimension has no unit to write: in a column
+            // of quantities of any kind it is a `Scientific`.
+            (Some(l @ Lit::Scientific(..)), S::Quantity(q)) if q == QId::ANY => Some(l),
             (Some(l @ Lit::Date(_)), S::Date) => Some(l),
             (Some(l @ Lit::Time(_)), S::Time) => Some(l),
             (Some(l @ Lit::Datetime(_)), S::Datetime) => Some(l),
@@ -3589,6 +3569,36 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         if fitted.is_none() {
+            // A number of another type says which it is, and how the
+            // column's type writes it.
+            let number = |t: S| t.is_exact() || matches!(t, S::Float | S::Scientific | S::Complex);
+            if (number(want) || want.is_quantity())
+                && let Some(l) = &parsed_as
+                && number(crate::convert::lit_type(l))
+            {
+                let found = match crate::convert::lit_type(l) {
+                    S::Decimal(_) => S::DECIMAL,
+                    other => other,
+                };
+                let written = match (l, want) {
+                    (Lit::Int(..), S::Decimal(_)) => Some(format!("{text}.0")),
+                    (Lit::Int(..), S::Float) => Some(format!("{text}e0")),
+                    (Lit::Int(..), S::Fraction) => Some(format!("{text}/1")),
+                    (Lit::Decimal(_), S::Float) => Some(format!("{text}e0")),
+                    _ => None,
+                };
+                let a = |t: S| if matches!(t, S::Int | S::Octal) { "an" } else { "a" };
+                let help = match written {
+                    Some(w) => format!("write `{w}`, or use `{found}`"),
+                    None => format!("use `{found}`, or write a `{want}` literal"),
+                };
+                self.err_help(
+                    span,
+                    format!("`{text}` is {} `{found}` literal, not {} `{want}`", a(found), a(want)),
+                    help,
+                );
+                return None;
+            }
             let article = if matches!(want, S::Int | S::Octal | S::Email) {
                 "an"
             } else {
@@ -3602,10 +3612,10 @@ impl<'a> Checker<'a> {
                     S::Hex => "enter a whole number such as `0xff`, or start the cell with `=` for a formula",
                     S::Octal => "enter a whole number such as `0o17`, or start the cell with `=` for a formula",
                     S::Binary => "enter a whole number such as `0b101`, or start the cell with `=` for a formula",
-                    S::Decimal(_) => "enter a number such as `19.99`, `1/7` or `20%`, or start the cell with `=` for a formula",
-                    S::Fraction => "enter a number such as `1/7`, `2 3/4` or `19.99`, or start the cell with `=` for a formula",
+                    S::Decimal(_) => "enter a number such as `19.99`, or start the cell with `=` for a formula",
+                    S::Fraction => "enter a fraction such as `1/7` or `2 3/4`, or start the cell with `=` for a formula",
                     S::Percent => "enter a percentage such as `20%`, or start the cell with `=` for a formula",
-                    S::Float => "enter a number such as `1.5` or `2e-3`, or start the cell with `=` for a formula",
+                    S::Float => "enter a number such as `1.5e0` or `2e-3`, or start the cell with `=` for a formula",
                     S::Scientific => "enter a number with its uncertainty such as `10.5(3)` or `10 ± 0.3`, or start the cell with `=` for a formula",
                     S::Complex => "enter a complex number such as `3+4i`, or start the cell with `=` for a formula",
                     S::Quantity(_) => "enter a number with an SI unit such as `5kg` or `9.81m.s^-2`, or start the cell with `=` for a formula",
@@ -4782,7 +4792,48 @@ impl<'a> Checker<'a> {
             self.err(args[1].span, why);
             return fail;
         }
+        if let Ty::Scalar(s) | Ty::Vector(s, _) = &vty {
+            self.last_fmt = Some((span, *s));
+        }
         (Node::new(Ir::Call(Func::Fmt, vec![val, spec]), span), ty)
+    }
+
+    /// A column formula that ends in `fmt` with a number's format written
+    /// out gives the column the number and that format, not text: the value,
+    /// its type and the format. `Err` gives back any other formula's node.
+    /// `node` is what `e` was just lowered to.
+    fn column_fmt(&mut self, e: &Expr, node: Node) -> Result<(Node, S, Format), Node> {
+        let ExprKind::Call(_, _, args) = &e.kind else {
+            return Err(node);
+        };
+        let Some(ExprKind::Lit(Lit::String(text))) = args.get(1).map(|a| &a.kind) else {
+            return Err(node);
+        };
+        let Some((span, s)) = self.last_fmt else {
+            return Err(node);
+        };
+        let numeric = s != S::Any && (s.is_numeric() || s.is_quantity() || s == S::Duration);
+        if span != e.span || !numeric {
+            return Err(node);
+        }
+        let Ok(format @ (Format::Number(_) | Format::Scientific(_) | Format::Quantity(_))) =
+            Format::read_for(text, s)
+        else {
+            return Err(node);
+        };
+        let value = |kind| match kind {
+            Ir::Call(Func::Fmt, mut args) => Ok(args.swap_remove(0)),
+            kind => Err(Node::new(kind, span)),
+        };
+        let span_of = node.span;
+        match node.kind {
+            // One value of a column, as a cell takes it.
+            Ir::Single(inner) => match value(inner.kind) {
+                Ok(v) => Ok((Node::new(Ir::Single(Box::new(v)), span_of), s, format)),
+                Err(back) => Err(Node::new(Ir::Single(Box::new(back)), span_of)),
+            },
+            kind => value(kind).map(|v| (v, s, format)),
+        }
     }
 
     fn lower_test(&mut self, name: &str, args: &[Expr], span: Span, sc: &mut Scope) -> (Node, Ty) {
@@ -6963,7 +7014,14 @@ impl<'a> Checker<'a> {
                     .ast
                     .and_then(|ast| ast.sheets.get(info.decl))
                     .and_then(|decl| decl.schema.iter().find(|l| l.name == col.name));
-                let format = line.and_then(|l| l.format.clone());
+                let general = self
+                    .ast
+                    .and_then(|ast| ast.sheets.get(info.decl))
+                    .is_some_and(|decl| decl.general.iter().any(|g| g.0 == col.name));
+                let format = line
+                    .and_then(|l| l.format.clone())
+                    .or_else(|| general.then_some(crate::colfmt::Format::General))
+                    .or_else(|| self.fmt_formats.get(&(t, c)).cloned());
                 let zone = line
                     .filter(|l| l.ty == S::Datetime)
                     .and_then(|l| l.zone.clone());

@@ -397,7 +397,7 @@ fn fill(
             .and_then(|k| crate::dtype::quantity_kind(dtype, k))
             .or_else(|| type_of(dtype));
         match found {
-            Some(ty) if col.declared && !ty.assignable_to(col.ty) => diags.push(
+            Some(ty) if col.declared && !ty.reads_as(col.ty) => diags.push(
                 Diagnostic::new(
                     col.span,
                     format!(

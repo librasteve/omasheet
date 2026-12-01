@@ -45,7 +45,7 @@ Pclass | Aboard | Lived | MeanFare
      3 |    487 |   119 |  13.708·
 ```
 
-In `agg` a column's name is that column over the group, so it needs an aggregate: `Fare.mean()`, not `Fare`. An aggregate of one column is named for it, `Revenue_sum`; `Name := …` names one, and an aggregate of anything else must be named. A stage that makes its own rows cannot be followed by another in the same formula, and the error says to name the sheet:
+In `agg` a column's name is that column over the group, so it needs an aggregate: `Fare.mean()`, not `Fare`. An aggregate of one column is named for it, `Revenue_sum`, formatted with `fmt` or not (a column formula ending in `fmt` with a number format keeps the number and shows it that way, rather than giving text); `Name := …` names one, and an aggregate of anything else must be named. A stage that makes its own rows cannot be followed by another in the same formula, and the error says to name the sheet:
 
 ```text
 error: `agg` makes a sheet of its own, so it ends a sheet's formula

@@ -197,11 +197,24 @@ fn scale_name(scale: u8) -> String {
 
 fn too_large_for(d: &Dec, scale: u8) -> String {
     format!(
-        "{} is too large for {}, which holds {} digits before the point; use Fraction",
+        "{} is too large for {}, which holds {} digits before the point; use {}",
         d.to_plain_string(),
         scale_name(scale),
-        38 - scale as i32
+        38 - scale as i32,
+        wider(*d, scale).replace('`', "")
     )
+}
+
+/// What holds a number too large for a column that keeps `scale` places: a
+/// `Decimal` of only the places it has, where that is room enough, or a
+/// `Fraction`.
+fn wider(d: Dec, scale: u8) -> String {
+    let places = d.trimmed().scale().max(0);
+    if places < i32::from(scale) && d.rescale(places).is_some() {
+        format!("`Decimal[{places}]` or `Fraction`")
+    } else {
+        "`Fraction`".to_string()
+    }
 }
 
 /// Whether the number `d`, written `text`, fits a column that keeps `scale`
@@ -216,7 +229,7 @@ pub fn fits_scale(d: &Dec, text: &str, scale: u8) -> Result<(), (String, String)
                 "`{text}` is too large for `{name}`, which holds {} digits before the point",
                 38 - scale as i32
             ),
-            "use `Fraction`".to_string(),
+            format!("use {}", wider(*d, scale)),
         )),
         Some(r) if r.cmp_dec(*d) != std::cmp::Ordering::Equal => {
             let places = d.trimmed().scale().max(0);
@@ -510,7 +523,7 @@ mod tests {
         // A fraction is the number it stands for, as a `Decimal` or a `Fraction`.
         assert_eq!(
             convert(&lit("1/3"), S::DECIMAL),
-            Ok(Lit::Decimal(Dec::parse("0.3333333333").unwrap()))
+            Ok(Lit::Decimal(Dec::parse("0.3333333333333333").unwrap()))
         );
         // To a scale it rounds half away from zero, and a cell would be refused.
         assert_eq!(

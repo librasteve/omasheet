@@ -299,6 +299,12 @@ fn fail<T>(span: Span, message: impl Into<String>) -> R<T> {
 fn lit_value(l: &Lit, ty: S) -> Value {
     match ty {
         S::Fraction => Value::from_lit(l).fraction(),
+        // type-spike: a cell written as a decimal, `1.0`, stays one when
+        // whole; one written `1` is an `Int` even in a `Decimal` column.
+        S::Decimal(_) => match l {
+            Lit::Decimal(d) => Value::Decimal(*d),
+            _ => Value::from_lit(l),
+        },
         _ => Value::from_lit(l),
     }
 }
@@ -5519,6 +5525,11 @@ impl<'p> Engine<'p> {
             Some(Format::Quantity(f)) => match v {
                 Value::Quantity(q) => Some(crate::quantity::show_in(q, f, &style)),
                 Value::Duration(us) => crate::quantity::show_duration_in(*us, f, &style),
+                // `General` on a column of quantities rounds its other
+                // values too, such as a `Complex` beside them.
+                other if f.number == Some(Default::default()) => Some(
+                    crate::value::format_general(other, quoted, &self.options.style),
+                ),
                 _ => None,
             },
             Some(Format::Duration(d)) => match v {
@@ -5537,6 +5548,10 @@ impl<'p> Engine<'p> {
             Some(Format::Date(f)) => self
                 .moment(v)
                 .and_then(|m| format_date(&m, f, &self.options.names)),
+            // Grouped as a column with no format is, not as a number format.
+            Some(Format::General) => {
+                Some(crate::value::format_general(v, quoted, &self.options.style))
+            }
             // How text flows is for the grid to draw; the text is as it is.
             Some(Format::Text(_)) | None => None,
         };

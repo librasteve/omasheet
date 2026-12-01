@@ -25,14 +25,18 @@
 
 sheet Parts
 
-Z : Complex
+Z     : Complex
+Angle : [General]
+Root  : [General]
+Exp   : [General]
+Ln    : [General]
 
-| Z       | Re | Im | Abs | Angle | Conj | Root | Exp | Ln |
-| ------- | -- | -- | --- | ----- | ---- | ---- | --- | -- |
-| 3+4i    | *  | *  | *   | *     | *    | *    | *   | *  |
-| -4      | *  | *  | *   | *     | *    | *    | *   | *  |
-| 2i      | *  | *  | *   | *     | *    | *    | *   | *  |
-| -1.5-2i | *  | *  | *   | *     | *    | *    | *   | *  |
+| Z       | Re  | Im  | Abs | Angle | Conj | Root | Exp | Ln  |
+| ------- | --- | --- | --- | ----- | ---- | ---- | --- | --- |
+| 3+4i    | *   | *   | *   | *     | *    | *    | *   | *   |
+| -4+0i   | *   | *   | *   | *     | *    | *    | *   | *   |
+| 2i      | *   | *   | *   | *     | *    | *    | *   | *   |
+| -1.5-2i | *   | *   | *   | *     | *    | *    | *   | *   |
 
 Re    := re(Z)
 Im    := im(Z)
@@ -64,23 +68,32 @@ Squared    := A ** 2
 Doubled       := A * 2
 Same       := A == A
 
-// A real number in a Complex column has no imaginary part, and a Complex is
-// a real number only where its imaginary part is zero.
+// A real number in a Complex column is written with a zero imaginary part,
+// and only such a Complex converts to a real number.
 sheet Reals
 
 Z : Complex
 
-| Z    | IsReal  | AsFloat | AsInteger |
-| ---- | ------- | ------- | --------- |
-| 5    | *       | *       | *         |
-| 3+0i | *       | *       | *         |
-| 2.5  | *       | *       | *         |
+| Z      | IsReal | AsFloat | AsInteger |
+| ------ | ------ | ------- | --------- |
+| 5+0i   | *      | *       | *         |
+| 3+0i   | *      | *       | *         |
+| 2.5+0i | *      | *       | *         |
 
 IsReal    := im(Z) == 0
 AsFloat   := Z.Float
 AsInteger := re(Z).Integer
 
 sheet Beyond
+
+Sqrt    : [General]
+Ln      : [General]
+Log10   : [General]
+Arcsin  : [General]
+Arccos  : [General]
+Arccosh : [General]
+Arctanh : [General]
+Power   : [General]
 
 | X    | Sqrt | Ln | Log10 | Arcsin | Arccos | Arccosh | Arctanh | Power |
 | ---- | ---- | -- | ----- | ------ | ------ | ------- | ------- | ----- |
@@ -104,7 +117,10 @@ Power   := X ** 0.5
 // is within (-pi, pi], which is where ln undoes exp.
 sheet LogExp
 
-Z : Complex
+Z    : Complex
+Exp  : [General]
+Ln   : [General]
+Root : [General]
 
 | Z     | Exp | LnExp | Ln | ExpLn | Root | Squared | Match |
 | ----- | --- | ----- | -- | ----- | ---- | ------- | ----- |
@@ -125,7 +141,10 @@ Match   := abs(LnExp - Z) < 1e-12 and abs(ExpLn - Z) < 1e-12 and abs(Squared - Z
 // argument is within (0, pi/2), where all three come back.
 sheet Trig
 
-Z : Complex
+Z   : Complex
+Sin : [General]
+Cos : [General]
+Tan : [General]
 
 | Z        | Sin | ArcSin | Cos | ArcCos | Tan | ArcTan | Match |
 | -------- | --- | ------ | --- | ------ | --- | ------ | ----- |
@@ -146,7 +165,10 @@ Match  := abs(ArcSin - Z) < 1e-12 and abs(ArcCos - Z) < 1e-12 and abs(ArcTan - Z
 // positive and the imaginary part within [0, pi/2), where all three come back.
 sheet Hyper
 
-Z : Complex
+Z    : Complex
+Sinh : [General]
+Cosh : [General]
+Tanh : [General]
 
 | Z        | Sinh | ArcSinh | Cosh | ArcCosh | Tanh | ArcTanh | Match |
 | -------- | ---- | ------- | ---- | ------- | ---- | ------- | ----- |

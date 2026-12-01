@@ -13,8 +13,8 @@ Survived              : Integer
 Pclass                : Integer
 Name                  : String
 Sex                   : String
-Age                   : Float
-Fare                  : Float
+Age                   : Float[General]
+Fare                  : Float[General]
 SiblingsSpousesAboard : Integer from 'Siblings/Spouses Aboard'
 ParentsChildrenAboard : Integer from 'Parents/Children Aboard'
 
@@ -49,9 +49,11 @@ const ChildrenLived = Passengers[; Age < 16].Survived.mean().Percent
 
 sheet ByClass
 
-Women : Percent
-Men   : Percent
-All   : Percent
+Women     : Percent
+Men       : Percent
+All       : Percent
+MedianAge : [General]
+MeanFare : [General]
 
 | Class | Aboard | Women | Men | All | MeanFare | MedianAge |
 | ----- | ------ | ----- | --- | --- | -------- | --------- |
@@ -60,9 +62,9 @@ All   : Percent
 | 3     | *      | *     | *   | *   | *        | *         |
 
 Aboard    := Passengers[; Pclass == Class].Survived.count()
-Women     := Passengers[; Pclass == Class and Sex == 'female'].Survived.mean()
-Men       := Passengers[; Pclass == Class and Sex == 'male'].Survived.mean()
-All       := Passengers[; Pclass == Class].Survived.mean()
+Women     := Passengers[; Pclass == Class and Sex == 'female'].Survived.mean().Percent
+Men       := Passengers[; Pclass == Class and Sex == 'male'].Survived.mean().Percent
+All       := Passengers[; Pclass == Class].Survived.mean().Percent
 MeanFare  := Passengers[; Pclass == Class].Fare.mean().round(2)
 MedianAge := Passengers[; Pclass == Class].Age.median()
 
@@ -82,7 +84,7 @@ Lived : Percent
 | Older    | 50   | 200 | *      | *     |
 
 Aboard := Passengers[; Age >= From and Age < To].Survived.count()
-Lived  := Passengers[; Age >= From and Age < To].Survived.mean()
+Lived  := Passengers[; Age >= From and Age < To].Survived.mean().Percent
 
 // Slices of the passengers themselves, each a pipeline of stages: `filter`
 // keeps the rows a condition is true of, `sort` orders them, `select` keeps
@@ -107,9 +109,12 @@ sheet Free := Passengers |> filter(Fare == 0) |> select(Name, Pclass, Survived)
 // group's rows. `Fare.mean()` makes a column named `Fare_mean`, and
 // `Name := …` names one. The groups come in the order of their keys.
 
-sheet FaresByClass := Passengers |> group_by(Pclass) |> agg(MeanFare := Fare.mean().round(2), MedianFare := Fare.median().round(2), Fare.max())
+sheet FaresByClass := Passengers |> group_by(Pclass) |> agg(
+    MeanFare := Fare.mean().fmt('.2f'),
+    MedianFare := Fare.median().fmt('.2f'),
+    Fare.max().fmt('.2f'))
 
-sheet ClassAndSex := Passengers |> group_by(Pclass, Sex) |> agg(Aboard := Name.len(), Lived := Survived.mean().Percent, MeanAge := Age.mean().round(1))
+sheet ClassAndSex := Passengers |> group_by(Pclass, Sex) |> agg(Aboard := Name.len(), Lived := Survived.mean().Percent, MeanAge := Age.mean().fmt('.2f'))
 
 // A key may be a computed column, here the size of the family aboard.
 sheet ByFamily := Passengers |> group_by(Family) |> agg(Aboard := Name.len(), Lived := Survived.mean().Percent)

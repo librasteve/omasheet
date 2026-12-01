@@ -98,7 +98,7 @@ fn csv_keeps_exact_what_ends() {
     let out = csv_of(file, None);
     assert_eq!(
         text_of(&out, 0),
-        "A\n19.99\n1267650600228229401496703205376\n0.3333333333\n0.0009765625\n"
+        "A\n19.99\n1267650600228229401496703205376\n0.3333333333333333\n0.0009765625\n"
     );
     // Nothing is rounded to write it: a decimal holds every digit there
     // is of it, so there is nothing to report.
@@ -107,11 +107,11 @@ fn csv_keeps_exact_what_ends() {
 
 #[test]
 fn csv_keeps_percentages() {
-    let file = "sheet T\n\nB : Percent\n\nA | B\n20% | = 2/5\n12.5% | = 1/3\n";
+    let file = "sheet T\n\nB : Percent\n\nA | B\n20% | = (2/5).Percent\n12.5% | = (1/3).Percent\n";
     let out = csv_of(file, None);
     let text = text_of(&out, 0);
     assert!(
-        text.starts_with("A,B\n20%,40%\n12.5%,33.33333333%"),
+        text.starts_with("A,B\n20%,40%\n12.5%,33.33333333333333%"),
         "{text}"
     );
     assert!(out.notices.is_empty(), "{:?}", out.notices);
@@ -210,7 +210,7 @@ fn csv_imports_a_sheet_named_after_the_file() {
     let out = csv::import("sales", b"Month,Revenue,Cost\nJan,100,60.5\nFeb,120,\n").unwrap();
     assert_eq!(
         out.source,
-        "sheet sales\n\n| Month | Revenue | Cost |\n| ----- | ------- | ---- |\n| Jan   | 100     | 60.5 |\n| Feb   | 120     |      |\n"
+        "sheet sales\n\nRevenue : Integer[General]\nCost    : Decimal[1; General]\n\n| Month | Revenue | Cost |\n| ----- | ------- | ---- |\n| Jan   | 100     | 60.5 |\n| Feb   | 120     |      |\n"
     );
     assert!(out.notices.is_empty(), "{:?}", out.notices);
     lints(&out.source);
@@ -585,24 +585,7 @@ fn xlsx_imports_a_sheet_for_each_worksheet() {
     let out = xlsx::import(&workbook(), options()).unwrap();
     assert_eq!(
         out.source,
-        "\
-sheet Sales
-
-Closed : Datetime
-
-| Month | Revenue | UnitCost | Closed           | Total                |
-| ----- | ------- | -------- | ---------------- | -------------------- |
-| Jan   | 19.99   | 6000     | 2025-01-31T00:00 | = Revenue + UnitCost |
-| Feb   | 0.1     |          | 2025-02-01T12:00 | 0.1                  |
-
-sheet Customers
-
-Column2 : Boolean
-
-| Name | Column2 |
-| ---- | ------- |
-| \"42\" | true    |
-"
+        "sheet Sales\n\nRevenue  : Decimal[2; General]\nUnitCost : Integer[General]\nClosed   : Datetime\n\n| Month | Revenue | UnitCost | Closed           | Total                |\n| ----- | ------- | -------- | ---------------- | -------------------- |\n| Jan   | 19.99   | 6000     | 2025-01-31T00:00 | = Revenue + UnitCost |\n| Feb   | 0.1     |          | 2025-02-01T12:00 | 0.1                  |\n\nsheet Customers\n\nColumn2 : Boolean\n\n| Name | Column2 |\n| ---- | ------- |\n| \"42\" | true    |\n"
     );
     assert_eq!(
         out.notices,
@@ -730,32 +713,7 @@ fn xlsx_imports_formulas() {
     let out = xlsx::import(&ledger(), options()).unwrap();
     assert_eq!(
         out.source,
-        "\
-sheet Sales
-
-| Month | Revenue | Cost | Profit | Running | Margin | Note |
-| ----- | ------- | ---- | ------ | ------- | ------ | ---- |
-| Jan   | 10000   | 6000 | *      | *       | *      | Jan! |
-| Feb   | 12000   | 7000 | *      | *       | *      | Feb! |
-| Mar   | 13200   | 7500 | *      | *       | *      | Mar! |
-
-Profit  := Revenue - Cost
-Running := [Profit; 0..*].sum()
-Margin  := round(Profit / Revenue, 4)
-
-sheet YearEnd
-
-| Item      | Value                                          |
-| --------- | ---------------------------------------------- |
-| Revenue   | = Sales.Revenue.sum()                          |
-| Profit    | = Sales.Profit.sum()                           |
-| Best      | = Sales.Profit.max()                           |
-| First two | = Sales[Profit; 0] + Sales[Profit; 1]          |
-| Share     | = [Value; *-3] / [Value; *-4]                  |
-| Good      | = if [Value; *-4] > 10000 then 'yes' else 'no' |
-| Looked up | 5000                                           |
-| Wrong     | 1                                              |
-"
+        "sheet Sales\n\nRevenue : Integer[General]\nCost    : Integer[General]\n\n| Month | Revenue | Cost | Profit | Running | Margin | Note |\n| ----- | ------- | ---- | ------ | ------- | ------ | ---- |\n| Jan   | 10000   | 6000 | *      | *       | *      | Jan! |\n| Feb   | 12000   | 7000 | *      | *       | *      | Feb! |\n| Mar   | 13200   | 7500 | *      | *       | *      | Mar! |\n\nProfit  := Revenue - Cost\nRunning := [Profit; 0..*].sum()\nMargin  := round(Profit / Revenue, 4)\n\nsheet YearEnd\n\n| Item      | Value                                          |\n| --------- | ---------------------------------------------- |\n| Revenue   | = Sales.Revenue.sum()                          |\n| Profit    | = Sales.Profit.sum()                           |\n| Best      | = Sales.Profit.max()                           |\n| First two | = Sales[Profit; 0] + Sales[Profit; 1]          |\n| Share     | = [Value; *-3] / [Value; *-4]                  |\n| Good      | = if [Value; *-4] > 10000 then 'yes' else 'no' |\n| Looked up | 5000                                           |\n| Wrong     | 1                                              |\n"
     );
     assert_eq!(
         out.notices,
@@ -784,7 +742,7 @@ sheet YearEnd
 
 #[test]
 fn xlsx_writes_a_complex_as_text_and_says_so() {
-    let text = "sheet T\n\nZ : Complex\n\nZ\n3+4i\n2\n";
+    let text = "sheet T\n\nZ : Complex\n\nZ\n3+4i\n2+0i\n";
     let out = xlsx::export("t.omx", text, None, options()).unwrap();
     assert!(!out.notices.is_empty(), "a workbook has no complex cell");
     let back = xlsx::import(&out.files[0].bytes, options()).unwrap();
@@ -819,8 +777,8 @@ N : Float
 F : Decimal
 
 Name | Count | Price | Rate | N    | F   | On    | Day        | At    | Gap | Bad
-a    | 7     | 19.99 | 20%  | 1e20 | 1/3 | true  | 2025-01-31 | 09:30 |     | = Inf.Int
-\"42\" | -3    | 0.125 | -5%  | Inf  | 1/8 | false | 2025-02-01 | 17:05 | x   | 1
+a    | 7     | 19.99 | 20%  | 1e20 | 0.3333333333 | true  | 2025-01-31 | 09:30 |     | = Inf.Int
+\"42\" | -3    | 0.125 | -5%  | Inf  | 0.125 | false | 2025-02-01 | 17:05 | x   | 1
 ";
 
 fn json_of(text: &str, sheet: Option<&str>) -> Exported {
@@ -852,7 +810,7 @@ fn json_writes_each_kind_of_value() {
     assert_eq!(
         text_of(&out, 0),
         "[\n  \
-         {\"Name\": \"a\", \"Count\": 7, \"Price\": 19.99, \"Rate\": 0.2, \"N\": 1e+20, \"F\": 0.3333333333, \
+         {\"Name\": \"a\", \"Count\": 7, \"Price\": 19.99, \"Rate\": 0.2, \"N\": 1e20, \"F\": 0.3333333333, \
          \"On\": true, \"Day\": \"2025-01-31\", \"At\": \"09:30\", \"Gap\": null, \"Bad\": null},\n  \
          {\"Name\": \"42\", \"Count\": -3, \"Price\": 0.125, \"Rate\": -0.05, \"N\": \"Inf\", \"F\": 0.125, \
          \"On\": false, \"Day\": \"2025-02-01\", \"At\": \"17:05\", \"Gap\": \"x\", \"Bad\": 1}\n]\n"
@@ -870,7 +828,7 @@ fn json_comes_back_as_the_values_it_was_written_from() {
     lints(&back.source);
     assert_eq!(eval(&back.source, "T.Count"), "[7, -3]");
     assert_eq!(eval(&back.source, "T.Price.sum()"), "20.115");
-    assert_eq!(eval(&back.source, "T.N"), "[1e+20, Inf]");
+    assert_eq!(eval(&back.source, "T.N"), "[1e20, Inf]");
     assert_eq!(eval(&back.source, "T.On"), "[true, false]");
     assert_eq!(eval(&back.source, "T[Day; 1] - T[Day; 0]"), "P1D");
     assert_eq!(eval(&back.source, "T.At"), "[09:30, 17:05]");
@@ -1006,7 +964,7 @@ fn parquet_meta_brings_the_formulas_back() {
                 Code    : Hex\n\n\
                 | Month | Revenue | Code | Tax | Double |\n\
                 | ----- | ------- | ---- | --- | ------ |\n\
-                | Jan   | 100     | 0xff | *   | *      |\n\
+                | Jan   | 100.0   | 0xff | *   | *      |\n\
                 | Feb   | 120.5   | 0x10 | *   | *      |\n\n\
                 Tax    := Revenue * Rate\n\
                 Double := Twice(Revenue)\n";
@@ -1042,7 +1000,7 @@ fn parquet_meta_brings_the_formulas_back() {
 #[test]
 fn parquet_holds_a_scientific_column_as_a_struct() {
     let file = "sheet T\n\nLength : Scientific\n\n| Length |\n| --- |\n\
-                | 10 ± 0.1 |\n| 7.297_352_5643(11)e-3 |\n| 5 |\n|  |\n";
+                | 10 ± 0.1 |\n| 7.297_352_5643(11)e-3 |\n| 5(0) |\n|  |\n";
     let out = parquet_of(file, None);
     // A struct of two, so nothing is written as text and nothing is lost.
     assert!(
@@ -1174,7 +1132,7 @@ fn parquet_holds_a_duration_uncertainty_as_a_struct() {
 fn parquet_keeps_a_decimal_exact() {
     // A decimal column is written as a Parquet decimal, so every digit of it
     // survives the trip: this is what CSV cannot do.
-    let file = "sheet T\n\nA : Decimal\n\nA\n19.99\n0.0009765625\n= 1/3\n";
+    let file = "sheet T\n\nA : Decimal\n\nA\n19.99\n0.0009765625\n= (1/3).Decimal\n";
     let out = parquet_of(file, None);
     let back = parquet::import("t", &out.files[0].bytes).expect("imports");
     lints(&back.source);
@@ -1183,7 +1141,7 @@ fn parquet_keeps_a_decimal_exact() {
     // A `Decimal` column has its scale, ten places, and a Parquet decimal
     // is written at it: a third is `0.3333333333`, every digit of it.
     assert!(back.source.contains("0.3333333333"), "{}", back.source);
-    assert_eq!(eval(&back.source, "t[A; 2]"), "0.3333333333");
+    assert_eq!(eval(&back.source, "t[A; 2]"), "0.3333333333333333");
 }
 
 #[test]
@@ -1203,7 +1161,7 @@ fn parquet_leaves_a_value_wider_than_the_column_type_empty() {
     // null, and the write says so. The rest of the column is untouched:
     // `2.5` keeps its point rather than being dragged to the one scale the
     // monster would allow.
-    let file = "sheet T\n\nA : Decimal\n\nA\n= 10**1000\n2.5\n";
+    let file = "sheet T\n\nA : Decimal\n\nA\n= (10**1000).Decimal\n2.5\n";
     let out = parquet_of(file, None);
     assert_eq!(
         out.notices,
@@ -1757,7 +1715,7 @@ fn parquet_says_when_a_uint64_is_past_an_int() {
 #[test]
 fn parquet_round_trips_a_complex_column_as_a_struct() {
     use polars::prelude::*;
-    let text = "sheet T\n\nZ : Complex\n\nZ\n3+4i\n-1.5-2i\n5\n\n";
+    let text = "sheet T\n\nZ : Complex\n\nZ\n3+4i\n-1.5-2i\n5+0i\n\n";
     let out = parquet_of(text, None);
     // The column is a struct of two `Float64`s, `re` then `im` (D195).
     let df = ParquetReader::new(Cursor::new(out.files[0].bytes.clone()))
@@ -1809,7 +1767,7 @@ fn parquet_drops_a_struct_that_is_not_a_complex() {
 
 #[test]
 fn json_writes_a_complex_as_text_and_reads_it_back() {
-    let text = "sheet T\n\nZ : Complex\n\nZ\n3+4i\n2\n";
+    let text = "sheet T\n\nZ : Complex\n\nZ\n3+4i\n2+0i\n";
     let out = json_of(text, None);
     assert!(
         text_of(&out, 0).contains("\"3+4i\""),
@@ -2008,6 +1966,33 @@ fn shown_rows(doc: &omasheet_engine::Document, sheet: usize) -> Vec<Vec<String>>
         .collect()
 }
 
+/// The view `view` as the app first declares it: each column it reads, with
+/// `General` on its numbers, as an import has them.
+fn declared_as_first_read(view: &str, table: &omasheet_engine::Document, dir: &str) -> omasheet_engine::Document {
+    let lines: String = table.snapshot().sheets[0]
+        .columns
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            // A name that is no identifier is tied to one with `from`.
+            let ty = omasheet_engine::doc::general_type(&c.ty);
+            if c.name.chars().all(|x| x.is_ascii_alphanumeric() || x == '_') {
+                format!("{} : {ty}\n", c.name)
+            } else {
+                format!("C{i} : {ty} from '{}'\n", c.name)
+            }
+        })
+        .collect();
+    let mut doc = omasheet_engine::Document::from_text(&format!("{view}\n{lines}"));
+    doc.set_base(dir);
+    assert!(
+        doc.snapshot().problems.is_empty(),
+        "{:?}",
+        doc.snapshot().problems
+    );
+    doc
+}
+
 #[test]
 fn a_workbook_sheet_as_a_table_shows_what_an_import_of_it_shows() {
     xlsx_cache();
@@ -2046,7 +2031,9 @@ fn a_workbook_sheet_as_a_table_shows_what_an_import_of_it_shows() {
         // A number in a column of mixed types is text in the table, so it is
         // whole there, where the import holds a number and shows it cut and
         // marked: the same digits as far as it goes.
-        let (imported, tabled) = (shown_rows(&imp, at), shown_rows(&table, 0));
+        let view = format!("view T := dataframe['{file}#{sheet}']\n");
+        let read = declared_as_first_read(&view, &table, dir);
+        let (imported, tabled) = (shown_rows(&imp, at), shown_rows(&read, 0));
         assert_eq!(imported.len(), tabled.len(), "{file}#{sheet}");
         for (a, b) in imported.iter().flatten().zip(tabled.iter().flatten()) {
             let same = match a.strip_suffix(omasheet_engine::value::MORE) {
@@ -2163,16 +2150,21 @@ fn a_workbook_sheet_with_offsets_gaps_and_every_kind_of_cell_reads_as_an_import_
             "Decimal[1]"
         ]
     );
-    let rows = shown_rows(&table, 0);
+    let read = declared_as_first_read(
+        "view T := dataframe['mix.xlsx#Mix']\n",
+        &table,
+        dir.to_str().expect("a path"),
+    );
+    let rows = shown_rows(&read, 0);
     assert_eq!(rows.len(), 4, "the empty row between is a row");
     assert_eq!(
         rows[0],
-        ["a", "2024-03-05T00:00", "10:30", "5400", "true", "3"]
+        ["a", "2024-03-05T00:00", "10:30", "5.4e3", "true", "3"]
     );
     assert_eq!(rows[1], ["", "", "", "", "", ""]);
     assert_eq!(
         rows[2],
-        ["b", "2024-03-06T12:00", "00:15", "43200", "false", "2.5"]
+        ["b", "2024-03-06T12:00", "00:15", "4.32e4", "false", "2.5"]
     );
     assert_eq!(rows[3], ["", "2024-03-07T00:00", "", "", "", "4"]);
     // And an import of it is the same, cell for cell.
@@ -2306,8 +2298,8 @@ fn a_workbook_whose_formulas_are_filled_down_its_columns_is_tables_with_calculat
         format!(
             "view Sales := dataframe['{}#Sales']\n\n\
              Month   : String\n\
-             Revenue : Integer\n\
-             Cost    : Integer\n\
+             Revenue : Integer[General]\n\
+             Cost    : Integer[General]\n\
              Profit  := Revenue - Cost\n\
              Double  := Profit * 2\n",
             full.display()
@@ -2396,7 +2388,7 @@ fn a_workbook_with_a_formula_that_is_not_filled_down_a_column_is_imported_not_re
 fn parquet_keeps_a_fraction_exact_as_num_and_den() {
     // A `Fraction` is a struct of two strings, so a googol and its
     // reciprocal come back to the digit (decimal-and-fraction T13).
-    let file = "sheet T\n\nF : Fraction\n\n| F |\n| --- |\n| 1/3 |\n| = 10**100 |\n| = 1/10**100 |\n| -7/2 |\n";
+    let file = "sheet T\n\nF : Fraction\n\n| F |\n| --- |\n| 1/3 |\n| = (10**100).Fraction |\n| = 1/10**100 |\n| -7/2 |\n";
     let out = parquet_of(file, None);
     assert!(out.notices.is_empty(), "{:?}", out.notices);
     let back = parquet::import("t", &out.files[0].bytes).expect("imports");

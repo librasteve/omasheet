@@ -17,7 +17,7 @@ Wide  : Hex[08X]
 | Name    | Addr    | Flags  | Mode  | Wide | Next | Mask | Plain | Count | Others | Double |
 | ------- | ------- | ------ | ----- | ---- | ---- | ---- | ----- | ----- | ------ | ------ |
 | control | 0x4000  | 0b0001 | 0o644 | 0xFF | *    | *    | *     | *     | *      | *      |
-| status  | 0x4004  | 0b1010 | 0o755 | 255  | *    | *    | *     | *     | *      | *      |
+| status  | 0x4004  | 0b1010 | 0o755 | 0xFF | *    | *    | *     | *     | *      | *      |
 | data    | 0x40_08 | 0b0100 | 0o600 | -0x1 | *    | *    | *     | *     | *      | *      |
 
 Next   := Addr + 0x4

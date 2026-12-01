@@ -199,10 +199,9 @@ show a column that way, declare it, as in `Share : Fraction`, or write
 decimal instead. Two fractions give a fraction; a fraction with any other number gives a Decimal.
 
 Arithmetic is exact decimal arithmetic: `0.1 + 0.2 == 0.3` is true, and
-nothing wraps. A division that does not end within 38 digits is rounded
-there, but the last 8 of those digits are working room and are neither
-compared nor shown, so `1/3 * 3` is `1`, `2/7 + 3/7 == 5/7` is true and 30
-digits are shown. A long decimal shown cut and marked is correct, not a
+nothing wraps. A quotient of whole numbers is an exact `Fraction`, so
+`1/3 * 3` is `1` and `2/7 + 3/7 == 5/7` is true; a quotient with a decimal in
+it is rounded. A long decimal shown cut and marked is correct, not a
 fault: do not "fix" it with `.Float`, and use `round(x)` only when the user
 wants a rounded number. A number is shown in at most 23 characters:
 from `1e15` up, or below `1e-15`, it is in e notation, `1e+60`, and digits
@@ -235,7 +234,7 @@ that do not fit are cut and marked `·`. A `Decimal`, `Float` or `Complex` is sh
   Orders := Item.len())` has the columns `Region`, `Revenue_sum` and
   `Orders`; inside `agg` a column is the group's rows, so it needs an
   aggregate (`Revenue.sum()`, not `Revenue`), and anything but an aggregate
-  of one column needs a name with `:=`. `sheet Both := Sales |>
+  of one column (which may be formatted with `.fmt`) needs a name with `:=`. `sheet Both := Sales |>
   join(Targets, Month, left)` pairs rows whose keys are equal, a row for
   every match; `left` keeps a row with no match, an empty key matches
   nothing, and a name in both sheets takes `_right` on the second.
@@ -269,6 +268,8 @@ that do not fit are cut and marked `·`. A `Decimal`, `Float` or `Complex` is sh
   usual maths, `today() now() year month day weekday`, `succ` for the next
   value, and the type names as conversions,
   `x.Integer`, `x.Float`, `x.Fraction`, `x.Percent`, `x.String`.
+- `x.fmt('.2f')` is text. As the whole of a computed or `agg` column with no
+  type line, a number's format leaves the column numeric and shows it so.
 - Down a column: `Amount.cum_sum()` is a running total, and `cum_min cum_max
   cum_prod cum_count`, `diff`, `pct_change`, `rank`, `forward_fill`,
   `backward_fill` and `rolling_sum(3)` (also `rolling_mean rolling_min

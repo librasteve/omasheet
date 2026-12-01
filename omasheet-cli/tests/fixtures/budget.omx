@@ -16,8 +16,8 @@ Growth : Percent
 
 Profit := Revenue - Cost
 Tax    := Profit * TaxRate
-Margin := Profit / Revenue
-Growth := Revenue / Sales[Revenue; *-1] - 1
+Margin := (Profit / Revenue).Percent
+Growth := (Revenue / Sales[Revenue; *-1] - 1).Percent
 
 sheet Summary
 

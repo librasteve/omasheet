@@ -51,9 +51,9 @@ impl QId {
     }
 }
 
-/// The scale of a bare `Decimal`: ten places. A `Decimal(38, 10)` holds up
-/// to about 10^28.
-pub const DEFAULT_SCALE: u8 = 10;
+/// The scale of a bare `Decimal`: sixteen places. A `Decimal(38, 16)` holds up
+/// to about 10^22.
+pub const DEFAULT_SCALE: u8 = 16;
 
 /// The most places a `Decimal` can keep: a `Decimal128` holds 38 digits.
 pub const MAX_DECIMAL_SCALE: u8 = 38;
@@ -326,18 +326,14 @@ impl S {
             }
     }
 
-    /// Whether a value of type `self` may be stored where `to` is declared.
+    /// Whether a value of type `self` may be stored where `to` is declared:
+    /// only a value of that type, with no conversion that was not asked for.
     pub fn assignable_to(self, to: S) -> bool {
         self == to
             || self == S::Any
             || to == S::Any
-            // An `Int` is any exact number. A `Decimal`, a `Fraction` and a
-            // `Percent` hold the same numbers, shown in different ways, as
-            // the whole numbers do in their bases.
-            || (self.is_exact() && to.is_exact() && (!to.is_int() || self.is_int()))
-            // A web address, an email address and a UUID are all text. Text
-            // is not one of them until it has been read as one.
-            || (self.is_text() && to == S::String)
+            // The places a `Decimal` keeps do not make it another type.
+            || matches!((self, to), (S::Decimal(_), S::Decimal(_)))
             // A `Length` is a `Quantity`, and a `Quantity` may be a `Length`:
             // the dimension is checked when the value is.
             || (self.is_quantity() && to.is_quantity())
@@ -345,6 +341,14 @@ impl S {
             // seconds where it has an uncertainty: its dimension is checked
             // when the value is.
             || (self.is_quantity() && to == S::Duration)
+    }
+
+    /// Whether data a file holds as `self` may be read into a column declared
+    /// `to`: the declaration says how the data is to be read.
+    pub fn reads_as(self, to: S) -> bool {
+        self.assignable_to(to)
+            || (self.is_exact() && to.is_exact() && (!to.is_int() || self.is_int()))
+            || (self.is_text() && to == S::String)
     }
 }
 

@@ -4,7 +4,7 @@ Item   | Qty | Price | Net
 -------|-----|-------|-------
 Tea    |   3 |   4.5 |   13.5
 Coffee |   2 |  7.25 |   14.5
-Mugs   |   6 |     9 |     54
+Mugs   |   6 |   9.0 |   54.0
 Total  |  11 | 20.75 | 228.25
 
 sheet Sales

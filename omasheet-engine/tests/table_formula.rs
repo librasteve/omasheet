@@ -35,6 +35,6 @@ fn a_formula_column_in_an_unnamed_table_keeps_the_files_columns() {
     assert!(snap.problems.is_empty(), "{:?}", snap.problems);
     let rows = doc.rows(0, 0, 2);
     let shown: Vec<_> = rows.iter().map(|r| r[3].display.clone()).collect();
-    assert_eq!(shown, ["3", "6.75"]);
+    assert_eq!(shown, ["3.0", "6.75"]);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -17,14 +17,6 @@
 //! the scales up, multiplying adds them. Division is the one operation that
 //! need not terminate, so it rounds half away from zero at the widest scale
 //! the result can hold.
-//!
-//! No fixed-point decimal is closed under division, so the last digits of a
-//! long one are where the rounding of every operation before it has
-//! collected: `1/7 + 1/7` and `2/7` are both a seventh of two, and differ in
-//! the thirty-eighth digit. The last [`GUARD_DIGITS`] digits are therefore
-//! working room: they are held, so that a long sum of long numbers has room
-//! to be right, but they are not compared and not shown. That is what makes
-//! `2/7 + 3/7 == 5/7`, and `1/3 * 3` one rather than all nines.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -42,10 +34,8 @@ pub const MAX_SCALE: i32 = i32::MAX;
 /// largest number there is: `(10^38 - 1) * 10^2147483647`.
 pub const MIN_SCALE: i32 = -i32::MAX;
 
-/// How many of the digits a `Decimal128` carries are working room: held, but
-/// neither compared nor shown, so that the rounding a long calculation
-/// collects in them does not reach the number anybody reads. See the module
-/// documentation.
+/// How many of the digits a `Decimal128` carries are held but neither
+/// compared nor shown.
 pub const GUARD_DIGITS: u32 = 0;
 
 /// How many significant digits a number is compared and shown to.
@@ -187,28 +177,24 @@ impl Dec {
         }
     }
 
-    /// This number without its guard digits: kept to [`SHOWN_PRECISION`]
-    /// significant digits, which is the number as it is compared and shown.
-    /// One of fewer digits than that is itself, so money, any other decimal
-    /// that ends, and the smallest numbers there are, whose every digit is
-    /// significant, are all untouched.
+    /// This number kept to [`SHOWN_PRECISION`] significant digits, which is
+    /// the number as it is compared and shown. One of fewer digits than that
+    /// is itself, so money, any other decimal that ends, and the smallest
+    /// numbers there are, whose every digit is significant, are all
+    /// untouched.
     pub fn guarded(self) -> Dec {
         let d = self.trimmed();
         let held = d.precision();
         if held <= SHOWN_PRECISION {
             return d;
         }
-        // Only digits after the point are given up: the guard digits are
-        // where the rounding of a long calculation collects, and a whole
-        // number has none of them. `2**100` is exact in 31 digits, so all
-        // 31 of them are shown.
+        // Only digits after the point are given up.
         let scale = (d.scale - (held - SHOWN_PRECISION) as i32).max(d.scale.min(0));
         d.rescale(scale).unwrap_or(d).trimmed()
     }
 
     /// Whether this number holds more digits than it shows, so that what is
-    /// held is a rounding of it: a quotient keeps every digit it can, so one
-    /// that reaches into the guard digits is one that did not end.
+    /// held is a rounding of it: past [`SHOWN_PRECISION`].
     pub fn is_long(self) -> bool {
         self.precision() > SHOWN_PRECISION
     }
@@ -220,9 +206,7 @@ impl Dec {
     /// The convergents of the continued fraction of the number are the
     /// simplest fractions there are at each size of denominator, so the
     /// first of them that comes back to the number is the answer. "Comes
-    /// back to" is this type's own equality, which ignores the guard digits,
-    /// and that is what lets a seventh be read back out of a number that was
-    /// rounded to hold it.
+    /// back to" is this type's own equality.
     pub fn to_fraction(self, max_den: i64) -> Option<(i64, i64)> {
         let whole = self.guarded();
         let size = whole.checked_abs()?;
@@ -620,9 +604,7 @@ impl Dec {
         Some(acc)
     }
 
-    /// Two numbers compared without their guard digits, so that two ways of
-    /// reaching the same number reach the same answer: see the module
-    /// documentation.
+    /// Two numbers compared by value, each as [`Dec::guarded`] gives it.
     pub fn cmp_dec(self, other: Dec) -> Ordering {
         let (a, b) = (self.guarded(), other.guarded());
         match Dec::align(a, b) {
@@ -716,14 +698,14 @@ impl Dec {
     }
 }
 
-/// A number in e notation, signed as the app writes one: `1e+1000`.
+/// A number in e notation, as the app writes one: `1e1000`.
 fn exponential(d: Dec) -> String {
     let (digits, e) = d.digits_and_exponent();
     let mantissa = match digits.split_at(1) {
         (first, "") => first.to_string(),
         (first, rest) => format!("{first}.{rest}"),
     };
-    format!("{mantissa}e{}{}", if e < 0 { '-' } else { '+' }, e.abs())
+    format!("{mantissa}e{e}")
 }
 
 /// How many digits a magnitude is written with.
@@ -966,8 +948,8 @@ mod tests {
 
     #[test]
     fn nothing_is_held_beyond_what_is_compared() {
-        // There is no working room: every one of the 38 digits is compared
-        // and shown (decimal-and-fraction).
+        // Every one of the 38 digits is compared and shown
+        // (decimal-and-fraction).
         assert_eq!(GUARD_DIGITS, 0);
         assert!(!d("0.125").is_long());
     }
@@ -1021,7 +1003,7 @@ mod tests {
         assert_eq!(square.checked_div(big).unwrap(), big);
         // The atoms in the universe, which 38 digits could not hold. Too
         // wide to write out, so e notation stands in for the zeros.
-        assert_eq!(d("1e80").to_plain_string(), "1e+80");
+        assert_eq!(d("1e80").to_plain_string(), "1e80");
     }
 
     #[test]

@@ -24,7 +24,14 @@ pub enum Format {
     /// unit, which is a [`Format::Quantity`]: `iso`, or hours, minutes and
     /// seconds, as `%H:%M:%S` or `%M:%S`.
     Duration(DurationStyle),
+    /// type-spike: `General`, for a column of any type, and the one format
+    /// an undeclared column takes, `Name : [General]`: numbers are shown
+    /// cut, rounded and in e notation where they are large or small.
+    General,
 }
+
+/// What `General` is written as.
+pub const GENERAL: &str = "General";
 
 /// What a column of text does where a cell is wider than the column. Not
 /// said, the text spills over the empty cells to its right.
@@ -250,6 +257,8 @@ impl QuantityFormat {
         };
         let number = match number_part {
             None => None,
+            // `g; General`: the usual number format, which rounds.
+            Some(n) if n.trim() == GENERAL => Some(SciFormat::default()),
             Some(n) => {
                 let start = unit_part.chars().count() + 1 + lead(n);
                 Some(SciFormat::parse_in(n, true).map_err(|mut e| {
@@ -356,6 +365,8 @@ impl fmt::Display for QuantityFormat {
             };
         }
         match (&self.unit, &self.number) {
+            (Some(u), Some(n)) if *n == SciFormat::default() => write!(f, "{u}; {GENERAL}"),
+            (None, Some(n)) if *n == SciFormat::default() => write!(f, "; {GENERAL}"),
             (Some(u), Some(n)) => write!(f, "{u}; {n}"),
             (Some(u), None) => write!(f, "{u}"),
             (None, Some(n)) => write!(f, "; {n}"),
@@ -670,6 +681,9 @@ impl Format {
     /// Read a format for a column of type `ty`: a date and time format for a
     /// `Date`, `Time` or `Datetime`, and a number format for any other.
     pub fn parse(text: &str, ty: S) -> Result<Format, FormatError> {
+        if text.trim() == GENERAL {
+            return Ok(Format::General);
+        }
         match ty {
             S::Scientific => SciFormat::parse(text).map(Format::Scientific),
             S::Quantity(id) => QuantityFormat::parse(text, id).map(Format::Quantity),
@@ -705,6 +719,9 @@ impl Format {
     /// The format `text` for a value of type `ty`, or why there is none: it
     /// does not read, or the type does not take it.
     pub fn read_for(text: &str, ty: S) -> Result<Format, String> {
+        if text.trim() == GENERAL {
+            return Ok(Format::General);
+        }
         let Some(takes) = Format::conversions_of(ty) else {
             return Err(format!("{ty} does not take a format"));
         };
@@ -722,6 +739,7 @@ impl Format {
     /// Whether a column of type `ty` takes this format.
     pub fn takes(&self, ty: S) -> bool {
         match self {
+            Format::General => true,
             Format::Number(f) => f.takes(ty),
             Format::Date(f) => f.takes(ty),
             Format::Scientific(_) => ty == S::Scientific,
@@ -807,6 +825,7 @@ pub fn closing(text: &str) -> Option<usize> {
 impl fmt::Display for Format {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Format::General => f.write_str(GENERAL),
             Format::Number(n) => n.fmt(f),
             Format::Date(d) => d.fmt(f),
             Format::Scientific(s) => s.fmt(f),

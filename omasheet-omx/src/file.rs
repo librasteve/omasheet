@@ -152,6 +152,9 @@ pub struct SheetDecl {
     /// table, whose rows are read from a file (D90).
     pub formula: Option<SourceDecl>,
     pub schema: Vec<SchemaLine>,
+    /// The columns a `Name : [General]` line names: the format alone, with
+    /// no type declared; each with where its name is.
+    pub general: Vec<(String, Span)>,
     pub header: Vec<(String, Span)>,
     pub rows: Vec<Vec<CellSrc>>,
     /// The header line, the separator line if any, and each kept row's line
@@ -366,6 +369,9 @@ pub fn is_zone_name(s: &str) -> bool {
 /// The format `text` of a column of type `ty`, at `span`, or `None` with a
 /// diagnostic where it does not read or the type does not take it.
 fn read_format(text: &str, ty: S, span: Span, diags: &mut Vec<Diagnostic>) -> Option<Format> {
+    if text.trim() == crate::colfmt::GENERAL {
+        return Some(Format::General);
+    }
     let Some(takes) = Format::conversions_of(ty) else {
         diags.push(
             Diagnostic::new(span, format!("{ty} does not take a format")).with_help(
@@ -404,7 +410,8 @@ fn read_format(text: &str, ty: S, span: Span, diags: &mut Vec<Diagnostic>) -> Op
         | Format::Quantity(_)
         | Format::Boolean(_)
         | Format::Text(_)
-        | Format::Duration(_) => span,
+        | Format::Duration(_)
+        | Format::General => span,
     };
     diags.push(
         Diagnostic::new(span, format!("{ty} does not take the format `{f}`"))
@@ -497,6 +504,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     source: None,
                     formula: Some(SourceDecl { expr, expr_span }),
                     schema: Vec::new(),
+                    general: Vec::new(),
                     header: Vec::new(),
                     header_line: Span::default(),
                     separator_line: None,
@@ -528,6 +536,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     source: None,
                     formula: None,
                     schema: Vec::new(),
+                    general: Vec::new(),
                     header: Vec::new(),
                     header_line: Span::default(),
                     separator_line: None,
@@ -562,6 +571,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     source: Some(SourceDecl { expr, expr_span }),
                     formula: None,
                     schema: Vec::new(),
+                    general: Vec::new(),
                     header: Vec::new(),
                     header_line: Span::default(),
                     separator_line: None,
@@ -850,6 +860,12 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                         after_ty = "";
                     }
                 }
+            }
+            if body.trim() == "[General]" {
+                t.general
+                    .push((trimmed[..n].to_string(), Span::new(src, at, at + n)));
+                i += 1;
+                continue;
             }
             if k > 0 && after_ty.starts_with('[') {
                 let open = ty_at + k + 1;

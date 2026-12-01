@@ -120,8 +120,8 @@ JetPower   : Power[GW; .4f]
 
 | Stage      | Engines | Throttle | Isp  | BurnStart | BurnEnd | Dropped | BurnTime | Thrust | Exhaust | MassFlow | Propellant | StartMass | EndMass | MassRatio | DeltaV | LiftoffTWR | JetPower |
 | ---------- | ------- | -------- | ---- | --------- | ------- | ------- | -------- | ------ | ------- | -------- | ---------- | --------- | ------- | --------- | ------ | ---------- | -------- |
-| Booster 22 | 33      | 1        | 330s | 0s        | 139s    | 275Mg   | *        | *      | *       | *        | *          | *         | *       | *         | *      | *          | *        |
-| Ship 42    | 6       | 0.9      | 360s | 141s      | 489s    | 0Mg     | *        | *      | *       | *        | *          | *         | *       | *         | *      | *          | *        |
+| Booster 22 | 33      | 1e0      | 330s | 0s        | 139s    | 275Mg   | *        | *      | *       | *        | *          | *         | *       | *         | *      | *          | *        |
+| Ship 42    | 6       | 0.9e0    | 360s | 141s      | 489s    | 0Mg     | *        | *      | *       | *        | *          | *         | *       | *         | *      | *          | *        |
 
 // Raptor 3 thrust from the sourced liftoff thrust of 33 engines. Throttle and
 // Isp are assumed (a booster's Isp at sea level, a ship's in vacuum), and the

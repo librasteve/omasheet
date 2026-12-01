@@ -1,16 +1,16 @@
 sheet Literals
 
 Name      | Value
-----------|------------
-dollars   | 5USD
-euros     | 5.5EUR
-pounds    | 100GBP
-yen       | 1000JPY
-after     | 5EUR
-code      | 5GBP
-bitcoin   | 0.001BTC
-owed      | -5USD
-uncertain | 3.50(20)GBP
+----------|--------------
+dollars   | 5.00USD
+euros     | 5.50EUR
+pounds    | 100.00GBP
+yen       | 1000.00JPY
+after     | 5.00EUR
+code      | 5.00GBP
+bitcoin   | 0.0010000BTC
+owed      | -5.00USD
+uncertain | 3.50(20)e0GBP
 
 sheet Conversions
 

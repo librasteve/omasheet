@@ -33,6 +33,8 @@ sheet Literals
 
 sheet Conversions
 
+Value : [General]
+
 | Name        | Value                    |
 | ----------- | ------------------------ |
 | sum         | = $5 + 3USD              |

@@ -257,10 +257,12 @@ pub(crate) fn plan(path: &Path) -> Result<String, String> {
             let name = &named[g].columns[c];
             match column {
                 Col::Data { raw, ty } if raw == name => {
+                    let ty = omasheet_engine::doc::general_type(&ty.to_string());
                     text.push_str(&format!("{name:longest$} : {ty}\n"));
                 }
                 Col::Data { raw, ty } => text.push_str(&format!(
-                    "{name:longest$} : {ty} from {}\n",
+                    "{name:longest$} : {} from {}\n",
+                    omasheet_engine::doc::general_type(&ty.to_string()),
                     omasheet_engine::omx::lexer::quoted(raw)
                 )),
                 Col::Calculated { filled, .. } => {

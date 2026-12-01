@@ -1,8 +1,8 @@
-const Opening = 370USD
-const Closing = 390USD
-const FirstThree = [100USD, 120USD, 150USD]
-const LastThree = [90USD, 130USD, 170USD]
-const BestOpening = 150USD
+const Opening = 370.00USD
+const Closing = 390.00USD
+const FirstThree = [100.00USD, 120.00USD, 150.00USD]
+const LastThree = [90.00USD, 130.00USD, 170.00USD]
+const BestOpening = 150.00USD
 const Months = 6
 
 sheet Sales

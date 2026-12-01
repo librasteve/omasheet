@@ -111,7 +111,7 @@ fn examples_match_their_expected_output() {
 fn eval_pure_arithmetic() {
     let out = omasheet(&["eval", "1.0/3 + 1.0/3"]);
     assert!(out.status.success());
-    assert_eq!(stdout(&out), "0.667·\n");
+    assert_eq!(stdout(&out), "0.6666666666666666\n");
     let out = omasheet(&["eval", "1/3 + 1/3"]);
     assert_eq!(stdout(&out), "2/3\n");
     let out = omasheet(&["eval", "0.1 + 0.2"]);
@@ -119,9 +119,9 @@ fn eval_pure_arithmetic() {
     // A Num is cut to three places and marked; a large Integer is shown in e
     // notation, unless it is asked for in full.
     let out = omasheet(&["eval", "sqrt(2)"]);
-    assert_eq!(stdout(&out), "1.414·\n");
+    assert_eq!(stdout(&out), "1.4142135623730951e0\n");
     let out = omasheet(&["eval", "2 ** 64"]);
-    assert_eq!(stdout(&out), "1.8446744073709551e+19·\n");
+    assert_eq!(stdout(&out), "18446744073709551616/1\n");
     let out = omasheet(&["eval", "--exact", "2 ** 64"]);
     assert_eq!(stdout(&out), "18446744073709551616\n");
 }
@@ -151,7 +151,7 @@ fn eval_from_standard_input() {
         .write_all(b"Sales.Revenue.mean()\n")
         .unwrap();
     let out = child.wait_with_output().unwrap();
-    assert_eq!(stdout(&out), "11733.333USD·\n");
+    assert_eq!(stdout(&out), "11733.33USD\n");
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn export_writes_beside_the_file_and_leaves_it_alone() {
     let out = omasheet(&["import", &path(&dir, "budget.json")]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(
-        stdout(&out).starts_with("sheet Sales\n\nClosed : Datetime\n"),
+        stdout(&out).starts_with("sheet Sales\n\nClosed  : Datetime\nRevenue : Integer[General]\n"),
         "{}",
         stdout(&out)
     );
@@ -365,7 +365,7 @@ fn import_reads_what_export_wrote() {
     assert_eq!(stdout(&out), "");
     assert!(omasheet(&["lint", &back]).status.success());
     let total = omasheet(&["eval", &back, "Sales.Profit.sum()"]);
-    assert_eq!(stdout(&total), "14700\n");
+    assert_eq!(stdout(&total), "14700.0\n");
 
     let csv = path(&dir, "sales.csv");
     std::fs::write(&csv, "Month,Unit Price\nJan,19.99\n").unwrap();
@@ -373,7 +373,7 @@ fn import_reads_what_export_wrote() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(
         stdout(&out),
-        "sheet sales\n\n| Month | UnitPrice |\n| ----- | --------- |\n| Jan   | 19.99     |\n"
+        "sheet sales\n\nUnitPrice : Decimal[2; General]\n\n| Month | UnitPrice |\n| ----- | --------- |\n| Jan   | 19.99     |\n"
     );
     assert_eq!(stderr(&out), "note: `Unit Price` was renamed `UnitPrice`\n");
 }

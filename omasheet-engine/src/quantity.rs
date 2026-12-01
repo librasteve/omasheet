@@ -676,6 +676,11 @@ pub fn show_in(q: &Quantity, f: &omasheet_omx::colfmt::QuantityFormat, style: &S
         },
         None => (q.clone(), false),
     };
+    // type-spike: with no number format the number is shown in full.
+    if f.number.is_none() {
+        let head = fits && f.lifts(false);
+        return literal(&converted, !head);
+    }
     let mut number = f.number.unwrap_or_default();
     let converted = match &f.unit {
         Some(base) if fits && number.prefixed => with_best_prefix(&converted, base),
@@ -811,6 +816,24 @@ pub fn format(q: &Quantity, f: &SciFormat, style: &Style, exact: bool) -> String
     render(q, f, style, exact, true)
 }
 
+/// type-spike: a quantity as it is shown with no format, a `Float` with its
+/// unit, `5e0kg`, or `1.050(30)e1kg` with an uncertainty; with or without the
+/// unit. An amount of money is shown to the places it is spent in, `4.50EUR`.
+pub(crate) fn literal(q: &Quantity, with_unit: bool) -> String {
+    let number = match currency_code(q).filter(|_| q.sigma() == 0.0) {
+        Some(code) => {
+            let places = money_places(&code) as usize;
+            format!("{:.places$}", q.value())
+        }
+        None => crate::value::scientific_literal(q.value(), q.sigma()),
+    };
+    if q.unit().is_dimensionless() || !with_unit {
+        number
+    } else {
+        format!("{number}{}", q.unit())
+    }
+}
+
 /// [`format`], with or without the unit after the number.
 fn render(q: &Quantity, f: &SciFormat, style: &Style, exact: bool, with_unit: bool) -> String {
     let unit = q.unit().to_string();
@@ -848,7 +871,7 @@ fn render(q: &Quantity, f: &SciFormat, style: &Style, exact: bool, with_unit: bo
             ..*f
         }) == SciFormat::default()
     {
-        let number = crate::value::format_value(&Value::Float(q.value()), false, style, false);
+        let number = crate::value::format_general(&Value::Float(q.value()), false, style);
         // The mark of a cut number goes last, after the unit, where a
         // display can set it apart: `1.571rad·`.
         // It follows an exponent, `6.022e+23·`, and goes after the unit all

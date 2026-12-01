@@ -807,7 +807,10 @@ fn restored(kept: &str, df: &DataFrame) -> Result<Imported, String> {
                                 Err(_) => text,
                             }
                         }
-                        Datum::Lit(text, _) => text,
+                        Datum::Lit(text, from) => match declared {
+                            Some(to) => crate::literal_of(&text, from, to),
+                            None => text,
+                        },
                         Datum::Text(text) => text_cell(&text),
                         Datum::Formula(f) => format!("= {f}"),
                     }

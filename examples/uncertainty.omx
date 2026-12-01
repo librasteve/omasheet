@@ -84,13 +84,13 @@ sheet Lengths
 
 Length : Scientific
 
-| Length      |
-| ----------- |
-| 10 ± 0.1    |
-| 11 ± 0.2    |
-| 12 ± 0.1    |
-| 10.5(3)     |
-| 10          |
+| Length   |
+| -------- |
+| 10 ± 0.1 |
+| 11 ± 0.2 |
+| 12 ± 0.1 |
+| 10.5(3)  |
+| 10(0)    |
 
 // A column's format, in brackets after its type, is a number format as for a
 // Float, `f` for places, `e` for an exponent, `g` for whichever reads better,
@@ -110,19 +110,20 @@ Length : Scientific
 sheet Formats
 
 Concise      : Scientific
+General  : Scientific[General]
 PlusMinus    : Scientific[±]
 SameExponent : Scientific[e-3]
 Aligned      : Scientific[.4f]
 Both         : Scientific[.3e-3]
 AllPlusMinus : Scientific[±.3e-3]
 
-| Concise     | PlusMinus | SameExponent | Aligned | Both | AllPlusMinus |
-| ----------- | --------- | ------------ | ------- | ---- | ------------ |
-| 0.0121(3)   | *         | *            | *       | *    | *            |
-| 0.00873(41) | *         | *            | *       | *    | *            |
-| 0.0102(2)   | *         | *            | *       | *    | *            |
-| 0.0007(12)  | *         | *            | *       | *    | *            |
-| 0.0155      | *         | *            | *       | *    | *            |
+| Concise     | General     | PlusMinus | SameExponent | Aligned | Both | AllPlusMinus |
+| ----------- | ----------- | --------- | ------------ | ------- | ---- | ------------ |
+| 0.0121(3)   | 0.0121(3)   | *         | *            | *       | *    | *            |
+| 0.00873(41) | 0.00873(41) | *         | *            | *       | *    | *            |
+| 0.0102(2)   | 0.0102(2)   | *         | *            | *       | *    | *            |
+| 0.0007(12)  | 0.0007(12)  | *         | *            | *       | *    | *            |
+| 0.0155(0)   | 0.0155(0)   | *         | *            | *       | *    | *            |
 
 PlusMinus    := Concise
 SameExponent := Concise

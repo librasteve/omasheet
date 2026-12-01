@@ -209,7 +209,8 @@ ApplicationWindow {
     onEditSpillChanged: {
         if (editSpill > 0)
             Qt.callLater(function() {
-                hflick.contentX = Math.max(hflick.contentX, hflick.contentWidth - hflick.width);
+                hflick.contentX = Math.max(hflick.contentX,
+                    win.gutterWidth + win.totalWidth + win.editSpill - hflick.width);
             });
     }
 
@@ -356,7 +357,11 @@ ApplicationWindow {
     // written over several lines already: one line stays one line until
     // Alt+Enter or the caret beside the box opens it. `commit` closes it
     // again.
-    onEditingChanged: if (editing && manyLines()) formulaOpen = true;
+    onEditingChanged: {
+        if (editing && manyLines())
+            formulaOpen = true;
+        Qt.callLater(snapX);
+    }
     function manyLines() {
         return formulaField.source.indexOf("\n") >= 0;
     }
@@ -1086,11 +1091,46 @@ ApplicationWindow {
         var f = sheet ? freezes[sheet.name] : null;
         if (!f || !f.cols)
             return 0;
-        var w = gutterWidth, n = Math.min(f.cols, sheet.columns.length - 1);
-        for (var c = 0; c < n; c++)
-            w += colWidths[c] || 0;
-        return w <= hflick.width / 2 ? n : 0;
+        return Math.min(f.cols, sheet.columns.length - 1);
     }
+    // Where the sheet comes to rest sideways beside frozen columns: each
+    // puts the left of a column on the freeze boundary, the last column's
+    // too, though that leaves nothing to its right. Empty with none frozen.
+    readonly property var colStops: {
+        if (frozenCols <= 0)
+            return [];
+        var stops = [0], x = 0;
+        for (var c = frozenCols; c < sheet.columns.length - 1; c++) {
+            x += colWidths[c] || 0;
+            stops.push(x);
+        }
+        return stops;
+    }
+    // The first stop at or past `x`, going `on`, else the last at or before it.
+    function stopNear(x, on) {
+        var last = 0;
+        for (var i = 0; i < colStops.length; i++) {
+            if (on && colStops[i] >= x - 0.5)
+                return colStops[i];
+            if (colStops[i] <= x + 0.5)
+                last = colStops[i];
+        }
+        return on ? colStops[colStops.length - 1] : last;
+    }
+    // Where it last rested, which says which way it has since gone.
+    property real restX: 0
+    // Once a sideways scroll is over, go on to a stop, the way it was going.
+    function snapX() {
+        if (hflick.moving || hbar.pressed || colDrag !== null || editing)
+            return;
+        var to = colStops.length > 0 ? stopNear(hflick.contentX, hflick.contentX > restX)
+            : Math.max(0, Math.min(hflick.contentX, hflick.contentWidth - hflick.width));
+        restX = to;
+        if (to !== hflick.contentX)
+            hflick.contentX = to;
+    }
+    onColStopsChanged: Qt.callLater(snapX)
+    onColDragChanged: Qt.callLater(snapX)
     // The colour of a margin that stays put as the sheet scrolls under it:
     // laid on the page, since the margins' own tints are see-through.
     function pinnedFill(pinned, tint) { return pinned ? Qt.tint(overColor, tint) : tint; }
@@ -2099,8 +2139,13 @@ ApplicationWindow {
             pin += colWidths[p] || 0;
         if (x - gutterWidth < hflick.contentX + pin)
             hflick.contentX = x - gutterWidth - pin;
-        else if (x + w > hflick.contentX + hflick.width)
-            hflick.contentX = x + w - hflick.width;
+        else if (x + w > hflick.contentX + hflick.width) {
+            var to = x + w - hflick.width;
+            // On to a stop, though not past the column's own.
+            if (colStops.length > 0)
+                to = Math.min(stopNear(to, true), x - gutterWidth - pin);
+            hflick.contentX = to;
+        }
     }
 
     // Where each sheet was left, by its name, to come back to: the cursor,
@@ -2820,11 +2865,11 @@ ApplicationWindow {
         formulaField.selectAll();
     }
 
-    function commit(text, dRow, dCol) {
-        var row = curRow, col = curCol;
-        editing = false;
-        formulaOpen = false;
-        stopPicking();
+    // What the box at the top is editing while it has the keyboard: the
+    // cell, and the source it held then. Null once written or given up.
+    property var barEdit: null
+
+    function writeCell(row, col, text) {
         keeping(row + 1, 0, function() {
             if (sheet.isConsts) {
                 if (col === 1)
@@ -2833,6 +2878,29 @@ ApplicationWindow {
                 file.setCell(tab, row, col, text);
             }
         });
+    }
+
+    // A click out of the box at the top writes what is typed there, as Enter
+    // does. Nothing is written where the text is as it was, or the cursor or
+    // the cell's source has changed under it.
+    function commitBar() {
+        var was = barEdit;
+        barEdit = null;
+        if (!was || formulaField.readOnly || formulaField.text === was.source
+                || was.tab !== tab || was.row !== curRow || was.col !== curCol
+                || formulaField.source !== was.source)
+            return;
+        stopPicking();
+        writeCell(was.row, was.col, formulaField.text);
+    }
+
+    function commit(text, dRow, dCol) {
+        var row = curRow, col = curCol;
+        barEdit = null;
+        editing = false;
+        formulaOpen = false;
+        stopPicking();
+        writeCell(row, col, text);
         selectCell(row + dRow, col + dCol, false);
         grid.forceActiveFocus();
         resetBox();
@@ -4019,9 +4087,13 @@ ApplicationWindow {
             return selLeft === 2 && selRight === 2 && sheet.nrows > 0;
         for (var c = selLeft; c <= selRight; c++) {
             var column = sheet.columns[c];
-            // A type the column was declared, or has from its cells: applying
-            // a format declares it.
-            if (!column || !column.type)
+            // A type the column was declared, or has from its cells; one that
+            // is not declared takes only `General`, where it is Any or
+            // numeric. A format it has already can still be cleared.
+            if (!column || (column.declared && !column.type))
+                return false;
+            if (!column.declared && !column.format
+                    && file.checkColumnFormat(tab, c, 1, "General").length > 0)
                 return false;
             // Any type is shown the Formats pane: a format that does not read
             // for it is refused there.
@@ -4740,130 +4812,157 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.round(win.fontSize * 1.45) + 8
                     Layout.alignment: Qt.AlignVCenter
-                    z: 60
 
-                    Rectangle {
-                        anchors.fill: formulaScroll
-                        visible: win.formulaOpen
-                        color: win.overColor
-                        border.width: 1
-                        border.color: win.lineColor
-                        radius: 3
-                    }
+                    // The box is drawn here, a child of the window's root, laid
+                    // over the slot and as tall as the box. Under the bar, which
+                    // it opens past, Qt could take a click below the bar for one
+                    // on the sheet, and close the box.
+                    Item {
+                        id: formulaFloat
+                        parent: root
+                        z: 60
+                        // Where the slot is: each step up to the root.
+                        function offset(side) {
+                            var sum = 0;
+                            for (var p = formulaSlot; p && p !== root; p = p.parent)
+                                sum += p[side];
+                            return sum;
+                        }
+                        x: offset("x")
+                        y: offset("y")
+                        width: formulaSlot.width
+                        height: formulaScroll.height
 
-                    ScrollView {
-                        id: formulaScroll
-                        anchors.left: parent.left
-                        // To the right edge in a narrow window; in a wide one
-                        // a third of the window is left clear to its right,
-                        // though never so much that it is under forty
-                        // characters wide.
-                        width: Math.min(parent.width, Math.max(win.fontSize * 40, parent.width - win.width / 3))
-                        anchors.top: parent.top
-                        height: win.formulaOpen
-                            ? Math.round(win.fontSize * 4 * 1.45) + 12
-                            : parent.height
-                        clip: true
-                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                        ScrollBar.vertical.policy: win.formulaOpen
-                            ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                        Rectangle {
+                            anchors.fill: formulaScroll
+                            visible: win.formulaOpen
+                            color: win.overColor
+                            border.width: 1
+                            border.color: win.lineColor
+                            radius: 3
+                        }
 
-                        TextArea {
-                            id: formulaField
-                            font: win.font
-                            color: win.textColor
-                            selectByMouse: true
-                            // The text sits down from the border, open or
-                            // closed, so that it does not move when the box
-                            // opens.
-                            topPadding: 6
-                            bottomPadding: 2
-                            readonly property var cell: win.hasCursor || win.oneFormula ? win.cellAt(win.curRow, win.curCol) : null
-                            // A calculated sheet has one formula, as a calculated
-                            // column does: the box shows it whichever cell the
-                            // cursor is in, and an edit is of the formula.
-                            // A formula over several lines is shown with the
-                            // four spaces the file joins its continuations
-                            // by, whatever it was indented with: the box is
-                            // where it is written, so the indent is kept
-                            // here rather than read.
-                            readonly property string source: win.sheet.view
-                                ? win.sheet.view.replace(/\n[ \t]*/g, "\n    ")
-                                : cell ? cell.s : ""
-                            // Closed, the box is one line tall and holds the
-                            // first line: the others would show as the top
-                            // of a second line under it. The glyph on the
-                            // right is what says there is more.
-                            readonly property string shown: win.formulaOpen ? source : source.split("\n")[0]
-                            readonly property bool locked: win.sheet.isConsts && win.curCol !== 1
-                            readOnly: locked || (!cell && !win.sheet.view)
-                            // Shown too while a cell is edited, where its cursor is there.
-                            cursorVisible: activeFocus || win.editing
-                            RefMarks { edit: formulaField }
-                            placeholderText: cell || win.sheet.view || win.selKind !== "cells"
-                                ? "" : "No cell selected"
-                            background: Item {}
-                            // Closed, it is one line: the text runs on rather
-                            // than wrapping, and the caret says there is more.
-                            wrapMode: win.formulaOpen ? TextEdit.Wrap : TextEdit.NoWrap
-                            onSourceChanged: if (!activeFocus) win.resetBox()
-                            // It opens when it takes the keyboard holding
-                            // more than one line, and closes when it loses
-                            // it, so a click anywhere else closes it. A
-                            // formula of one line is edited in the closed
-                            // box. Open it holds every line, closed
-                            // the first, and what is committed is what the
-                            // box held while it had the keyboard.
-                            onActiveFocusChanged: {
-                                if (activeFocus) {
-                                    win.editor = formulaField;
-                                    if (win.manyLines())
-                                        win.formulaOpen = true;
-                                    text = source;
-                                } else {
-                                    if (win.editor === formulaField)
-                                        win.editor = null;
-                                    win.formulaOpen = false;
+                        ScrollView {
+                            id: formulaScroll
+                            anchors.left: parent.left
+                            // To the right edge in a narrow window; in a wide one
+                            // a third of the window is left clear to its right,
+                            // though never so much that it is under forty
+                            // characters wide.
+                            width: Math.min(parent.width, Math.max(win.fontSize * 40, parent.width - win.width / 3))
+                            anchors.top: parent.top
+                            height: win.formulaOpen
+                                ? Math.round(win.fontSize * 4 * 1.45) + 12
+                                : formulaSlot.height
+                            clip: true
+                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                            ScrollBar.vertical.policy: win.formulaOpen
+                                ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+
+                            TextArea {
+                                id: formulaField
+                                font: win.font
+                                color: win.textColor
+                                selectByMouse: true
+                                // The text sits down from the border, open or
+                                // closed, so that it does not move when the box
+                                // opens.
+                                topPadding: 6
+                                bottomPadding: 2
+                                readonly property var cell: win.hasCursor || win.oneFormula ? win.cellAt(win.curRow, win.curCol) : null
+                                // A calculated sheet has one formula, as a calculated
+                                // column does: the box shows it whichever cell the
+                                // cursor is in, and an edit is of the formula.
+                                // A formula over several lines is shown with the
+                                // four spaces the file joins its continuations
+                                // by, whatever it was indented with: the box is
+                                // where it is written, so the indent is kept
+                                // here rather than read.
+                                readonly property string source: win.sheet.view
+                                    ? win.sheet.view.replace(/\n[ \t]*/g, "\n    ")
+                                    : cell ? cell.s : ""
+                                // Closed, the box is one line tall and holds the
+                                // first line: the others would show as the top
+                                // of a second line under it. The glyph on the
+                                // right is what says there is more.
+                                readonly property string shown: win.formulaOpen ? source : source.split("\n")[0]
+                                readonly property bool locked: win.sheet.isConsts && win.curCol !== 1
+                                readOnly: locked || (!cell && !win.sheet.view)
+                                // Shown too while a cell is edited, where its cursor is there.
+                                cursorVisible: activeFocus || win.editing
+                                RefMarks { edit: formulaField }
+                                placeholderText: cell || win.sheet.view || win.selKind !== "cells"
+                                    ? "" : "No cell selected"
+                                background: Item {}
+                                // Closed, it is one line: the text runs on rather
+                                // than wrapping, and the caret says there is more.
+                                wrapMode: win.formulaOpen ? TextEdit.Wrap : TextEdit.NoWrap
+                                onSourceChanged: if (!activeFocus) win.resetBox()
+                                // It opens when it takes the keyboard holding
+                                // more than one line, and closes when it loses
+                                // it, so a click anywhere else closes it. A
+                                // formula of one line is edited in the closed
+                                // box. Open it holds every line, closed
+                                // the first, and what is committed is what the
+                                // box held while it had the keyboard, by Enter
+                                // or by a click out of it.
+                                onActiveFocusChanged: {
+                                    if (activeFocus) {
+                                        win.editor = formulaField;
+                                        if (win.manyLines())
+                                            win.formulaOpen = true;
+                                        text = source;
+                                        win.barEdit = {tab: win.tab, row: win.curRow,
+                                            col: win.curCol, source: source};
+                                    } else {
+                                        win.commitBar();
+                                        if (win.editor === formulaField)
+                                            win.editor = null;
+                                        win.formulaOpen = false;
+                                        win.resetBox();
+                                    }
+                                }
+                                // Enter commits, whether the box is open or closed.
+                                // Alt+Enter puts a newline in, which the file reads
+                                // as a continuation of the line above.
+                                Keys.onPressed: function(event) {
+                                    if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)
+                                        return;
+                                    event.accepted = true;
+                                    if (event.modifiers & Qt.AltModifier) {
+                                        // The four spaces a continuation line is
+                                        // indented by go in with the newline, so
+                                        // what is typed here is what the file
+                                        // holds.
+                                        formulaField.insert(formulaField.cursorPosition, "\n    ");
+                                        if (!win.formulaOpen)
+                                            win.formulaOpen = true;
+                                        return;
+                                    }
+                                    if (!formulaField.readOnly)
+                                        win.commit(formulaField.text, 0, 0);
                                     win.resetBox();
                                 }
-                            }
-                            // Enter commits, whether the box is open or closed.
-                            // Alt+Enter puts a newline in, which the file reads
-                            // as a continuation of the line above.
-                            Keys.onPressed: function(event) {
-                                if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)
-                                    return;
-                                event.accepted = true;
-                                if (event.modifiers & Qt.AltModifier) {
-                                    // The four spaces a continuation line is
-                                    // indented by go in with the newline, so
-                                    // what is typed here is what the file
-                                    // holds.
-                                    formulaField.insert(formulaField.cursorPosition, "\n    ");
-                                    if (!win.formulaOpen)
-                                        win.formulaOpen = true;
-                                    return;
+                                // The grid taking the keyboard back is what puts
+                                // the box's text and its height back with it.
+                                Keys.onEscapePressed: {
+                                    win.barEdit = null;
+                                    grid.forceActiveFocus();
                                 }
-                                if (!formulaField.readOnly)
-                                    win.commit(formulaField.text, 0, 0);
-                                win.resetBox();
                             }
-                            // The grid taking the keyboard back is what puts
-                            // the box's text and its height back with it.
-                            Keys.onEscapePressed: grid.forceActiveFocus()
                         }
-                    }
 
-                    // More formula than the one line shows.
-                    Text {
-                        visible: !win.formulaOpen && (formulaField.contentWidth > formulaField.width
-                            || formulaField.source.indexOf("\n") >= 0)
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        z: 2
-                        text: "\u2026"
-                        color: win.mutedColor
-                        font: win.font
+                        // More formula than the one line shows.
+                        Text {
+                            visible: !win.formulaOpen && (formulaField.contentWidth > formulaField.width
+                                || formulaField.source.indexOf("\n") >= 0)
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            z: 2
+                            text: "\u2026"
+                            color: win.mutedColor
+                            font: win.font
+                        }
                     }
                 }
 
@@ -5262,7 +5361,12 @@ ApplicationWindow {
                 anchors.fill: parent
                 anchors.rightMargin: vbar.width
                 anchors.bottomMargin: hbar.needed ? hbar.height : 0
-                contentWidth: win.gutterWidth + win.totalWidth + win.editSpill
+                // With columns frozen it scrolls on until the last column
+                // is against them.
+                contentWidth: Math.max(win.gutterWidth + win.totalWidth + win.editSpill,
+                    win.colStops.length > 0 ? win.colStops[win.colStops.length - 1] + width : 0)
+                onContentXChanged: Qt.callLater(win.snapX)
+                onMovementEnded: win.snapX()
                 contentHeight: height
                 flickableDirection: Flickable.HorizontalFlick
                 boundsBehavior: Flickable.StopAtBounds
@@ -6374,7 +6478,9 @@ ApplicationWindow {
             MouseArea {
                 id: beside
                 visible: hflick.visible
-                x: Math.min(hflick.width, win.gutterWidth + win.totalWidth - hflick.contentX)
+                // Never over the frozen columns, which stay as the rest goes.
+                x: Math.min(hflick.width, Math.max(win.frozenCols > 0 ? win.frozenEdge : 0,
+                    win.gutterWidth + win.totalWidth - hflick.contentX))
                 width: hflick.width - x
                 height: hflick.height
                 onPressed: {
@@ -6417,6 +6523,7 @@ ApplicationWindow {
                 id: hbar
                 // The bar takes no room until the sheet is wider than the view.
                 readonly property bool needed: size < 1
+                onPressedChanged: if (!pressed) Qt.callLater(win.snapX)
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.rightMargin: vbar.width
@@ -10896,14 +11003,24 @@ ApplicationWindow {
                 if (f.length >= 2 && f[0] !== "")
                     list.push({format: f[0], shows: f[1]});
             }
+            // A column that declares no type takes only `General`.
+            var undeclared = false;
+            for (var s = win.selLeft; !win.sheet.isConsts && s <= win.selRight; s++)
+                undeclared = undeclared || !!(win.sheet.columns[s] && !win.sheet.columns[s].declared);
+            var general = undeclared && win.checkFormatOf("General").length === 0;
+            if (undeclared)
+                list = general ? [{format: "General", shows: "rounded, mixed (e,f) notation"}] : [];
             choices = list;
             applied = now();
-            // What is in force, or the first of those the type takes.
+            // What is in force, or the first of those the type takes, never
+            // `General`.
+            var seed = list.find(function(f) { return f.format !== "General"; });
             // A decimal of 2 places is shown as `.2f` says, unless a format says otherwise.
             var places = /^Decimal\[(\d+)\]$/.exec(type);
             field.text = applied.length > 0 ? applied
-                : places && Number(places[1]) !== 10 ? "." + places[1] + "f"
-                : (list.length > 0 ? list[0].format : "");
+                : undeclared ? ""
+                : places && Number(places[1]) !== 16 ? "." + places[1] + "f"
+                : seed ? seed.format : "";
             marked = -1;
             check();
             win.placeBeside(formatPopup, item);

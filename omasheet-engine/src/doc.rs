@@ -578,9 +578,16 @@ fn cell_snap(
         _ => exact_text(&value, false, &display, style),
     };
     let unit = unit_shown(&value, format, &display);
+    // `General` marks what it cuts, so that is shown in full too.
+    let general = match format {
+        Some(Format::General) => true,
+        Some(Format::Quantity(f)) => f.number == Some(Default::default()),
+        _ => false,
+    };
+    let cut = general && display.ends_with(crate::value::MORE);
     CellSnap {
         unit,
-        shortened: format.is_none()
+        shortened: (format.is_none() || cut)
             && full
                 .as_ref()
                 .is_some_and(|f| *f != delocalised(&display, style)),
@@ -784,8 +791,12 @@ pub fn filter_help(ty: &str) -> String {
 /// the formats of one are written after. Only those that read, and that the
 /// type takes, are offered, so what is listed is what Apply will accept.
 pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
+    let general = (
+        omasheet_omx::colfmt::GENERAL.to_string(),
+        "rounded, mixed (e,f) notation".to_string(),
+    );
     let Some(s) = S::from_name(ty) else {
-        return Vec::new();
+        return vec![general];
     };
     // `*` takes a metric unit without its prefix, `*g` for a column of `kg`.
     let bare = siquant::Registry::builtin()
@@ -901,10 +912,12 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
     {
         list.insert(1, (star, "the prefix that suits each"));
     }
-    list.into_iter()
+    let rest = list
+        .into_iter()
         .filter(|(f, _)| Format::parse(f, s).is_ok_and(|parsed| parsed.takes(s)))
-        .map(|(f, what)| (f, what.to_string()))
-        .collect()
+        .map(|(f, what)| (f, what.to_string()));
+    let general = takes_general(s).then_some(general);
+    general.into_iter().chain(rest).collect()
 }
 
 /// A row or column picked by counting, as a formula writes it.
@@ -2033,6 +2046,21 @@ fn copy_base(name: &str) -> &str {
 /// The schema lines that name the file's own columns, `id : Integer`, each
 /// `from` the file's name where that is not the identifier. `None` if a
 /// column has no type or no usable name, or two take the same one.
+/// A column's type as an import first declares it: an `Integer`, a `Decimal`
+/// or a `Float` is shown in `General`, which can be cleared afterwards. Any
+/// other type, and one that already says a format, is as it is.
+pub fn general_type(ty: &str) -> String {
+    let places = ty
+        .strip_prefix("Decimal[")
+        .and_then(|r| r.strip_suffix(']'))
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    match (ty, places) {
+        (_, Some(n)) => format!("Decimal[{n}; General]"),
+        ("Integer" | "Decimal" | "Float", _) => format!("{ty}[General]"),
+        _ => ty.to_string(),
+    }
+}
+
 fn schema_lines(columns: &[ColumnSnap], naming: &dyn Fn(&str) -> String) -> Option<String> {
     let mut lines = String::new();
     let mut seen = std::collections::HashSet::new();
@@ -2041,7 +2069,7 @@ fn schema_lines(columns: &[ColumnSnap], naming: &dyn Fn(&str) -> String) -> Opti
         if c.ty.is_empty() || id.is_empty() || !seen.insert(id.clone()) {
             return None;
         }
-        lines.push_str(&format!("{id} : {}", c.ty));
+        lines.push_str(&format!("{id} : {}", general_type(&c.ty)));
         if id != c.name {
             if c.name.contains('\'') {
                 return None;
@@ -2371,23 +2399,85 @@ fn type_text(ty: S, format: Option<&Format>) -> String {
     }
 }
 
+/// What an undeclared column says to any format but `General`.
+const ONLY_GENERAL: &str = "an undeclared column takes only General";
+
+/// `text` with the line `name : [General]` written for an undeclared column,
+/// where `format` is `General`, or taken away, where it is none.
+fn general_set(text: &str, decl: &SheetDecl, name: &str, general: bool) -> String {
+    let found = decl.general.iter().find(|g| g.0 == name);
+    match (found, general) {
+        (Some((_, span)), false) => {
+            let at = span.start as usize;
+            let start = text[..at].rfind('\n').map_or(0, |k| k + 1);
+            let end = text[at..].find('\n').map_or(text.len(), |k| at + k + 1);
+            let mut out = text.to_string();
+            out.replace_range(start..end, "");
+            // The last of the type lines takes its blank line with it.
+            if out[start..].starts_with('\n') && out[..start].ends_with("\n\n") {
+                out.remove(start);
+            }
+            out
+        }
+        (None, true) => {
+            // Written where a type line would go, and its type then replaced.
+            let typed = retyped(text, decl, name, Some(S::String));
+            let ast = parse_file(&typed, 0, &mut Vec::new());
+            let line = ast
+                .sheets
+                .iter()
+                .find(|d| d.name == decl.name)
+                .and_then(|d| d.schema.iter().find(|l| l.name == name));
+            let Some(l) = line else {
+                return text.to_string();
+            };
+            let end = l.span.end as usize;
+            let Some(at) = typed[end..].find("String").map(|k| end + k) else {
+                return text.to_string();
+            };
+            let mut out = typed.clone();
+            out.replace_range(at..at + "String".len(), "[General]");
+            out
+        }
+        _ => text.to_string(),
+    }
+}
+
+/// Whether a column of type `ty` is offered `General`, which rounds numbers:
+/// `Any` or a numeric type, quantities and durations included.
+fn takes_general(ty: S) -> bool {
+    ty.is_numeric() || ty.is_quantity() || ty == S::Duration
+}
+
 /// `format` read for a column of type `ty`: `None` for no format; an error
 /// says what the type takes where it does not read.
 fn read_column_format(name: &str, ty: S, format: Option<&str>) -> Result<Option<Format>, String> {
-    let Some(takes) = Format::conversions_of(ty) else {
-        return Err(format!("{name} takes no format"));
+    if format.is_some_and(|f| f.trim() == omasheet_omx::colfmt::GENERAL) {
+        return if takes_general(ty) {
+            Ok(Some(Format::General))
+        } else {
+            Err(format!("{ty} does not take General"))
+        };
+    }
+    // No format is no fault, whatever the type.
+    let Some(text) = format else {
+        return Ok(None);
     };
-    match format {
-        Some(text) => match Format::parse(text, ty) {
-            Ok(f) if f.takes(ty) => Ok(Some(f)),
-            // Why, in a few words.
-            Err(e) => Err(e.message),
-            Ok(_) => {
-                let takes = takes.replace('`', "");
-                Err(format!("{ty} takes {takes}"))
-            }
-        },
-        None => Ok(None),
+    let Some(takes) = Format::conversions_of(ty) else {
+        return Err(if takes_general(ty) {
+            format!("{name} takes only General")
+        } else {
+            format!("{name} takes no format")
+        });
+    };
+    match Format::parse(text, ty) {
+        Ok(f) if f.takes(ty) => Ok(Some(f)),
+        // Why, in a few words.
+        Err(e) => Err(e.message),
+        Ok(_) => {
+            let takes = takes.replace('`', "");
+            Err(format!("{ty} takes {takes}"))
+        }
     }
 }
 
@@ -2485,6 +2575,19 @@ fn retyped(text: &str, decl: &SheetDecl, name: &str, ty: Option<S>) -> String {
     };
     let existing = decl.schema.iter().find(|l| l.name == name);
     let mut out = text.to_string();
+
+    // A `[General]` line takes the type before its format.
+    if existing.is_none()
+        && let Some(ty) = ty
+        && let Some((_, span)) = decl.general.iter().find(|g| g.0 == name)
+        && let Some(at) = text[span.end as usize..]
+            .find('[')
+            .map(|k| span.end as usize + k)
+        && let Some(close) = closing(&text[at + 1..])
+    {
+        out.replace_range(at..at + close + 2, &type_text(ty, Some(&Format::General)));
+        return out;
+    }
 
     let Some(ty) = ty else {
         let Some(l) = existing else { return out };
@@ -4172,12 +4275,20 @@ impl Document {
         for column in cols.iter().filter_map(|&c| snap.columns.get(c)) {
             let ty = type_spec(&column.ty).map_or(S::Any, |(ty, _)| ty);
             let found = read_column_format(&column.name, ty, format)?;
-            columns.push((column.name.clone(), ty, found));
+            if !column.declared && found.as_ref().is_some_and(|f| *f != Format::General) {
+                return Err(ONLY_GENERAL.into());
+            }
+            columns.push((column.name.clone(), ty, found, column.declared));
         }
         let mut text = self.text.clone();
-        for (name, ty, format) in &columns {
+        for (name, ty, format, declared) in &columns {
             let ast = parse_file(&text, 0, &mut Vec::new());
             let decl = self.sheet_decl(&ast, sheet).ok_or_else(String::new)?;
+            // An undeclared column stays so: its line is the format alone.
+            if !declared {
+                text = general_set(&text, decl, name, format.is_some());
+                continue;
+            }
             // Declared already, it is as it was; otherwise it is now.
             if !decl.schema.iter().any(|l| &l.name == name) {
                 text = retyped(&text, decl, name, Some(*ty));
@@ -4207,7 +4318,10 @@ impl Document {
         let snap = self.snapshot.sheets.get(sheet).ok_or_else(String::new)?;
         for column in cols.iter().filter_map(|&c| snap.columns.get(c)) {
             let ty = type_spec(&column.ty).map_or(S::Any, |(ty, _)| ty);
-            read_column_format(&column.name, ty, format)?;
+            let found = read_column_format(&column.name, ty, format)?;
+            if !column.declared && found.is_some_and(|f| f != Format::General) {
+                return Err(ONLY_GENERAL.into());
+            }
         }
         Ok(())
     }
@@ -4329,8 +4443,10 @@ impl Document {
         };
         let schema = decl.schema.iter().filter(|l| names.contains(&l.name));
         let formulas = decl.computed.iter().filter(|c| names.contains(&c.name));
+        let general = decl.general.iter().filter(|g| names.contains(&g.0));
         let mut cuts: Vec<(usize, usize)> = schema
             .map(|l| line(l.span.start as usize, l.span.end as usize))
+            .chain(general.map(|g| line(g.1.start as usize, g.1.end as usize)))
             .chain(formulas.map(|c| line(c.span.start as usize, c.expr_span.end as usize)))
             .collect();
         cuts.sort_unstable();
@@ -4471,6 +4587,7 @@ impl Document {
         let mut spans: Vec<Span> = header
             .chain(computed.map(|c| c.span))
             .chain(schema.map(|l| l.span))
+            .chain(decl.general.iter().filter(|g| g.0 == old).map(|g| g.1))
             .collect();
         // Every place a formula names this column, as the checker resolved it.
         let (program, _) = compile(&self.text, 0);
@@ -5121,6 +5238,10 @@ impl Document {
                 let (a, b) = line(l.span.start as usize, l.span.end as usize);
                 (l.name.clone(), a, b)
             })
+            .chain(decl.general.iter().map(|(name, span)| {
+                let (a, b) = line(span.start as usize, span.end as usize);
+                (name.clone(), a, b)
+            }))
             .chain(decl.computed.iter().map(|c| {
                 let (a, b) = line(c.span.start as usize, c.expr_span.end as usize);
                 (c.name.clone(), a, b)
@@ -5363,7 +5484,7 @@ impl Document {
         let expr = expr.trim().trim_start_matches(":=").trim();
         let expr = expr
             .lines()
-            .map(str::trim_end)
+            .map(str::trim)
             .collect::<Vec<&str>>()
             .join("\n    ");
         if expr.is_empty() {
@@ -6064,6 +6185,7 @@ impl Document {
             .chain(decl.separator_line)
             .chain(decl.row_lines.iter().copied())
             .chain(decl.schema.iter().map(|l| l.span))
+            .chain(decl.general.iter().map(|g| g.1))
             .chain(decl.computed.iter().map(|c| c.expr_span));
         let last = ends.map(|s| s.end as usize).max().unwrap_or(start);
         let end = self.text[last..]
@@ -6913,7 +7035,7 @@ mod tests {
     }
 
     #[test]
-    fn a_format_set_on_an_inferred_column_declares_its_type() {
+    fn an_inferred_column_takes_a_format_once_declared() {
         for (cells, ty, format) in [
             ("+17:04", "Duration", "iso"),
             ("2025-01-31", "Date", "%d/%m/%Y"),
@@ -6921,11 +7043,10 @@ mod tests {
         ] {
             let mut doc = Document::from_text(&format!("sheet T\n\n| A |\n| - |\n| {cells} |\n"));
             assert!(!doc.snapshot().sheets[0].columns[0].declared);
-            assert_eq!(
-                doc.check_column_format(0, &[0], Some(format)),
-                Ok(()),
-                "{ty}"
-            );
+            // Undeclared, only `General`.
+            assert!(doc.check_column_format(0, &[0], Some(format)).is_err(), "{ty}");
+            assert!(doc.set_column_types(0, &[0], Some(ty)), "{ty}");
+            assert_eq!(doc.check_column_format(0, &[0], Some(format)), Ok(()), "{ty}");
             doc.set_column_format(0, &[0], Some(format)).unwrap();
             let column = &doc.snapshot().sheets[0].columns[0];
             assert!(column.declared, "{ty}: {}", doc.text());
@@ -7030,7 +7151,7 @@ mod tests {
         // So does a whole number and a part, proper or not.
         let doc = Document::from_text("sheet T\n\nA\n1 1/2\n5 7/3\n11/3\n");
         assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Fraction");
-        assert_eq!(col(&doc, 0, 0), ["1 1/2", "7 1/3", "3 2/3"]);
+        assert_eq!(col(&doc, 0, 0), ["3/2", "22/3", "11/3"]);
         // A decimal alone is a `Decimal`, as is a fraction in a declared one.
         let doc = Document::from_text("sheet T\n\nA\n0.5\n0.25\n");
         assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Decimal[2]");
@@ -7081,11 +7202,12 @@ mod tests {
     }
 
     #[test]
-    fn a_fraction_shown_cut_has_its_exact_value_for_the_footer() {
+    fn a_fraction_is_shown_whole_and_has_nothing_for_the_footer() {
         let doc =
             Document::from_text("sheet T\n\nN : Fraction\n\n| N |\n| - |\n| 1/10001 |\n| 1/2 |\n");
         let rows = &doc.snapshot().sheets[0].rows;
-        assert_eq!(rows[0][0].exact.as_deref(), Some("1/10001"));
+        assert_eq!(rows[0][0].display, "1/10001");
+        assert_eq!(rows[0][0].exact, None);
         assert_eq!(rows[1][0].exact, None);
     }
 
@@ -7308,7 +7430,7 @@ mod tests {
         let mut cut = Document::from_text("sheet S\n\n| V |\n| --- |\n| = 1m / 3 |\n");
         let cell = &cut.snapshot().sheets[0].rows[0][0];
         assert!(
-            cell.display.ends_with('·') && cell.exact.is_some(),
+            cell.exact.is_some(),
             "{cell:?}"
         );
         let _ = &mut cut;
@@ -7521,7 +7643,7 @@ mod tests {
         doc.sort_rows(0, 1, true).expect("sorts");
         assert_ne!(doc.source_row(0, 0), 0);
         let at = doc.source_row(0, 0);
-        assert_eq!(doc.snapshot().sheets[0].rows[0][1].display, "512.329·");
+        assert_eq!(doc.snapshot().sheets[0].rows[0][1].display, "5.123292e2");
         // A sheet that does not exist is left as it was.
         assert_eq!(doc.source_row(9, 4), 4);
         let _ = at;
@@ -7554,7 +7676,7 @@ mod tests {
         doc.sort_rows(0, 5, true).expect("sorts");
         let rows = &doc.snapshot().sheets[0].rows;
         assert_eq!(rows.len(), 887);
-        assert_eq!(rows[0][5].display, "512.329·");
+        assert_eq!(rows[0][5].display, "5.123292e2");
         assert_eq!(rows[0][2].display, "Miss. Anna Ward");
         // Nothing is written, so there is nothing to save; but the sort is
         // a step, so there is something to undo.
@@ -7634,7 +7756,7 @@ mod tests {
 
     #[test]
     fn a_filter_holds_through_a_sort() {
-        let file = "sheet T\n\nName : Text\nN : Decimal[.2f]\n\n| Name | N |\n| --- | --- |\n| Coffee | -0.04 |\n| Cake | 0 |\n| Tea | 2.25 |\n";
+        let file = "sheet T\n\nName : Text\nN : Decimal[.2f]\n\n| Name | N |\n| --- | --- |\n| Coffee | -0.04 |\n| Cake | 0.0 |\n| Tea | 2.25 |\n";
         let mut doc = Document::from_text(file);
         let f = vec![("N".to_string(), "* > 1".to_string())];
         assert_eq!(doc.shown_rows(0, &f), Ok(vec![2]));
@@ -8876,20 +8998,18 @@ mod tests {
         assert!(!doc.text().contains("Addr :"), "{}", doc.text());
         assert_eq!(doc.snapshot().sheets[0].columns[1].ty, "Integer");
         assert_eq!(col(&doc, 0, 1), ["0xff", "255"]);
-        // Setting the type puts one format on every cell, and the file
-        // still has what was entered.
+        // Setting the type holds every cell to it, and the file still has
+        // what was entered: a cell written in another base is an error.
         assert!(doc.set_column_types(0, &[1], Some("Hex")));
-        assert_eq!(col(&doc, 0, 1), ["0xff", "0xff"]);
+        assert_eq!(col(&doc, 0, 1), ["0xff", "#ERROR"]);
         assert!(doc.text().contains("| 255 "), "{}", doc.text());
-        // An `Integer` entered in a `Binary` column is shown in binary: a
-        // way to convert a base on the fly.
+        // A number entered in a `Binary` column is written in binary.
         let mut doc = Document::from_text("sheet T\n\nA : Binary\n\n| A |\n| - |\n|   |\n");
-        assert!(doc.set_cell(0, 0, 0, "15"));
+        assert!(doc.set_cell(0, 0, 0, "0b1111"));
         assert_eq!(col(&doc, 0, 0), ["0b1111"]);
-        assert!(doc.text().contains("| 15 "), "{}", doc.text());
-        // A plain number in a declared `Hex` column is edited in hex, and a
-        // negative one is written so that it reads back (D132).
-        let doc = Document::from_text("sheet T\n\nA : Hex\n\n| A   |\n| --- |\n| 255 |\n| -1  |\n");
+        // A cell of a declared `Hex` column is edited in hex, a negative one
+        // so that it reads back (D132).
+        let doc = Document::from_text("sheet T\n\nA : Hex\n\n| A    |\n| ---- |\n| 0xff |\n| -0x1 |\n");
         let rows = &doc.snapshot().sheets[0].rows;
         assert_eq!(
             (rows[0][0].source.as_str(), rows[1][0].source.as_str()),
@@ -8931,7 +9051,8 @@ mod tests {
         assert!(!doc.snapshot().problems.is_empty());
         assert!(doc.set_column_types(0, &[3], Some("Decimal")));
         assert!(doc.text().contains("Profit : Decimal\n"));
-        assert!(doc.snapshot().problems.is_empty());
+        // The cells are left as written, and whole numbers are not decimals.
+        assert!(!doc.snapshot().problems.is_empty());
         assert!(!doc.set_column_types(0, &[3], Some("Decimal")));
         assert!(!doc.set_column_types(0, &[3], Some("Whole")));
         // Cleared one at a time, and the last takes its blank line.
@@ -8966,8 +9087,8 @@ mod tests {
         assert_eq!(column.unit, "g");
         // The unit is said once, in the head, so the cells are numbers.
         assert!(column.lifted);
-        assert_eq!(snap.sheets[0].rows[0][0].display, "5000");
-        assert_eq!(snap.sheets[0].rows[1][0].display, "300");
+        assert_eq!(snap.sheets[0].rows[0][0].display, "5e3");
+        assert_eq!(snap.sheets[0].rows[1][0].display, "3e2");
         // A unit of another dimension is refused, and the format kept.
         let why = doc.set_column_format(0, &[0], Some("m")).unwrap_err();
         assert!(why.contains("unit of Mass"), "{why}");
@@ -9003,7 +9124,7 @@ mod tests {
         // None is `consts []`, and shows a derived constant cut, as before.
         assert_eq!(doc.set_const_format(None), Ok(()));
         assert!(doc.text().contains("\nconsts []\n"), "{}", doc.text());
-        assert_eq!(doc.snapshot().consts[1].display, "0J⋅s");
+        assert_eq!(doc.snapshot().consts[1].display, "6.62607015e-34J.s");
         // Another format is a line of its own, saved, and a reopened file has it.
         assert_eq!(doc.set_const_format(Some("; .9s")), Ok(()));
         assert_eq!(doc.text().matches("consts [").count(), 1);
@@ -9062,7 +9183,7 @@ mod tests {
         assert_eq!(row[0].display, "5000g");
         assert_eq!(row[0].unit.as_deref(), Some("g"));
         // In the head, so not in the row.
-        assert_eq!(row[1].display, "5000");
+        assert_eq!(row[1].display, "5e3");
         assert_eq!(row[1].unit, None);
         assert_eq!(row[2].unit.as_deref(), Some("m"));
     }
@@ -9073,7 +9194,7 @@ mod tests {
         let mut doc = Document::from_text(src);
         assert!(doc.set_column_types(0, &[0], Some("Mass[mg]")));
         assert!(doc.text().contains("Dose : Mass[mg]"), "{}", doc.text());
-        assert_eq!(doc.snapshot().sheets[0].rows[1][0].display, "2000");
+        assert_eq!(doc.snapshot().sheets[0].rows[1][0].display, "2.0000000000000002e3");
         // One step to undo.
         assert!(doc.undo());
         assert!(!doc.text().contains("Mass"), "{}", doc.text());
@@ -9129,8 +9250,12 @@ mod tests {
             let offered = format_suggestions(ty, unit);
             assert!(offered.len() >= at_least, "{ty}: only {offered:?}");
         }
-        assert!(format_suggestions("Complex", "").is_empty());
+        assert!(format_suggestions("Complex", "").iter().all(|f| f.0 == "General"));
         assert!(!format_suggestions("Quantity", "").is_empty());
+        for ty in ["String", "Boolean", "Date"] {
+            let offered = format_suggestions(ty, "");
+            assert!(offered.iter().all(|f| f.0 != "General"), "{ty}");
+        }
         // And Apply takes every one of them.
         let src = "sheet S\n\nDue : Date\n\n| Due |\n| --- |\n| 2025-01-31 |\n";
         let mut doc = Document::from_text(src);
@@ -9180,20 +9305,25 @@ mod tests {
 
     #[test]
     fn a_format_stays_with_a_type_that_takes_it() {
-        let src = SALES.replace("sheet Sales\n\n", "sheet Sales\n\nCost : Decimal['.2f]\n\n");
+        let src = SALES
+            .replace("sheet Sales\n\n", "sheet Sales\n\nCost : Decimal['.2f]\n\n")
+            .replace("| 60   |", "| 60.0 |")
+            .replace("| 70   |", "| 70.0 |")
+            .replace("Tax := Profit * Rate", "Tax := Revenue * Rate");
         let mut doc = Document::from_text(&src);
         assert!(doc.snapshot().problems.is_empty());
         assert!(doc.set_column_types(0, &[2], Some("Float")));
         assert!(doc.text().contains("Cost : Float['.2f]\n"));
+        // The cells stay decimals, which a `Float` column does not take.
+        assert!(!doc.snapshot().problems.is_empty());
         // An `Integer` takes no `f`, so the format goes with the old type.
         assert!(doc.set_column_types(0, &[2], Some("Integer")));
         assert!(doc.text().contains("Cost : Integer\n"));
-        assert!(doc.snapshot().problems.is_empty());
     }
 
     #[test]
     fn a_text_column_is_set_clipped_or_wrapped() {
-        let src = "sheet T\n\nName | N\nlong text | 1\n";
+        let src = "sheet T\n\nName : String\n\nName | N\nlong text | 1\n";
         let mut doc = Document::from_text(src);
         assert!(doc.set_column_format(0, &[0], Some("wrap")).is_ok());
         assert!(doc.text().contains("Name : String[wrap]\n"));
@@ -9222,7 +9352,7 @@ mod tests {
         assert_eq!(row[0].source, "12345.678");
         assert_eq!(row[1].display, "0xff");
         // A column with no format is shown as before.
-        assert_eq!(row[2].display, "12.345,678");
+        assert_eq!(row[2].display, "12345.678");
     }
 
     #[test]
@@ -9254,7 +9384,7 @@ mod tests {
 
     #[test]
     fn a_date_format_is_set_and_kept() {
-        let src = "sheet T\n\nDue\n2025-01-31\n";
+        let src = "sheet T\n\nDue : Date\n\nDue\n2025-01-31\n";
         let mut doc = Document::from_text(src);
         assert_eq!(
             doc.set_column_format(0, &[0], Some("%d %H")),
@@ -9292,7 +9422,9 @@ mod tests {
             Err("a text format is `clip` or `wrap`".to_string())
         );
         assert_eq!(doc.text(), SALES);
-        // An undeclared column is declared as the type its cells give it.
+        // An undeclared column takes only `General`: it is declared first.
+        assert!(doc.set_column_format(0, &[1], Some("05d")).is_err());
+        assert!(doc.set_column_types(0, &[1, 2], Some("Integer")));
         assert!(doc.set_column_format(0, &[1, 2], Some("05d")).is_ok());
         assert!(
             doc.text()
@@ -9313,10 +9445,10 @@ mod tests {
 
     #[test]
     fn a_scientific_column_takes_the_plus_minus_format() {
-        let src = "sheet T\n\nLength\n11 ± 0.0816\n10.5(3)\n";
+        let src = "sheet T\n\nLength : Scientific\n\nLength\n11 ± 0.0816\n10.5(3)\n";
         let mut doc = Document::from_text(src);
-        // Undeclared, its cells give it the type.
-        assert_eq!(col(&doc, 0, 0), ["11.000(82)", "10.50(30)"]);
+        // With no format, each value is in the concise form.
+        assert_eq!(col(&doc, 0, 0), ["1.1000(82)e1", "1.050(30)e1"]);
         assert_eq!(
             doc.set_column_format(0, &[0], Some("x")),
             Err("`x` is for whole numbers: use 'e', 'f', 'g' or 's'".to_string())
@@ -9350,7 +9482,7 @@ mod tests {
             "{}",
             doc.text()
         );
-        assert_eq!(col(&doc, 0, 0), ["12.00(40)", "10.50(30)"]);
+        assert_eq!(col(&doc, 0, 0), ["1.200(40)e1", "1.050(30)e1"]);
     }
 
     #[test]
@@ -9362,7 +9494,7 @@ mod tests {
         assert!(doc.undo());
         assert_eq!(doc.text(), SALES);
         assert!(doc.redo());
-        assert_eq!(col(&doc, 0, 4), ["8", "12"]);
+        assert_eq!(col(&doc, 0, 4), ["8.0", "12.0"]);
     }
 
     #[test]
@@ -9433,20 +9565,19 @@ mod tests {
             ]
         );
         // A column of no declared type takes the type of its values.
-        assert_eq!(col(&doc, 0, 6), ["0.4", "0.417·"]);
+        assert_eq!(col(&doc, 0, 6), ["0.4", "0.4166666666666667"]);
         assert_eq!(doc.snapshot().sheets[0].columns[6].ty, "Decimal");
         // A quotient of whole numbers is a fraction, exactly.
         doc.add_computed(0, "Ratio", "Profit / Revenue").unwrap();
         assert_eq!(col(&doc, 0, 7), ["2/5", "5/12"]);
         assert_eq!(doc.snapshot().sheets[0].columns[7].ty, "Fraction");
-        // One that does not end is shown cut and marked, so there is more
-        // of it to show.
+        // A decimal is shown in full, so there is no more of it to show.
         let exact = |doc: &Document| doc.snapshot().sheets[0].rows[1][6].exact.clone();
-        assert_eq!(exact(&doc).as_deref(), Some("0.4166666667"));
+        assert_eq!(exact(&doc), None);
         doc.set_cell(0, 0, 6, "Profit * 1.0 / Cost");
-        assert_eq!(col(&doc, 0, 6), ["0.667·", "0.714·"]);
+        assert_eq!(col(&doc, 0, 6), ["0.6666666666666667", "0.7142857142857143"]);
         doc.set_const(0, "50%");
-        assert_eq!(col(&doc, 0, 4), ["20", "25"]);
+        assert_eq!(col(&doc, 0, 4), ["20.0", "25.0"]);
         doc.add_const("Extra", "Sales.Revenue.sum()").unwrap();
         assert_eq!(doc.snapshot().consts[1].display, "220");
         doc.add_sheet("Notes", None).unwrap();
@@ -9597,7 +9728,7 @@ mod tests {
             doc.text(),
             "sheet Data\n\n| Month | Revenue |\n| ----- | ------- |\n| Jan   | 10000   |\n| Feb   | 12000   |\n\nsheet Analysis\n\nThrice := Data[Revenue; *] * 3\nHalf := Thrice / 6\n"
         );
-        assert_eq!(col(&doc, 1, 1), ["5000", "6000"]);
+        assert_eq!(col(&doc, 1, 1), ["5000/1", "6000/1"]);
         assert!(doc.snapshot().problems.is_empty());
         // One step each to undo, back to the file as it was.
         for _ in 0..3 {
@@ -9901,7 +10032,7 @@ mod tests {
         let cell = &mixed.snapshot().sheets[0].rows[0][0];
         assert_eq!(
             (cell.display.as_str(), cell.source.as_str()),
-            ("2 3/4", "2 3/4")
+            ("11/4", "2 3/4")
         );
         assert_eq!(cell.exact, None);
         assert!(loose.text().contains("= 1/2"));
@@ -10148,7 +10279,7 @@ mod tests {
         assert_eq!((top.count, top.numbers), (5, numbers("3.5", "1.17")));
         // One Num makes the total a Num.
         let b = sum((0, 2), (2, 2));
-        assert_eq!((b.count, b.numbers), (2, numbers("100.5", "50.25")));
+        assert_eq!((b.count, b.numbers), (2, numbers("1.005e2", "5.025e1")));
         let names = sum((0, 0), (2, 0));
         assert_eq!((names.count, names.numbers), (3, None));
         // A block that runs off the sheet is cut to it.
@@ -10214,7 +10345,7 @@ mod tests {
 
     #[test]
     fn a_decimal_takes_its_places_and_format_in_the_brackets() {
-        let text = "sheet T\n\nA : Decimal[2; .4f]\nB : Decimal[3]\n\n| A | B | C |\n| - | - | - |\n| 5 | 1.5 | 2 |\n";
+        let text = "sheet T\n\nA : Decimal[2; .4f]\nB : Decimal[3]\n\n| A | B | C |\n| - | - | - |\n| 5.0 | 1.5 | 2.0 |\n";
         let mut doc = Document::from_text(text);
         assert!(doc.snapshot().problems.is_empty(), "{:?}", doc.snapshot().problems);
         let shown = |doc: &Document, c: usize| doc.snapshot().sheets[0].rows[0][c].display.trim().to_string();
@@ -10282,7 +10413,7 @@ mod tests {
                 "| Revenue | Cost | Month | Tax | Profit |\n| ------- | ---- | ----- | --- | ------ |\n| 100     | 60   | Jan   | *   | *      |\n"
             )
         );
-        assert_eq!(col(&doc, 0, 3), ["8", "10"]);
+        assert_eq!(col(&doc, 0, 3), ["8.0", "10.0"]);
         assert!(doc.snapshot().problems.is_empty());
 
         // Not off the sheet.
@@ -10360,7 +10491,7 @@ mod tests {
             names(&doc),
             ["Revenue", "Profit", "Cost", "Left", "Tax", "Month"]
         );
-        assert_eq!(col(&doc, 0, 4), ["8", "10"]);
+        assert_eq!(col(&doc, 0, 4), ["8.0", "10.0"]);
         assert_eq!(col(&doc, 0, 5), ["Jan", "Feb"]);
         assert!(doc.undo());
 
@@ -10381,7 +10512,7 @@ mod tests {
             doc.text()
                 .contains("\nTax := Profit * Rate\nNet := Profit - Tax\n")
         );
-        assert_eq!(col(&doc, 0, 7), ["32", "40"]);
+        assert_eq!(col(&doc, 0, 7), ["32.0", "40.0"]);
         // Renamed with its formula, and deleted with it.
         doc.rename_column(0, 2, "Gain").unwrap();
         assert!(doc.text().contains("| Revenue | Gain | Cost |"));
@@ -11047,7 +11178,7 @@ mod declare_view_columns_tests {
         let mut doc = Document::from_text("sheet S\n\n| A |\n| - |\n|   |\n");
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../demo_data"));
         doc.set_text("view Syn := dataframe['synthetic-10mb.csv']\n\nsheet Small := Syn |> filter(id < 20000) |> head(3)\n");
-        assert!(doc.text().contains("\nid : Integer\n"), "{}", doc.text());
+        assert!(doc.text().contains("\nid : Integer[General]\n"), "{}", doc.text());
         assert!(doc.snapshot().problems.is_empty(), "{:?}", doc.snapshot().problems);
         // Once written they are not written again.
         assert!(!doc.declare_view_columns());

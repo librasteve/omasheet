@@ -276,6 +276,52 @@ fn text_cell(text: &str) -> String {
     out
 }
 
+/// A number, `text` read as a `from`, as a literal of the type `to`, which
+/// is the only way a column declared so takes it: `1.5e3` in a `Float`
+/// column, `3/1` in a `Fraction`, `3.0` in a `Decimal`. `text` itself where
+/// it is one already, or there is no such literal.
+pub(crate) fn literal_of(text: &str, from: S, to: S) -> String {
+    use omasheet_engine::omx::ast::Lit;
+    use omasheet_engine::omx::convert::{convert, parse_literal_with};
+    let whole = |t: &str| t.bytes().all(|b| b.is_ascii_digit() || b == b'-' || b == b'_');
+    let Some(lit) = parse_literal_with(text, true) else {
+        return text.to_string();
+    };
+    match to {
+        S::Float => {
+            let f = match convert(&lit, S::Float) {
+                Ok(Lit::Float(f)) if f.is_finite() => f,
+                _ => return text.to_string(),
+            };
+            format!("{f:e}")
+        }
+        // A whole number of 38 digits has no room for a `.0`, and reads as
+        // a `Decimal` as it is.
+        // One of 38 digits has no room for a `.0`, and reads as a `Decimal`
+        // as it is.
+        S::Decimal(_) if whole(text) && text.trim_start_matches('-').len() < 38 => {
+            format!("{text}.0")
+        }
+        S::Fraction if whole(text) => format!("{text}/1"),
+        S::Fraction if matches!(from, S::Decimal(_) | S::Percent) => {
+            match convert(&lit, S::Fraction) {
+                Ok(Lit::Fraction(r)) => {
+                    let said = r.to_string();
+                    if said.contains('/') { said } else { format!("{said}/1") }
+                }
+                _ => text.to_string(),
+            }
+        }
+        S::Complex if !matches!(lit, Lit::Complex(..)) => format!("{text}+0i"),
+        // The uncertainty of zero goes before an exponent.
+        S::Scientific if !matches!(lit, Lit::Scientific(..)) => match text.split_once(['e', 'E']) {
+            Some((digits, exponent)) => format!("{digits}(0)e{exponent}"),
+            None => format!("{text}(0)"),
+        },
+        _ => text.to_string(),
+    }
+}
+
 /// The type a column is declared to have, from the types of its cells:
 /// `None` to leave it to the file, which reads exact numbers and text for
 /// itself. Also whether the cells are of types that do not go together,
@@ -304,17 +350,28 @@ fn column_type(cells: &[&Datum]) -> (Option<S>, bool) {
         // A fraction written `1/3` is a literal only in a column that says it
         // is one.
         all if all.iter().all(exact) && all.contains(&S::Fraction) => (Some(S::Fraction), false),
-        all if all.iter().all(exact) => {
-            let long = all.iter().filter_map(|s| match s {
-                S::Decimal(n)
-                    if i32::from(*n) > omasheet_engine::omx::convert::MAX_INFERRED_SCALE =>
-                {
-                    Some(*n)
-                }
-                _ => None,
-            });
-            (long.max().map(S::Decimal), false)
+        // Whole numbers are an `Integer` column and decimals a `Decimal`
+        // one, of as many places as the longest needs.
+        [S::Int] => (Some(S::Int), false),
+        all if all.iter().all(|s| matches!(s, S::Int | S::Decimal(_))) => {
+            // The places the cells need, at least one, and no more than the
+            // longest whole part leaves room for in 38 digits.
+            let (mut places, mut whole) = (1, 0);
+            for cell in cells {
+                let Datum::Lit(text, _) = cell else { continue };
+                let (before, after) = text.split_once('.').unwrap_or((text, ""));
+                // A lone zero before the point takes none of the 38.
+                let digits = before.trim_start_matches(['-', '0']);
+                whole = whole.max(digits.bytes().filter(u8::is_ascii_digit).count());
+                places = places.max(after.trim_end_matches('0').len());
+            }
+            let places = places.min(38usize.saturating_sub(whole)) as u8;
+            (Some(S::Decimal(places)), false)
         }
+        [one] if one.is_exact() => (Some(*one), false),
+        // Exact numbers of other kinds together are left to the file, which
+        // reads each cell as what it is.
+        all if all.iter().all(exact) => (None, false),
         [one] => (Some(*one), false),
         all if all.iter().all(|s| exact(s) || *s == S::Float) => (Some(S::Float), false),
         _ => (None, true),
@@ -437,6 +494,13 @@ pub(crate) fn write_named(
                 Some((columns[c].as_str(), ty, zone))
             })
             .collect();
+        // What each declared column's numbers are written as.
+        let spelled: Vec<Option<S>> = (0..width)
+            .map(|c| match kind(c) {
+                Some(k) => S::from_name(k),
+                None => types[c].0,
+            })
+            .collect();
         let longest = declared
             .iter()
             .map(|(name, _, _)| name.len())
@@ -445,7 +509,10 @@ pub(crate) fn write_named(
         for (name, ty, zone) in &declared {
             match zone.filter(|_| *ty == S::Datetime.to_string()) {
                 Some(zone) => out.push_str(&format!("{name:longest$} : {ty}(\"{zone}\")\n")),
-                None => out.push_str(&format!("{name:longest$} : {ty}\n")),
+                None => out.push_str(&format!(
+                    "{name:longest$} : {}\n",
+                    omasheet_engine::doc::general_type(ty)
+                )),
             }
         }
         if !declared.is_empty() {
@@ -467,7 +534,10 @@ pub(crate) fn write_named(
                     .map(|(c, d)| match d {
                         _ if computed[c].is_some() => "*".to_string(),
                         Datum::Empty => String::new(),
-                        Datum::Lit(text, _) => text.clone(),
+                        Datum::Lit(text, from) => match spelled[c] {
+                            Some(to) => literal_of(text, *from, to),
+                            None => text.clone(),
+                        },
                         Datum::Text(text) => text_cell(text),
                         Datum::Formula(f) => format!("= {f}"),
                     })

@@ -34,6 +34,24 @@ fn shown_rows(doc: &Document, sheet: usize) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// The view `view` as the app first declares it: each column it reads, with
+/// `General` on its numbers, as an import has them.
+fn declared_as_first_read(view: &str, table: &omasheet_engine::Document, dir: &str) -> omasheet_engine::Document {
+    let lines: String = table.snapshot().sheets[0]
+        .columns
+        .iter()
+        .map(|c| format!("{} : {}\n", c.name, omasheet_engine::doc::general_type(&c.ty)))
+        .collect();
+    let mut doc = omasheet_engine::Document::from_text(&format!("{view}\n{lines}"));
+    doc.set_base(dir);
+    assert!(
+        doc.snapshot().problems.is_empty(),
+        "{:?}",
+        doc.snapshot().problems
+    );
+    doc
+}
+
 /// The aggregates it makes sense to ask of a column of this type.
 fn aggregates(ty: &str) -> &'static [&'static str] {
     let numeric = ["Integer", "Float", "Decimal", "Percent", "Fraction", "Int"]
@@ -105,7 +123,8 @@ fn agree_but(label: &str, dir: &Path, inline: &str, view: &str) -> Vec<String> {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let (inline_rows, table_rows) = (shown_rows(&imp, at), shown_rows(&table, 0));
+    let read = declared_as_first_read(view, &table, dir.to_str().expect("a path"));
+    let (inline_rows, table_rows) = (shown_rows(&imp, at), shown_rows(&read, 0));
     assert_eq!(inline_rows, table_rows, "{label}: cells");
 
     // Every aggregate of every column, as a constant on each side.
