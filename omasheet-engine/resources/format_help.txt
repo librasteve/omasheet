@@ -9,6 +9,11 @@
 # A row is two lines in the panel, the symbol and example above and the meaning
 # below, so the meaning may be long; keep the symbol and the example short.
 
+== General | Number Scientific Quantity Duration
+: With no format a number is shown in full, in the literal form of its type. General rounds it for reading instead, and marks · where it cuts. A column with no type takes only General.
+General | rounded to 3 places, long numbers in e notation | General → 0.333·
+; | on a quantity column, after the unit | g; General → 12.346·
+
 == Shape of a format | Number Scientific Quantity
 : A format is flags, a width, .places and a conversion, in that order. Only the conversion is needed. `08.2f` is zero fill, width 8, 2 places, fixed: 00012.50.
 

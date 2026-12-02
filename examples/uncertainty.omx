@@ -78,7 +78,7 @@ sheet Degraded
 | ----------------- | ----------------------- |
 | beside Complex    | = (10 ± 1) + 3i         |
 | Complex of parts  | = Complex(1 ± 0.1, 2)   |
-| made a Complex    | = (1 ± 0.1).Complex     |
+| made a Complex    | = (1 ± 0.1).Complex()   |
 
 sheet Lengths
 

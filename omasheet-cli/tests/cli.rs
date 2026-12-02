@@ -111,7 +111,7 @@ fn examples_match_their_expected_output() {
 fn eval_pure_arithmetic() {
     let out = omasheet(&["eval", "1.0/3 + 1.0/3"]);
     assert!(out.status.success());
-    assert_eq!(stdout(&out), "0.6666666666666666\n");
+    assert_eq!(stdout(&out), "0.666666666666666666\n");
     let out = omasheet(&["eval", "1/3 + 1/3"]);
     assert_eq!(stdout(&out), "2/3\n");
     let out = omasheet(&["eval", "0.1 + 0.2"]);
@@ -273,10 +273,10 @@ fn export_writes_beside_the_file_and_leaves_it_alone() {
     let out = omasheet(&["export", &file, "--xlsx"]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(dir.join("budget.xlsx").exists());
-    // A margin is a quotient rounded to ten places now, which a workbook
-    // holds as it is: there is no note of rationals written as doubles.
+    // A margin is a quotient to eighteen places, more than a workbook's
+    // double holds, and the note says so.
     assert!(
-        !stderr(&out).contains("exact rationals"),
+        stderr(&out).contains("exact rationals"),
         "{}",
         stderr(&out)
     );
@@ -373,7 +373,7 @@ fn import_reads_what_export_wrote() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(
         stdout(&out),
-        "sheet sales\n\nUnitPrice : Decimal[2; General]\n\n| Month | UnitPrice |\n| ----- | --------- |\n| Jan   | 19.99     |\n"
+        "sheet sales\n\nUnitPrice : Decimal[General]\n\n| Month | UnitPrice |\n| ----- | --------- |\n| Jan   | 19.99     |\n"
     );
     assert_eq!(stderr(&out), "note: `Unit Price` was renamed `UnitPrice`\n");
 }

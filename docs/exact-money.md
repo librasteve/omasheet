@@ -34,12 +34,12 @@ A sum converts its right side to the unit of the left, and `.to` converts a valu
 
 ```text
 > $100 + €50
-154.837USD·
+154.58USD
 > ($100).to('€')
-91.180EUR·
+91.61EUR
 ```
 
-The `·` says the figure is not exact: a rate is a measurement, so a converted amount is shown cut, as a `Float` is. Money mixes with other units too, and `1GiB / $5` is `0.2GiB⋅USD⁻¹`.
+The figures depend on the rates in use. A converted amount is not exact, as a rate is a measurement; it is [shown](number-display.md#with-no-format) to the currency's places. Money mixes with other units too, and `1GiB / $5` is `2e-1GiB.USD^-1`.
 
 Strings in OMX are in single quotes, so the target is `'€'` or `'EUR'`.
 

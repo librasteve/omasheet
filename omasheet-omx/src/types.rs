@@ -51,12 +51,11 @@ impl QId {
     }
 }
 
-/// The scale of a bare `Decimal`: sixteen places. A `Decimal(38, 16)` holds up
-/// to about 10^22.
-pub const DEFAULT_SCALE: u8 = 16;
+/// The scale of a bare `Decimal`: eighteen places. A `Decimal(38, 18)` holds up
+/// to about 10^20, which is room for any `Integer`.
+pub const DEFAULT_SCALE: u8 = 18;
 
 /// The most places a `Decimal` can keep: a `Decimal128` holds 38 digits.
-pub const MAX_DECIMAL_SCALE: u8 = 38;
 
 /// The type of a single value. `Any` is "not known until evaluation".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,7 +73,7 @@ pub enum S {
     Binary,
     /// An exact number that ends when written as a decimal: `19.99`. Every
     /// `Int` is one.
-    Decimal(u8),
+    Decimal,
     /// An exact number shown as a fraction of whole numbers: `1/7`, and
     /// `2 3/4` for `2.75`. It holds whatever a `Decimal` does.
     Fraction,
@@ -114,24 +113,14 @@ pub enum S {
 
 impl S {
     /// A `Decimal` of the default scale.
-    pub const DECIMAL: S = S::Decimal(DEFAULT_SCALE);
 
     /// A `Decimal` of any scale.
     pub fn is_decimal(self) -> bool {
-        matches!(self, S::Decimal(_))
+        matches!(self, S::Decimal)
     }
 
     /// A type that can be written in a column schema.
     pub fn from_name(name: &str) -> Option<S> {
-        // `Decimal[2]`: a decimal and the places it keeps.
-        if let Some(n) = name
-            .strip_prefix("Decimal[")
-            .and_then(|r| r.strip_suffix(']'))
-            .and_then(|n| n.trim().parse::<u8>().ok())
-            && n <= MAX_DECIMAL_SCALE
-        {
-            return Some(S::Decimal(n));
-        }
         Some(match name {
             "Integer" => S::Int,
             // `Int` is what this type was called before, and is still read
@@ -140,7 +129,7 @@ impl S {
             "Hex" => S::Hex,
             "Octal" => S::Octal,
             "Binary" => S::Binary,
-            "Decimal" => S::DECIMAL,
+            "Decimal" => S::Decimal,
             "Fraction" => S::Fraction,
             "Percent" => S::Percent,
             "Float" => S::Float,
@@ -167,7 +156,7 @@ impl S {
                 | S::Hex
                 | S::Octal
                 | S::Binary
-                | S::Decimal(_)
+                | S::Decimal
                 | S::Fraction
                 | S::Percent
                 | S::Float
@@ -188,7 +177,7 @@ impl S {
 
     /// An exact number: a whole number, `Decimal`, `Fraction` or `Percent`.
     pub fn is_exact(self) -> bool {
-        self.is_int() || matches!(self, S::Decimal(_) | S::Fraction | S::Percent)
+        self.is_int() || matches!(self, S::Decimal | S::Fraction | S::Percent)
     }
 
     /// A date, a time of day, or both.
@@ -222,7 +211,7 @@ impl S {
 
     fn rank(self) -> u8 {
         match self {
-            S::Int | S::Hex | S::Octal | S::Binary | S::Decimal(_) | S::Fraction | S::Percent => 0,
+            S::Int | S::Hex | S::Octal | S::Binary | S::Decimal | S::Fraction | S::Percent => 0,
             S::Float => 1,
             S::Scientific => 2,
             S::Complex => 3,
@@ -250,15 +239,7 @@ impl S {
                 // A rational beside a whole number is a rational.
                 S::Fraction
             } else {
-                // Two decimals keep the places of the finer; a whole number
-                // adds none; a fraction counts as a decimal of the default
-                // scale.
-                let places = |t: S| match t {
-                    S::Decimal(n) => n,
-                    t if t.is_int() => 0,
-                    _ => DEFAULT_SCALE,
-                };
-                S::Decimal(places(self).max(places(other)))
+                S::Decimal
             }
         } else if self.rank() >= other.rank() {
             self
@@ -303,7 +284,7 @@ impl S {
                 | S::Hex
                 | S::Octal
                 | S::Binary
-                | S::Decimal(_)
+                | S::Decimal
                 | S::Fraction
                 | S::Float
                 | S::Scientific
@@ -332,8 +313,6 @@ impl S {
         self == to
             || self == S::Any
             || to == S::Any
-            // The places a `Decimal` keeps do not make it another type.
-            || matches!((self, to), (S::Decimal(_), S::Decimal(_)))
             // A `Length` is a `Quantity`, and a `Quantity` may be a `Length`:
             // the dimension is checked when the value is.
             || (self.is_quantity() && to.is_quantity())
@@ -357,19 +336,13 @@ impl fmt::Display for S {
         if let S::Quantity(q) = self {
             return f.write_str(&q.name());
         }
-        // A scale other than the default is part of the name.
-        if let S::Decimal(n) = self
-            && *n != DEFAULT_SCALE
-        {
-            return write!(f, "Decimal[{n}]");
-        }
         f.write_str(match self {
             S::Any => "Any",
             S::Int => "Integer",
             S::Hex => "Hex",
             S::Octal => "Octal",
             S::Binary => "Binary",
-            S::Decimal(_) => "Decimal",
+            S::Decimal => "Decimal",
             S::Fraction => "Fraction",
             S::Percent => "Percent",
             S::Float => "Float",
@@ -539,11 +512,6 @@ impl Ty {
 #[cfg(test)]
 mod tests {
     use super::S::*;
-    use super::{DEFAULT_SCALE, S};
-
-    /// A bare `Decimal`, which the glob above would make a constructor.
-    #[allow(non_upper_case_globals)]
-    const Decimal: S = S::Decimal(DEFAULT_SCALE);
 
     /// The tables of the type lattice: the number types, then each family.
     #[test]
@@ -608,26 +576,5 @@ mod tests {
         assert_eq!(Int.join(String), None);
         assert_eq!(String.join(String), Some(String));
         assert_eq!(Any.join(Fraction), Some(Any));
-    }
-}
-
-#[cfg(test)]
-mod scale_tests {
-    use super::*;
-
-    #[test]
-    fn decimals_join_at_the_finer_scale() {
-        assert_eq!(S::Decimal(2).join(S::Decimal(4)), Some(S::Decimal(4)));
-        assert_eq!(S::Decimal(4).join(S::Decimal(2)), Some(S::Decimal(4)));
-        assert_eq!(S::Int.join(S::Decimal(2)), Some(S::Decimal(2)));
-        assert_eq!(S::Decimal(2).join(S::Float), Some(S::Float));
-        assert_eq!(S::Decimal(2).join(S::Decimal(2)), Some(S::Decimal(2)));
-    }
-
-    #[test]
-    fn a_scale_is_part_of_the_name_unless_it_is_the_default() {
-        assert_eq!(S::DECIMAL.to_string(), "Decimal");
-        assert_eq!(S::Decimal(2).to_string(), "Decimal[2]");
-        assert_eq!(S::from_name("Decimal"), Some(S::DECIMAL));
     }
 }

@@ -299,11 +299,11 @@ pub(crate) fn literal_of(text: &str, from: S, to: S) -> String {
         // a `Decimal` as it is.
         // One of 38 digits has no room for a `.0`, and reads as a `Decimal`
         // as it is.
-        S::Decimal(_) if whole(text) && text.trim_start_matches('-').len() < 38 => {
+        S::Decimal if whole(text) && text.trim_start_matches('-').len() < 38 => {
             format!("{text}.0")
         }
         S::Fraction if whole(text) => format!("{text}/1"),
-        S::Fraction if matches!(from, S::Decimal(_) | S::Percent) => {
+        S::Fraction if matches!(from, S::Decimal | S::Percent) => {
             match convert(&lit, S::Fraction) {
                 Ok(Lit::Fraction(r)) => {
                     let said = r.to_string();
@@ -350,23 +350,18 @@ fn column_type(cells: &[&Datum]) -> (Option<S>, bool) {
         // A fraction written `1/3` is a literal only in a column that says it
         // is one.
         all if all.iter().all(exact) && all.contains(&S::Fraction) => (Some(S::Fraction), false),
-        // Whole numbers are an `Integer` column and decimals a `Decimal`
-        // one, of as many places as the longest needs.
         [S::Int] => (Some(S::Int), false),
-        all if all.iter().all(|s| matches!(s, S::Int | S::Decimal(_))) => {
-            // The places the cells need, at least one, and no more than the
-            // longest whole part leaves room for in 38 digits.
-            let (mut places, mut whole) = (1, 0);
-            for cell in cells {
-                let Datum::Lit(text, _) = cell else { continue };
-                let (before, after) = text.split_once('.').unwrap_or((text, ""));
-                // A lone zero before the point takes none of the 38.
-                let digits = before.trim_start_matches(['-', '0']);
-                whole = whole.max(digits.bytes().filter(u8::is_ascii_digit).count());
-                places = places.max(after.trim_end_matches('0').len());
-            }
-            let places = places.min(38usize.saturating_sub(whole)) as u8;
-            (Some(S::Decimal(places)), false)
+        // Whole numbers are an `Integer` column and decimals a `Decimal`
+        // one. Where one has no room in a `Decimal` the column is left
+        // undeclared, and each cell is what it reads as: a `Decimal` where it
+        // fits and the exact `Fraction` where it does not.
+        all if all.iter().all(|s| matches!(s, S::Int | S::Decimal)) => {
+            let fits = cells.iter().all(|cell| match cell {
+                Datum::Lit(text, _) => omasheet_engine::omx::decimal::Dec::parse(text)
+                    .is_none_or(|d| omasheet_engine::omx::convert::fits(&d, text).is_ok()),
+                _ => true,
+            });
+            (fits.then_some(S::Decimal), false)
         }
         [one] if one.is_exact() => (Some(*one), false),
         // Exact numbers of other kinds together are left to the file, which

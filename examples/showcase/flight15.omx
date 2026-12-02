@@ -215,7 +215,7 @@ BurnTime       := Launch[BurnTime; *]
 Energy         := (Launch[Propellant; *] * Propellants[SpecificEnergy; 0]).to('TJ')
 Power          := (Launch[MassFlow; *] * Propellants[SpecificEnergy; 0]).to('GW')
 JetPower       := Launch[JetPower; *]
-Efficiency     := (Launch[JetPower; *] / (Launch[MassFlow; *] * Propellants[SpecificEnergy; 0]).to('GW')).Percent
+Efficiency     := (Launch[JetPower; *] / (Launch[MassFlow; *] * Propellants[SpecificEnergy; 0]).to('GW')).Percent()
 CO2            := (Launch[Propellant; *] * Propellants[CO2PerKg; 0]).to('Mg')
 // The same mass of the other two fuels, for comparison.
 HydrogenEnergy := (Launch[Propellant; *] * Propellants[SpecificEnergy; 2]).to('TJ')

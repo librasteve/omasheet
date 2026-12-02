@@ -817,7 +817,7 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
             ("b".into(), "binary"),
             ("08b".into(), "binary, eight digits"),
         ],
-        S::Decimal(_) | S::Float | S::Percent | S::Fraction => vec![
+        S::Decimal | S::Float | S::Percent | S::Fraction => vec![
             ("'.2f".into(), "grouped, two places"),
             (".2f".into(), "two places"),
             (".0f".into(), "no places"),
@@ -2050,13 +2050,8 @@ fn copy_base(name: &str) -> &str {
 /// or a `Float` is shown in `General`, which can be cleared afterwards. Any
 /// other type, and one that already says a format, is as it is.
 pub fn general_type(ty: &str) -> String {
-    let places = ty
-        .strip_prefix("Decimal[")
-        .and_then(|r| r.strip_suffix(']'))
-        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    match (ty, places) {
-        (_, Some(n)) => format!("Decimal[{n}; General]"),
-        ("Integer" | "Decimal" | "Float", _) => format!("{ty}[General]"),
+    match ty {
+        "Integer" | "Decimal" | "Float" => format!("{ty}[General]"),
         _ => ty.to_string(),
     }
 }
@@ -2359,12 +2354,6 @@ fn reformatted(text: &str, l: &SchemaLine, format: Option<&Format>) -> String {
     let ty_at = colon + 1 + (rest.len() - rest.trim_start_matches([' ', '\t']).len());
     let ty_end = ty_at + ident_len(&text[ty_at..]);
     let mut out = text.to_string();
-    // A decimal's places and its format share the brackets, `Decimal[2; .4f]`,
-    // so both are written again.
-    if &text[ty_at..ty_end] == "Decimal" {
-        out.replace_range(ty_at..type_run_end(text, ty_at), &type_text(l.ty, format));
-        return out;
-    }
     let old_end = match text[ty_end..].starts_with('[') {
         true => closing(&text[ty_end + 1..]).map_or(ty_end, |k| ty_end + k + 2),
         false => ty_end,
@@ -2386,16 +2375,12 @@ fn type_run_end(text: &str, at: usize) -> usize {
     end
 }
 
-/// A type as a type line writes it, with its format: `Decimal[2; .4f]` for a
-/// decimal of two places, `Mass[g]` for a quantity.
+/// A type as a type line writes it, with its format: `Decimal[.2f]`,
+/// `Mass[g]` for a quantity.
 fn type_text(ty: S, format: Option<&Format>) -> String {
-    match (ty, format) {
-        (S::Decimal(n), format) if n != omasheet_omx::types::DEFAULT_SCALE => match format {
-            Some(f) => format!("Decimal[{n}; {}]", f.to_string().trim()),
-            None => format!("Decimal[{n}]"),
-        },
-        (ty, Some(f)) => format!("{ty}[{f}]"),
-        (ty, None) => ty.to_string(),
+    match format {
+        Some(f) => format!("{ty}[{f}]"),
+        None => ty.to_string(),
     }
 }
 
@@ -2493,30 +2478,15 @@ pub fn type_spec(spec: &str) -> Result<(S, Option<Option<Format>>), String> {
         },
         None => (spec, None),
     };
-    // `Decimal[6]` and `Decimal[6; .2f]`: the places first, then a format.
-    let (unit, scale) = match (name.trim(), unit) {
-        ("Decimal", Some(inner)) => {
-            let (head, rest) = match inner.split_once(';') {
-                Some((h, r)) => (h.trim(), Some(r.trim())),
-                None => (inner.trim(), None),
-            };
-            if !head.is_empty() && head.bytes().all(|b| b.is_ascii_digit()) {
-                match head.parse::<u8>() {
-                    Ok(n) if n <= 38 => (rest.filter(|r| !r.is_empty()), Some(n)),
-                    _ => return Err("a scale is a whole number of places from 0 to 38".into()),
-                }
-            } else if head.is_empty() && rest.is_some() {
-                (rest.filter(|r| !r.is_empty()), None)
-            } else {
-                (Some(inner), None)
-            }
-        }
-        (_, unit) => (unit, None),
-    };
-    let ty = match scale {
-        Some(n) => S::Decimal(n),
-        None => S::from_name(name.trim()).ok_or_else(|| format!("`{name}` is not a type"))?,
-    };
+    // What a `Decimal` kept used to be written in its brackets.
+    if name.trim() == "Decimal"
+        && unit.is_some_and(|u| u.split(';').next().is_some_and(|h| {
+            !h.trim().is_empty() && h.trim().bytes().all(|b| b.is_ascii_digit())
+        }))
+    {
+        return Err("a `Decimal` takes no number of places; a format is `Decimal[.2f]`".into());
+    }
+    let ty = S::from_name(name.trim()).ok_or_else(|| format!("`{name}` is not a type"))?;
     let Some(unit) = unit else {
         return Ok((ty, None));
     };
@@ -2608,7 +2578,7 @@ fn retyped(text: &str, decl: &SheetDecl, name: &str, ty: Option<S>) -> String {
         // A decimal's places share the brackets with its format, so a type
         // line that has or gets a decimal is written whole.
         if &text[ty_at..ty_at + ident_len(&text[ty_at..])] == "Decimal"
-            || matches!(ty, S::Decimal(_))
+            || matches!(ty, S::Decimal)
         {
             let kept = l.format.as_ref().filter(|f| f.takes(ty));
             out.replace_range(ty_at..type_run_end(text, ty_at), &type_text(ty, kept));
@@ -6941,7 +6911,7 @@ mod tests {
             Document::from_text("sheet T\n\n| U | V |\n| - | - |\n| =1/0 | 1.5 |\n| 2.5 | 2 |\n");
         let columns = &doc.snapshot().sheets[0].columns;
         assert_eq!(columns[0].ty, "Float");
-        assert_eq!(columns[1].ty, "Decimal[1]");
+        assert_eq!(columns[1].ty, "Decimal");
         assert_eq!(col(&doc, 0, 0), ["Inf", "2.5"]);
         // A declared column keeps its type, and its cell is the error.
         let doc = Document::from_text("sheet T\n\nU : Decimal\n\n| U |\n| - |\n| =1/0 |\n");
@@ -7154,7 +7124,7 @@ mod tests {
         assert_eq!(col(&doc, 0, 0), ["3/2", "22/3", "11/3"]);
         // A decimal alone is a `Decimal`, as is a fraction in a declared one.
         let doc = Document::from_text("sheet T\n\nA\n0.5\n0.25\n");
-        assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Decimal[2]");
+        assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Decimal");
         let doc = Document::from_text("sheet T\n\nA : Decimal\n\nA\n1/3\n");
         assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Decimal");
         // The same for a percentage: the first cell gives the type that is
@@ -7193,10 +7163,11 @@ mod tests {
     }
 
     #[test]
-    fn a_column_can_be_declared_decimal_with_its_places() {
+    fn a_decimal_column_takes_no_places_from_the_picker() {
         let mut doc = Document::from_text("sheet T\n\n| N |\n| - |\n| 1.25 |\n");
-        assert!(doc.set_column_types(0, &[0], Some("Decimal[6]")));
-        assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Decimal[6]");
+        assert!(!doc.set_column_types(0, &[0], Some("Decimal[6]")));
+        assert!(doc.set_column_types(0, &[0], Some("Decimal")));
+        assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Decimal");
         assert!(doc.set_column_types(0, &[0], Some("Fraction")));
         assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Fraction");
     }
@@ -7368,25 +7339,25 @@ mod tests {
     #[test]
     fn a_date_takes_a_duration_in_months_weeks_or_years() {
         assert_eq!(
-            seq("2025-01-15, $-1 + 1.month ... Inf", 3),
+            seq("2025-01-15, $-1 + 1.month() ... Inf", 3),
             ["2025-01-15", "2025-02-15", "2025-03-15"]
         );
         // `month_end` holds a sequence on the end of each month from any start.
         assert_eq!(
-            seq("month_end(2025-01-10), month_end($-1 + 1.month) ... Inf", 4),
+            seq("month_end(2025-01-10), month_end($-1 + 1.month()) ... Inf", 4),
             ["2025-01-31", "2025-02-28", "2025-03-31", "2025-04-30"]
         );
         assert_eq!(
-            seq("2025-01-01, $-1 + 2.week ... Inf", 3),
+            seq("2025-01-01, $-1 + 2.week() ... Inf", 3),
             ["2025-01-01", "2025-01-15", "2025-01-29"]
         );
         // A leap day a year on is clamped, and months before go back.
         assert_eq!(
-            seq("2024-02-29, $-1 + 1.year ... Inf", 2),
+            seq("2024-02-29, $-1 + 1.year() ... Inf", 2),
             ["2024-02-29", "2025-02-28"]
         );
         assert_eq!(
-            seq("2025-03-31, $-1 - 1.month ... Inf", 3),
+            seq("2025-03-31, $-1 - 1.month() ... Inf", 3),
             ["2025-03-31", "2025-02-28", "2025-01-28"]
         );
     }
@@ -7823,7 +7794,7 @@ mod tests {
         // And checked alone, as the popup does with each key.
         assert_eq!(doc.check_filter(0, 1, "0 < * <= 5"), Ok(()));
         assert_eq!(
-            doc.check_filter(0, 1, "*.year == 2025").map_err(|_| ()),
+            doc.check_filter(0, 1, "*.year() == 2025").map_err(|_| ()),
             Err(())
         );
         assert!(
@@ -8613,8 +8584,8 @@ mod tests {
             }
             for c in ["N", "M"] {
                 let shown = |e: &str| doc.shown_rows(0, &[(c.to_string(), e.to_string())]);
-                assert_eq!(shown("*.day == 31"), Ok(vec![0]), "{c} paged {paged}");
-                assert_eq!(shown("*.year == 2019"), Ok(vec![1]), "{c} paged {paged}");
+                assert_eq!(shown("*.day() == 31"), Ok(vec![0]), "{c} paged {paged}");
+                assert_eq!(shown("*.year() == 2019"), Ok(vec![1]), "{c} paged {paged}");
                 assert_eq!(shown("* >= 2019-03-15T00:00"), Ok(vec![1]), "{c}");
                 assert_eq!(shown("* < 1970-01-01T00:00"), Ok(vec![0]), "{c}");
                 assert_eq!(shown("*.is_null()"), Ok(vec![2]), "{c}");
@@ -8716,7 +8687,7 @@ mod tests {
         assert!(screen.snapshot().sheets[0].sampled);
         assert_eq!(
             types(&screen),
-            ["String", "Integer", "Decimal[1]", "Date", "Datetime"]
+            ["String", "Integer", "Decimal", "Date", "Datetime"]
         );
         let csv_path = dir.join("x.csv");
         assert_eq!(screen.to_convert(), vec![csv_path.clone()]);
@@ -8734,7 +8705,7 @@ mod tests {
         assert!(!screen.snapshot().sheets[0].sampled);
         assert_eq!(
             types(&screen),
-            ["String", "Integer", "Decimal[1]", "Date", "Datetime"]
+            ["String", "Integer", "Decimal", "Date", "Datetime"]
         );
         assert_eq!(shown(&screen)[..sample.len()], sample[..]);
 
@@ -8744,7 +8715,7 @@ mod tests {
         // And the copy filters and sums as a Parquet table does.
         assert_eq!(
             screen
-                .shown_rows(0, &[("At".into(), "*.minute == 0".into())])
+                .shown_rows(0, &[("At".into(), "*.minute() == 0".into())])
                 .unwrap()
                 .len(),
             25
@@ -8811,7 +8782,7 @@ mod tests {
         assert_eq!(screen.snapshot().sheets[1].nrows, 2);
         assert_eq!(
             types(&screen, 0),
-            ["String", "Integer", "Decimal[1]", "Date"]
+            ["String", "Integer", "Decimal", "Date"]
         );
         assert_eq!(types(&screen, 1), ["Integer"]);
         let rows_path = dir.join("book.json#Rows");
@@ -9565,7 +9536,7 @@ mod tests {
             ]
         );
         // A column of no declared type takes the type of its values.
-        assert_eq!(col(&doc, 0, 6), ["0.4", "0.4166666666666667"]);
+        assert_eq!(col(&doc, 0, 6), ["0.4", "0.416666666666666667"]);
         assert_eq!(doc.snapshot().sheets[0].columns[6].ty, "Decimal");
         // A quotient of whole numbers is a fraction, exactly.
         doc.add_computed(0, "Ratio", "Profit / Revenue").unwrap();
@@ -9575,7 +9546,7 @@ mod tests {
         let exact = |doc: &Document| doc.snapshot().sheets[0].rows[1][6].exact.clone();
         assert_eq!(exact(&doc), None);
         doc.set_cell(0, 0, 6, "Profit * 1.0 / Cost");
-        assert_eq!(col(&doc, 0, 6), ["0.6666666666666667", "0.7142857142857143"]);
+        assert_eq!(col(&doc, 0, 6), ["0.666666666666666667", "0.714285714285714286"]);
         doc.set_const(0, "50%");
         assert_eq!(col(&doc, 0, 4), ["20.0", "25.0"]);
         doc.add_const("Extra", "Sales.Revenue.sum()").unwrap();
@@ -9865,7 +9836,7 @@ mod tests {
     fn a_failed_conversion_is_gone_to_at_the_row_that_failed() {
         let text = "sheet Contacts\n\n\
                     Written | Checked\nname@example.com | *\nnope | *\nalso bad | *\n\n\
-                    Checked := Written.Email\n";
+                    Checked := Written.Email()\n";
         let doc = Document::from_text(text);
         let rows = &doc.snapshot().sheets[0].rows;
         assert_eq!(rows[0][1].display, "name@example.com");
@@ -10119,7 +10090,7 @@ mod tests {
             "Duration: a timespan, e.g. 2.0ms or +2:00:00"
         );
         assert_eq!(entry_hint(&us, ""), "");
-        assert_eq!(entry_hint(&us, "Decimal[2]"), entry_hint(&us, "Decimal"));
+        assert_eq!(entry_hint(&us, "Decimal[.2f]"), entry_hint(&us, "Decimal"));
         assert_eq!(
             entry_hint(&us, "Currency"),
             "Currency, an amount, e.g. $4, €5, £6 or 7BTC"
@@ -10344,27 +10315,24 @@ mod tests {
     }
 
     #[test]
-    fn a_decimal_takes_its_places_and_format_in_the_brackets() {
-        let text = "sheet T\n\nA : Decimal[2; .4f]\nB : Decimal[3]\n\n| A | B | C |\n| - | - | - |\n| 5.0 | 1.5 | 2.0 |\n";
+    fn a_decimal_takes_its_format_in_the_brackets() {
+        let text = "sheet T\n\nA : Decimal[.4f]\nB : Decimal\n\n| A | B | C |\n| - | - | - |\n| 5.0 | 1.5 | 2.0 |\n";
         let mut doc = Document::from_text(text);
         assert!(doc.snapshot().problems.is_empty(), "{:?}", doc.snapshot().problems);
         let shown = |doc: &Document, c: usize| doc.snapshot().sheets[0].rows[0][c].display.trim().to_string();
-        // Its places, and a format of its own.
         assert_eq!(shown(&doc, 0), "5.0000");
-        // `Decimal[3]` shows its three places by default.
-        assert_eq!(shown(&doc, 1), "1.500");
+        // With no format every digit is shown.
+        assert_eq!(shown(&doc, 1), "1.5");
         let ty = |doc: &Document, c: usize| doc.snapshot().sheets[0].columns[c].ty.clone();
-        assert_eq!((ty(&doc, 0).as_str(), ty(&doc, 1).as_str()), ("Decimal[2]", "Decimal[3]"));
-        // A format set keeps the places, and a type set keeps the format.
+        assert_eq!((ty(&doc, 0).as_str(), ty(&doc, 1).as_str()), ("Decimal", "Decimal"));
+        // A format set is written in the brackets, and taken away again.
         doc.set_column_format(0, &[1], Some(".1f")).unwrap();
-        assert!(doc.text().contains("B : Decimal[3; .1f]"), "{}", doc.text());
-        doc.set_column_types(0, &[1], Some("Decimal[5]"));
-        assert!(doc.text().contains("B : Decimal[5; .1f]"), "{}", doc.text());
+        assert!(doc.text().contains("B : Decimal[.1f]"), "{}", doc.text());
         doc.set_column_format(0, &[1], None).unwrap();
-        assert!(doc.text().contains("B : Decimal[5]\n"), "{}", doc.text());
-        doc.set_column_types(0, &[2], Some("Decimal[2; .2f]"));
-        assert!(doc.text().contains("C : Decimal[2; .2f]"), "{}", doc.text());
-        // Another type lets go of the places and the format.
+        assert!(doc.text().contains("B : Decimal\n"), "{}", doc.text());
+        doc.set_column_types(0, &[2], Some("Decimal[.2f]"));
+        assert!(doc.text().contains("C : Decimal[.2f]"), "{}", doc.text());
+        // Another type lets go of the format.
         doc.set_column_types(0, &[2], Some("Integer"));
         assert!(doc.text().contains("C : Integer\n"), "{}", doc.text());
     }

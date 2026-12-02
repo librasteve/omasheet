@@ -11,7 +11,7 @@
 // The maths functions are here too. A real argument past the edge of a
 // function's real domain gives the principal complex value, not NaN, and the
 // edge itself stays real; a column that holds one is Complex, where a column
-// declared Float would reject the cell, and `sqrt(-4).Float` is an error.
+// declared Float would reject the cell, and `sqrt(-4).Float()` is an error.
 // `round floor ceil radians degrees` do not take a complex number.
 //
 // Each function is set beside its inverse, and the inverse of the result is
@@ -81,8 +81,8 @@ Z : Complex
 | 2.5+0i | *      | *       | *         |
 
 IsReal    := im(Z) == 0
-AsFloat   := Z.Float
-AsInteger := re(Z).Integer
+AsFloat   := Z.Float()
+AsInteger := re(Z).Integer()
 
 sheet Beyond
 

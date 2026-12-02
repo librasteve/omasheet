@@ -54,11 +54,11 @@ in a..b | is in a range of values | * in 1..5
 .is_finite() | holds a finite number | *.is_finite()
 
 == Parts of a date | Date
-.year .month .day | the parts of a date | *.year == 2025
-.weekday | the day of the week, 1 Monday to 7 Sunday | *.weekday >= 6
+.year() .month() .day() | the parts of a date | *.year() == 2025
+.weekday() | the day of the week, 1 Monday to 7 Sunday | *.weekday() >= 6
 
 == Parts of a time | Time
-.hour .minute .second | the parts of a time | *.minute == 0
+.hour() .minute() .second() | the parts of a time | *.minute() == 0
 
 == Parts of a duration | Span
 : A Duration is compared with another or with a quantity of time, `* > 1h` or `* < 90min`, as it is a quantity of time.

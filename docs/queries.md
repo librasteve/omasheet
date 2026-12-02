@@ -39,10 +39,10 @@ Over the Titanic table in `examples/titanic.parquet` that prints:
 sheet ByClass
 
 Pclass | Aboard | Lived | MeanFare
--------|--------|-------|---------
-     1 |    216 |   136 |  84.155·
-     2 |    184 |    87 |  20.662·
-     3 |    487 |   119 |  13.708·
+-------|--------|-------|---------------------
+     1 |    216 |   136 |  8.415468749999992e1
+     2 |    184 |    87 |  2.066218315217391e1
+     3 |    487 |   119 | 1.3707707392197129e1
 ```
 
 In `agg` a column's name is that column over the group, so it needs an aggregate: `Fare.mean()`, not `Fare`. An aggregate of one column is named for it, `Revenue_sum`, formatted with `fmt` or not (a column formula ending in `fmt` with a number format keeps the number and shows it that way, rather than giving text); `Name := …` names one, and an aggregate of anything else must be named. A stage that makes its own rows cannot be followed by another in the same formula, and the error says to name the sheet:

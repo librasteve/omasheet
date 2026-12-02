@@ -611,7 +611,7 @@ fn a_filter_on_a_big_table() {
             ]);
         }
         if let Some(c) = pick(&["Datetime"]) {
-            cases.extend([(c, "*.day == 15"), (c, "* >= 2019-03-15T00:00")]);
+            cases.extend([(c, "*.day() == 15"), (c, "* >= 2019-03-15T00:00")]);
         }
         for (c, expr) in cases {
             let name = sheet.columns[c].name.clone();
@@ -1335,7 +1335,7 @@ fn decimal_cost(
     // The computed columns are what lowering reaches: the work is `run`, and
     // the expression then reads the column back.
     let text = "view T := dataframe['decimals.parquet']\n\n\
-                Amount : Decimal[10]\nRate : Decimal[10]\n\n\
+                Amount : Decimal\nRate : Decimal\n\n\
                 Plus := Amount + Rate\nTimes := Amount * Rate\nOver := Amount / Rate\n";
     let (mut program, mut diags) = compile(text, 0);
     assert!(diags.is_empty(), "{diags:?}");

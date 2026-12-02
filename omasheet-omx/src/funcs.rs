@@ -83,7 +83,7 @@ impl MathFn {
         matches!(self, MathFn::Arcsin | MathFn::Arccos | MathFn::Arctan)
     }
 
-    /// Whether the argument is cast to `Float` first, as `x.Float` does:
+    /// Whether the argument is cast to `Float` first, as `x.Float()` does:
     /// the exponential, logarithmic and trigonometric functions, which
     /// give a `Float` whatever they are given.
     pub fn casts_to_float(self) -> bool {
@@ -624,77 +624,77 @@ pub const FUNCTIONS: &[FuncDoc] = &[
          comes twice, and no more come than the column holds, as a hand is dealt: Name.pick(Name.len()) \
          shuffles it.",
     ),
-    doc(CONVERT, "Integer", ".Integer", "A whole number: truncates."),
+    doc(CONVERT, "Integer", ".Integer()", "A whole number: truncates."),
     doc(
         CONVERT,
         "Hex",
-        ".Hex",
+        ".Hex()",
         "A whole number shown in hex, as Integer(x) gives it: 255 gives 0xff. Also written \
          Hex(x).",
     ),
     doc(
         CONVERT,
         "Octal",
-        ".Octal",
+        ".Octal()",
         "A whole number shown in octal, as Integer(x) gives it: 15 gives 0o17. Also written \
          Octal(x).",
     ),
     doc(
         CONVERT,
         "Binary",
-        ".Binary",
+        ".Binary()",
         "A whole number shown in binary, as Integer(x) gives it: 5 gives 0b101. Also written \
          Binary(x).",
     ),
     doc(
         CONVERT,
         "Decimal",
-        ".Decimal",
+        ".Decimal()",
         "An exact number shown as a decimal.",
     ),
     doc(
         CONVERT,
         "Fraction",
-        ".Fraction",
+        ".Fraction()",
         "A Decimal shown as a fraction.",
     ),
     doc(
         CONVERT,
         "Percent",
-        ".Percent",
+        ".Percent()",
         "A Decimal shown as a percentage (%).",
     ),
-    doc(CONVERT, "Float", ".Float", "A floating-point number."),
-    doc(CONVERT, "String", ".String", "Any value as text."),
+    doc(CONVERT, "Float", ".Float()", "A floating-point number."),
+    doc(CONVERT, "String", ".String()", "Any value as text."),
     doc(
         CONVERT,
         "Boolean",
-        ".Boolean",
+        ".Boolean()",
         "true for a number that is not zero, false for zero.",
     ),
     doc(
         CONVERT,
         "Date",
-        ".Date",
+        ".Date()",
         "The Date of a Datetime, or of text such as '2025-01-31'.",
     ),
     doc(
         CONVERT,
         "Time",
-        ".Time",
+        ".Time()",
         "The Time of a Datetime, or of text such as '09:30'.",
     ),
     doc(
         CONVERT,
         "Datetime",
-        ".Datetime",
+        ".Datetime()",
         "A Date at midnight, or text such as '2025-01-31T09:30'.",
     ),
     doc(
         CONVERT,
         "cast",
         "cast(x, Int)",
-        "A value as another type: the same as Int(x) and x.Int.",
+        "A value as another type: the same as Int(x) and x.Int().",
     ),
     math_doc(
         LOG,
@@ -820,7 +820,7 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         COMPLEX,
         "Complex",
         "Complex(re, im)",
-        "A complex number from its real and imaginary parts, or from a real number: x.Complex. \
+        "A complex number from its real and imaginary parts, or from a real number: x.Complex(). \
          Also written 3+4i.",
     ),
     math_doc(
@@ -926,7 +926,7 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "add_months",
         "add_months(x, n)",
         "A date n months on, keeping the day of the month, or the last day of a month too short. \
-         Write it as x + n.month, and x + n.year for years.",
+         Write it as x + n.month(), and x + n.year() for years.",
     ),
     doc(
         TIME,

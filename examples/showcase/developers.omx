@@ -88,11 +88,11 @@ fn Irr(s, paid) = Step3(Step3(Step3(Step3(s / paid - 0.5, s, paid), s, paid), s,
 // The day the machine is bought.
 const Bought = 2026-11-27
 
-fn YearsToRepay(model, share) = (Investment / YearSaving(model, share)).Float
+fn YearsToRepay(model, share) = (Investment / YearSaving(model, share)).Float()
 // What is left of one, after the savings repay the machine and its lost
 // value: nothing or less means they never do.
-fn Left(model, share) = 1 - YearsToRepay(model, share) * Inflation.Float
-fn DiscountedYears(model, share) = if Left(model, share) > 0 then 0 - ln(Left(model, share)) / ln(1 + Inflation.Float) else 'Inf'.Float
+fn Left(model, share) = 1 - YearsToRepay(model, share) * Inflation.Float()
+fn DiscountedYears(model, share) = if Left(model, share) > 0 then 0 - ln(Left(model, share)) / ln(1 + Inflation.Float()) else 'Inf'.Float()
 
 // ---- 1. Demand: what a week of work needs ----
 
@@ -218,7 +218,7 @@ Fps4K   := Raster4K * Top4K
 Value1440 := Fps1440 * ($100 / Price)
 Value4K   := Fps4K * ($100 / Price)
 // How far the street price is above the list price.
-Markup     := (Price / Msrp - 1).Percent
+Markup     := (Price / Msrp - 1).Percent()
 // Pixels drawn a second.
 Pixels1440 := Fps1440 * Res1440
 Pixels4K   := Fps4K * Res4K
@@ -230,8 +230,8 @@ sheet Cpu
 Power      : Power[W]
 Price      : Currency[USD; $]
 Gaming     : Percent[.1f]
-GameValue  : Decimal[2]
-MultiValue : Decimal[1]
+GameValue  : Decimal[.2f]
+MultiValue : Decimal[.1f]
 
 | Chip                   | Socket  | Cores | Threads | Power | Price  | Gaming | MultiCore | GameValue | MultiValue |
 | ---------------------- | ------- | ----- | ------- | ----- | ------ | ------ | --------- | --------- | ---------- |
@@ -247,9 +247,9 @@ MultiValue : Decimal[1]
 | Core i5-14400          | LGA1700 | 10    | 16      | 65    | 208.41 | 58.0%  | 3860      | *         | *          |
 
 // Gaming index points (9850X3D = 100) for each $100.
-GameValue  := (Gaming * 100 * ($100 / Price)).Decimal
+GameValue  := (Gaming * 100 * ($100 / Price)).Decimal()
 // Cinebench points for each $100.
-MultiValue := (MultiCore * ($100 / Price)).Decimal
+MultiValue := (MultiCore * ($100 / Price)).Decimal()
 
 // The cards that reach the target, best value first.
 sheet Shortlist := Gpu |> filter(Fps1440 >= TargetFps) |> sort(Value1440, desc) |> select(Card, Vram, Price, Fps1440, Value1440)
@@ -373,9 +373,9 @@ MachineCost  := Investment
 // inflation.
 sheet Breakeven
 
-Months     : Decimal[1]
+Months     : Decimal[.1f]
 Date       : Date
-Discounted : Decimal[1]
+Discounted : Decimal[.1f]
 
 | PaidModel         | Share | Months | Date | Discounted |
 | ----------------- | ----- | ------ | ---- | ---------- |
@@ -388,9 +388,9 @@ Discounted : Decimal[1]
 | Claude Sonnet 5.5 | 60%   | *      | *    | *          |
 | Claude Sonnet 5.5 | 80%   | *      | *    | *          |
 
-Months     := (YearsToRepay(PaidModel, Share) * 12).Decimal
-Date       := Bought + (YearsToRepay(PaidModel, Share) * 365.25).round().Integer
-Discounted := (DiscountedYears(PaidModel, Share) * 12).Decimal
+Months     := (YearsToRepay(PaidModel, Share) * 12).Decimal()
+Date       := Bought + (YearsToRepay(PaidModel, Share) * 365.25).round().Integer()
+Discounted := (DiscountedYears(PaidModel, Share) * 12).Decimal()
 
 // The recommended case month by month: savings so far, less the machine.
 sheet Cashflow
@@ -475,9 +475,9 @@ RealReturn : Percent[.1f]
 
 YearSaved  := YearSaving(PaidModel, Share)
 Payback    := (Investment / YearSaved) * 1yr
-ROI        := (YearSaved * 3 / Investment - 1).Percent
-IRR        := Irr(YearSaved.value().Float, Investment.value().Float).Percent
-RealReturn := ((1 + IRR) / (1 + Inflation) - 1).Percent
+ROI        := (YearSaved * 3 / Investment - 1).Percent()
+IRR        := Irr(YearSaved.value().Float(), Investment.value().Float()).Percent()
+RealReturn := ((1 + IRR) / (1 + Inflation) - 1).Percent()
 
 // ---- Sources ----
 

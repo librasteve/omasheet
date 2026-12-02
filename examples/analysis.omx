@@ -38,10 +38,10 @@ sheet Dearest := Passengers |> sort(Fare, desc) |> select(Name, Fare) |> head(5)
 // slice: a selection's rows `[; …]` are the passengers it is true of, and
 // the mean of a column of 0s and 1s is the share of 1s.
 
-const SurvivalRate  = (Lived / Aboard).Percent
-const WomenLived    = Passengers[; Sex == 'female'].Survived.mean().Percent
-const MenLived      = Passengers[; Sex == 'male'].Survived.mean().Percent
-const ChildrenLived = Passengers[; Age < 16].Survived.mean().Percent
+const SurvivalRate  = (Lived / Aboard).Percent()
+const WomenLived    = Passengers[; Sex == 'female'].Survived.mean().Percent()
+const MenLived      = Passengers[; Sex == 'male'].Survived.mean().Percent()
+const ChildrenLived = Passengers[; Age < 16].Survived.mean().Percent()
 
 // The three classes down, and the two sexes across: a cross tabulation
 // written by hand, one formula a column, each picking the passengers of its
@@ -62,9 +62,9 @@ MeanFare : [General]
 | 3     | *      | *     | *   | *   | *        | *         |
 
 Aboard    := Passengers[; Pclass == Class].Survived.count()
-Women     := Passengers[; Pclass == Class and Sex == 'female'].Survived.mean().Percent
-Men       := Passengers[; Pclass == Class and Sex == 'male'].Survived.mean().Percent
-All       := Passengers[; Pclass == Class].Survived.mean().Percent
+Women     := Passengers[; Pclass == Class and Sex == 'female'].Survived.mean().Percent()
+Men       := Passengers[; Pclass == Class and Sex == 'male'].Survived.mean().Percent()
+All       := Passengers[; Pclass == Class].Survived.mean().Percent()
 MeanFare  := Passengers[; Pclass == Class].Fare.mean().round(2)
 MedianAge := Passengers[; Pclass == Class].Age.median()
 
@@ -84,7 +84,7 @@ Lived : Percent
 | Older    | 50   | 200 | *      | *     |
 
 Aboard := Passengers[; Age >= From and Age < To].Survived.count()
-Lived  := Passengers[; Age >= From and Age < To].Survived.mean().Percent
+Lived  := Passengers[; Age >= From and Age < To].Survived.mean().Percent()
 
 // Slices of the passengers themselves, each a pipeline of stages: `filter`
 // keeps the rows a condition is true of, `sort` orders them, `select` keeps
@@ -114,10 +114,10 @@ sheet FaresByClass := Passengers |> group_by(Pclass) |> agg(
     MedianFare := Fare.median().fmt('.2f'),
     Fare.max().fmt('.2f'))
 
-sheet ClassAndSex := Passengers |> group_by(Pclass, Sex) |> agg(Aboard := Name.len(), Lived := Survived.mean().Percent, MeanAge := Age.mean().fmt('.2f'))
+sheet ClassAndSex := Passengers |> group_by(Pclass, Sex) |> agg(Aboard := Name.len(), Lived := Survived.mean().Percent(), MeanAge := Age.mean().fmt('.2f'))
 
 // A key may be a computed column, here the size of the family aboard.
-sheet ByFamily := Passengers |> group_by(Family) |> agg(Aboard := Name.len(), Lived := Survived.mean().Percent)
+sheet ByFamily := Passengers |> group_by(Family) |> agg(Aboard := Name.len(), Lived := Survived.mean().Percent())
 
 // A grouped sheet is a sheet, so the stages carry on from it by name.
 sheet Luckiest := ClassAndSex |> sort(Lived, desc) |> head(3)

@@ -165,8 +165,7 @@ fn money() -> siquant::Dim {
 pub fn lit_type(l: &Lit) -> S {
     match l {
         Lit::Int(_, b) => b.ty(),
-        // A cell keeps the places it is written with.
-        Lit::Decimal(d) => S::Decimal(d.trimmed().scale().clamp(0, 38) as u8),
+        Lit::Decimal(_) => S::Decimal,
         Lit::Fraction(_) => S::Fraction,
         Lit::Percent(_) => S::Percent,
         Lit::Float(_) => S::Float,
@@ -187,83 +186,44 @@ pub fn lit_type(l: &Lit) -> S {
     }
 }
 
-fn scale_name(scale: u8) -> String {
-    if scale == crate::types::DEFAULT_SCALE {
-        "Decimal".to_string()
-    } else {
-        format!("Decimal[{scale}]")
-    }
+/// How many digits a `Decimal` has room for before the point.
+const WHOLE_DIGITS: i32 = 38 - crate::types::DEFAULT_SCALE as i32;
+
+/// Why a number a `Decimal` has no room for before the point is refused.
+fn too_large(said: &str) -> String {
+    format!("{said} is too large for a Decimal, which holds {WHOLE_DIGITS} digits before the point")
 }
 
-fn too_large_for(d: &Dec, scale: u8) -> String {
-    format!(
-        "{} is too large for {}, which holds {} digits before the point; use {}",
-        d.to_plain_string(),
-        scale_name(scale),
-        38 - scale as i32,
-        wider(*d, scale).replace('`', "")
-    )
-}
-
-/// What holds a number too large for a column that keeps `scale` places: a
-/// `Decimal` of only the places it has, where that is room enough, or a
-/// `Fraction`.
-fn wider(d: Dec, scale: u8) -> String {
-    let places = d.trimmed().scale().max(0);
-    if places < i32::from(scale) && d.rescale(places).is_some() {
-        format!("`Decimal[{places}]` or `Fraction`")
-    } else {
-        "`Fraction`".to_string()
-    }
-}
-
-/// Whether the number `d`, written `text`, fits a column that keeps `scale`
-/// places of 38 digits: it is held exactly or it is refused, with why and the
-/// type that would hold it. This is the gate for a cell; a conversion rounds
-/// instead.
-pub fn fits_scale(d: &Dec, text: &str, scale: u8) -> Result<(), (String, String)> {
-    let name = scale_name(scale);
-    match d.rescale(scale as i32) {
+/// Whether the number `d`, written `text`, fits a `Decimal`: it is held
+/// exactly or it is refused, with why and what would hold it. This is the
+/// gate for a cell; a conversion rounds instead.
+pub fn fits(d: &Dec, text: &str) -> Result<(), (String, String)> {
+    let scale = i32::from(crate::types::DEFAULT_SCALE);
+    match d.rescale(scale) {
         None => Err((
             format!(
-                "`{text}` is too large for `{name}`, which holds {} digits before the point",
-                38 - scale as i32
+                "`{text}` is too large for `Decimal`, which holds {WHOLE_DIGITS} digits before the point"
             ),
-            format!("use {}", wider(*d, scale)),
+            "use `Fraction`".to_string(),
         )),
-        Some(r) if r.cmp_dec(*d) != std::cmp::Ordering::Equal => {
-            let places = d.trimmed().scale().max(0);
-            Err((
-                format!("`{text}` has more places than `{name}` keeps, which is {scale}"),
-                format!("use `Decimal[{places}]` or `Fraction`"),
-            ))
-        }
+        Some(r) if r.cmp_dec(*d) != std::cmp::Ordering::Equal => Err((
+            format!("`{text}` has more places than `Decimal` keeps, which is {scale}"),
+            "use `Fraction`".to_string(),
+        )),
         Some(_) => Ok(()),
     }
 }
 
 /// The most places a decimal literal keeps as a `Decimal`: one with more is
 /// the exact `Fraction` it comes to (decimal-and-fraction T11).
-pub const MAX_INFERRED_SCALE: i32 = 18;
+pub const MAX_INFERRED_SCALE: i32 = crate::types::DEFAULT_SCALE as i32;
 
-/// A literal as the type it is inferred to be: a decimal with more places
-/// than [`MAX_INFERRED_SCALE`] is a `Fraction`, exactly; anything else is
-/// itself.
+/// A literal as the type it is inferred to be: a decimal a `Decimal` has no
+/// room for, with more places than it keeps or more digits before the point,
+/// is a `Fraction`, exactly; anything else is itself.
 pub fn inferred(l: Lit) -> Lit {
     match l {
-        Lit::Decimal(d) if d.trimmed().scale() > MAX_INFERRED_SCALE => {
-            Lit::Fraction(Arc::new(Rat::from_dec(d)))
-        }
-        other => other,
-    }
-}
-
-/// The type of a literal written in a formula: a decimal has the default
-/// scale or its own places, whichever is more, so that `19.99 * 1.5` is not
-/// rounded to the two places of `19.99`.
-pub fn formula_lit_type(l: &Lit) -> S {
-    match lit_type(l) {
-        S::Decimal(n) => S::Decimal(n.max(crate::types::DEFAULT_SCALE)),
+        Lit::Decimal(d) if fits(&d, "").is_err() => Lit::Fraction(Arc::new(Rat::from_dec(d))),
         other => other,
     }
 }
@@ -293,20 +253,21 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
         Lit::Boolean(b) => Some(*b as u8 as f64),
         _ => None,
     };
-    // A conversion to a `Decimal` of `s` places rounds to them, half away
-    // from zero. (A cell of a column that declares `s` is refused more
-    // places instead: see [`fits_scale`].)
-    if let (Lit::Decimal(d), S::Decimal(s)) = (lit, to) {
+    // A conversion to a `Decimal` rounds to its places, a tie to even. (A
+    // cell of a `Decimal` column is refused more places instead: see
+    // [`fits`].)
+    let scale = i32::from(crate::types::DEFAULT_SCALE);
+    if let (Lit::Decimal(d), S::Decimal) = (lit, to) {
         return d
-            .rescale(s as i32)
+            .rescale(scale)
             .map(Lit::Decimal)
-            .ok_or_else(|| too_large_for(d, s));
+            .ok_or_else(|| too_large(&d.to_plain_string()) + "; use Fraction");
     }
-    if let (Lit::Int(n, _), S::Decimal(s)) = (lit, to) {
+    if let (Lit::Int(n, _), S::Decimal) = (lit, to) {
         return Dec::from_i64(*n)
-            .rescale(s as i32)
+            .rescale(scale)
             .map(|_| lit.clone())
-            .ok_or_else(|| too_large_for(&Dec::from_i64(*n), s));
+            .ok_or_else(|| too_large(&n.to_string()) + "; use Fraction");
     }
     if from == to || to == S::Any {
         return Ok(lit.clone());
@@ -328,7 +289,7 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
                     Ok(Lit::Float(*re))
                 } else {
                     // An exact number is made from the real part's value.
-                    convert(&Lit::Float(*re), S::DECIMAL).and_then(|d| convert(&d, to))
+                    convert(&Lit::Float(*re), S::Decimal).and_then(|d| convert(&d, to))
                 }
             } else {
                 Err(format!(
@@ -361,10 +322,11 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
                 Some(n) => Lit::Int(n, Base::Dec),
                 None => return Err("the number is too large for an Integer".to_string()),
             },
-            S::Decimal(s) => {
-                return r.to_dec(i32::from(s)).map(Lit::Decimal).ok_or_else(|| {
-                    format!("{r} is too large for {}; use Fraction", scale_name(s))
-                });
+            S::Decimal => {
+                return r
+                    .to_dec(i32::from(crate::types::DEFAULT_SCALE))
+                    .map(Lit::Decimal)
+                    .ok_or_else(|| too_large(&r.to_string()) + "; use Fraction");
             }
             S::Boolean => Lit::Boolean(!r.is_zero()),
             _ => match r.to_i64() {
@@ -413,7 +375,7 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
                 .ok_or_else(|| format!("`{s}` is not {}", a(to)));
         }
         // A `Percent` is the number it stands for: `20%` is `0.2`.
-        (Lit::Percent(r), S::Int | S::Decimal(_) | S::Boolean) => {
+        (Lit::Percent(r), S::Int | S::Decimal | S::Boolean) => {
             let plain = match r.to_i64() {
                 Some(n) => Lit::Int(n, Base::Dec),
                 None => Lit::Decimal(*r),
@@ -422,12 +384,12 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
         }
         (Lit::Int(n, _), S::Percent) => Lit::Percent(Dec::from_i64(*n)),
         (Lit::Decimal(r), S::Percent) => Lit::Percent(*r),
-        (Lit::Int(n, _), S::Decimal(_)) => Lit::Int(*n, Base::Dec),
+        (Lit::Int(n, _), S::Decimal) => Lit::Int(*n, Base::Dec),
         (Lit::Decimal(r), S::Int) => match r.trunc().to_i64() {
             Some(n) => Lit::Int(n, Base::Dec),
             None => return Err("the number is too large for an Integer".to_string()),
         },
-        (Lit::Float(f), S::Int | S::Decimal(_) | S::Percent) => match Dec::from_f64(*f) {
+        (Lit::Float(f), S::Int | S::Decimal | S::Percent) => match Dec::from_f64(*f) {
             Some(r) if to == S::Percent => Lit::Percent(r),
             Some(r) if to == S::Int => match r.trunc().to_i64() {
                 Some(n) => Lit::Int(n, Base::Dec),
@@ -446,7 +408,7 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
                 return Err(format!("{name} has no exact value"));
             }
         },
-        (Lit::Boolean(b), S::Int | S::Decimal(_)) => Lit::Int(*b as i64, Base::Dec),
+        (Lit::Boolean(b), S::Int | S::Decimal) => Lit::Int(*b as i64, Base::Dec),
         (Lit::Int(..) | Lit::Decimal(_) | Lit::Percent(_) | Lit::Boolean(_), S::Float) => {
             match real(lit) {
                 Some(f) => Lit::Float(f),
@@ -496,7 +458,7 @@ mod tests {
         S::Hex,
         S::Octal,
         S::Binary,
-        S::DECIMAL,
+        S::Decimal,
         S::Percent,
         S::Float,
         S::Complex,
@@ -518,20 +480,24 @@ mod tests {
     fn converts_numbers() {
         assert_eq!(convert(&lit("19.99"), S::Int), Ok(lit("19")));
         assert_eq!(convert(&lit("-19.99"), S::Int), Ok(lit("-19")));
-        assert_eq!(convert(&lit("1e-1"), S::DECIMAL), Ok(lit("0.1")));
-        assert_eq!(convert(&lit("1/8"), S::DECIMAL), Ok(lit("0.125")));
+        assert_eq!(convert(&lit("1e-1"), S::Decimal), Ok(lit("0.1")));
+        assert_eq!(convert(&lit("1/8"), S::Decimal), Ok(lit("0.125")));
         // A fraction is the number it stands for, as a `Decimal` or a `Fraction`.
         assert_eq!(
-            convert(&lit("1/3"), S::DECIMAL),
-            Ok(Lit::Decimal(Dec::parse("0.3333333333333333").unwrap()))
+            convert(&lit("1/3"), S::Decimal),
+            Ok(Lit::Decimal(Dec::parse("0.333333333333333333").unwrap()))
         );
-        // To a scale it rounds half away from zero, and a cell would be refused.
+        // It rounds a tie to even, where a cell would be refused.
+        let fine = Dec::parse("0.1234567890123456785").unwrap();
         assert_eq!(
-            convert(&lit("0.125"), S::Decimal(2)),
-            Ok(Lit::Decimal(Dec::parse("0.13").unwrap()))
+            convert(&Lit::Decimal(fine), S::Decimal),
+            Ok(Lit::Decimal(Dec::parse("0.123456789012345678").unwrap()))
         );
-        assert!(fits_scale(&Dec::parse("0.125").unwrap(), "0.125", 2).is_err());
-        assert!(fits_scale(&Dec::parse("0.12").unwrap(), "0.12", 2).is_ok());
+        assert!(fits(&fine, "0.1234567890123456785").is_err());
+        assert!(fits(&Dec::parse("0.125").unwrap(), "0.125").is_ok());
+        // Past twenty digits before the point there is no room.
+        assert!(fits(&Dec::parse("99999999999999999999").unwrap(), "").is_ok());
+        assert!(fits(&Dec::parse("100000000000000000000").unwrap(), "").is_err());
         assert_eq!(convert(&lit("0.125"), S::Fraction), Ok(lit("1/8")));
         assert_eq!(
             convert(&lit("3"), S::Fraction),
@@ -580,7 +546,7 @@ mod tests {
         let text = |s: &str| Lit::String(s.to_string());
         assert_eq!(convert(&text(" 42 "), S::Int), Ok(lit("42")));
         assert_eq!(convert(&text("19.99"), S::Int), Ok(lit("19")));
-        assert_eq!(convert(&text("20%"), S::DECIMAL), Ok(lit("0.2")));
+        assert_eq!(convert(&text("20%"), S::Decimal), Ok(lit("0.2")));
         assert_eq!(convert(&text("20%"), S::Fraction), Ok(lit("1/5")));
         assert_eq!(convert(&text("16:10"), S::Time), Ok(lit("16:10")));
         assert_eq!(convert(&text("2025-01-31"), S::Date), Ok(lit("2025-01-31")));

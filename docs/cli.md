@@ -38,7 +38,7 @@ These work on `print`, `eval`, `import`, `export` and `render`:
 | `--now 2025-01-31T09:30` | fix what `today()` and `now()` give |
 | `--seed 7` | fix what `rand`, `roll` and `pick` give, so that a run can be repeated |
 | `--zone Europe/London` | stand in for this machine's time zone, which is also the zone of a file that names none |
-| `--exact` | show every number in full: `18446744073709551616`, not `1.8446744073709551e+19·`, and `125/3%`, not `41.67%` |
+| `--exact` | show a shortened value in full: `41.6666666666666667%`, not `41.67%` |
 
 ## Command by command
 

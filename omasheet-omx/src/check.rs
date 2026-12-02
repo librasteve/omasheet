@@ -8,7 +8,7 @@
 
 use crate::ast::{BinOp, Expr, ExprKind, Lit, UnOp};
 use crate::colfmt::Format;
-use crate::convert::{formula_lit_type, inferred, lit_type, parse_literal_with};
+use crate::convert::{inferred, lit_type, parse_literal_with};
 use crate::cycle::{self, Cyc};
 use crate::date;
 use crate::decimal::Dec;
@@ -203,14 +203,6 @@ impl Column {
                     unit: Some(unit),
                     number: None,
                 })))
-            }
-            // `Decimal[2]` is shown to its two places, as `.2f` shows them,
-            // unless a format says otherwise. Past the ten a bare `Decimal`
-            // keeps, the places are for exactness and not for show.
-            (None, S::Decimal(n)) if self.declared && n < DEFAULT_SCALE => {
-                crate::numfmt::NumFormat::parse(&format!(".{n}f"))
-                    .ok()
-                    .map(|f| Cow::Owned(Format::Number(f)))
             }
             (None, _) => None,
         }
@@ -815,20 +807,12 @@ fn as_filter(e: &mut Expr, name: &str) -> Result<(), Diagnostic> {
         ExprKind::Call(f, at, _) => {
             Err(Diagnostic::new(*at, format!("a filter cannot call `{f}`")).with_help(calls))
         }
-        // `*.year`, a part written without its brackets, is a call.
-        ExprKind::Field(base, f, at) if FILTER_CALLS.contains(&f.as_str()) => {
-            as_filter(base, name)?;
-            let (f, at) = (f.clone(), *at);
-            let base = std::mem::replace(
-                base.as_mut(),
-                Expr {
-                    kind: ExprKind::Cursor,
-                    span,
-                },
-            );
-            e.kind = ExprKind::Call(f, at, vec![base]);
-            Ok(())
-        }
+        // A function is always written with its parentheses.
+        ExprKind::Field(_, f, at) if FILTER_CALLS.contains(&f.as_str()) => Err(Diagnostic::new(
+            *at,
+            format!("`{f}` is a function"),
+        )
+        .with_help(format!("write `*.{f}()`"))),
         _ => Err(
             Diagnostic::new(span, "a filter compares `*`, the cell, with values")
                 .with_help("as `* > 10`, `0 < * <= 5` or `*.starts_with('A')`"),
@@ -890,7 +874,7 @@ fn from_quotient(e: &Expr) -> bool {
 /// it is one, or it is a `Decimal` that a quotient made and whose value is
 /// read when it is used, a fraction of it being reported there.
 fn whole_enough(ty: &Ty, e: &Expr) -> bool {
-    ty.is_whole() || (matches!(ty, Ty::Scalar(S::Decimal(_) | S::Fraction)) && from_quotient(e))
+    ty.is_whole() || (matches!(ty, Ty::Scalar(S::Decimal | S::Fraction)) && from_quotient(e))
 }
 
 fn static_of(e: &Expr) -> Option<Static> {
@@ -1056,11 +1040,10 @@ fn seed_time(e: &Expr) -> Option<i64> {
     }
 }
 
-/// `1.month` and the rest: how many, and of what. Only a plain number
-/// takes a unit, so `Placed.month` is still the month of a date.
+/// `1.month()` and the rest: how many, and of what. Only a plain number
+/// takes a unit, so `Placed.month()` is still the month of a date.
 fn duration_of(e: &Expr) -> Option<(i64, &'static str)> {
     let (base, name) = match &e.kind {
-        ExprKind::Field(base, name, _) => (&**base, name.as_str()),
         ExprKind::Call(name, _, args) if args.len() == 1 => (&args[0], name.as_str()),
         _ => return None,
     };
@@ -3359,7 +3342,7 @@ impl<'a> Checker<'a> {
                     } else {
                         ""
                     };
-                    format!("to convert the result, write `(...).{to}`{lost}")
+                    format!("to convert the result, write `(...).{to}()`{lost}")
                 }
                 _ => "change the declared type or the formula".to_string(),
             };
@@ -3436,10 +3419,9 @@ impl<'a> Checker<'a> {
             // A whole number is written in the base of its column.
             (Some(l @ Lit::Int(_, base)), want) if want.is_int() && base.ty() == want => Some(l),
             (Some(l @ Lit::Fraction(_)), S::Fraction) => Some(l),
-            (Some(l @ Lit::Decimal(r)), S::Decimal(places)) => {
-                // A column that says how many places it keeps holds a cell
-                // of that many or fewer; more is refused, not rounded.
-                if let Err((said, help)) = crate::convert::fits_scale(&r, text, places) {
+            (Some(l @ Lit::Decimal(r)), S::Decimal) => {
+                // A cell is held exactly or refused, not rounded.
+                if let Err((said, help)) = crate::convert::fits(&r, text) {
                     self.err_help(span, said, help);
                     return None;
                 }
@@ -3576,12 +3558,9 @@ impl<'a> Checker<'a> {
                 && let Some(l) = &parsed_as
                 && number(crate::convert::lit_type(l))
             {
-                let found = match crate::convert::lit_type(l) {
-                    S::Decimal(_) => S::DECIMAL,
-                    other => other,
-                };
+                let found = crate::convert::lit_type(l);
                 let written = match (l, want) {
-                    (Lit::Int(..), S::Decimal(_)) => Some(format!("{text}.0")),
+                    (Lit::Int(..), S::Decimal) => Some(format!("{text}.0")),
                     (Lit::Int(..), S::Float) => Some(format!("{text}e0")),
                     (Lit::Int(..), S::Fraction) => Some(format!("{text}/1")),
                     (Lit::Decimal(_), S::Float) => Some(format!("{text}e0")),
@@ -3612,7 +3591,7 @@ impl<'a> Checker<'a> {
                     S::Hex => "enter a whole number such as `0xff`, or start the cell with `=` for a formula",
                     S::Octal => "enter a whole number such as `0o17`, or start the cell with `=` for a formula",
                     S::Binary => "enter a whole number such as `0b101`, or start the cell with `=` for a formula",
-                    S::Decimal(_) => "enter a number such as `19.99`, or start the cell with `=` for a formula",
+                    S::Decimal => "enter a number such as `19.99`, or start the cell with `=` for a formula",
                     S::Fraction => "enter a fraction such as `1/7` or `2 3/4`, or start the cell with `=` for a formula",
                     S::Percent => "enter a percentage such as `20%`, or start the cell with `=` for a formula",
                     S::Float => "enter a number such as `1.5e0` or `2e-3`, or start the cell with `=` for a formula",
@@ -3642,7 +3621,7 @@ impl<'a> Checker<'a> {
         match &e.kind {
             ExprKind::Lit(l) => {
                 let l = inferred(l.clone());
-                let ty = formula_lit_type(&l);
+                let ty = lit_type(&l);
                 (Node::new(Ir::Lit(l), span), Ty::Scalar(ty))
             }
             ExprKind::Name(name) => self.lower_name(name, span, sc),
@@ -3858,10 +3837,17 @@ impl<'a> Checker<'a> {
                         )
                     }
                     Ty::Any if matches!(b.kind, Ir::Error) => fail,
-                    // The name of a type converts to it: `x.Int`.
-                    other if S::from_name(name).is_some() => {
-                        let to = S::from_name(name).unwrap_or(S::Any);
-                        self.convert(name, to, b, other, base.span, span)
+                    // A function is always written with its parentheses:
+                    // `x.Integer()`, `n.month()`.
+                    _ if S::from_name(name).is_some()
+                        || ["day", "week", "month", "year"].contains(&name.as_str()) =>
+                    {
+                        self.err_help(
+                            *name_span,
+                            format!("`{name}` is a function"),
+                            format!("write `.{name}()`"),
+                        );
+                        fail
                     }
                     other => {
                         self.err(
@@ -3881,7 +3867,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `Int(x)`, `x.Int()` or `x.Int`: a value, or each value of a vector,
+    /// `Int(x)` or `x.Int()`: a value, or each value of a vector,
     /// as the type `to`.
     fn convert(
         &mut self,
@@ -3992,7 +3978,7 @@ impl<'a> Checker<'a> {
             return (Node::new(Ir::Sheet(t), span), ty);
         }
         if let Some(l) = prelude(name) {
-            let ty = Ty::Scalar(formula_lit_type(&l));
+            let ty = Ty::Scalar(lit_type(&l));
             return (Node::new(Ir::Lit(l), span), ty);
         }
 
@@ -4323,10 +4309,7 @@ impl<'a> Checker<'a> {
                     // A quotient or a power of decimals is a decimal, though
                     // it need not end.
                     (BinOp::Div | BinOp::Pow, w) if w.is_int() || w.is_decimal() => {
-                        S::Decimal(match w {
-                            S::Decimal(n) => n.max(DEFAULT_SCALE),
-                            _ => DEFAULT_SCALE,
-                        })
+                        S::Decimal
                     }
                     // Anything else is the wider of the two, so that two
                     // fractions give a fraction and two percentages a
@@ -4397,12 +4380,12 @@ impl<'a> Checker<'a> {
         // A product, a quotient or a power of exact numbers is worked out
         // exactly and rounded once, to the scale its type has.
         let node = match elem {
-            S::Decimal(places)
+            S::Decimal
                 if matches!(op, BinOp::Mul | BinOp::Div | BinOp::Pow)
                     && a.is_exact()
                     && b.is_exact() =>
             {
-                Node::new(Ir::Call(Func::Settle(places), vec![node]), span)
+                Node::new(Ir::Call(Func::Settle(DEFAULT_SCALE), vec![node]), span)
             }
             _ => node,
         };
@@ -4607,7 +4590,7 @@ impl<'a> Checker<'a> {
             "rolling_mean" => (
                 numeric || s == S::Duration || s.is_quantity(),
                 if s.is_int() || s.is_decimal() {
-                    S::DECIMAL
+                    S::Decimal
                 } else {
                     s
                 },
@@ -5217,10 +5200,7 @@ impl<'a> Checker<'a> {
                         return fail;
                     }
                     Func::Mean | Func::Median if s.is_int() || s.is_decimal() => {
-                        S::Decimal(match s {
-                            S::Decimal(n) => n.max(DEFAULT_SCALE),
-                            _ => DEFAULT_SCALE,
-                        })
+                        S::Decimal
                     }
                     Func::Min | Func::Max if matches!(s, S::Boolean | S::Complex) => {
                         self.err(span, format!("{s} values have no order for `{name}`"));
@@ -5232,10 +5212,7 @@ impl<'a> Checker<'a> {
                 // A mean or a middle of exact numbers is a quotient, and is
                 // rounded once to the places its type has.
                 let call = match (func, out) {
-                    (Func::Mean | Func::Median, S::Decimal(places)) => {
-                        Node::new(Ir::Call(Func::Settle(places), vec![call]), span)
-                    }
-                    (Func::Mean | Func::Median, S::Percent) => {
+                    (Func::Mean | Func::Median, S::Decimal | S::Percent) => {
                         Node::new(Ir::Call(Func::Settle(DEFAULT_SCALE), vec![call]), span)
                     }
                     _ => call,
@@ -5561,7 +5538,7 @@ impl<'a> Checker<'a> {
                     self.err_help(
                         span,
                         format!("`{name}` of quantities is not supported"),
-                        "take the values of the quantities with `.Float` after converting them \
+                        "take the values of the quantities with `.Float()` after converting them \
                          to one unit, or use `min`, `max`, `mean` and `median`",
                     );
                     return fail;
@@ -5570,7 +5547,7 @@ impl<'a> Checker<'a> {
                     _ if s == S::Any => Ty::Any,
                     Func::Std => Ty::Scalar(S::Float),
                     Func::Var if s == S::Scientific => Ty::Scalar(S::Float),
-                    Func::Var if s.is_int() || s.is_decimal() => Ty::Scalar(S::DECIMAL),
+                    Func::Var if s.is_int() || s.is_decimal() => Ty::Scalar(S::Decimal),
                     _ => Ty::Scalar(s),
                 };
                 (Node::new(Ir::Call(func, nodes), span), ty)
@@ -5709,8 +5686,8 @@ impl<'a> Checker<'a> {
                 };
                 let (arg, aty) = self.lower(&args[0], sc);
                 let ty = match aty {
-                    Ty::Any | Ty::Scalar(S::Any | S::Duration) => Ty::Scalar(S::DECIMAL),
-                    Ty::Vector(S::Any | S::Duration, n) => Ty::Vector(S::DECIMAL, n),
+                    Ty::Any | Ty::Scalar(S::Any | S::Duration) => Ty::Scalar(S::Decimal),
+                    Ty::Vector(S::Any | S::Duration, n) => Ty::Vector(S::Decimal, n),
                     other => {
                         if !matches!(arg.kind, Ir::Error) {
                             self.err(
@@ -6100,7 +6077,7 @@ impl<'a> Checker<'a> {
                                     | S::Hex
                                     | S::Octal
                                     | S::Binary
-                                    | S::Decimal(_)
+                                    | S::Decimal
                                     | S::Fraction
                                     | S::Percent
                                     | S::Float

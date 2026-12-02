@@ -5,7 +5,9 @@ See [OMX in brief](omx.md) for the grammar. Try any of these with `omasheet eval
 ## Numbers
 
 Arithmetic is exact: `1/3 + 1/6` is `1/2`, `0.1 + 0.2` is `0.3`, and integers
-do not overflow. `x.Float` gives a floating-point `Float`.
+do not overflow. `x.Float()` gives a floating-point `Float`. Which type an
+operation gives is in [Choosing a number type](number-types.md#when-types-meet),
+and how a result is shown in [Number display](number-display.md).
 
 No exact number is a division by zero, so that gives a `Float`: `1/0` is `Inf`,
 `-1/0` is `-Inf` and `0/0` is `NaN`. So does a function at the
@@ -20,107 +22,46 @@ whichever works it out. To ask whether a value is one, `is_nan(x)`; an
 empty cell is a missing value rather than a `NaN`, so `is_nan` of one is
 empty and `is_null` is what answers for it.
 
-A number is shown in at most 23 characters, and a `-` before it. From
-`1e-15` up to `1e15` it is plain, `0.015625`; smaller or larger it is in e
-notation, `1e-43` and `1e+60`, and so is one too wide to be plain. An exact
-number in e notation keeps every digit it can, and where they do not all fit
-they are cut and marked: `2 ** 64` is shown as `1.8446744073709551e+19·`.
-Only the display is cut, and `omasheet eval --exact` gives it in full.
+A `Decimal` is a Polars `Decimal(38, 18)`: 38 digits, 18 of them after the
+point, whatever its column ([Decimal scale](numeric-display-laws.md#lemma-decimal-scale)).
+A sum is exact, and a product, a quotient or a mean is rounded once to
+eighteen places, a tie to even. So `1.0/3 * 3` is `0.999999999999999999`, and
+`2.0/7 + 3.0/7` is not `5/7`; for those, use a `Fraction`, which is what a
+quotient of whole numbers is: `1/3 * 3` is `1`.
 
-A `Decimal`, a `Float` and the parts of a `Complex` are shown to three places
-after the point, and where they have more the rest is cut and marked with
-`·`: `1.0/3` is `0.333·` and `sqrt(2)` is `1.414·`. One with no more than three
-places is whole, `19.99`. One below 1 is shown to three significant digits
-instead, `pi / 1000` is `0.00314·`, so as not to show as nought or as one
-digit; below a millionth it keeps its digits, or is in e notation. A `Float` in e notation has its mantissa cut the same way, `1.234e-12·`. Before that a `Float`, and each part of a `Complex`, is rounded to 15 places after the point, and to no more than 15 significant digits, so that the noise of a calculation is not shown, and not marked either, as it is not digits that were there: `cos(90°)` is `0` and not `6.123e-17·`, `100 * 1.1.Float` is `110` and not `110.00000000000001`, and `1e-20.Float` is `0`. That is the `float_places` of the display style; the value itself, and a file, keep every digit, and `=~=` compares numbers that differ by noise. A quantity with no uncertainty and no format has its number cut the same way, with the `·` after the unit: `arcsin(1)` is `1.571rad·`. A `Scientific` with an uncertainty, and a quantity with one, is not cut: the uncertainty in brackets
-sets the digits it shows. One with an uncertainty of nought is an inexact number, and is shown as a `Float` is: `(1/3.Float) ± 0` is `0.333·`.
-
-A `Decimal` is a Polars `Decimal(38, s)`: 38 digits, `s` of them after the
-point, and the places it keeps are the column's, written `Decimal[2]`. A bare
-`Decimal` is `Decimal[10]`, which holds up to about 10²⁸. Every value of a
-column has its scale; the point does not move. A sum is exact at the finer
-of the two scales, a product is worked out exactly and rounded once to it,
-and a quotient, or a mean, is rounded once to ten places or the finer scale
-of its sides, half away from zero. So `1.0/3` is `0.3333333333`, `1.0/3 * 3` is
-`0.9999999999`, and `2.0/7 + 3.0/7` is not `5/7`; for those, use a `Fraction`,
-which is what a quotient of whole numbers is: `1/3 * 3` is `1`.
-
-A formula's literal has ten places or its own, whichever is more, so
-`19.99 * 1.5` is `29.985` and not `29.99`. A column that declares
-`Decimal[2]` holds a formula's result rounded to two places, and refuses a
-cell written with more (`0.125` is refused, naming `Decimal[3]` or
-`Fraction`). A column that declares nothing infers the least scale that holds
-its cells: `19.99` and `5` are `Decimal[2]`.
-
-What does not fit is a `Fraction`. A result that needs more than 38 digits at
-its scale, `10**100`, or a decimal written with more than eighteen places, is
-the exact rational it comes to, never an error: an undeclared column holding
-it is a `Fraction` column, and a column that declares a `Decimal` refuses it,
-saying so. `10**100 * <1/10>**80` is `100000000000000000000`.
-
-Only the display is cut, and `--exact` gives a decimal in full.
-
-A `Float` is never rounded: it is shown with the fewest digits that give the
-same `Float` back, `0.30000000000000004`, and always fits.
+How many places a column shows is its format, `Decimal[.2f]`, and changes only
+what is shown: the value keeps all of them. A cell written with more than
+eighteen places is refused in a `Decimal` column. What does not fit a
+`Decimal` is a `Fraction`: a result with more than 20 digits before the point,
+or a decimal written with more than eighteen places, is the exact rational it
+comes to, never an error. `10**100 * <1/10>**80` is `100000000000000000000`.
+To round to cents, say so: `round(Price * Qty, 2)`.
 
 ### Rounding
 
-There are two rules, and which applies depends on whether a number is being worked out or only shown.
+A tie is a value exactly half way between two results, so `0.125` to two places, and not `0.1250001`, which is simply nearer one of them. A `Decimal` or `Percent` tie goes to the even digit, which is banker's rounding: in a quotient, a product that has to fit eighteen places, a conversion to fewer places, a `Fraction` turned into a `Decimal`, and in what is shown. So `0.125` to two places is `0.12` and `0.375` is `0.38`. The same holds when Polars calculates the column (see Calculated in Polars).
 
-Arithmetic rounds a tie away from zero, as school does. A quotient, a product that has to fit a column's places, a conversion to a `Decimal` of fewer places and a `Fraction` turned into a `Decimal` all do, so `0.5` converted to a whole number is `1` and `0.125` to two places is `0.13`. A tie is a value exactly half way between two results, so `0.125` to two places, and not `0.1250001`, which is simply nearer one of them. The same holds when Polars calculates the column (see Calculated in Polars): it is checked against the engine, and a case where Polars rounds differently is left to the engine.
+A number shown by a column's format, `'.2f`, or by `.fmt()`, is rounded the same way, which is what C's `printf` does. So `Decimal[.2f]` shows `0.125` as `0.12` and `0.375` as `0.38`, and `2.675` as `2.68`. A `Float` is shown from its binary value, which is rarely a tie: `2.675` as a `Float` is a little below it, and is shown as `2.67`, as `printf` shows it. Showing does not change the value, which the cell editor, the file and `--exact` hold in full.
 
-A number shown by a column's format, `'.2f`, or by `.fmt()`, is rounded to the nearest and a tie goes to the even digit, which is banker's rounding and what C's `printf` does. So `Decimal[3; .2f]` shows `0.125` as `0.12` and `0.375` as `0.38`, and `2.675` as `2.68`. A `Float` is shown from its binary value, which is rarely a tie: `2.675` as a `Float` is a little below it, and is shown as `2.67`, as `printf` shows it. Showing does not change the value, which the cell editor, the file and `--exact` hold in full.
-
-`round(x)` and `round(x, n)` of a `Decimal` follow Polars: a tie goes to the even digit, so `round(2.5)` is `2`, `round(3.5)` is `4`, `round(0.125, 2)` is `0.12` and `round(2.785, 2)` is `2.78`. A `Float` is rounded from its binary value, where `round(2.5e0)` is `3`.
+`round(x)` and `round(x, n)` of a `Decimal` follow Polars: a tie goes to the even digit, so `round(2.5)` is `2.0`, `round(3.5)` is `4.0`, `round(0.125, 2)` is `0.12` and `round(2.785, 2)` is `2.78`. A `Float` is rounded from its binary value, where `round(2.5e0)` is `3e0`.
 
 To round a value, and not only show it, use `round(x, n)`: for a `Decimal` it ties the same way `.2f` shows, and it changes the value in the file, whatever the column shows. A shown total of shown prices can still differ by a cent from the sum of what was shown; sum the rounded values, `Price.round(2).sum()`, when the shown ones must add up.
 
 A `Percent` is an exact number shown as so many in a hundred: `20%` is `1/5`.
-It is rounded to two digits after the point, `41.67%`, and `--exact` gives
-every digit it holds.
 
-A quotient of whole numbers is a `Fraction`, exact whether or not it would
-end as a decimal: `7 / 4` is `7/4` and `7 / 3` is `2 1/3`. A quotient with a
-decimal in it is a `Decimal`, held to ten places: `7.0 / 4` is `1.75` and
-`7.0 / 3` is `2.333·`.
+A quotient of whole numbers is a `Fraction`, exact whether or not it would end
+as a decimal, `7 / 4` is `7/4`; where it divides exactly it is an `Integer`,
+`4/2` is `2`. A quotient with a decimal in it is a `Decimal`: `7.0 / 4` is
+`1.75`.
 
-Numbers are shown the way Raku shows them:
-
-| Type | Shown |
-|---|---|
-| `Integer` | `101`; `1e+15` and `1.8446744073709551e+19·` from `1e15` |
-| `Decimal` | `1.01`; `1e-43` below `1e-15` |
-| `Fraction` | `1/7`, `3/4`, `2 3/4`, `333 1/3`; `3` when it is whole |
-| `Percent` | `20%`, `12.5%`, `41.67%` |
-| `Float` | `100`, `1.5`, `1.414·`; `1e+21` or `1.5e-16` when very large or small; `Inf`, `-Inf`, `NaN` |
-| `Scientific` | the concise form of the physical tables, the uncertainty to two digits in brackets after the value cut at the same place: `7.2973525643(11)e-3`, `11.000(82)`, `1.00(20)e3`; a column format changes it, see below; no uncertainty is a plain number |
-| `Complex` | each part as a `Float`: `3+4i`, `1.5-2i`, `0+1.414i·`; both parts cut alike when too wide, and marked once after the `i`; `0+Inf\i` for an infinite imaginary part |
-
-A `Float` that is a whole number looks like an `Integer`, but it is still a `Float`.
-
-A `Decimal` and a `Percent` are the same exact numbers shown in different
-ways: `19.99` and `20%`. Adding, subtracting, multiplying and dividing
-decimals gives a `Decimal`, and so does an average. A `Fraction` is not a
-dress but the exact rational: an integer numerator and denominator of any
-size, always reduced, never rounded. It is shown as a fraction of whole
-numbers, with a whole part where there is one, `1/3`, `2 3/4`; past a
-denominator of 10000 it is shown as a decimal, cut and marked, and in
-e notation where it is very large or small. `--exact` writes a fraction as
-`n/d`, which is how a file carries one.
-
-`x.Fraction` is the fraction of the number `x` is: `1/8` for `0.125`, and for
-a decimal quotient the fraction of what it was rounded to, so `(1.0/7).Fraction`
-is `1428571429/10000000000`, where `(1/7).Fraction` is `1/7`. To get a seventh, write one: in a formula a fraction
-is written in angle brackets, `<1/7>`, `<-3/4>` or `<2 3/4>`, and is a
-`Fraction` as `1/7` is in a cell. A fraction beside a whole number or
-another fraction is a fraction, worked out exactly: `<1/7> * 7 == 1` is true,
-and a `Fraction` column holding `Yield * 2` shows fractions. Beside a
-`Decimal` or a `Percent` it is a `Decimal`, rounded to its places, so
-`<1/3> + 0.25` is `0.5833333333`: a `Decimal` is exact only to its places.
-Beside a `Float` it is a `Float`. `sqrt`, `ln`, `exp`, the trigonometry and a fractional
-power of a fraction are `Float`s, having no rational result. A space goes
-before a fraction that follows a `+`, since `+<` is a shift; the error for
-`1+<1/10>` says so.
+`x.Fraction()` is the fraction of the number `x` is: `3/2` for `1.5`, and for a
+decimal quotient the fraction of what it was rounded to, so `(1.0/7).Fraction()`
+is `142857142857142857/1000000000000000000`, where `1/7` is a seventh. A
+fraction beside a whole number or another fraction is a fraction, worked out
+exactly: `<1/7> * 7 == 1` is true. Beside a `Decimal` or a `Percent` it is a
+`Decimal`, rounded to its places, so `<1/3> + 0.25` is `0.583333333333333333`.
+Beside a `Float` it is a `Float`. A space goes before an angle-bracket fraction
+that follows a `+`, since `+<` is a shift.
 
 A column of fractions is the engine's: no dataframe has a dtype for a
 rational, so it is not lowered (see [Down a column](#down-a-column)), and a
@@ -130,7 +71,7 @@ Two percentages give a percentage: `20% + 5%` is `25%`, and so are their
 sum, average, least and greatest. A percentage with any other number gives
 the plain number: `100 * 20%` is `20`, `1 + 20%` is `1.2`, and `20% == 0.2`
 is true. To show a result as a percentage, declare its column `Percent` or
-write `x.Percent`.
+write `x.Percent()`.
 
 `a % b` is what is left over when `a` is divided by `b` in whole steps down,
 so it has the sign of `b`, as a workbook's `MOD(a, b)` does: `7 % 3` is `1`,
@@ -140,9 +81,8 @@ remainder is written with spaces round it. A number is divisible by another
 when the remainder is zero: `x % 3 == 0`. Exact numbers stay exact, and
 `x % 0` is `NaN`, as `0/0` is. A workbook export writes `MOD(a, b)`.
 
-A quotient of whole numbers is a `Fraction`, though `4/2` written out is an
-`Integer`. A quotient is taken where a whole number is wanted, `[1, 2, 3][4/2]`,
-and reported there if it is not whole, `5/2`.
+A quotient is taken where a whole number is wanted, `[1, 2, 3][4/2]`, and
+reported there if it is not whole, `5/2`.
 
 A power with a whole exponent is exact; with any other, `2 ** 0.5`, it is a
 `Float`, as `sqrt(2)` is.
@@ -196,23 +136,23 @@ cell. An XLSX Workbook export writes the values of these formulas.
 
 ## Converting
 
-The name of a type converts to it, written `x.Integer`, `x.Integer()` or `Integer(x)`. A
+The name of a type converts to it, written `x.Integer()` or `Integer(x)`. A
 vector is converted value by value.
 
 | Written | Gives |
 |---|---|
-| `x.Integer` | a whole number: `19.99` gives `19`, `-19.99` gives `-19` |
-| `x.Decimal` | the same number as a decimal: `(1/8).Decimal` is `0.125`, `(1/3).Decimal` is `0.333·` |
-| `x.Percent` | the same number as a percentage: `0.4` gives `40%`, `5/12` gives `41.67%` |
-| `x.Float` | a floating-point number; of a `Complex`, its real part, where its imaginary part is zero, and otherwise an error |
-| `x.Complex`, `Complex(re, im)` | a complex number from a real one, or from two |
-| `x.String` | any value as text, written the way a file writes it |
-| `x.Boolean` | `false` for zero, `true` for any other number |
-| `x.Date`, `x.Time` | that half of a `Datetime` |
-| `x.Datetime` | a `Date` at midnight |
+| `x.Integer()` | a whole number: `19.99` gives `19`, `-19.99` gives `-19` |
+| `x.Decimal()` | the same number as a decimal: `(1/8).Decimal()` is `0.125`, `(1/3).Decimal()` is `0.333333333333333333` |
+| `x.Percent()` | the same number as a percentage: `0.4` gives `40%`, `5/12` gives `41.67%` |
+| `x.Float()` | a floating-point number; of a `Complex`, its real part, where its imaginary part is zero, and otherwise an error |
+| `x.Complex()`, `Complex(re, im)` | a complex number from a real one, or from two |
+| `x.String()` | any value as text, written the way a file writes it |
+| `x.Boolean()` | `false` for zero, `true` for any other number |
+| `x.Date()`, `x.Time()` | that half of a `Datetime` |
+| `x.Datetime()` | a `Date` at midnight |
 
-Text is read the way a cell is: `'42'.Integer` is `42`, `'20%'.Decimal` is `1/5`,
-`'2025-01-31'.Date` is that date, and `'abc'.Integer` is an error. `true.Integer` is
+Text is read the way a cell is: `'42'.Integer()` is `42`, `'20%'.Decimal()` is `0.2`,
+`'2025-01-31'.Date()` is that date, and `'abc'.Integer()` is an error. `true.Integer()` is
 `1`. To round rather than drop the fraction, use `round(x)`; `round(x, 2)`
 rounds to two decimal places. For the nearest hundred, divide, round and
 multiply back: `round(x / 100) * 100`.
@@ -237,11 +177,11 @@ relative ones, in quadrature. A number with no uncertainty has an uncertainty
 of zero.
 
 ```
-(10 ± 1) + (20 ± 2)        30.0(22)       the uncertainty is √5, not 3
-(10 ± 0.1) * 2             20.00(20)
-sin(0.5 ± 0.01)            0.4794(88)
-ln(100 ± 1)                4.605(10)
-(10 ± 1) - (10 ± 1)        0.0(14)        independent, even when they are the same cell
+(10 ± 1) + (20 ± 2)        3.00(22)e1     the uncertainty is √5, not 3
+(10 ± 0.1) * 2             2.000(20)e1
+sin(0.5 ± 0.01)            4.794(88)e-1
+ln(100 ± 1)                4.605(10)e0
+(10 ± 1) - (10 ± 1)        0.0(14)e0      independent, even when they are the same cell
 ```
 
 Operands are independent even when they are the same value: `x - x` is `0 ± √2σ`, not exactly `0`, and `x / x` is `1 ± √2σ/x`, because Omasheet does not track which measurements a value came from. A cell reference is read as another measurement of the same quantity. To cancel an identity, write it out before the uncertainty is added, as `0 ± 0` or `1`, or use the same value once, as `2 * x` rather than `x + x` (`2 * x` is `2σ`; `x + x` is `√2σ`).
@@ -260,7 +200,7 @@ uncertainty. `examples/uncertainty.omx` shows them side by side.
 There are no uncertain complex numbers. A `Scientific` beside a `Complex`
 becomes a `Float` and the calculation goes on with a `Complex`; the app
 says `uncertain complex not supported` in amber in its bottom bar while the
-cell is selected. A `Scientific` goes to a `Float` with `x.Float`, which keeps
+cell is selected. A `Scientific` goes to a `Float` with `x.Float()`, which keeps
 the value alone.
 
 ## Units
@@ -275,11 +215,11 @@ symbols `g m s A K mol cd`, the named units `Hz N Pa J W C V F Ω S Wb T H Bq Gy
 Sv kat` and `°C`, each with an SI prefix from `q` to `Q`, `kg`, `mm`, `μs`,
 `GHz`, and the non-SI units the metric system uses: `l` (litre, also `L`), `t` (tonne), `kt` and `Mt` (kilo- and megatonne, as the tonne takes no prefix), `ct` (carat, 200 mg), `ha` (hectare), `are`, `barn`, `bar`, `atm`, `torr`, `eV`, `cal` (4.184 J), `Wh` (3600 J), `mhp` (the metric horsepower, 735.49875 W), `gsm` (a gram per square metre), `nit` (a candela per square metre, the kind `Luminance`), `Da` (dalton), `min`, `h`, `d`, `wk` and `yr` (the Julian year) for time, `au`, `ly`, `ld`, `pc`, `Å` and `nmi` for length, `kn` (knot), `gon`, `rev` and `rpm` (an angular speed) for angle, `rem`, `Ci` and `R` for radiation, `Jy` (jansky), `tog` and `sverdrup`. All but `t`, `kt`, `Mt`, `ha`, `are`, `ct`, `au`, `ld`, `Å`, `nmi`, `kn`, `atm`, `mhp`, `gsm`, `gon`, `rev`, `rpm`, `tog`, `sverdrup`, `min`, `h`, `d` and `wk` take prefixes: `ml`, `kWh`, `keV`, `kcal`, `kpc`, `Mly`, `Gyr`, `mbarn`, `mCi`, `mJy`. A symbol is case-sensitive, and `ºC`, `µ` and the ohm sign are read as `°C`, `μ` and `Ω`; `u` is read as the prefix `μ`, so `5um` is `5μm`. The imperial and US units are there too, and none of them takes a prefix: `in`, `ft`, `yd`, `mi`, `fur`, `ftm`, `chain`, `rod`, `thou`, `pica` and `point` for length, `oz`, `lb`, `st`, `cwt`, `ton`, `lton`, `gr`, `ozt`, `dwt` and `slug` for mass, `ac` (acre), `gal`, `qt`, `pt`, `cup`, `floz`, `tbsp`, `tsp`, `bbl` (the 42-gallon oil barrel), `impgal`, `imppint` and `cord` for volume, `mph`, `fps`, `lbf`, `ozf`, `psi`, `btu`, `therm`, `hp` (the mechanical horsepower) and the temperature scales `°F` and `°R`. Each is an exact multiple of an SI unit, `1ft` is `0.3048m` and `1gal` is the US gallon, 3.785411784 l, and `212°F` is `100°C`. The unit picker has a button for each sector, `Metric`, `Non-Metric`, `Currency` and `All`, and these units are in `Non-Metric`. A unit other than these is not a unit: `5xyz` is an error and `5 kg` is a number and a name. `PS` is a petasiemens, so the metric horsepower is `mhp`, and the barn is spelled out as `b` is the bit.
 
-The product or quotient of two quantities takes the kind that has the dimension of the result: `Force * Length` is an `Energy`, `Length / Speed` a `Duration`. Where two kinds share a dimension the result is the fixed one of `Energy` (not `Torque`), `Frequency` (not `Radioactivity`), `Momentum` (not `Impulse`) and `SpecificEnergy` (not `Dose`), and `Area`; where no kind has the dimension it is a `Quantity`. Its unit is the one the operands give, but for one over a hertz alone, which is in seconds: `1 / 5Hz` is `0.2s` and `1 / 5kHz` is `0.0002s`. A column that declares the other kind, `Torque[N.m]`, or another unit, `Energy[kWh]`, takes the result all the same, as any unit of the dimension fits.
+The product or quotient of two quantities takes the kind that has the dimension of the result: `Force * Length` is an `Energy`, `Length / Speed` a `Duration`. Where two kinds share a dimension the result is the fixed one of `Energy` (not `Torque`), `Frequency` (not `Radioactivity`), `Momentum` (not `Impulse`) and `SpecificEnergy` (not `Dose`), and `Area`; where no kind has the dimension it is a `Quantity`. Its unit is the one the operands give, but for one over a hertz alone, which is in seconds: `1 / 5Hz` is `2e-1s` and `1 / 5kHz` is `2e-4s`. A column that declares the other kind, `Torque[N.m]`, or another unit, `Energy[kWh]`, takes the result all the same, as any unit of the dimension fits.
 
 A quantity to a whole power, `3m ** 2` or `2m ** 4`, has its unit to that power. A root is the power `1/2`, `1/3` or `1/4`: `9m^2 ** (1/2)` is `3m`, `8m^3 ** (1/3)` is `2m`, and `sqrt` is the square root. A root needs every exponent of the unit to divide by it, so `5m ** (1/2)` is an error, and a root beyond the fourth is too. The uncertainty goes through the power or root. Where the exponent is written out, the result is the kind of the new dimension: `Area ** (1/2)` is a `Length`, and a root of a kind the dimension does not divide is an error before any value is known.
 
-An angle has the radian `rad`, the steradian `sr` (a radian squared) and the degree `°`, the minute `′` and the second `″` of arc, and the lumen `lm` and the lux `lx` that need it. Degrees, minutes and seconds are written together, `45°30′30″` or `-12°30′`, and `º`, `'` and `"` do for the marks; minutes and seconds are under 60 and only the last part may have a point. `45°` is a degree and `20°C` is Celsius. `sin`, `cos` and `tan` take an angle in any unit (a plain number is in radians), and `arcsin`, `arccos` and `arctan` give one back in `rad`, so `arcsin(0.5).to('°')` is `30°` and `sin(arcsin(0.5)) =~= 0.5` is true; `degrees(x)` takes such an angle too, and gives the number of degrees. An `arcsin` of a number beyond -1 to 1 is a `Complex`, with no unit. `dms` writes an angle out: `45.5°.dms()` is `45°30′0″`, and `dms(x, 2)` keeps two places of seconds.
+An angle has the radian `rad`, the steradian `sr` (a radian squared) and the degree `°`, the minute `′` and the second `″` of arc, and the lumen `lm` and the lux `lx` that need it. Degrees, minutes and seconds are written together, `45°30′30″` or `-12°30′`, and `º`, `'` and `"` do for the marks; minutes and seconds are under 60 and only the last part may have a point. `45°` is a degree and `20°C` is Celsius. `sin`, `cos` and `tan` take an angle in any unit (a plain number is in radians), and `arcsin`, `arccos` and `arctan` give one back in `rad`, so `arcsin(0.5).to('°') =~= 30°` and `sin(arcsin(0.5)) =~= 0.5` is true; `degrees(x)` takes such an angle too, and gives the number of degrees. An `arcsin` of a number beyond -1 to 1 is a `Complex`, with no unit. `dms` writes an angle out: `45.5°.dms()` is `45°30′0″`, and `dms(x, 2)` keeps two places of seconds.
 
 Data has two units, the bit `b` and the byte `B` (eight bits). Each takes the SI
 prefixes, where `kB` is 1000 B, and the binary ones `Ki Mi Gi Ti Pi Ei Zi Yi Ri
@@ -292,22 +232,22 @@ For computing there are `tok` (token), `flop` (floating point operation), `op` (
 Money is a kind of quantity too, `Currency`, of its own dimension `$`, with the US dollar `USD` for its unit. Every currency in [currency-api](https://latest.currency-api.pages.dev/v1/currencies/usd.json), about 340 of them with the crypto ones (`BTC`, `ETH`), is a unit by its code, `5GBP`, and the signs `$ € £ ¥ ￥ ₹ ₩ ฿ ₽ ₺ ₪ ₱ ₴ ₫ ₦` and `A$ C$ HK$ NZ$ S$` are a code each, written after the number, `5€`, or before it, `€5.50`. `$-1` is still the term before in a sequence, so a negative amount is `-$5`. A sum converts the right side to the unit of the left by the rates in use, and money mixes with the other units, `1GiB / $5` is `0.2GiB.USD^-1`. The rates change about once a day: the program has a snapshot of its own, a copy of the last fetch is kept in its cache directory, `omasheet rates` says what date they are as of and `omasheet rates update` fetches the latest; the app does so itself while a file with money in it is open, and says `rates 2026-11-18 (today)` in its status bar, `(cached)` or `(bundled)` for rates of an earlier day. A column `Price : Currency[EUR]` shows and holds euros, reads a bare number in them, and shows two places, or more for a unit worth more, unless the format gives places, `Currency[EUR; .4f]`; `$` in the format puts each amount down by its sign, `Currency[EUR; $]` is `€4.50`, and by its code where it has no sign, `3.00CHF`; `$>` puts it after the amount, `Currency[JPY; $>.0f]` is `144¥`, and `$>_` sets it apart by a space.
 
 ```
-5kg + 300g           5.3kg          the right side is converted to the left's unit
-300g + 5kg           5300g
-2m * 3m              6m^2           a product or a quotient combines the units
-10m / 4s             2.5m.s^-1
-2m ** 3              8m^3           a power takes a whole number
-4GiB + 512MiB        4.5GiB         data takes the binary prefixes
-10MB.s^-1 * 3s       30MB           a rate over a time is an amount
-1KiB.to('B')         1024B
-sqrt(9m ** 2)        9m             a root, where the units allow it
-6m / 3cm             200            no dimension is a plain number
-5kg.to('g')          5000g          to another unit of the dimension
-sin(30°)             0.5            an angle in any unit
+5kg + 300g           5.3e0kg        the right side is converted to the left's unit
+300g + 5kg           5.3e3g
+2m * 3m              6e0m^2         a product or a quotient combines the units
+10m / 4s             2.5e0m.s^-1
+2m ** 3              8e0m^3         a power takes a whole number
+4GiB + 512MiB        4.5e0GiB       data takes the binary prefixes
+10MB.s^-1 * 3s       3e1MB          a rate over a time is an amount
+1KiB.to('B')         1.024e3B
+sqrt(9m ** 2)        9e0m           a root, where the units allow it
+6m / 3cm             2e2            no dimension is a plain number
+5kg.to('g')          5e3g           to another unit of the dimension
+sin(30°)             4.9999999999999994e-1   an angle in any unit
 45°30′ == 45.5°      true           degrees, minutes and seconds
-(pi * 1rad).to('°') 180°          pi in radians, back to degrees
-pi/2 rad            1.571rad       a unit after a constant multiplies the whole term before it
-20°C - 10°C          10°C           an interval of two temperatures keeps the unit
+(pi * 1rad).to('°')  1.8e2°         pi in radians, back to degrees
+pi/2 rad             1.5707963267948966e0rad   a unit after a constant multiplies the whole term before it
+20°C - 10°C          1e1°C          an interval of two temperatures keeps the unit
 5kg + 3m             an error: they measure Mass and Length
 ```
 
@@ -317,20 +257,20 @@ no more than their uncertainties together. `abs` and `sqrt` take a
 quantity and the other math functions need a number with no unit. `sum`, `mean`,
 `median`, `min` and `max` of a column of quantities give one, in the unit of
 the first; `std` and `var` do not. `x.to('g')` and `to(x, 'g')` give a
-quantity in another unit, and `x.Float` gives the number of a quantity with no
+quantity in another unit, and `x.Float()` gives the number of a quantity with no
 dimension. `x.unit()` gives the unit as text, `5kg.unit()` is `kg`, and
 `x.value()` gives the number in that unit without its uncertainty, as a
-`Float`: `10.5(3)kg.value()` is `10.5`. It takes a plain number too: a
-`Scientific` gives its base number, `10.5(3).value()` is `10.5`, and any other
+`Float`: `10.5(3)kg.value()` is `1.05e1`. It takes a plain number too: a
+`Scientific` gives its base number, `10.5(3).value()` is `1.05e1`, and any other
 is unchanged. Together they take a quantity
 apart, and `x.to('g').value()` is its number of grams.
 
 A kind of quantity, such as `Length`, `Mass` or `Energy`, and `Duration` are also
 functions that give a value of that kind, in a call or as a method. A number, or
 text that reads as one, takes the kind's own unit, seconds for a `Duration`, or
-the unit given as a second argument: `Length(2.5)` is `2.5m`, `Length(2.5, 'km')`
-is `2.5km` and `Length('5km')` is `5km`. A quantity of that kind is converted to
-the unit given, `(5km).Length('mi')` is `3.107mi`, and otherwise kept in its own
+the unit given as a second argument: `Length(2.5)` is `2.5e0m`, `Length(2.5, 'km')`
+is `2.5e0km` and `Length('5km')` is `5e0km`. A quantity of that kind is converted to
+the unit given, `(5km).Length('mi')` is `3.1068559611866697e0mi`, and otherwise kept in its own
 unit. One of another dimension is an error: `Mass(5km)`. `Quantity` has no unit of
 its own, so `Quantity(2.5, 'kg')` needs one. `x.type()` gives the name of the
 type of `x` as text: `5.type()` is `Integer`, `Length(3).type()` is `Length`, and
@@ -342,7 +282,7 @@ A formula in a sheet may begin a reference with a `.` to mean that sheet, so
 
 A `.` after a unit continues it if what follows is a unit, so `5N.m` is a
 newton metre, and ends it if it is a call or a name, so `5kg.abs()` and
-`5m.Float` are the methods.
+`5m.Float()` are the methods.
 
 A prefix and a `.` on their own is a scale, and reads as the number it stands
 for: `1k.` is 1000, `1.5M.` is 1500000 and `5m.` is 0.005. A scale on an exact
@@ -363,12 +303,12 @@ part. A `Complex` is the most infectious number type, so any number beside
 one gives a `Complex`:
 
 ```
-(1+2i) * (3-1i)        5+5i
-abs(3+4i)              5
-sqrt(-4+0i)            0+2i
-conj(3+4i)             3-4i
-degrees(arg(2i))       90
-(1+1i) ** 2            0+2i
+(1+2i) * (3-1i)        5e0+5e0i
+abs(3+4i)              5e0
+sqrt(-4+0i)            0e0+2e0i
+conj(3+4i)             3e0-4e0i
+degrees(arg(2i))       9e1
+(1+1i) ** 2            0e0+2e0i
 ```
 
 `+ - * /` and `**` follow the rules of complex numbers; a whole exponent is
@@ -381,18 +321,18 @@ C99's, so `arcsin(2+0i)` is `1.5707963267948966+1.3169578969248166i`).
 with no imaginary part: `im(7)` is `0`.
 
 A real argument outside the function's real domain gives the principal
-`Complex` too, not `NaN`: `sqrt(-4)` is `0+2i`, `ln(-1)` is `0+3.141i·`,
-`arccos(2)` is `0-1.316i·`, `arccosh(0)` is `0+1.571i·`,
-`arctanh(2)` is `0.549+1.571i·`, `(-2) ** 0.5` is `1.414i·` (to a rounding error). The
+`Complex` too, not `NaN`: `sqrt(-4)` is `0e0+2e0i`, `ln(-1)` is
+`0e0+3.141592653589793e0i`, and `(-2) ** 0.5` is `1.414…i` (with a real part
+of rounding error). The
 edge of the domain stays real (`ln(0)` is `-Inf`, `arctanh(1)` is `Inf`), and a
 `NaN` stays `NaN`. The type checker still calls the result a `Float`, so the
 `Complex` shows in the value: an undeclared column holding one is `Complex`, a
 column declared `Float` rejects the cell (`declared Float but this is Complex`),
-and `sqrt(-4).Float` is an error. A `Scientific` stays real: `sqrt(-4 ± 0.4)` is
+and `sqrt(-4).Float()` is an error. A `Scientific` stays real: `sqrt(-4 ± 0.4)` is
 `NaN ± NaN`.
 
 A `Complex` has no order: `1i < 2i` is an error. `=` and `!=` compare both
-parts exactly. To get a real number out, use `re(z)` or `abs(z)`, or `z.Float`,
+parts exactly. To get a real number out, use `re(z)` or `abs(z)`, or `z.Float()`,
 which works only where the imaginary part is exactly zero, and is otherwise
 an error: `im(z) = 0` is the test, and `z =~= w` allows for the noise of a
 calculation.
@@ -495,10 +435,20 @@ A formula column over a table big enough to be worth it is calculated by Polars,
 
 What is calculated in Polars:
 
-- whole numbers, floats and decimals: `+ - *`, a quotient to as many places as Polars has (21), and a small whole power;
+- whole numbers, floats and decimals: `+ - *` (a `Decimal` product is shown below), a quotient to as many places as Polars has (21), and a small whole power;
 - a percentage in the formula, `Revenue * 5%` or `Profit * TaxRate` with `const TaxRate = 20%`, and a `Percent` column, as the `Decimal` each is. The result is a percentage where both sides are, and the plain number for any other mix;
 - a quantity, in a column that declares a named kind (`Length`, `Mass`, `Area`, ...) or in a file's own column of one: `+ - * /` with another quantity or a number. A sum converts its right side to the left's unit, a product or a quotient is in the product or quotient of the units, and the answer is held in the unit of the column it is written into, so `Area := Width * Height` is in `m^2` whichever units the lengths were written in;
 - a `Scientific`, and a quantity with an uncertainty: `+ - * /` with a number or another, the uncertainty carried to first order as the engine does. It is worked out as `sqrt(a² + b²)` where the engine has `hypot`, so it may differ from the engine's in the last place.
+
+A `Decimal` is one scale, 18, so a sum, a difference or a comparison of two is the plain column operation, with no cast to line them up. A product is two casts and a multiply:
+
+```rust
+// Price * Qty, both read as Decimal(38, 18)
+let target = DataType::Decimal(38, 18);
+col("Price").strict_cast(target.clone()) * col("Qty").strict_cast(target)
+```
+
+Polars multiplies in 256 bits and rounds the result once to 18 places, a tie to the even digit, which is what the engine does, so the two agree to the digit. A scale for each column would have meant widening a product to the sum of two scales, which holds less than 100 before it overflows 38 digits, and the large rows would have gone back to the engine. A row near the limit, about 9.9e19, is still the engine's.
 
 A `group_by(keys) |> apply(Fn)` is calculated in Polars, for every group at once, in these cases:
 
@@ -624,15 +574,15 @@ given start the column and the rest follow a rule.
 
 ## Durations
 
-Next to a date, a plain number is days, and `n.day`, `n.week`, `n.month`
-and `n.year` say which: `Placed + 1.month`, `Due - 2.week`. Only a plain
-number takes a unit, so `Placed.month` is still the month of a date.
+Next to a date, a plain number is days, and `n.day()`, `n.week()`, `n.month()`
+and `n.year()` say which: `Placed + 1.month()`, `Due - 2.week()`. Only a plain
+number takes a unit, so `Placed.month()` is still the month of a date.
 
 Months and years keep the day of the month, or the last day of a month too
-short for it: `2025-01-31 + 1.month` is `2025-02-28`. That rounding does
+short for it: `2025-01-31 + 1.month()` is `2025-02-28`. That rounding does
 not come back, so a sequence of month ends is better written with `month_end`,
 which gives the last day of a date's month:
-`month_end(2025-01-10), month_end($-1 + 1.month) ... Inf`.
+`month_end(2025-01-10), month_end($-1 + 1.month()) ... Inf`.
 
 ## Functions
 
@@ -686,7 +636,7 @@ Called as `sum(x)`, `x.sum()` or `x |> sum()`.
   column's. An empty cell is a value of its own here
 - Maths: `abs round floor ceil sqrt exp ln log10 log2 sin cos tan arcsinh arccosh arctanh` and more, and the constants `pi tau e c gn planck hbar kB NA R qe G me au ly ld`, which a column, constant or sheet of the same name replaces
   `exp`, `ln`, `log10`, `log2` and the trigonometric functions cast their
-  argument to a `Float` as `x.Float` does, so `sin(true)` is `sin(1)`,
+  argument to a `Float` as `x.Float()` does, so `sin(true)` is `sin(1)`,
   and `ln('20')` is `ln(20)`; a date or a duration is an error. These take a `Complex`
   and stay `Complex`; a real argument past the domain gives one (`sqrt(-4)`)
 - Complex: `re im conj arg sign`, with `abs` and every function above except `round floor ceil radians degrees` for a `Complex` too
@@ -699,7 +649,7 @@ Called as `sum(x)`, `x.sum()` or `x |> sum()`.
   is_leap_year`
 - Durations: `total_days total_hours total_minutes total_seconds`, each an
   exact number: `PT1H30M.total_hours()` is `1.5`
-- Months: `add_months(x, n)` — what `x + n.month` is — `month_end(x)` and
+- Months: `add_months(x, n)` — what `x + n.month()` is — `month_end(x)` and
   `month_start(x)`
 - Time zones: `convert_time_zone('Asia/Tokyo') utc() local()
   base_utc_offset() time_zone()`

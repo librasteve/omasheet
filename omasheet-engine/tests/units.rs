@@ -251,7 +251,7 @@ fn a_kind_makes_a_quantity_of_a_number_text_or_quantity() {
     assert_eq!(full("Length(2.5, 'km')"), "2.5km");
     assert_eq!(full("2.5.Length('km')"), "2.5km");
     assert_eq!(full("Length('5km')"), "5km");
-    assert_eq!(full("5km.Length"), "5km");
+    assert_eq!(full("5km.Length()"), "5km");
     assert_eq!(full("(5km).Length('m')"), "5000m");
     assert_eq!(full("Quantity(2.5, 'kg')"), "2.5kg");
     fails("Mass(5km)");
@@ -263,7 +263,7 @@ fn a_kind_makes_a_quantity_of_a_number_text_or_quantity() {
 fn a_duration_is_made_of_a_number_or_a_quantity_of_time() {
     assert_eq!(full("Duration(2.5, 'ms')"), "PT0.0025S");
     assert_eq!(full("Duration(5)"), "PT5S");
-    assert_eq!(full("(90min).Duration"), "PT1H30M");
+    assert_eq!(full("(90min).Duration()"), "PT1H30M");
     fails("Duration(2.5, 'm')");
 }
 
@@ -276,7 +276,7 @@ fn type_names_the_type_of_a_value() {
 
 #[test]
 fn a_leading_dot_names_a_column_of_this_sheet() {
-    let file = "sheet T\n\nA : Integer\nB : Decimal\n\n| A | B |\n| - | - |\n| 1 | * |\n| 3 | * |\n\nB := (A + .A.sum()).Decimal\n";
+    let file = "sheet T\n\nA : Integer\nB : Decimal\n\n| A | B |\n| - | - |\n| 1 | * |\n| 3 | * |\n\nB := (A + .A.sum()).Decimal()\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
 }
@@ -309,8 +309,8 @@ fn a_conversion_to_the_wrong_dimension_is_an_error() {
 #[test]
 fn a_quantity_as_text_and_number() {
     assert_eq!(full("String(5kg) == '5kg'"), "true");
-    assert_eq!(full("(6kg / 3kg).Float"), "2");
-    assert!(fails("5kg.Float").contains("not a number"));
+    assert_eq!(full("(6kg / 3kg).Float()"), "2");
+    assert!(fails("5kg.Float()").contains("not a number"));
 }
 
 #[test]
@@ -671,8 +671,8 @@ fn a_distance_over_a_duration_is_a_speed() {
 fn a_duration_is_a_quantity_of_time_with_nothing_to_convert() {
     // A duration is not made a `Quantity`, but `Duration(x)` takes a
     // quantity of time, and a number in the unit given.
-    assert!(fails("PT90M.Quantity").contains("cannot be applied"));
-    assert_eq!(shown("5400s.Duration"), "PT1H30M");
+    assert!(fails("PT90M.Quantity()").contains("cannot be applied"));
+    assert_eq!(shown("5400s.Duration()"), "PT1H30M");
     // A quantity of time beside a duration is a duration.
     assert_eq!(shown("PT1H + 30min"), "PT1H30M");
     assert_eq!(shown("PT90M - 1h"), "PT30M");
@@ -783,13 +783,13 @@ fn a_column_of_angles_keeps_its_unit() {
 
 #[test]
 fn approximately_equal_has_a_tolerance_and_equal_has_none() {
-    assert_eq!(shown("0.1.Float + 0.2.Float == 0.3.Float"), "false");
+    assert_eq!(shown("0.1.Float() + 0.2.Float() == 0.3.Float()"), "false");
     assert_eq!(shown("pi * 1rad =~= 180°"), "true");
     assert_eq!(shown("sin(pi) == 0"), "false");
     assert_eq!(shown("sin(pi) =~= 0"), "true");
     assert_eq!(shown("5kg =~= 5000g"), "true");
     assert_eq!(shown("5kg =~= 5001g"), "false");
-    assert_eq!(shown("0.1.Float + 0.2.Float =~= 0.3.Float"), "true");
+    assert_eq!(shown("0.1.Float() + 0.2.Float() =~= 0.3.Float()"), "true");
     assert_eq!(shown("1 =~= 1.0000001"), "false");
     assert_eq!(shown("(1+2i) =~= (1+2i)"), "true");
     assert!(fails("'a' =~= 'b'").contains("needs numbers"));
@@ -841,7 +841,7 @@ fn the_metric_non_si_units_are_exact_multiples() {
     assert_eq!(shown("(1keV).to('eV')"), "1e3eV");
     // The electronvolt and the dalton are tiny: check them by ratio.
     assert_eq!(shown("1eV / 1.602176634e-19J"), "1e0");
-    assert_eq!(shown("(1Da / 1.66053906892e-27kg).Float"), "1.0000000000000002e0");
+    assert_eq!(shown("(1Da / 1.66053906892e-27kg).Float()"), "1.0000000000000002e0");
     // `u` is the micro prefix, and shown as `μ`.
     assert_eq!(shown("5um"), "5e0μm");
     assert_eq!(shown("5um == 5µm"), "true");

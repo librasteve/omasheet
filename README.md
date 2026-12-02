@@ -40,23 +40,23 @@ sheet Benchmark
 | Parquet, medium | 236      | 20800000 | 12.8 | 10.8 | *      | *          |
 | Parquet, large  | 610      | 23900000 | 45.6 | 37   | *      | *          |
 
-Change := (Warm/Cold-1).Percent
+Change := (Warm/Cold-1).Percent()
 Beats_50ms := Cold <= Target
 ```
 
 ### Numbers that know their dimensions
 
-Write `5kg + 300g` and get `5.3kg`. Add a mass to a length and you get an error that says so, not a meaningless number. All the SI prefixes work on every unit, angles and time are quantities too, and uncertainty (`5kg ± 100g`) carries through your arithmetic.
+Write `5kg + 300g` and get 5.3 kilograms. Add a mass to a length and you get an error that says so, not a meaningless number. All the SI prefixes work on every unit, angles and time are quantities too, and uncertainty (`5kg ± 100g`) carries through your arithmetic.
 
 ```text
 > 5kg±100g + 300g
-5.30(10)kg
+5.30(10)e0kg
 > 9.81m.s^-2 * 2s
-19.62m⋅s⁻¹
+1.962e1m.s^-1
 > sin(45°30′30″)
-0.713·
+7.133523847299412e-1
 > €100.to('$')
-109.673USD·
+109.16USD
 > 5kg + 3m
 error: cannot add kg and m: they measure Mass and Length
 ```
@@ -68,7 +68,7 @@ Fractions are exact without limit, Decimals keep money to the penny, and scienti
 | Type | Group | Literal | Representations |
 |---|---|---|---|
 | `Integer` | ℤ | `1` | `0xff`, `0o17`, `0b101` |
-| `Fraction` | ℚ | `<1/7>` | `1/7`, `2 3/4` |
+| `Fraction` | ℚ | `1/7` | `2 3/4` |
 | `Decimal` | ℚ | `1.0` | `14.29%` |
 | `Float` | ℝ | `1e0` | - |
 | `Scientific` | ℝ | `1.01(01)e0` | `1 ± 0.01` |

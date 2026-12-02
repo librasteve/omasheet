@@ -8,22 +8,20 @@ These names are ready in every file, drawing on the 2019 SI and CODATA 2022:
 
 | Name | Is | Value |
 |---|---|---|
-| `pi`, `tau`, `e` | the mathematical constants | `3.141592653589793`, `6.283185307179586`, `2.718281828459045` |
-| `c` | speed of light | `299792458m⋅s⁻¹` |
-| `planck` | Planck constant | `6.62607015e-34J⋅s` |
-| `hbar` | reduced Planck constant | `1.0545718176461565e-34J⋅s` |
-| `kB` | Boltzmann constant | `1.380649e-23J⋅K⁻¹` |
-| `NA` | Avogadro constant | `6.02214076e+23mol⁻¹` |
-| `R` | molar gas constant | `8.31446261815324J⋅K⁻¹⋅mol⁻¹` |
+| `pi`, `tau`, `e` | the mathematical constants | `3.141592653589793e0`, `6.283185307179586e0`, `2.718281828459045e0` |
+| `c` | speed of light | `2.99792458e8m.s^-1` |
+| `planck` | Planck constant | `6.62607015e-34J.s` |
+| `hbar` | reduced Planck constant | `1.0545718176461565e-34J.s` |
+| `kB` | Boltzmann constant | `1.380649e-23J.K^-1` |
+| `NA` | Avogadro constant | `6.02214076e23mol^-1` |
+| `R` | molar gas constant | `8.31446261815324e0J.K^-1.mol^-1` |
 | `qe` | elementary charge | `1.602176634e-19C` |
 | `me` | electron mass | `9.1093837139e-31kg` |
-| `G` | gravitational constant | `6.6743e-11m³⋅kg⁻¹⋅s⁻²` |
-| `gn` | standard gravity | `9.80665m⋅s⁻²` |
-| `au`, `ly`, `ld` | astronomical unit, light year, light day | `149597870700m`, `9.4607304725808e+15m`, `25902068371200m` |
+| `G` | gravitational constant | `6.6743e-11m^3.kg^-1.s^-2` |
+| `gn` | standard gravity | `9.80665e0m.s^-2` |
+| `au`, `ly`, `ld` | astronomical unit, light year, light day | `1.495978707e11m`, `9.4607304725808e15m`, `2.5902068371200e13m` |
 
-A constant is a quantity, so it works in a formula with other units: `planck * c` is `1.9864458571489286e-25J⋅m`, the units combining as they do on paper. A column, constant or sheet of the same name replaces a built-in, so a file that calls a column `c` is still fine.
-
-Small values are cut for display: at the default precision `planck` is shown as `0J⋅s`. Use `--exact` on the command line, `omasheet eval --exact planck`, to see the value in full.
+A constant is a quantity, so it works in a formula with other units: `planck * c` is `1.9864458571489286e-25J.m`, the units combining as they do on paper. A column, constant or sheet of the same name replaces a built-in, so a file that calls a column `c` is still fine. Each is [shown in full](number-display.md#with-no-format); the app's Constants tab shows them by a format of its own ([`consts`](format.md#constants-functions-zone)).
 
 ## Uncertainty
 
@@ -31,7 +29,7 @@ A measurement carries an uncertainty, a standard deviation. `10 ± 0.1` is `10` 
 
 ```text
 > 6.67430(15)e-11m^3.kg^-1.s^-2
-6.67430(15)e-11m³⋅kg⁻¹⋅s⁻²
+6.67430(15)e-11m^3.kg^-1.s^-2
 ```
 
 The built-in `G` is the value alone. Write the literal when the uncertainty matters.
@@ -40,11 +38,11 @@ An uncertain value carries its uncertainty through `+ - * /`, `**` and the maths
 
 ```text
 > (10 ± 1) + (20 ± 2)
-30.0(22)
+3.00(22)e1
 > 10 ± 0.1 * 2
-20.00(20)
+2.000(20)e1
 > (5kg ± 100g) * 2
-10.00(20)kg
+1.000(20)e1kg
 ```
 
 The uncertainty of `(10 ± 1) + (20 ± 2)` is √5, not 3. Operands are independent even when they are the same value, so `x - x` is not exactly `0`: Omasheet does not track which measurements a value came from. Write an identity out before the uncertainty is attached to cancel it.

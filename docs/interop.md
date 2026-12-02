@@ -139,7 +139,7 @@ row become a cell. Each formula is written for the row it is on:
   of rows or a list; `sum`, `mean` and `len` of the rows where columns equal
   values; a row found where one column equals a value; `abs`, `round`,
   `floor`, `ceil`, `sqrt`, the logarithms and the trigonometry; `today`,
-  `now`, `year` to `second`, `weekday`, `date` and `time`; `x.Integer`, and a
+  `now`, `year` to `second`, `weekday`, `date` and `time`; `x.Integer()`, and a
   function the file defines.
 - These are not, and the value is written: a calculation on a whole column
   at once, `Sales.Revenue * 2`; rows picked by any other condition, by a
@@ -229,7 +229,7 @@ type its own name stands for rather than converted into something near it.
 | | Parquet |
 |---|---|
 | `Integer` | `int64` |
-| `Decimal[s]`, `Percent` | `decimal(38, s)`, at the column's own scale, which a `decimal(p, s)` of a file brings back as `Decimal[s]`; a `Decimal` of more than eighteen places is declared in the `.omx` written, or it would read back as a fraction |
+| `Decimal`, `Percent` | `decimal(38, s)`, at the scale its values need, which a `decimal(p, s)` of a file brings back as `Decimal`; a value of more than eighteen places, or twenty digits before the point, is a `Fraction` |
 | `Fraction` | a `struct` of two UTF-8 strings, `num` and `den`: exact, however long, and read back as a `Fraction` column. With `--decimal` it is the nearest `double` instead, and a note says the column was cut |
 | `Float` | `double` |
 | `Scientific` | a `struct` of two `double`s, `value` and `sigma` |

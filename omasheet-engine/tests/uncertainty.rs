@@ -292,7 +292,7 @@ fn an_uncertain_value_beside_a_complex_becomes_a_float() {
     let (value, warning) = cell_with_warning("Complex(1 ± 0.1, 2)");
     assert_eq!(value, "1e0+2e0i");
     assert_eq!(warning, Some("uncertain complex not supported"));
-    let (value, warning) = cell_with_warning("(1 ± 0.1).Complex");
+    let (value, warning) = cell_with_warning("(1 ± 0.1).Complex()");
     assert_eq!(value, "1e0+0e0i");
     assert_eq!(warning, Some("uncertain complex not supported"));
     // A real function of a negative number is `NaN`, as it is for a `Float`.
@@ -422,7 +422,7 @@ Double := Length * 2
     )
     .errors;
     assert!(
-        errors.iter().any(|e| e.contains("write `(...).Scientific`")),
+        errors.iter().any(|e| e.contains("write `(...).Scientific()`")),
         "{errors:?}"
     );
 }

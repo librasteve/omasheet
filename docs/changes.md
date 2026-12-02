@@ -21,7 +21,7 @@ A file written for an older version may need the changes below. `omasheet lint f
 ### In the next release
 
 - **A comment line is `//`, not `#`.** A `#` line is a heading in Markdown, so an `.omx` read as Markdown showed its comments as headings. There is no compatibility form: change `# note` to `// note`.
-- **`Decimal(n)` is `Decimal[n]`**, and takes a format after a `;`, `Decimal[2; .4f]`. A declared `Decimal[n]` shows `n` places by default.
+- **`Decimal` has one scale, eighteen places, and there is no `Decimal[n]`.** A `Decimal[2]` column is an error: write `Decimal[.2f]`, which shows two places and rounds nothing, and round a result where you mean to, `round(Price * Qty, 2)`. A product or a quotient is rounded once to eighteen places, a tie to even, so a result is no longer rounded to the cents of its column. A cell with more than eighteen places, or more than twenty digits before the point, is refused in a `Decimal` column and is a `Fraction` in an undeclared one.
 - **`Duration` is a kind of `Quantity`, for time.** A bare `Duration` column now shows seconds, `Duration[s]`, where it showed `PT1H30M`. Ask for the old look with `Duration[iso]`.
 - **`.Quantity` and `.Duration` are gone.** A `Duration` is already a quantity of time, so there is nothing to convert. There is no compatibility form.
 - **An uncertainty on a `Duration`** (`10.5(3)s`) is held as seconds and the column is calculated by the engine.

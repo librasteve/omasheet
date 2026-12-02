@@ -263,7 +263,7 @@ impl Value {
             (Value::Null, _) | (_, S::Any) => true,
             (Value::Datetime(_, Some(_)), S::Datetime) | (Value::String(..), S::String) => true,
             (Value::Int(_, b), to) if to.is_int() => *b == Base::of(to),
-            (Value::Decimal(_), S::Decimal(_)) => true,
+            (Value::Decimal(_), S::Decimal) => true,
             (Value::Fraction(_), S::Fraction) => true,
             (Value::Percent(_), S::Percent) => true,
             (Value::Quantity(q), S::Quantity(id)) => crate::quantity::admitted(q, id),
@@ -272,7 +272,7 @@ impl Value {
         if fits {
             return Ok(self.clone());
         }
-        if let (Value::Int(n, _), S::Decimal(_)) = (self, to) {
+        if let (Value::Int(n, _), S::Decimal) = (self, to) {
             return Ok(Value::Decimal(Dec::from_i64(*n)));
         }
         // A number or text as a quantity kind, a quantity of time as a
@@ -321,9 +321,9 @@ impl Value {
                 // a `Decimal` on the way would round it.
                 Value::String(s, _) => match convert::parse_literal(s.trim()) {
                     Some(l @ Lit::Fraction(_)) => Ok(Value::from_lit(&l)),
-                    _ => self.converted(S::DECIMAL).map(Value::fraction),
+                    _ => self.converted(S::Decimal).map(Value::fraction),
                 },
-                other => other.converted(S::DECIMAL).map(Value::fraction),
+                other => other.converted(S::Decimal).map(Value::fraction),
             };
         }
         // There is no uncertain complex number: it is the value alone.
@@ -338,7 +338,7 @@ impl Value {
             return Ok(Value::text(&format_exact(self, false, &Style::ISO)));
         }
         convert::convert(&lit, to).map(|l| match (Value::from_lit(&l), to) {
-            (Value::Int(n, _), S::Decimal(_)) => Value::Decimal(Dec::from_i64(n)),
+            (Value::Int(n, _), S::Decimal) => Value::Decimal(Dec::from_i64(n)),
             (v, _) => v,
         })
     }
@@ -1060,7 +1060,7 @@ fn exact_arith(op: BinOp, x: &Dec, y: &Dec) -> Result<Value, String> {
         _ => {
             if !y.is_integer() {
                 return Err(
-                    "`**` with a fractional exponent is not exact; use `.Float` on an operand"
+                    "`**` with a fractional exponent is not exact; use `.Float()` on an operand"
                         .into(),
                 );
             }
@@ -1160,7 +1160,7 @@ fn math_of(m: MathFn, v: &Value) -> Result<Value, String> {
             return Ok(Value::int(r.signum()));
         }
         (Value::Fraction(r), MathFn::Sign) => return Ok(Value::int(i64::from(r.signum()))),
-        (Value::Decimal(r), MathFn::Round) => return Ok(whole(r.round_even())),
+        (Value::Decimal(r), MathFn::Round) => return Ok(whole(r.round())),
         (Value::Decimal(r), MathFn::Floor) => return Ok(whole(r.floor())),
         (Value::Decimal(r), MathFn::Ceil) => return Ok(whole(r.ceil())),
         // A whole number of a fraction: an `Integer` where it fits one.
@@ -1334,7 +1334,7 @@ fn complex_math(m: MathFn, re: f64, im: f64) -> Result<Value, String> {
 /// zeros. An `Int` is whole already, so it is itself.
 pub fn round_digits(x: &Value, places: i64) -> Result<Value, String> {
     let places = i32::try_from(places.max(0)).unwrap_or(i32::MAX);
-    let narrowed = |d: &Dec| d.rescale_even(places.min(d.scale())).unwrap_or(*d);
+    let narrowed = |d: &Dec| d.rescale(places.min(d.scale())).unwrap_or(*d);
     Ok(match x {
         Value::Null => Value::Null,
         Value::Int(_, _) => x.clone(),
@@ -1512,7 +1512,7 @@ pub const MORE: char = '·';
 /// `Complex` are shown to: `0.333·`. A number with fewer has them all. One
 /// below 1 is shown to as many places as give it this many significant
 /// digits, `0.00314·`, so as not to show as nought or as one digit (down to a
-/// millionth, below which a number is shown in full or in e notation).
+/// billionth, below which a number is in e notation).
 pub const SHOWN_DIGITS: usize = 3;
 
 /// A plain positive number rounded to [`SHOWN_DIGITS`] places after its point,
@@ -1523,10 +1523,8 @@ fn cut_places(plain: &str) -> Option<String> {
     // Below 1 the places start at the first digit that is not nought.
     let places = if whole == "0" {
         match fraction.bytes().position(|b| b != b'0') {
-            // Past six noughts it is shown as it was before, in full or in e
-            // notation, so that e notation is not made wider than it is.
-            Some(zeros) if zeros <= 5 => zeros + SHOWN_DIGITS,
-            _ => return None,
+            Some(zeros) => zeros + SHOWN_DIGITS,
+            None => return None,
         }
     } else {
         SHOWN_DIGITS
@@ -1534,10 +1532,14 @@ fn cut_places(plain: &str) -> Option<String> {
     if fraction.len() <= places {
         return None;
     }
-    // Rounded to the nearest, a half upwards, on the digits themselves: a
-    // trip that comes back as 0.9999999999999999 reads as `1.000·`.
+    // Rounded to the nearest, a tie to the even digit, on the digits
+    // themselves: 0.9999999999999999 reads as `1.000·`.
     let mut digits: Vec<u8> = whole.bytes().chain(fraction.bytes().take(places)).collect();
-    if fraction.as_bytes()[places] >= b'5' {
+    let (next, after) = (fraction.as_bytes()[places], &fraction[places + 1..]);
+    // An ASCII digit is odd where its byte is.
+    let odd = digits.last().is_some_and(|d| d % 2 != 0);
+    let tie = next == b'5' && after.bytes().all(|b| b == b'0');
+    if next > b'5' || (next == b'5' && (!tie || odd)) {
         let mut k = digits.len();
         loop {
             if k == 0 {
@@ -1570,10 +1572,10 @@ fn cut_places(plain: &str) -> Option<String> {
 }
 
 /// A number below this, other than zero, is small, and is shown in e notation.
-const SMALL: f64 = 1e-12;
+const SMALL: f64 = 1e-9;
 
 /// A number of this or more is large, and is shown in e notation.
-const LARGE: f64 = 1e12;
+const LARGE: f64 = 1e10;
 
 /// How many digits after the point a `Percent` is rounded to.
 pub const PERCENT_DIGITS: usize = 2;
@@ -1697,7 +1699,7 @@ fn shown_decimal(r: &Dec, sep: Option<char>) -> String {
     if r.is_zero() {
         return "0".into();
     }
-    if !(-12..12).contains(&r.magnitude()) {
+    if !(-9..10).contains(&r.magnitude()) {
         return scientific(r);
     }
     let full = r.to_plain_string();
@@ -1717,7 +1719,7 @@ pub fn long_decimal(v: &Value) -> Option<String> {
     };
     let r = r.guarded();
     let plain = r.to_plain_string();
-    let medium = (-12..12).contains(&r.magnitude());
+    let medium = (-9..10).contains(&r.magnitude());
     (medium && cut_places(&plain).is_some()).then_some(plain)
 }
 
@@ -1777,7 +1779,8 @@ fn shown_percent(r: &Dec, exact: bool, sep: Option<char>) -> String {
 /// A `Num` as Raku writes one, with the fewest digits that give the same
 /// `Num` back: a whole number as `100`, one with a fraction as `1.5`, and a
 /// very large or very small one with an exponent, `1e+21` or `1.5e-07`.
-/// Shown, it is plain from `1e-12` to `1e12`, cut to [`SHOWN_DIGITS`] and
+/// Shown, it is plain from `1e-9` up to, not including, `1e10`, cut to
+/// [`SHOWN_DIGITS`] and
 /// marked [`MORE`]; in full, as when `exact`, from `1e-4` to `1e15`.
 pub fn format_float(f: f64, exact: bool) -> String {
     shown_float(f, exact, None)
@@ -2500,16 +2503,17 @@ mod tests {
     }
 
     #[test]
-    fn general_breaks_at_twelve_places() {
+    fn general_breaks_at_nine_places() {
         let shown = |s: &str| {
             let v = Value::Decimal(Dec::parse(s).expect("parses"));
             format_general(&v, false, &Style::ISO)
         };
-        assert_eq!(shown("999999999999"), "999999999999");
-        assert_eq!(shown("1000000000000"), "1e12");
-        assert_eq!(shown("999999999999.9999"), "1000000000000.000·");
-        assert_eq!(shown("0.000000000001"), "0.000000000001");
-        assert_eq!(shown("0.0000000000009"), "9e-13");
+        assert_eq!(shown("9999999999"), "9999999999");
+        assert_eq!(shown("10000000000"), "1e10");
+        assert_eq!(shown("9999999999.123"), "9999999999.123");
+        assert_eq!(shown("0.000000001"), "0.000000001");
+        assert_eq!(shown("0.000000000999"), "9.99e-10");
+        assert_eq!(shown("0.0000000012345"), "0.00000000123·");
         assert_eq!(shown("0.00009999000099990001"), "0.000100·");
         assert_eq!(shown("0.099999"), "0.100·");
         assert_eq!(shown("0.0012345"), "0.00123·");
@@ -2580,7 +2584,8 @@ mod tests {
         assert_eq!(shown(rat(1, 5)), "20%");
         assert_eq!(shown(rat(1, 100_000_000)), "0%");
         assert_eq!(shown(rat(-1, 100_000_000)), "0%");
-        assert_eq!(shown(rat(1, 20_000)), "0.01%");
+        assert_eq!(shown(rat(1, 20_000)), "0%");
+        assert_eq!(shown(rat(3, 20_000)), "0.02%");
         assert_eq!(shown(rat(10_000_000_000_000, 1)), "1e15%");
         assert_eq!(shown(rat(1_000_000_000_000_000_000, 7)), "1.43e19%");
         assert_eq!(
@@ -2706,8 +2711,8 @@ mod tests {
             shown(third.converted(S::String)),
             "'-2.3333333333333333333333333333333333333'"
         );
-        assert_eq!(shown(Value::Float(0.1).converted(S::DECIMAL)), "0.1");
-        assert_eq!(shown(Value::text("1/8").converted(S::DECIMAL)), "0.125");
+        assert_eq!(shown(Value::Float(0.1).converted(S::Decimal)), "0.1");
+        assert_eq!(shown(Value::text("1/8").converted(S::Decimal)), "0.125");
         assert_eq!(
             shown(Value::Date(1).converted(S::Datetime)),
             "1970-01-02T00:00"
@@ -2739,7 +2744,7 @@ mod tests {
         let third = arith(BinOp::Div, &one, &Value::int(3)).unwrap();
         assert!(matches!(third, Value::Decimal(_)));
         let back = arith(BinOp::Mul, &third, &Value::int(3)).unwrap();
-        assert_eq!(format_exact(&back, false, &Style::ISO), "0.9999999999999999");
+        assert_eq!(format_exact(&back, false, &Style::ISO), "0.999999999999999999");
         // One that ends comes back exactly.
         let eighth = arith(BinOp::Div, &Value::int(1), &Value::int(8)).unwrap();
         let one = arith(BinOp::Mul, &eighth, &Value::int(8)).unwrap();

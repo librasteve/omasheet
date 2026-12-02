@@ -15,7 +15,7 @@
 //!
 //! Arithmetic is exact wherever the result fits: adding and subtracting line
 //! the scales up, multiplying adds them. Division is the one operation that
-//! need not terminate, so it rounds half away from zero at the widest scale
+//! need not terminate, so it rounds, a tie to the even digit, at the widest scale
 //! the result can hold.
 
 use std::cmp::Ordering;
@@ -310,38 +310,13 @@ impl Dec {
         }
     }
 
-    /// To the nearest whole number, half away from zero.
+    /// To the nearest whole number, a tie to the even one.
     pub fn round(self) -> Dec {
         self.rescale(0).unwrap_or_else(|| self.trunc())
     }
 
-    /// To the nearest whole number, a tie to the even one, as Polars rounds.
-    pub fn round_even(self) -> Dec {
-        self.rescale_even(0).unwrap_or_else(|| self.trunc())
-    }
-
-    /// The same number at `scale`, rounded to the nearest with a tie to the
-    /// even digit, as Polars' `round` does. Widening is as `rescale`.
-    pub fn rescale_even(self, scale: i32) -> Option<Dec> {
-        let step = (scale as i64 - self.scale as i64).unsigned_abs();
-        if scale >= self.scale || step > MAX_PRECISION as u64 {
-            return self.rescale(scale);
-        }
-        let factor = pow10(step as u32)?;
-        let whole = self.unscaled / factor;
-        let rest = self.unscaled % factor;
-        let twice = rest.unsigned_abs() * 2;
-        let away = twice > factor.unsigned_abs() || (twice == factor.unsigned_abs() && whole % 2 != 0);
-        let bump = if away {
-            if self.unscaled < 0 { -1 } else { 1 }
-        } else {
-            0
-        };
-        Dec::new(whole + bump, scale)
-    }
-
     /// The same number at `scale`, or `None` if widening it overflows. A
-    /// narrower scale rounds half away from zero.
+    /// narrower scale rounds to the nearest, a tie to the even digit.
     pub fn rescale(self, scale: i32) -> Option<Dec> {
         if scale == self.scale {
             return Some(self);
@@ -362,8 +337,7 @@ impl Dec {
             let factor = pow10(step as u32)?;
             let whole = self.unscaled / factor;
             let rest = self.unscaled % factor;
-            // Half away from zero.
-            let bump = if rest.unsigned_abs() * 2 >= factor.unsigned_abs() {
+            let bump = if rounds_away(whole, rest, factor) {
                 if self.unscaled < 0 { -1 } else { 1 }
             } else {
                 0
@@ -418,7 +392,7 @@ impl Dec {
                 let back = |n: i128| {
                     let (whole, rest) = (n / 10, n % 10);
                     whole
-                        + if rest.unsigned_abs() * 2 >= 10 {
+                        + if rounds_away(whole, rest, 10) {
                             n.signum()
                         } else {
                             0
@@ -462,7 +436,7 @@ impl Dec {
         }
     }
 
-    /// `self / other`, rounded half away from zero at the widest scale the
+    /// `self / other`, rounded, a tie to even, at the widest scale the
     /// result will hold. `None` when dividing by zero or it will not fit.
     pub fn checked_div(self, other: Dec) -> Option<Dec> {
         if other.is_zero() {
@@ -503,7 +477,7 @@ impl Dec {
             };
             let q = num / den;
             let rest = num % den;
-            let bump = if rest.unsigned_abs() * 2 >= den.unsigned_abs() {
+            let bump = if rounds_away(q, rest, den) {
                 if (num < 0) != (den < 0) { -1 } else { 1 }
             } else {
                 0
@@ -542,7 +516,7 @@ impl Dec {
         })
     }
 
-    /// `self / other` rounded half away from zero to exactly `scale` places,
+    /// `self / other` rounded, a tie to even, to exactly `scale` places,
     /// in one step: no digit is rounded twice. `None` when dividing by zero
     /// or when the quotient is too large for 38 digits at that scale.
     pub fn div_at(self, other: Dec, scale: i32) -> Option<Dec> {
@@ -564,7 +538,7 @@ impl Dec {
         };
         let q = num / den;
         let rest = num % den;
-        let bump = if rest.unsigned_abs() * 2 >= den.unsigned_abs() {
+        let bump = if rounds_away(q, rest, den) {
             if (num < 0) != (den < 0) { -1 } else { 1 }
         } else {
             0
@@ -717,6 +691,15 @@ fn digits(n: i128) -> u32 {
         d += 1;
     }
     d
+}
+
+/// Whether the quotient `q`, with `rest` left over from dividing by `den`,
+/// rounds one further from zero: past half way it does, and at exactly half
+/// way only where that makes it even (banker's rounding).
+fn rounds_away(q: i128, rest: i128, den: i128) -> bool {
+    let (rest, den) = (rest.unsigned_abs(), den.unsigned_abs());
+    // `rest` is under `den`, so the difference cannot overflow.
+    rest > den - rest || (rest == den - rest && q % 2 != 0)
 }
 
 /// A value too wide to hold, rounded back by giving up decimal places: the
@@ -914,9 +897,11 @@ mod tests {
     }
 
     #[test]
-    fn rescaling_rounds_half_away_from_zero() {
-        assert_eq!(d("1.25").rescale(1).unwrap().to_plain_string(), "1.3");
-        assert_eq!(d("-1.25").rescale(1).unwrap().to_plain_string(), "-1.3");
+    fn rescaling_rounds_a_tie_to_even() {
+        assert_eq!(d("1.25").rescale(1).unwrap().to_plain_string(), "1.2");
+        assert_eq!(d("1.35").rescale(1).unwrap().to_plain_string(), "1.4");
+        assert_eq!(d("1.251").rescale(1).unwrap().to_plain_string(), "1.3");
+        assert_eq!(d("-1.25").rescale(1).unwrap().to_plain_string(), "-1.2");
         assert_eq!(d("1.24").rescale(1).unwrap().to_plain_string(), "1.2");
         assert_eq!(d("1.5").rescale(0).unwrap().to_plain_string(), "2");
     }

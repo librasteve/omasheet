@@ -118,11 +118,11 @@ fn large_integers_keep_thirty_eight_digits_and_move_the_point() {
 
 #[test]
 fn large_decimals_keep_every_digit_they_can() {
-    // Thirty-eight digits in all, so a number this size keeps seventeen
-    // after the point and rounds there.
+    // Thirty-eight digits in all, so a quotient this size has no room for
+    // eighteen places, and stays the fraction it is.
     assert_eq!(
         calc("999999999999999999999 / 7"),
-        "142857142857142857142.7142857142857143"
+        "999999999999999999999/7"
     );
 }
 
@@ -142,7 +142,7 @@ fn exact_arithmetic() {
     // A decimal rounds at thirty-eight digits, and the last eight of those
     // are working room: they carry the rounding, and are neither compared
     // nor shown, so a third taken back out again is one.
-    assert_eq!(calc("1.0 / 3 * 3"), "0.9999999999999999");
+    assert_eq!(calc("1.0 / 3 * 3"), "0.999999999999999999");
     // A quotient of whole numbers is exact, so it is one.
     assert_eq!(calc("1 / 3 * 3"), "1");
     // One that ends comes back exactly.
@@ -150,8 +150,8 @@ fn exact_arithmetic() {
     // Two ways of reaching one number reach the same answer, which is what
     // the guard digits are for: without them these differ in their last
     // digit, since a seventh of one and a seventh of two round opposite ways.
-    assert_eq!(calc("2.0/7 + 3.0/7 == 5.0/7"), "true");
-    assert_eq!(calc("1.0/7 + 1.0/7 == 2.0/7"), "false");
+    assert_eq!(calc("2.0/7 + 3.0/7 == 5.0/7"), "false");
+    assert_eq!(calc("1.0/7 + 1.0/7 == 2.0/7"), "true");
     assert_eq!(calc("1.0/3 + 1.0/3 + 1.0/3 == 1"), "false");
     assert_eq!(calc("1.0/7 * 7 == 1"), "false");
     assert_eq!(calc("1.0/6 + 1.0/3 == 1.0/2"), "true");
@@ -159,12 +159,12 @@ fn exact_arithmetic() {
 
 #[test]
 fn floating_point_is_asked_for_never_assumed() {
-    assert_eq!(calc("(1.0/3).Float"), "0.3333333333333333");
-    assert_eq!(calc("(1/3).Float"), "0.3333333333333333");
+    assert_eq!(calc("(1.0/3).Float()"), "0.3333333333333333");
+    assert_eq!(calc("(1/3).Float()"), "0.3333333333333333");
     assert_eq!(calc("Float(1) / 3"), "0.3333333333333333");
     // Exact arithmetic stays exact to the thirty digits it shows; it does
     // not fall back to floating point on its own.
-    assert_eq!(calc("1.0/3 + 1/7 + 1/11 + 1/13 + 1/17"), "0.7028461734344087");
+    assert_eq!(calc("1.0/3 + 1/7 + 1/11 + 1/13 + 1/17"), "0.702846173434408728");
     // A power is exact only for a whole exponent; any other is a Float.
     assert!(calc("2 ** 0.5").starts_with("1.41421"));
     assert!(calc_err(None, "approx(1/3)").contains("unknown function `approx`"));
@@ -198,7 +198,7 @@ fn a_division_by_zero_makes_a_column_of_it_a_float() {
         said.contains("`U` is `Decimal`, but this formula gives a `Float`"),
         "{said}"
     );
-    assert!(said.contains("write `(...).Decimal`"), "{said}");
+    assert!(said.contains("write `(...).Decimal()`"), "{said}");
     // And a `Float` column takes it, however it is written.
     let float = "sheet T\n\nU : Float\n\n| U |\n| - |\n| =1/0 |\n| =0/0 |\n| =-1/0 |\n";
     assert!(lint_errors(float).is_empty(), "{:?}", lint_errors(float));
@@ -294,26 +294,26 @@ fn decimals() {
     assert_eq!(calc("2 ** 64"), "18446744073709551616");
 
     // One that does not end is shown cut and marked.
-    assert_eq!(calc("(1/8).Decimal"), "0.125");
-    assert_eq!(calc("(1.5e3).Decimal + 0.5"), "1500.5");
-    assert_eq!(calc("'20%'.Decimal"), "0.2");
+    assert_eq!(calc("(1/8).Decimal()"), "0.125");
+    assert_eq!(calc("(1.5e3).Decimal() + 0.5"), "1500.5");
+    assert_eq!(calc("'20%'.Decimal()"), "0.2");
     let shown = |expr: &str| {
         let out = eval(None, "<expression>", expr);
         assert!(out.ok(), "`{expr}` failed:\n{}", out.errors.join("\n"));
         out.output.trim_end().to_string()
     };
-    assert_eq!(shown("(1/3).Decimal"), "0.3333333333333333");
-    assert_eq!(shown("(1/3).Decimal * 3"), "0.9999999999999999");
+    assert_eq!(shown("(1/3).Decimal()"), "0.333333333333333333");
+    assert_eq!(shown("(1/3).Decimal() * 3"), "0.999999999999999999");
     let file =
-        "sheet P\n\nHalf : Decimal\n\nN | Half\n8 | = (1 / N).Decimal\n3 | = (1 / N).Decimal\n";
+        "sheet P\n\nHalf : Decimal\n\nN | Half\n8 | = (1 / N).Decimal()\n3 | = (1 / N).Decimal()\n";
     assert_eq!(ask(file, "P[Half; 0]"), "0.125");
-    assert_eq!(ask(file, "P[Half; 1]"), "0.3333333333333333");
+    assert_eq!(ask(file, "P[Half; 1]"), "0.333333333333333333");
 
     // An average of decimals is a Decimal, as are their sum, least and
     // greatest.
     let file = "sheet P\n\nPrice\n4.50\n9\n0.25\n";
-    assert!(calc_err(Some(file), "P.Price.sum() + true").contains("Decimal[2] and Boolean"));
-    assert!(calc_err(Some(file), "P.Price.max() + true").contains("Decimal[2] and Boolean"));
+    assert!(calc_err(Some(file), "P.Price.sum() + true").contains("Decimal and Boolean"));
+    assert!(calc_err(Some(file), "P.Price.max() + true").contains("Decimal and Boolean"));
     assert!(calc_err(Some(file), "P.Price.mean() + true").contains("Decimal and Boolean"));
     assert_eq!(ask(file, "P.Price.sum()"), "13.75");
 }
@@ -335,11 +335,11 @@ fn percents() {
     assert_eq!(calc("20% * 50%"), "10%");
     assert_eq!(calc("20% * 0.5"), "0.1");
     assert_eq!(calc("1 + 20%"), "1.2");
-    assert_eq!(calc("20% / 3"), "0.0666666666666667");
+    assert_eq!(calc("20% / 3"), "0.066666666666666667");
     assert_eq!(calc("[20%, 10%].sum()"), "30%");
-    assert_eq!(calc("[20%, 10%, 10%].mean()"), "13.33333333333333%");
+    assert_eq!(calc("[20%, 10%, 10%].mean()"), "13.3333333333333333%");
     assert_eq!(calc("[20%, 10%].max()"), "20%");
-    assert_eq!(calc("[20%, 1/3].sum()"), "0.5333333333333333");
+    assert_eq!(calc("[20%, 1/3].sum()"), "0.533333333333333333");
     for (expr, message) in [
         ("20% + 5% + true", "cannot apply `+` to Percent and Boolean"),
         ("20% * 2 + true", "cannot apply `+` to Decimal and Boolean"),
@@ -363,37 +363,37 @@ fn percents() {
         assert!(out.ok(), "`{expr}` failed:\n{}", out.errors.join("\n"));
         out.output.trim_end().to_string()
     };
-    assert_eq!(show("(5/12).Percent"), "41.67%");
-    assert_eq!(show("(-5/12).Percent"), "-41.67%");
-    assert_eq!(show("(1/3).Percent"), "33.33%");
-    assert_eq!(show("(2/3).Percent"), "66.67%");
+    assert_eq!(show("(5/12).Percent()"), "41.67%");
+    assert_eq!(show("(-5/12).Percent()"), "-41.67%");
+    assert_eq!(show("(1/3).Percent()"), "33.33%");
+    assert_eq!(show("(2/3).Percent()"), "66.67%");
     assert_eq!(show("[20%, 10%, 10%].mean()"), "13.33%");
-    assert_eq!(show("(1/8).Percent"), "12.5%");
+    assert_eq!(show("(1/8).Percent()"), "12.5%");
     assert_eq!(show("0.12345%"), "0.12%");
     assert_eq!(calc("0.12345%"), "0.12345%");
-    assert_eq!(calc("(0.4).Percent"), "40%");
-    assert_eq!(calc("2.Percent"), "200%");
-    assert_eq!(calc("(1/8).Percent"), "12.5%");
-    assert_eq!(calc("(5/12).Percent"), "41.66666666666667%");
+    assert_eq!(calc("(0.4).Percent()"), "40%");
+    assert_eq!(calc("2.Percent()"), "200%");
+    assert_eq!(calc("(1/8).Percent()"), "12.5%");
+    assert_eq!(calc("(5/12).Percent()"), "41.6666666666666667%");
     // The last digit the twelfth left behind is a guard digit, so taking
     // the twelfth back out gives five.
-    assert_eq!(calc("(5/12).Percent * 12"), "5.0000000000000004");
-    assert_eq!(calc("(5/12).Percent.String"), "41.66666666666667%");
-    assert_eq!(calc("(1.5e-1).Percent"), "15%");
-    assert_eq!(calc("'20%'.Percent"), "20%");
-    assert_eq!(calc("20%.Decimal"), "0.2");
-    assert_eq!(calc("20%.Decimal"), "0.2");
-    assert_eq!(calc("150%.Int"), "1");
-    assert_eq!(calc("20%.Float"), "0.2");
+    assert_eq!(calc("(5/12).Percent() * 12"), "5.000000000000000004");
+    assert_eq!(calc("(5/12).Percent().String()"), "41.6666666666666667%");
+    assert_eq!(calc("(1.5e-1).Percent()"), "15%");
+    assert_eq!(calc("'20%'.Percent()"), "20%");
+    assert_eq!(calc("20%.Decimal()"), "0.2");
+    assert_eq!(calc("20%.Decimal()"), "0.2");
+    assert_eq!(calc("150%.Int()"), "1");
+    assert_eq!(calc("20%.Float()"), "0.2");
 
     // A Percent column takes any exact number, and shows it as a percentage.
     let file = "sheet S\n\nMargin : Percent\nShare : Decimal\n\n\
                  Cost | Price | Rate | Margin | Share\n\
                  7 | 12 | 20% | * | 0.2\n3 | 5 | 0.5 | * | 0.3333333333\n\n\
-                 Margin := ((Price - Cost) / Price).Percent\n";
+                 Margin := ((Price - Cost) / Price).Percent()\n";
     assert!(lint_errors(file).is_empty());
-    assert_eq!(ask(file, "S.Margin"), "[41.66666666666667%, 40%]");
-    assert_eq!(ask(file, "S.Margin.mean()"), "40.83333333333334%");
+    assert_eq!(ask(file, "S.Margin"), "[41.6666666666666667%, 40%]");
+    assert_eq!(ask(file, "S.Margin.mean()"), "40.8333333333333334%");
     // A column of percentages is a Percent column; one with a plain number
     // among them is a Decimal column.
     assert!(calc_err(Some(file), "S[Rate; 0] + true").contains("Decimal and Boolean"));
@@ -425,7 +425,7 @@ fn percents() {
         "{errors:?}"
     );
     // In a Decimal column a percentage is the number it stands for.
-    let file = format!("{rates}20% | 1 | = (Rate + 5%).Decimal\n");
+    let file = format!("{rates}20% | 1 | = (Rate + 5%).Decimal()\n");
     assert!(lint_errors(&file).is_empty());
 }
 
@@ -443,11 +443,11 @@ fn fractions() {
     assert_eq!(show("<1/7>"), "1/7");
     assert_eq!(show("<22/7>"), "22/7");
     assert_eq!(show("<-22/7>"), "-22/7");
-    assert_eq!(show("(0.125).Fraction"), "1/8");
-    assert_eq!(show("(2.75).Fraction"), "11/4");
-    assert_eq!(show("3.Fraction"), "3/1");
+    assert_eq!(show("(0.125).Fraction()"), "1/8");
+    assert_eq!(show("(2.75).Fraction()"), "11/4");
+    assert_eq!(show("3.Fraction()"), "3/1");
     assert_eq!(calc("<22/7>"), "22/7");
-    assert_eq!(calc("(2.75).Fraction"), "11/4");
+    assert_eq!(calc("(2.75).Fraction()"), "11/4");
     // Nothing is rounded, so what a seventh adds up to is exact, and a
     // seventh taken out again is whole.
     assert_eq!(show("<1/7> + <1/7>"), "2/7");
@@ -457,8 +457,8 @@ fn fractions() {
     assert_eq!(calc("<1/3> + <1/3> + <1/3> == 1"), "true");
     // A quotient of decimals is rounded to its ten places, and a fraction
     // made of one is the fraction of what it came to.
-    assert_eq!(calc("(1.0/7).Fraction"), "1428571428571429/10000000000000000");
-    assert_eq!(calc("(1/7).Fraction"), "1/7");
+    assert_eq!(calc("(1.0/7).Fraction()"), "142857142857142857/1000000000000000000");
+    assert_eq!(calc("(1/7).Fraction()"), "1/7");
     // Past the denominator it looks to, it is shown as a decimal.
     assert_eq!(show("<1/10000>"), "1/10000");
     assert_eq!(show("<1/10001>"), "1/10001");
@@ -477,8 +477,8 @@ fn fractions() {
     assert_eq!(ask(file, "F.Half"), "[1/14, 11/8, 1/4, 3/2]");
     assert_eq!(ask(file, "F.Tripled"), "[3/7, 33/4, 3/2, 9]");
     // It holds what a Decimal holds, so the two go either way.
-    assert_eq!(calc("(1/7).Fraction == 1/7"), "true");
-    assert_eq!(calc("(1/7).Fraction.Decimal"), "0.1428571428571429");
+    assert_eq!(calc("(1/7).Fraction() == 1/7"), "true");
+    assert_eq!(calc("(1/7).Fraction().Decimal()"), "0.142857142857142857");
     assert!(!lint_errors("sheet F\n\nA : Fraction\nB : Decimal\n\nA | B\n1/3 | 1/3\n").is_empty());
     // What does not go in one.
     let errors = lint_errors("sheet F\n\nA : Fraction\n\nA\nhello\n");
@@ -499,7 +499,7 @@ fn rationals_in_full() {
     // A third taken back out again is a hundred: the nines it leaves are
     // all in the guard digits.
     assert_eq!(calc("100/3 * 3"), "100");
-    assert_eq!(calc("100.0/3 * 3"), "99.9999999999999999");
+    assert_eq!(calc("100.0/3 * 3"), "99.999999999999999999");
     // A fraction of whole numbers is an exact `Decimal`, kept in lowest
     // terms, and one that is more than one is not split into parts.
     assert_eq!(
@@ -513,11 +513,11 @@ fn rationals_in_full() {
         "-157142857142857142857142857143/50000000000000000000000000000"
     );
     assert_eq!(calc("10/6"), "5/3");
-    assert_eq!(calc("10.0/6"), "1.6666666666666667");
+    assert_eq!(calc("10.0/6"), "1.666666666666666667");
     assert_eq!(calc("7/3 * 3"), "7");
-    assert_eq!(calc("7.0/3 * 3"), "6.9999999999999999");
-    assert_eq!(calc("(7/3).Int"), "2");
-    assert_eq!(calc("'22/7'.Decimal"), "3.1428571428571429");
+    assert_eq!(calc("7.0/3 * 3"), "6.999999999999999999");
+    assert_eq!(calc("(7/3).Int()"), "2");
+    assert_eq!(calc("'22/7'.Decimal()"), "3.142857142857142857");
     // A whole number and a part may be written with a space, in a cell.
     assert_eq!(
         ask("sheet M\n\nA : Fraction\n\nA\n2 3/4\n", "M[A; 0]"),
@@ -543,22 +543,22 @@ fn display_of_rationals() {
     assert_eq!(show("1.0/100000"), "0.00001");
     assert_eq!(show("-1.0/64"), "-0.015625");
     assert_eq!(show("19.99 * 3"), "59.97");
-    assert_eq!(show("100.0/3 * 3"), "99.9999999999999999");
+    assert_eq!(show("100.0/3 * 3"), "99.999999999999999999");
     // One that was rounded at the widest scale is cut and marked.
     assert_eq!(show("0.333333333333333333333333333333"), "333333333333333333333333333333/1000000000000000000000000000000");
-    assert_eq!(show("2.0/6 + 1.0/3"), "0.6666666666666666");
-    assert_eq!(show("-7.0/3"), "-2.3333333333333333");
-    assert_eq!(show("[1.0/3, 0.5]"), "[0.3333333333333333, 0.5]");
+    assert_eq!(show("2.0/6 + 1.0/3"), "0.666666666666666666");
+    assert_eq!(show("-7.0/3"), "-2.333333333333333333");
+    assert_eq!(show("[1.0/3, 0.5]"), "[0.333333333333333333, 0.5]");
     // A Num is never rounded: shown with the fewest digits that give the
     // same Num back.
-    assert_eq!(show("4.Float"), "4e0");
-    assert_eq!(show("(1.0/3).Float"), "3.333333333333333e-1");
+    assert_eq!(show("4.Float()"), "4e0");
+    assert_eq!(show("(1.0/3).Float()"), "3.333333333333333e-1");
     assert_eq!(show("sqrt(2)"), "1.4142135623730951e0");
     assert_eq!(show("sqrt(2) * 1e20"), "1.4142135623730951e20");
-    assert_eq!(show("sqrt(2).String"), "1.4142135623730951");
+    assert_eq!(show("sqrt(2).String()"), "1.4142135623730951");
     // Only the display: the value is exact still.
     assert_eq!(show("1.0/3 * 3 == 1"), "false");
-    assert_eq!(show("(1.0/3).String"), "0.3333333333333333");
+    assert_eq!(show("(1.0/3).String()"), "0.333333333333333333");
 }
 
 #[test]
@@ -566,32 +566,32 @@ fn conversions() {
     // Every type name converts to that type, written three ways.
     assert_eq!(calc("Int(19.99)"), "19");
     assert_eq!(calc("19.99.Int()"), "19");
-    assert_eq!(calc("(-19.99).Int"), "-19");
-    assert_eq!(calc("(10/4).Int + 1"), "3");
+    assert_eq!(calc("(-19.99).Int()"), "-19");
+    assert_eq!(calc("(10/4).Int() + 1"), "3");
     assert_eq!(calc("Int(1.5e3)"), "1500");
     assert_eq!(calc("Int(true) + Int(false)"), "1");
     assert_eq!(calc("Decimal(1e-1)"), "0.1");
-    assert_eq!(calc("Decimal(Float(1.0/3)) == 1.0/3"), "true");
-    assert_eq!(calc("7.Decimal / 2"), "3.5");
-    assert_eq!(calc("(1/4).Float"), "0.25");
-    assert_eq!(calc("(1.0/3).String"), "0.3333333333333333");
+    assert_eq!(calc("Decimal(Float(1.0/3)) == 1.0/3"), "false");
+    assert_eq!(calc("7.Decimal() / 2"), "3.5");
+    assert_eq!(calc("(1/4).Float()"), "0.25");
+    assert_eq!(calc("(1.0/3).String()"), "0.333333333333333333");
     assert_eq!(calc("String(2025-01-31)"), "2025-01-31");
     assert_eq!(calc("Boolean(0)"), "false");
-    assert_eq!(calc("0.5.Boolean"), "true");
+    assert_eq!(calc("0.5.Boolean()"), "true");
     // Text is read the way a cell is.
     assert_eq!(calc("Int('42') + 1"), "43");
-    assert_eq!(calc("'20%'.Decimal"), "0.2");
+    assert_eq!(calc("'20%'.Decimal()"), "0.2");
     assert_eq!(calc("Date('2025-01-31') + 1"), "2025-02-01");
     assert_eq!(calc("Boolean('true')"), "true");
     assert!(calc_err(None, "Int('abc')").contains("`abc` is not an Int"));
     // Dates and times.
-    assert_eq!(calc("2025-01-31T09:30.Date"), "2025-01-31");
-    assert_eq!(calc("2025-01-31T09:30.Time"), "09:30");
-    assert_eq!(calc("2025-01-31.Datetime"), "2025-01-31T00:00");
+    assert_eq!(calc("2025-01-31T09:30.Date()"), "2025-01-31");
+    assert_eq!(calc("2025-01-31T09:30.Time()"), "09:30");
+    assert_eq!(calc("2025-01-31.Datetime()"), "2025-01-31T00:00");
     // Each value of a vector, and empty stays empty.
-    assert_eq!(ask(SALES, "(Sales.Revenue / 7).Int"), "[14, 17, 21]");
-    assert_eq!(ask(SALES, "Sales.Revenue.Float.sum()"), "370");
-    assert_eq!(ask("sheet T\n\nA | B\n1.5 |\n", "T.B.Int"), "[empty]");
+    assert_eq!(ask(SALES, "(Sales.Revenue / 7).Int()"), "[14, 17, 21]");
+    assert_eq!(ask(SALES, "Sales.Revenue.Float().sum()"), "370");
+    assert_eq!(ask("sheet T\n\nA | B\n1.5 |\n", "T.B.Int()"), "[empty]");
     // What cannot be converted is caught before anything is calculated.
     assert!(calc_err(None, "Int(2025-01-31)").contains("`Int` cannot be applied to Date"));
     assert!(calc_err(Some(SALES), "Sales.Int").contains("has no column `Int`"));
@@ -812,7 +812,7 @@ fn date_and_time_arithmetic() {
     let bad = file.replace("Due : Date", "Due : Datetime");
     assert!(lint_errors(&bad)[0].contains("is `Datetime`, but this formula gives a `Date`"));
     // A conversion makes it fit.
-    let fixed = bad.replace("= Start + Days", "= (Start + Days).Datetime");
+    let fixed = bad.replace("= Start + Days", "= (Start + Days).Datetime()");
     assert_eq!(ask(&fixed, "Jobs[Due; 0]"), "2025-02-02T00:00");
 }
 
@@ -920,7 +920,7 @@ fn complex_numbers() {
     assert_eq!(calc("degrees(arg(2i))"), "90");
     assert_eq!(calc("sqrt(-4+0i)"), "0+2i");
     assert_eq!(calc("ln(exp(1+1i))"), "1+1i");
-    assert_eq!(calc("3.Complex"), "3+0i");
+    assert_eq!(calc("3.Complex()"), "3+0i");
     assert_eq!(calc("Complex(3, 4)"), "3+4i");
     assert_eq!(calc("sqrt(-2+0i)"), "0+1.4142135623730951i");
     // A Complex is above Float: any number beside one gives a Complex.
@@ -940,11 +940,11 @@ fn complex_numbers() {
     assert_eq!(calc("3+4i == 3+4i"), "true");
     assert_eq!(calc("3+4i != 3+5i"), "true");
     // Made a real number only where its imaginary part is zero (D201).
-    assert_eq!(calc("(3+0i).Integer"), "3");
-    assert!(calc_err(None, "(3+1e-16i).Float").contains("imaginary part not zero"));
-    assert_eq!(calc("(3+0i).Float"), "3");
-    assert!(calc_err(None, "(3+4i).Float").contains("imaginary part not zero"));
-    assert!(calc_err(None, "(3+1e-15i).Float").contains("imaginary part not zero"));
+    assert_eq!(calc("(3+0i).Integer()"), "3");
+    assert!(calc_err(None, "(3+1e-16i).Float()").contains("imaginary part not zero"));
+    assert_eq!(calc("(3+0i).Float()"), "3");
+    assert!(calc_err(None, "(3+4i).Float()").contains("imaginary part not zero"));
+    assert!(calc_err(None, "(3+1e-15i).Float()").contains("imaginary part not zero"));
     // A column of them: literal cells, a real number, and a formula.
     let file = "sheet Z\n\nV : Complex\n\nV | Size\n3+4i | *\n-2i | *\n5+0i | *\n-1.5-2i | *\n= [V; *-4] * 1i | *\n\nSize := abs(V)\n";
     assert_eq!(ask(file, "Z.V"), "[3+4i, 0-2i, 5+0i, -1.5-2i, -4+3i]");
@@ -1026,7 +1026,7 @@ fn math_functions() {
     assert_eq!(calc("sqrt(Complex(-4, 0)) == sqrt(-4)"), "true");
     assert!(calc_err(None, "(-8) ** 0.5 < 1").contains("no order"));
     assert!(calc_err(None, "floor(sqrt(-4))").contains("not defined for Complex"));
-    assert!(calc_err(None, "sqrt(-4).Float").contains("imaginary part not zero"));
+    assert!(calc_err(None, "sqrt(-4).Float()").contains("imaginary part not zero"));
     assert_eq!(calc("sqrt(NaN)"), "NaN");
     // A `Complex` result in a declared `Float` column is refused, and in an
     // undeclared one the column is `Complex`.
@@ -1290,7 +1290,7 @@ fn value_shapes() {
 #[test]
 fn aggregation_methods() {
     assert_eq!(ask(SALES, "Sales.Revenue.sum()"), "370");
-    assert_eq!(ask(SALES, "Sales.Revenue.mean()"), "123.3333333333333333");
+    assert_eq!(ask(SALES, "Sales.Revenue.mean()"), "123.333333333333333333");
     assert_eq!(ask(SALES, "Sales.Revenue.min()"), "100");
     assert_eq!(ask(SALES, "Sales.Revenue.max()"), "150");
     assert_eq!(ask(SALES, "Sales.Revenue.count()"), "3");
@@ -1776,7 +1776,7 @@ fn cell_content() {
     assert_eq!(calc("[[1, NaN, 3].max(), [1, Inf, 3].max()]"), "[NaN, Inf]");
     // Least is the least of the numbers, since a NaN is greatest.
     assert_eq!(calc("[1, NaN, 3].min()"), "1");
-    assert!(calc_err(None, "Inf.Int").contains("Inf has no exact value"));
+    assert!(calc_err(None, "Inf.Int()").contains("Inf has no exact value"));
     let cells = "sheet T\n\nN : Float\nT : String\n\nN | T | Any | Quoted\nInf | Inf | -Inf | \"NaN\"\nNaN | NaN | NaN | \"Inf\"\n";
     assert_eq!(ask(cells, "T.N"), "[Inf, NaN]");
     assert_eq!(
@@ -2007,7 +2007,7 @@ fn custom_function_definitions_are_checked() {
 
 #[test]
 fn a_duration_finer_than_a_microsecond_is_kept_in_seconds() {
-    let src = "sheet S\n\nA : Duration[*s]\n\n| A | B |\n| - | - |\n| 54ps | =(1.5ns).Duration |\n";
+    let src = "sheet S\n\nA : Duration[*s]\n\n| A | B |\n| - | - |\n| 54ps | =(1.5ns).Duration() |\n";
     let doc = omasheet_engine::doc::Document::from_text(src);
     let out = doc.snapshot();
     assert!(out.problems.is_empty(), "{:?}", out.problems);
@@ -2038,7 +2038,7 @@ fn a_column_range_counts_from_the_formulas_own_column() {
                  y | 1 | 2.5 | 3 | 4 | = sum([1..*-1; *])       | = mean([*-5..-4; *])\n\
                  z | 1 | 2   | 3 | 4 | = [*-4..*-1; *].count()  | = min([*-3..*-2; *])\n";
     assert_eq!(ask(file, "T.E"), "[10, 10.5, 4]");
-    assert_eq!(ask(file, "T.F"), "[3, 2.1666666666666667, 3]");
+    assert_eq!(ask(file, "T.F"), "[3, 2.166666666666666667, 3]");
 
     let errors = |cell: &str| {
         lint_errors(&format!("sheet T\n\nN | A | B | C\nx | 1 | 2 | {cell}\n")).join("\n")
@@ -2057,7 +2057,7 @@ fn aggregates_take_several_vectors_and_blocks_together() {
     );
     assert_eq!(
         ask(SALES, "mean(Sales.Revenue, Sales.Cost)"),
-        "96.6666666666666667"
+        "96.666666666666666667"
     );
     assert_eq!(ask(SALES, "max(Sales[Cost; 0..1], 75)"), "75");
     assert_eq!(ask(SALES, "count(Sales.Revenue, Sales[Cost; 0])"), "4");
@@ -2196,9 +2196,9 @@ fn casting_is_converting() {
     assert_eq!(calc("cast(19.99, Integer)"), "19");
     assert_eq!(calc("Integer(19.99)"), "19");
     assert_eq!(calc("(19.99).Integer()"), "19");
-    assert_eq!(calc("(19.99).Integer"), "19");
+    assert_eq!(calc("(19.99).Integer()"), "19");
     // `Int` is what this type was called before, and is still read.
-    assert_eq!(calc("(19.99).Int"), "19");
+    assert_eq!(calc("(19.99).Int()"), "19");
     assert_eq!(calc("cast(19.99, Int)"), "19");
     let errors = calc_err(None, "cast(1, Nope)");
     assert!(errors.contains("unknown type `Nope`"), "{errors}");
@@ -2213,12 +2213,12 @@ fn text_is_read_as_a_narrower_kind_of_text() {
     assert_eq!(calc(&format!("cast('{address}', Email)")), address);
     assert_eq!(calc(&format!("Email('{address}')")), address);
     assert_eq!(calc(&format!("'{address}'.Email()")), address);
-    assert_eq!(calc(&format!("'{address}'.Email")), address);
-    assert_eq!(calc("'https://example.com'.Url"), "https://example.com");
+    assert_eq!(calc(&format!("'{address}'.Email()")), address);
+    assert_eq!(calc("'https://example.com'.Url()"), "https://example.com");
     let uuid = "7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f";
-    assert_eq!(calc(&format!("'{uuid}'.Uuid")), uuid);
+    assert_eq!(calc(&format!("'{uuid}'.Uuid()")), uuid);
     // Any of them is text, and goes where text is asked for.
-    assert_eq!(calc(&format!("'{address}'.Email.String")), address);
+    assert_eq!(calc(&format!("'{address}'.Email().String()")), address);
 }
 
 #[test]
@@ -2261,7 +2261,7 @@ fn a_column_declared_a_kind_of_text_takes_only_text_that_reads_as_one() {
 /// stops the file instead, so these two are not the same thing.
 #[test]
 fn a_conversion_that_fails_marks_its_own_cell_and_leaves_the_file_calculating() {
-    let file = "sheet Contacts\n\n| Written          | Checked |\n| ---------------- | ------- |\n| name@example.com | *       |\n| nope             | *       |\n\nChecked := Written.Email\n";
+    let file = "sheet Contacts\n\n| Written          | Checked |\n| ---------------- | ------- |\n| name@example.com | *       |\n| nope             | *       |\n\nChecked := Written.Email()\n";
     let out = view_with("test.omx", file, exact());
     // The good row is calculated, the bad one is an error where it is.
     assert!(out.output.contains("name@example.com"), "{}", out.output);
@@ -2471,7 +2471,7 @@ fn a_quotient_stays_on_the_engine_and_is_rounded_to_its_scale() {
     assert_eq!(attempt(GATES, "Share"), Some(Attempt::Refused));
     assert_eq!(
         ask(GATES, "Sales.Share"),
-        "[14.2857142857142857, 17.1428571428571429, 21.4285714285714286]"
+        "[14.285714285714285714, 17.142857142857142857, 21.428571428571428571]"
     );
 }
 
@@ -3273,36 +3273,6 @@ When  : Datetime
 }
 
 #[test]
-fn a_sum_with_no_room_for_its_total_stays_on_the_engine() {
-    // Polars adds decimals in an `i128` and wraps on overflow rather than
-    // saying so, so the plan bounds the total before trusting it: `|sum|` is
-    // at most the rows times the largest value, and a few nine-billions held
-    // at 28 places are already past what 38 digits hold. The engine's fold
-    // has an answer for them (a `Fraction`), and the bound is what hands it
-    // back. It is a bound and not the sum, so it refuses a shade early.
-    let sheet = |rows: usize| {
-        let mut text = String::from("sheet T\n\nBig : Decimal[28]\n\n| Big |\n| --- |\n");
-        for _ in 0..rows {
-            text.push_str("| 9000000000.0 |\n");
-        }
-        text
-    };
-    assert_eq!(
-        both_ways(&sheet(1), "T.Big.sum()", None).aggregates,
-        [Attempt::Lowered]
-    );
-    assert_eq!(
-        both_ways(&sheet(4), "T.Big.sum()", None).aggregates,
-        [Attempt::Refused]
-    );
-    // A `mean` is that same sum, so it is handed back with it.
-    assert_eq!(
-        both_ways(&sheet(4), "T.Big.mean()", None).aggregates,
-        [Attempt::Refused]
-    );
-}
-
-#[test]
 fn a_sum_of_floats_stays_on_the_engine() {
     // Addition of floating-point numbers is not associative, so a sum
     // collected in parallel and a sum folded from the left are not the same
@@ -3352,7 +3322,7 @@ N : Float
 | 2 | * |
 | 3 | * |
 
-N := (0/0).Float
+N := (0/0).Float()
 ";
     let least = both_ways(file, "T.N.min()", None);
     assert_eq!(least.shown, "NaN");

@@ -290,13 +290,13 @@ pub enum Func {
     /// A function of one real number, such as `sqrt`.
     Math(MathFn),
     /// To a number of decimal places: `round(x, 2)`, as Polars rounds.
-    /// A half goes away from zero, and a number with fewer places than
-    /// that is itself.
+    /// A `Decimal` tie goes to the even digit, and a number with fewer
+    /// places than that is itself.
     RoundDigits,
     /// A function down a column that reads the rows around each one: a
     /// running total, a difference, a rank, a rolling mean. See [`Spec`].
     Window(Spec),
-    /// A `Decimal` result rounded to `s` places, half away from zero: the
+    /// A `Decimal` result rounded to `s` places, a tie to even: the
     /// single rounding of a product, a quotient or a power, which are worked
     /// out exactly first. Its argument is that operation, so that an engine
     /// can divide straight to the scale rather than round twice.

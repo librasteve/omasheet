@@ -41,7 +41,7 @@ Share : Percent
 Count := Orders[; Region == Regions[Region; *]].len()
 Units := Orders[; Region == Regions[Region; *]].Qty.sum()
 Sales := Orders[; Region == Regions[Region; *]].Net.sum()
-Share := (Sales / Orders.Net.sum()).Percent
+Share := (Sales / Orders.Net.sum()).Percent()
 
 sheet Facts
 

@@ -5,14 +5,14 @@ Value    : Fraction[General]
 | Item                         | Value                                 | Units |
 | ---------------------------- | ------------------------------------- | ----- |
 | Planets on our galaxy        | 3_200_000_000_000/1                   |       |
-| Count duration (one per sec) | =([*; *-1].Duration / 1yr).Fraction   | years |
+| Count duration (one per sec) | =([*; *-1].Duration() / 1yr).Fraction() | years |
 | Total galaxies               | 2_000_000_000_000/1                   |       |
 | Total planets                | =[*; *-3]*[*; *-1]                    |       |
 | Total count duration         | =[*; *-3]*[*; *-2]                    | years |
 |                              |                                       |       |
-| Total Humans                 | =8.33e9.Fraction                      |       |
-| Planets per human (galaxy)   | =([*; *-7]/[*; *-1]).round().Fraction |       |
-| Planets per human            | =([*; *-5]/[*; *-2]).round().Fraction |       |
+| Total Humans                 | =8.33e9.Fraction()                    |       |
+| Planets per human (galaxy)   | =([*; *-7]/[*; *-1]).round().Fraction() |     |
+| Planets per human            | =([*; *-5]/[*; *-2]).round().Fraction() |     |
 
 sheet Caesium
 
@@ -37,7 +37,7 @@ D_001 : Float
 | A                                                                                             | A_001   | B                             | B_001   | E                                                                                                                | E_001                   | C                                | C_001              | D                                                           | D_001                | F   | G   | H   |
 | --------------------------------------------------------------------------------------------- | ------- | ----------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------- | -------------------------------- | ------------------ | ----------------------------------------------------------- | -------------------- | --- | --- | --- |
 | Rule                                                                                          |         | Integer                       |         | Fraction                                                                                                         |                         | Decimal                          |                    | Float                                                       |                      |     |     |     |
-| Ordinary size                                                                                 | 1234567 | all digits: 1234567           | 1234567 | denominator ≤ 10000: 2 3/4; otherwise as Decimal                                                                 | =[*-2; *].Fraction      | up to 3 places: 0.667·           | =[*-6; *].Decimal  | up to 3 places: 0.333·                                      | =[*-8; *].Float()    |     |     |     |
+| Ordinary size                                                                                 | 1234567 | all digits: 1234567           | 1234567 | denominator ≤ 10000: 2 3/4; otherwise as Decimal                                                                 | =[*-2; *].Fraction()    | up to 3 places: 0.667·           | =[*-6; *].Decimal()| up to 3 places: 0.333·                                      | =[*-8; *].Float()    |     |     |     |
 | Below 1                                                                                       | 1/3     | n/a                           |         | 1/3; otherwise as Decimal                                                                                        | 1/3                     | 3 significant digits: 0.0000333· | 0.3333333333333333 | same as Decimal                                             | 0.3333333333333333e0 |     |     |     |
 | Very small                                                                                    | 2.5e-16 | n/a                           |         | small denominator stays n/d; otherwise as Decimal                                                                | 1/4_000_000_000_000_000 | below 1e-15, e notation: 1e-17   | 0.0000000000000003 | "rounded to a fixed number of places, \nso 2.5e-16 shows 0" | 2.5e-16              |     |     |     |
 | Large (≥ 1e15)                                                                                | 1e+30   | e notation: 1e+30, 1.235e+17· |         | whole or large denominator: same; small denominator stays mixed: 3333333333333333 1/3                            |                         | same                             |                    | same: 1.235e+20·                                            |                      |     |     |     |
@@ -61,7 +61,7 @@ Float : Float
 
 | Item       | InputStr  | Undeclared | UInteger | Integer | UFraction | Fraction           | UDecimal | Decimal            | UFloat  | Float                | K   | L   | M   | N   | O   | P   | Q   | R   |
 | ---------- | --------- | ---------- | -------- | ------- | --------- | --------           | -------- | -------            | ------- | -------              | --- | --- | --- | --- | --- | --- | --- | --- |
-|      | "123456" |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
+|      | "123456" |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
 | Ordinary   | "1234567" | 1234567    | 1234567  | 1234567 |           | 1234567/1          |          | 1234567.0          |         | 1234567e0            |     |     |     |     |     |     |     |     |
 |            |           |            |          |         |           |                    |          |                    |         |                      |     |     |     |     |     |     |     |     |
 | Small (<1) | "1/3"     | 1/3        |          |         | 1/3       | 1/3                |          | 0.3333333333333333 |         | 0.3333333333333333e0 |     |     |     |     |     |     |     |     |

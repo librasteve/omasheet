@@ -301,7 +301,7 @@ fn lit_value(l: &Lit, ty: S) -> Value {
         S::Fraction => Value::from_lit(l).fraction(),
         // type-spike: a cell written as a decimal, `1.0`, stays one when
         // whole; one written `1` is an `Int` even in a `Decimal` column.
-        S::Decimal(_) => match l {
+        S::Decimal => match l {
             Lit::Decimal(d) => Value::Decimal(*d),
             _ => Value::from_lit(l),
         },
@@ -2767,9 +2767,9 @@ impl<'p> Engine<'p> {
         // type, so it has one dress, and both paths put it on.
         let v = dressed(v, col);
         // A column that declares the places it keeps holds a formula's result
-        // to them, rounded half away from zero.
+        // to them, a tie to even.
         let v = match col.ty {
-            S::Decimal(places) if col.declared => self.settled(v, places, span)?,
+            S::Decimal if col.declared => self.settled(v, omasheet_omx::types::DEFAULT_SCALE, span)?,
             _ => v,
         };
         // A column declared as a quantity type holds its values in that
@@ -2819,9 +2819,9 @@ impl<'p> Engine<'p> {
                     | (_, S::Any)
                     | (
                         Value::Int(..),
-                        S::Int | S::Hex | S::Octal | S::Binary | S::Decimal(_)
+                        S::Int | S::Hex | S::Octal | S::Binary | S::Decimal
                     )
-                    | (Value::Decimal(_), S::Decimal(_))
+                    | (Value::Decimal(_), S::Decimal)
                     | (Value::Fraction(_), S::Fraction)
                     | (Value::Percent(_), S::Percent)
                     | (Value::Float(_), S::Float)
@@ -2846,7 +2846,7 @@ impl<'p> Engine<'p> {
             // divided, which an exact column cannot hold.
             let hint = match &v {
                 Value::Fraction(_) if col.ty.is_decimal() => {
-                    "; the value does not fit its places, so declare a wider `Decimal[n]` or `Fraction`"
+                    "; the value does not fit a `Decimal`, so declare it `Fraction`"
                 }
                 Value::Float(f) if !f.is_finite() && col.ty.is_exact() => {
                     "; a division by zero is Inf or NaN, so declare the column `Float` \
@@ -3971,7 +3971,7 @@ impl<'p> Engine<'p> {
                 Value::Int(_, Base::Hex) => S::Hex,
                 Value::Int(_, Base::Oct) => S::Octal,
                 Value::Int(_, Base::Bin) => S::Binary,
-                Value::Decimal(_) => S::Decimal(0),
+                Value::Decimal(_) => S::Decimal,
                 Value::Fraction(_) => S::Fraction,
                 Value::Percent(_) => S::Percent,
                 Value::Float(_) => S::Float,
@@ -4099,7 +4099,7 @@ impl<'p> Engine<'p> {
     }
 
     /// A product, a quotient or a power of exact numbers, worked out exactly
-    /// and rounded once to `places`, half away from zero. A quotient goes
+    /// and rounded once to `places`, a tie to even. A quotient goes
     /// straight to the scale, so no digit is rounded twice. Anything that is
     /// not two exact scalars is worked out as it always was and then
     /// rounded.
@@ -5818,9 +5818,9 @@ fn dressed(v: Value, col: &Column) -> Value {
         // written or worked out in.
         // A fraction in a column of decimals is rounded to the places it
         // keeps.
-        S::Decimal(places) => match v {
+        S::Decimal => match v {
             Value::Percent(r) => Value::exact(r),
-            Value::Fraction(r) => match r.to_dec(i32::from(places)) {
+            Value::Fraction(r) => match r.to_dec(i32::from(omasheet_omx::types::DEFAULT_SCALE)) {
                 Some(d) => Value::exact(d),
                 None => Value::Fraction(r),
             },

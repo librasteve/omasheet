@@ -254,7 +254,7 @@ write:
 sheet PerHead
 
 Class       := Passengers[Pclass; *]
-Fare        := Passengers[Fare; *].Decimal.round(2)
+Fare        := Passengers[Fare; *].Decimal().round(2)
 GroupSize   := Passengers[Family; *] + 1
 FarePerHead := (Fare / GroupSize).round(2)
 ```
@@ -295,7 +295,7 @@ sheet's rows were derived.
 `Float`, `String`, `Boolean`, `Date`, `Time`, `Datetime`, `Duration`, `Url`,
 `Email`, `Uuid`.
 A column with no `Name : Type` line takes its type from its cells.
-The cells never set a column's type: only a `Name : Type` line, or setting the type in the app, does. An undeclared column's type is the join of the cells it holds, worked out as they are entered: the first gives it, and each later one widens it if it needs to. Each cell is shown in the format its own contents give it, so `1`, `1.1`, `1/2`, `23%`, `1e5` and text may stand together and none is changed by what is entered beside it. Setting a type is different: it applies one common format, and a compatible value is shown in it, so `15` entered in a `Binary` column is `0b1111`, a way to convert a base on the fly. The file keeps each cell as it was entered.
+A `Name : Type` line makes the column strict: a cell written in it, an imported value and a formula's result must be of that type ([Law 4](numeric-display-laws.md#law-4-typed-columns-are-strict)). Nothing is converted for you: `1` is not a `Decimal`, which is written `1.0`, and a formula that gives another type needs the conversion written, `(Profit / Revenue).Percent()`. Setting a type in the app writes the line and leaves the cells as they are, so one that does not fit is an error to put right. A column with no type line takes the narrowest type that holds all its cells, each shown as its own contents give it ([Law 5](numeric-display-laws.md#law-5-undeclared-columns-mix-types)). The file keeps each cell as it was entered.
 `Integer` was called `Int` before, and a column declared that way is still
 read as one; `Integer` is what is written.
 
@@ -305,13 +305,13 @@ read as one; `Integer` is what is written.
 | `Hex` | `0xff`, `0xFF_FF` — an `Integer` shown in base 16 |
 | `Octal` | `0o17` — an `Integer` shown in base 8 |
 | `Binary` | `0b101` — an `Integer` shown in base 2 |
-| `Decimal` | `19.99`, `0.125` — exact to the places its column keeps: `Decimal[2]` keeps two, a bare `Decimal` ten (`Decimal(38, 10)`); a column of fewer than ten places shows them as `.2f` does, unless a format says otherwise, and the format follows the places after a `;`, `Decimal[2; .4f]`. A column that declares nothing keeps the least that holds its cells, and more than eighteen places make a `Fraction` |
-| `Fraction` | `1/7`, `2 3/4`, `0.125` — the exact rational, of integers of any size, shown as a fraction. It is never rounded and never lowered |
+| `Decimal` | `19.99`, `1.0`, always with a point — exact to [eighteen places](numeric-display-laws.md#lemma-decimal-scale), with 20 digits before the point; more is a `Fraction`. A format says how many are shown, `Decimal[.2f]`, and changes only that |
+| `Fraction` | `1/7`, `2 3/4`, `3/1` — the exact rational, of integers of any size. It is never rounded and never lowered. It takes a number format as a `Decimal` does, `Fraction[.3e]`, which shows its values as decimals |
 | `Percent` | `20%`, `12.5%` — exact, shown as a percentage, to two places unless it has a format: a `Decimal`'s, as `Percent[.1f]`, which shows `41.7%` for `41.667%` |
 | `Float` | `1.5e3`, `Inf`, `-Inf`, `NaN` — floating point |
-| `Scientific` | `10.5(3)`, `10 ± 0.3` — a value with its measurement uncertainty, each a `Float`; a number with no uncertainty in a `Scientific` column has an uncertainty of zero. Its format, in brackets, is a number format as for a `Float`: with nothing before it the value is shown as `10.5(3)`, with `±` before it as `value ± uncertainty`, and with `~` before it as the value alone, at the places the uncertainty gives: `Length : Scientific[.4f]`, `Scientific[±.3e-3]`, `Scientific[~.2f]`. The conversion `s` lets the uncertainty lead: a value with one is shown by it, whatever the precision, and a value with none is shown to the precision as significant digits, in `g` form: `Scientific[.9s]` shows `1.0545718176e-34` as `1.05457182e-34` and `6.674 30(15)e-11` as it is |
+| `Scientific` | `10.5(3)`, `10 ± 0.3` — a value with its measurement uncertainty, each a `Float`; one with no uncertainty is written `10.5(0)`. Its format, in brackets, is a number format as for a `Float`: with nothing before it the value is shown as `10.5(3)`, with `±` before it as `value ± uncertainty`, and with `~` before it as the value alone, at the places the uncertainty gives: `Length : Scientific[.4f]`, `Scientific[±.3e-3]`, `Scientific[~.2f]`. The conversion `s` lets the uncertainty lead: a value with one is shown by it, whatever the precision, and a value with none is shown to the precision as significant digits, in `g` form: `Scientific[.9s]` shows `1.0545718176e-34` as `1.05457182e-34` and `6.674 30(15)e-11` as it is |
 | `Quantity` and its kinds | `5kg`, `300cm`, `9.81m.s^-2`, `10.5(3)e-3kg`, `20°C` — a number and an SI unit, written with no space; a `Scientific` magnitude, so it carries an uncertainty. A column is declared `Quantity` for any dimension, or one of its kinds (`Length`, `Mass`, `Force`, `Energy`, `Pressure`, ...), which admits only a unit of that dimension: `Load : Mass`. `Angle` holds `rad`, `°` or `45°30′`; `SolidAngle`, `AngularSpeed`, `LuminousFlux` and `Illuminance` hold `sr`, `rad.s^-1`, `lm` and `lx`. `Data`, `DataRate` and `DataDensity` hold `B`, `GiB`, `Mb`, `MiB.s^-1` or `Gbps`, and `Gb.m^-2`. `Tokens`, `TokenRate`, `Flops`, `FlopRate`, `Operations`, `OperationRate` and `Pixels` hold `tok`, `tok.s^-1`, `flop`, `FLOPS`, `op`, `OPS` or `IOPS`, and `px`. A cell in another unit of it is converted to the column's unit, which is the preferred unit of the kind (`kg` for `Mass`) or the one in brackets, `Load : Mass[g]`; a bare number is read in that unit. The column's head says its unit once, `Mass[kg]`, in full whatever the width it takes, and its cells are numbers: `5`, `0.3`, `7.50(20)e-3`. After a `;` a number format as a `Scientific` takes may follow: `Mass[mg; .1f]`. A `v` before the conversion, `Mass[g; v.1f]`, puts the unit down in each row too, `5000.0g`; the head still says it, `Mass[g]`. A `*` before a metric unit, `Length[*m]`, shows each value with the prefix that gives it the shortest form, a power of a thousand, in each row: `1.5km`, `2mm`; the head holds no unit. It takes the unit without a prefix (`*g`, not `*kg`), and a bare `*` of a kind takes its preferred unit. The bit and the byte take the binary prefixes, powers of 1024, `Data[*B]`: `1536B` is `1.5KiB`. The unit may be left out before the `;`, `Quantity[; .10s]`, and each value is then shown in its own unit, as it has no one unit for a head, and `v` is an error there; with the conversion `s`, a derived value with no uncertainty is shown in ten significant digits, as `1.054571818e-34J.s`, rather than as `0J.s·`. A `_` before the conversion, `Quantity[; _.10s]`, sets the unit apart from its number by a space, `6.022e+23 mol^-1`; with a unit in the head it is written `v_`, `Mass[g; v_.1f]`; a number shown cut has its `·` after the unit. A unit is shown as the SI recommends, `m⋅s⁻¹` and `kg⋅m²`, in the head and in each row, and is read in that form as well as `m.s^-1`; a `^` after the `v` or `_`, `Speed[m.s^-1; ^]`, shows it as it is written in a file instead. A table printed or put in Markdown names the unit after the column, `Load [kg]`, and a value in a sentence keeps its unit. See *Units* in the expressions guide |
-| `Complex` | `3+4i`, `-1.5-2i`, `2i` — a real and an imaginary part, each a `Float`; a real number in a `Complex` column is that number with no imaginary part |
+| `Complex` | `3+4i`, `-1.5-2i`, `2i` — a real and an imaginary part, each a `Float`; a real number is written with both, `3+0i` |
 | `String` | `hi` or `"hi"`  (escape \|). Its format, in brackets, says what a cell wider than its column does: nothing said, the text spills over the empty cells to its right; `String[clip]` cuts it off at the column's edge; `String[wrap]` carries it on to more lines inside the column. `Url` and `Email` take them too |
 | `Boolean` | `true`, `false`; a `Boolean` column also reads `1` and `0`, `x` and `o`, `X` and `O`. Its format, in brackets, is any two different characters, the symbol for true and then for false: `Boolean[10]`, `Boolean[xo]`, `Boolean[XO]`, `Boolean[✓✗]` (not a space, `]` or `%`), and the column reads its own two as well; with none it shows `true` and `false` |
 | `Date` | `2025-01-31` |
@@ -338,8 +338,9 @@ their own base, after a lower-case `0x`, `0o` or `0b`; the prefix and the
 hex digits are read in either case. A leading `0` alone is decimal: `017` is
 17. A negative one is shown as its 64-bit two's complement, so `-255` in a
 `Hex` column is shown `0xffffffffffffff01`, and is written in the file as
-`-0xff`, which reads back as the same number. Each goes where an `Integer`
-does and takes an `Integer` where it is declared. Arithmetic on two of one
+`-0xff`, which reads back as the same number. Each goes into arithmetic where an `Integer`
+does, but a column of one takes only its own literal, and a formula converts
+with `.Hex()` and the like. Arithmetic on two of one
 base gives that base, but for `/`, and on any other mix gives an `Integer`:
 `0xF0 + 0x0F` is `0xff` and `0xF0 + 1` is `241`. A format on the column
 shows the number by its conversion instead: `Hex[08X]` shows 255 as
@@ -358,14 +359,11 @@ second.
 
 A `Duration` is a length of time and a kind of `Quantity`, of the dimension of time, with the unit `s`. It is written three ways: in ISO 8601, `P`, then weeks and days, then `T` and hours, minutes and seconds, each number before its letter; as a quantity of time, `139s`, `90min`, `2h`, `1.5d`; or with a sign and a colon, `+hh:mm:ss.x`, where the sign is what makes it a duration and not a time of day, `+11:30` is 11 hours 30 minutes and `-0:00:30.5` is minus half a minute and a half; the hours may pass 24, `+128:04:15`, but minutes and seconds are below 60. `min`, `h`, `d` and `wk` are units of 60, 3600, 86400 and 604800 seconds. In ISO only those units are taken; `P1Y` and `P1M` are refused, since a year and a month are not a fixed length. Only the seconds take a fraction, to six digits. It is held in microseconds, as a Polars `Duration`, whatever unit the column shows it in. A value may have an uncertainty, `10.5(3)s`, or a part finer than a microsecond, `54ps`, neither of which a whole number of microseconds can hold, so it is held as a quantity of seconds, to the precision of floating point, and the column is calculated by the engine rather than Polars; it cannot move a date or a time. Scaling a `Duration` by a plain number, `PT1S / 3`, still gives whole microseconds. A Parquet file holds a `Duration` as a Parquet duration, and one with an uncertainty as the numbers of its unit with a `sigma`, as a quantity is; a bare number in a `Duration` column is read in its unit. A bare `Duration` column is `Duration[s]`: its head says `Duration[s]` and its cells are numbers of seconds. `Duration[h; .2f]` shows hours to two places, `Duration[iso]` shows `P1DT10H5M30S` (days and the time after them; none is `PT0S`) and `Duration[%H:%M:%S]` shows `+34:05:30`; each of those reads back as the same duration. A format may have any of `%H`, `%M` and `%S`, each once, with any text between them: `%H:%M`, `%M:%S`, `%Hh %Mm`. The largest one it has is not capped, so `%M:%S` shows 90 minutes as `+90:00`; what is finer than the smallest is cut off; and a fraction of a second follows `%S`. Such a format is for showing only: a cell is still written in one of the forms above, and a copy of one takes the whole `+hh:mm:ss`. A name shaped as an ISO duration, such as `P1D`, is read as one.
 
-A cell's written form carries its type where that form is distinctive:
-`true`, `2025-01-31`, `09:30`, `20%` and `1.5e3` read as a `Boolean`, a
-`Date`, a `Time`, a `Percent` and a `Float` wherever they stand. A
-`Name : Type` line is what makes the type the whole column's, and is needed
-where the written values would not carry it: a `Float` column of `22` and
-`7.25`, which read as an `Integer` and a `Decimal` on their own, or a `Fraction`
-or `Percent` column over numbers written plainly. Nothing is lost by leaving
-a line out where the cells already say it — the app shows a type
+A cell's written form says its type: `true`, `42`, `19.99`, `1/7`, `1.5e3`,
+`20%`, `2025-01-31` and `09:30` read as a `Boolean`, an `Integer`, a
+`Decimal`, a `Fraction`, a `Float`, a `Percent`, a `Date` and a `Time`
+wherever they stand. A `Name : Type` line is what holds the whole column to one
+type, and gives it a format. The app shows a type
 [muted](app.md#the-app) where it comes from the cells and plain where it is
 declared.
 
@@ -381,7 +379,7 @@ column of one keeps the text that was written and takes only text that reads
 as one, so a cell that is not an address says so where it is. No cell carries
 one of these by its written form, so a column is one only where the line says
 it: text that came in from another file stays text until it is declared, or
-read as one by name — `Contact.Email`, which marks the cells that do not read
+read as one by name — `Contact.Email()`, which marks the cells that do not read
 as one and leaves the rest of the file calculating.
 
 What reads as one is kept plain. A `Url` needs a scheme and then the rest of
@@ -393,115 +391,25 @@ form, `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`, in either case. None of them
 may hold a space. Only `.omx` keeps which one a column is: through CSV, an
 XLSX Workbook, JSON or Parquet the text goes out and comes back as text.
 
-A `Decimal` and a `Percent` hold the same exact numbers, and a column of one
-takes the other, showing what it holds its own way. A `Fraction` column
-takes any exact number, and a `Decimal` column given a `Fraction` rounds it
-to its places: `<1/7>` is `1/7` in a `Fraction` column, `0.1428571429` in a
-`Decimal` one.
+A few columns read more than their own literal. A column of a [kind of quantity](numeric-display-laws.md#lemma-quantity-units) reads a bare number in its unit, as a `Duration` or a `Currency` column does, and a `Boolean` column reads the symbols described below. A column of numbers and text is of any type, and each cell is as it was written. What a file keeps of a cell is the text that was entered: a number as it was written, or the text of a formula.
 
-The numeric types form a hierarchy, **ℤ ⊂ ℚ ⊂ ℝ ⊂ ℂ**. The more _infectious_ a type, the less exact it is: `Integer` < `Fraction` < `Decimal` < `Float` < `Scientific` < `Complex`. A `Fraction` is exact without limit, whereas a `Decimal` is held to a fixed number of places:
+How the number types relate, and what a mix of them gives, is in [Choosing a number type](number-types.md#when-types-meet).
 
-- **`Integer` (ℤ)**: whole numbers (i64)
-- **`Fraction` (ℚ)**: exact rational (num/den)
-- **`Decimal` (ℚ)**: exact to s places (`Decimal(38, s[=10])`)
-- **`Float` (ℝ)**: real numbers (f64)
-- **`Scientific` (ℝ)**: real numbers with uncertainty (2x f64)
-- **`Complex` (ℂ)**: complex numbers (2x f64)
+In a cell, `1/7` and `22/7` are fractions, and so is `2 3/4` for `11/4`. Neither part need be the smaller: `11/3` and `5 7/3` are fine. In a formula `1/10` is a quotient of whole numbers, which is the same `Fraction`; one may also be written in angle brackets, `<1/10>`, `<-3/4>` or `<2 3/4>`. A space goes before an angle-bracket fraction that follows a `+`, since `+<` is a shift.
 
-For any operation, and for the cells of a column, the result is the **more infectious** of the types it is made from, the least number system that holds them both: `Integer` + `Decimal` is a `Decimal`, `Decimal` * `Float` is a `Float`, and `Float` + `Complex` is a `Complex`. This is a model, not the machine's: an integer is an `i64`, a `Decimal` a 38-digit fixed point with the places its column keeps, a `Fraction` exact, and a `Float` an `f64`.
+Without a format, a number is shown at full precision, in the literal form of its type: see [Number display](number-display.md). What is stored is never changed by how it is shown. A column format, below, or the `General` format replaces this for its column.
 
-Each type may be shown more than one way:
+### The General format
 
-| Type | Literal | Representations |
-|---|---|---|
-| `Integer` | `1` | `0xff`, `0o17`, `0b101` |
-| `Fraction` | `<1/7>` | `1/7`, `2 3/4` |
-| `Decimal` | `1.0` | `14.29%` |
-| `Float` | `1e0` | - |
-| `Scientific` | `1.01(01)e0` | `1 ± 0.01` |
-| `Complex` | `3+4i` | - |
+`General` rounds numbers for reading; [Number display](number-display.md#general) says how. It is a format for an `Any` or numeric column, quantities and durations included, and the only format an undeclared column takes, written with no type:
 
-- Two values shown the same way keep it: `Hex` + `Hex` is a `Hex`, and `Fraction` + `Fraction` a `Fraction`.
-- Two different ways of showing one type give the plain type: `Hex` + `Binary` is an `Integer`.
-- Different types give the more infectious, shown plain: `Decimal[2]` * `Decimal[4]` is a `Decimal[4]`, and `Fraction` * `Integer` is a `Fraction`, but `Fraction` + `Percent` or `Fraction` * `Decimal` is a `Decimal`.
-- A power with a whole exponent is exact; with any other, such as `2 ** 0.5`, it is a `Float`, as are the trigonometric, exponential and logarithmic functions.
-- A number beside text gives `Any`.
+```omx
+Price : Decimal[General]
+Mass  : Mass[g; General]
+Total : [General]
+```
 
-The joins, written out:
-
-| | `1` | `1/1` | `1.0` | `1e0` | `10.5(3)` | `3+4i` | text |
-|---|---|---|---|---|---|---|---|
-| `1` | `Integer` | `Fraction` | `Decimal` | `Float` | `Scientific` | `Complex` | any |
-| `1/1` | `Fraction` | `Fraction` | `Decimal` | `Float` | `Scientific` | `Complex` | any |
-| `1.0` | `Decimal` | `Decimal` | `Decimal` | `Float` | `Scientific` | `Complex` | any |
-| `1e0` | `Float` | `Float` | `Float` | `Float` | `Scientific` | `Complex` | any |
-| `10.5(3)` | `Scientific` | `Scientific` | `Scientific` | `Scientific` | `Scientific` | `Complex` | any |
-| `3+4i` | `Complex` | `Complex` | `Complex` | `Complex` | `Complex` | `Complex` | any |
-| text | any | any | any | any | any | any | `String` |
-
-A `Scientific` beside a `Complex` is a `Complex`, but the uncertainty is dropped: there are no uncertain complex numbers, and the app says `uncertain complex not supported`.
-
-A way of showing a type joins with a `Complex` as the type would: `0x10 + 1i`
-is `16+1i`. A `Complex` has no order, so it cannot be compared with `<` or
-sorted, but `=` and `!=` compare both parts exactly.
-
-| | `0b1` | `0o1` | `0x1` | `1` |
-|---|---|---|---|---|
-| `0b1` | `Binary` | `Integer` | `Integer` | `Integer` |
-| `0o1` | `Integer` | `Octal` | `Integer` | `Integer` |
-| `0x1` | `Integer` | `Integer` | `Hex` | `Integer` |
-| `1` | `Integer` | `Integer` | `Integer` | `Integer` |
-
-| | `100%` | `1/1` | `1.0` |
-|---|---|---|---|
-| `100%` | `Percent` | `Decimal` | `Decimal` |
-| `1/1` | `Decimal` | `Fraction` | `Decimal` |
-| `1.0` | `Decimal` | `Decimal` | `Decimal` |
-
-A cell in a column with a declared type is accepted when it converts to that
-type, and is then shown in the type's own format: `0b1` in an `Integer` column
-is shown `1`, and `3+0i` in a `Float` column is `3`. A `Complex` converts to a
-real number only when its imaginary part is zero, so `3+4i` in a `Float` column is an error.
-
-A column of numbers and text is of any type, and each cell is as it was
-written. What a file keeps of a cell is the text that was entered: a number
-as it was written, or the text of a formula.
-
-A `Percent` column takes any exact number and shows it as a percentage: `0.4`
-there is `40%`, and so is `= Profit / Revenue` when it comes to two fifths.
-A `20%` in a `Decimal` column is the number it stands for, `0.2`.
-
-A `Fraction` column takes any exact number and shows it as a fraction of
-whole numbers, with a whole part where there is one: `0.125` there is `1/8`
-and `2.75` is `2 3/4`. It takes a number format as a `Decimal` does, `Fraction[.3e]`, which shows its values as decimals. It holds the exact rational: a cell `1/7` is a
-seventh, to every digit, and a seventh added to a seventh is `2/7`, exactly.
-Only a fraction whose denominator is 10000 or less is shown as one; past that
-the number is shown as a decimal, cut and marked. A whole number beside a
-fraction gives a fraction, so a `:=` column of `Yield * 2` over a `Fraction`
-column shows fractions.
-
-In a cell, `1/7` and `22/7` are fractions, and so is `2 3/4` for `11/4`.
-Neither part need be the smaller: `11/3` and `5 7/3` are fine, and a
-`Fraction` column shows them as `3 2/3` and `7 1/3`. A column with no type
-whose cells are all written with a `/` (or beside whole numbers) is a
-`Fraction` column; with a decimal among them it is a `Decimal` one, a fraction
-beside a decimal being a decimal. A column declared `Decimal` takes the same
-cells and rounds them to its places.
-
-In a formula a fraction is written in angle brackets, `<1/10>`, `<-3/4>` or
-`<2 3/4>`, though a bare `1/10` there is a quotient of whole numbers, which is
-the same `Fraction`. A quotient with a decimal in it, `1.0/10`, is a `Decimal`
-rounded to ten places. A fraction beside a whole number is a fraction, so
-`<1/10> + 1` is `11/10`; beside a decimal it is a decimal, so `<1/10> + 0.5` is `0.6`. A space goes before a fraction that follows a `+`,
-since `+<` is a shift.
-
-Without a format, a number is shown in a practical way whatever its type, and what is stored is not changed:
-
-- A very large or very small number is shown in e notation, not as a long run of zeros. From `1e15` up, or below `1e-15` (other than zero), an `Integer`, a `Decimal`, a `Fraction` that is a whole number and a `Float` are shown so: `10**30` is `1e+30`, `0.0000000000000001` is `1e-16`, and `123456789012345678` is `1.23456789012345678e+17`. In between they are plain. A `Fraction` that is not whole stays a fraction, `1/3`, or a mixed number once it is large.
-- A `Decimal` is shown to three places after the point, `12345.679·`, with a `·` after it where it stores more digits. A `Decimal` below 1 is shown to three significant digits, `0.00314·`. A number with no more digits than that is shown whole, and a number too long for 23 characters is cut and marked the same way. Pointing at a cut number in the app shows it in full, and `--exact` on the command line does too.
-- A `Percent` is rounded to two places, `41.67%`.
-
-A column format, below, replaces these rules for its column.
+### Column formats
 
 An `Integer`, `Decimal` or `Float` column may say how its numbers are shown,
 after its type in brackets, as a C `printf` conversion without its `%`:
@@ -511,8 +419,7 @@ Price : Decimal['.2f]
 Id    : Integer[#x]
 ```
 
-A column with a format shows each number by it rather than by the usual
-rules: `'.2f` shows `12345.678` as `12,345.68`, with as many digits as it
+A column with a format shows each number by it rather than as above: `'.2f` shows `12345.678` as `12,345.68`, with as many digits as it
 takes and none cut. A tie is shown to the even digit, as `printf` does: `0.125` under `.2f` is `0.12` and `0.375` is `0.38`, as `round` does for a `Decimal` (see Rounding in `docs/expressions.md`). The value is unchanged, and the file and the cell
 editor still hold it in full. The point is your locale's, and `'` groups
 the whole part by your locale's separator. The app, `omasheet print` and a

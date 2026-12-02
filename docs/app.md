@@ -91,16 +91,13 @@ rewrites the text, and saving writes exactly that.
 - Cells that are copied stay highlighted through as many pastes and inserts
   as you like, until Esc or the next copy. Cells that are cut stay where
   they are, highlighted, until they are pasted.
-- A number is shown in at most 23 characters: plain from `1e-15` to `1e15`,
-  `19.99` or `1/3`, and in e notation otherwise, `1e+60`. One with more
-  digits than fit is cut and marked, `1.8446744073709551e+19·`. A `Decimal`,
-  a `Float` and the parts of a `Complex` are shown to three places after the
-  point, `0.333·` and `1.414·`, and a `Percent` is rounded, `41.67%`; pointing at it shows the value in full, as
-  does pointing at any text cut off at the cell's edge. A plain number of
-  five digits or more is grouped in threes, and numbers follow your locale:
-  `12,345.678` in Britain, `12.345,678` in Germany. The file does not: a
-  number is typed as a file writes it, `12345.678`, or `12_345.678` to group
-  it, and copying a cell copies it that way.
+- Numbers are shown as [Number display](number-display.md) describes: in full
+  unless the column has a format. Where a value is shown rounded or cut, the
+  bottom bar gives it in full, and pointing at any text cut off at the cell's
+  edge shows it whole. Grouping and, in a formatted column, the decimal point
+  follow your locale. The file does not: a number is typed as a file writes it,
+  `12345.678`, or `12_345.678` to group it, and copying a cell copies it that
+  way.
 - Dates and times follow your locale; the file stays ISO.
 - In a `Date` column (or a `Datetime` one, for the start of the day) a day and month alone, `2/3`, is read in your locale's order, day first in Britain and month first in the US. It takes the year of the nearest cell above in the column that has one, or this year if none has, and the file holds the whole date, `2026-03-02`. A day that month does not have, `31/4`, is left as typed.
 - A file in another time zone is shown on your clocks.
@@ -169,7 +166,7 @@ and `not`, each with an example (the text is
 | `*.len_chars() > 3` | is longer than three characters |
 | `* == ''`, `*.is_null()`, `* != ''` | is empty, or is not |
 | `*.is_nan()`, `*.is_finite()` | holds NaN, or a finite number |
-| `*.year == 2025`, `*.weekday >= 6` | falls in 2025, or on a weekend |
+| `*.year() == 2025`, `*.weekday() >= 6` | falls in 2025, or on a weekend |
 | `*.is_duplicated()`, `*.is_first_distinct()` | is in the column more than once, or is the first of its value |
 | `* > 10 and * != 15`, `not *.contains('x')` | both, or not |
 
@@ -240,7 +237,7 @@ omasheet lint file.omx                # check without calculating
 | `--locale` | show dates and times as this machine's locale writes them |
 | `--now 2025-01-31T09:30` | fix what `today()` and `now()` give |
 | `--zone Europe/London` | stand in for this machine's time zone |
-| `--exact` | show every number in full: `18446744073709551616`, not `1.8446744073709551e+19·`, and `125/3%`, not `41.67%` |
+| `--exact` | show a shortened value in full: `41.6666666666666667%`, not `41.67%` |
 
 From the source tree, `omasheet` is `cargo run --`.
 

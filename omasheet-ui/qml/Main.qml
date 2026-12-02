@@ -948,10 +948,8 @@ ApplicationWindow {
         if (!col)
             return "";
         var type = col.type, format = col.format || col.unit || "";
-        // A decimal's places are in the brackets its format joins.
         if (format)
-            type = type.charAt(type.length - 1) === "]" ? type.slice(0, -1) + "; " + format + "]"
-                : type + "[" + format + "]";
+            type = type + "[" + format + "]";
         return col.name + (type ? " : " + type : "");
     }
 
@@ -960,9 +958,6 @@ ApplicationWindow {
         if (isQuantityType(col.type) && col.unit)
             return (col.type === "Quantity" ? "Q" : col.type) + "["
                 + (col.format && col.format.charAt(0) === "*" ? "*" : "") + prettyUnit(col.unit) + "]";
-        // A decimal's places are in its brackets: `Decimal[2;]` has a format too.
-        if (col.format && col.type.indexOf("Decimal[") === 0)
-            return col.type.slice(0, -1) + ";]";
         return col.type + (col.format ? "[]" : "");
     }
 
@@ -10349,14 +10344,6 @@ ApplicationWindow {
                         complete: pair[0], group: g[0]});
                 });
             });
-            // `Decimal(10)` typed: the places a decimal keeps, offered as `Decimal[10]`. It is offered
-            // once the digits are in, at the top, and ticked when it is what
-            // the columns have.
-            var places = /^decimal\s*\(\s*(\d{1,2})\s*\)?$/i.exec(text.trim());
-            if (places && parseInt(places[1], 10) <= 38) {
-                var spec = "Decimal[" + parseInt(places[1], 10) + "]";
-                out.unshift({spec: spec, label: spec, complete: spec, group: "Numbers"});
-            }
             // Text that matches no type turns the box red.
             var want = text.toLowerCase();
             if (want.length > 0 && !out.some(function(e) { return e.label.toLowerCase().indexOf(want) >= 0; }))
@@ -10375,8 +10362,7 @@ ApplicationWindow {
         }
         function show(c, item) {
             // A type the cells gave, `Duration`, where none is declared: the
-            // list opens at it, and only its group, with it marked. A
-            // decimal's places are not an entry: `Decimal[2]` marks `Decimal`.
+            // list opens at it, and only its group, with it marked.
             var found = now().length === 0 ? win.sharedSpec(false) : "";
             var at = found.indexOf("[");
             if (at >= 0)
@@ -11015,11 +11001,8 @@ ApplicationWindow {
             // What is in force, or the first of those the type takes, never
             // `General`.
             var seed = list.find(function(f) { return f.format !== "General"; });
-            // A decimal of 2 places is shown as `.2f` says, unless a format says otherwise.
-            var places = /^Decimal\[(\d+)\]$/.exec(type);
             field.text = applied.length > 0 ? applied
                 : undeclared ? ""
-                : places && Number(places[1]) !== 16 ? "." + places[1] + "f"
                 : seed ? seed.format : "";
             marked = -1;
             check();

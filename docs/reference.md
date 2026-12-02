@@ -39,7 +39,7 @@ Operators are in [OMX in brief](omx.md#operators), with the grammar of the langu
 
 ## Types
 
-The types and what each reads and shows are in [the file format](format.md#types), and how the number types relate is in [Choosing a number type](number-types.md).
+The types and what each reads and shows are in [the file format](format.md#types), and how the number types relate is in [Choosing a number type](number-types.md). How numbers are shown is set by [The laws of type display](numeric-display-laws.md) and detailed in [Number display](number-display.md).
 
 ## Units
 

@@ -27,7 +27,7 @@ use crate::colfmt::{Format, closing};
 use crate::diag::{Diagnostic, Span};
 use crate::parser::parse_expr;
 use crate::style::Style;
-use crate::types::{MAX_DECIMAL_SCALE, S};
+use crate::types::S;
 
 #[derive(Debug, Default)]
 pub struct FileAst {
@@ -809,7 +809,6 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             // `Datetime("Europe/London")`: the zone its cells are the wall
             // clock of, before any format.
             let mut zone = None;
-            let mut scale: Option<u8> = None;
             if k > 0 && after_ty.starts_with('(') {
                 let open = ty_at + k + 1;
                 let inner = &after_ty[1..];
@@ -821,10 +820,10 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                             diags.push(
                                 Diagnostic::new(
                                     Span::new(src, open - 1, open + close + 1),
-                                    "the places of a `Decimal` are written in square brackets"
+                                    "a `Decimal` takes no number of places"
                                         .to_string(),
                                 )
-                                .with_help(format!("write `Decimal[{text}]`")),
+                                .with_help(format!("write `Decimal[.{text}f]` to show {text} places")),
                             );
                             after_ty = &after_ty[close + 2..];
                         } else {
@@ -872,36 +871,29 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                 match closing(&after_ty[1..]) {
                     Some(close) => {
                         let inner = &after_ty[1..close + 1];
-                        // `Decimal[2]` and `Decimal[2; .4f]`: the places
-                        // the column keeps, as a quantity's unit comes first,
-                        // then any format after a `;`.
+                        // `Decimal[2]` and `Decimal[2; .4f]` were how many
+                        // places a column kept. Every `Decimal` keeps the
+                        // same, and what is in the brackets is a format.
                         let (head, rest) = match inner.split_once(';') {
-                            Some((h, r)) => (h, Some(r)),
-                            None => (inner, None),
+                            Some((h, r)) => (h.trim(), Some(r.trim())),
+                            None => (inner.trim(), None),
                         };
-                        let places = head.trim();
-                        if &body[..k] == "Decimal"
-                            && scale.is_none()
-                            && (places.bytes().all(|b| b.is_ascii_digit()) && !places.is_empty()
-                                || (places.is_empty() && rest.is_some()))
+                        let places = !head.is_empty() && head.bytes().all(|b| b.is_ascii_digit());
+                        if &body[..k] == "Decimal" && (places || (head.is_empty() && rest.is_some()))
                         {
-                            if !places.is_empty() {
-                                match places.parse::<u8>() {
-                                    Ok(n) if n <= MAX_DECIMAL_SCALE => scale = Some(n),
-                                    _ => diags.push(
-                                        Diagnostic::new(
-                                            Span::new(src, open, open + head.len()),
-                                            "a scale is a whole number of places from 0 to 38"
-                                                .to_string(),
-                                        )
-                                        .with_help("as `Decimal[2]`"),
-                                    ),
+                            let help = match rest.filter(|r| !r.is_empty()) {
+                                Some(format) => format!("write `Decimal[{format}]`"),
+                                None => {
+                                    format!("write `Decimal[.{head}f]` to show {head} places")
                                 }
-                            }
-                            format_text = rest.map(|r| {
-                                let at = open + head.len() + 1 + (r.len() - r.trim_start().len());
-                                (r.trim_start(), at)
-                            });
+                            };
+                            diags.push(
+                                Diagnostic::new(
+                                    Span::new(src, open, open + inner.len()),
+                                    "a `Decimal` takes no number of places".to_string(),
+                                )
+                                .with_help(help),
+                            );
                         } else {
                             format_text = Some((inner, open));
                         }
@@ -950,10 +942,6 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             }
             match S::from_name(ty_text) {
                 Some(ty) => {
-                    let ty = match (ty, scale) {
-                        (S::Decimal(_), Some(n)) => S::Decimal(n),
-                        (ty, _) => ty,
-                    };
                     let format = format_text.and_then(|(text, open)| {
                         read_format(text, ty, Span::new(src, open, open + text.len()), diags)
                     });
@@ -1147,7 +1135,7 @@ mod tests {
         assert_eq!(ast.consts.len(), 1);
         let t = &ast.sheets[0];
         assert_eq!((t.header.len(), t.rows.len(), t.computed.len()), (3, 2, 1));
-        assert_eq!(t.schema[0].ty, S::DECIMAL);
+        assert_eq!(t.schema[0].ty, S::Decimal);
     }
 
     #[test]
@@ -1183,7 +1171,7 @@ mod tests {
         let ast = parse_file(src, 0, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         let schema = &ast.sheets[0].schema;
-        assert_eq!(schema[0].ty, S::DECIMAL);
+        assert_eq!(schema[0].ty, S::Decimal);
         assert_eq!(
             schema[0].format.as_ref().map(|f| f.to_string()).as_deref(),
             Some("'.2f")
@@ -1217,6 +1205,11 @@ mod tests {
             assert_eq!(e.len(), 1, "{line}: {e:?}");
             e[0].clone()
         };
+        let (at, message) = one("A : Decimal[2]");
+        assert_eq!(at, "2");
+        assert!(message.contains("no number of places"), "{message}");
+        let (at, _) = one("A : Decimal[2; .4f]");
+        assert_eq!(at, "2; .4f");
         let (at, message) = one("A : Decimal[012.2q]");
         assert_eq!(at, "q");
         assert!(message.contains("`q`"), "{message}");

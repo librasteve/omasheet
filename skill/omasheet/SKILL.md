@@ -30,7 +30,7 @@ omasheet print file.omx                   # calculate and print every sheet
 omasheet lint file.omx                    # check without calculating
 omasheet eval file.omx 'Orders.Net.sum()' # one expression against a file
 omasheet eval '1/3 + 1/6'                  # or on its own
-omasheet eval --exact file.omx '...'      # every number in full, not 1.8446744073709551e+19·
+omasheet eval --exact file.omx '...'      # a shortened value in full
 ```
 
 Errors come as `file:line:col: error: message` with the line and a marker,
@@ -144,33 +144,38 @@ sheet Summary
 `Integer`, `Decimal`, `Fraction`, `Percent`, `Float`, `Scientific`, `Complex`, `String`, `Boolean`,
 `Date`, `Time`, `Datetime`, `Duration`, `Url`, `Email`, `Uuid`, and `Quantity` or a kind of it
 (`Length`, `Mass`, `Force`, `Energy`, `Pressure`, ...).
-A column with no type line takes its type from its cells, which is usually
-what you want; declare one when the cells could be read another way. A formula
+A column with no type line takes its type from its cells, which may mix
+types, each shown as itself; this is usually what you want. **A declared type
+is strict**: every cell, import and formula result must be of that type, and
+nothing is converted for you. `1` is not a `Decimal` (write `1.0`) nor a
+`Float` (write `1e0`), and a formula of another type needs the conversion,
+`(Profit / Revenue).Percent()`. A column of a kind of quantity, `Duration` or
+`Currency` does read a bare number in its unit. A formula
 column needs no type line either: it takes the type of its formula, so
 `Ratio := Cold / Warm` is enough. Declare one only to choose a type or a
 format (`Cold_est : Duration[ms; v_.1f]`), and then the formula must give
 something that fits it: a quotient of two durations or quantities is a
-`Float`, so `Ratio : Decimal` needs `Ratio := (Cold / Warm).Decimal`, or no
+`Float`, so `Ratio : Decimal` needs `Ratio := (Cold / Warm).Decimal()`, or no
 type line at all.
 
 | Type | Written |
 |---|---|
 | `Integer` | `42`, `1_000_000` |
-| `Decimal` | `19.99` — exact to the places its column keeps: `Decimal[2]` is two, shown as `.2f` does unless a format follows (`Decimal[2; .4f]`), a bare `Decimal` ten. A product or a quotient with a decimal in it is rounded to them (`1.0/3 * 3` is `0.9999999999`); a column that declares nothing keeps the least that holds its cells |
-| `Fraction` | `1/7`, `2 3/4` in a cell, `<1/7>` in a formula — the exact rational, shown as a fraction, and what a quotient of whole numbers is: `1/3 * 3` is `1`. Use it also where a number needs more than 38 digits: `10**100` is a `Fraction` where nothing declares a `Decimal` |
-| `Percent` | `20%` — exact, shown as a percentage; a format as a `Decimal`'s, `Percent[.1f]`, gives `41.7%` |
+| `Decimal` | `19.99`, `1.0` — exact to eighteen places, with 20 digits before the point; `Decimal[.2f]` shows two of them and changes only what is shown (round with `round(x, 2)`). A cell with more is refused, and a result with no room is a `Fraction`. A product or a quotient with a decimal in it is rounded to eighteen places, a tie to even (`1.0/3 * 3` is `0.999999999999999999`) |
+| `Fraction` | `1/7`, `2 3/4`, `3/1` in a cell, `<1/7>` in a formula too — the exact rational, and what a quotient of whole numbers is: `1/3 * 3` is `1`. What needs more than 38 digits, or more than 18 places, is one too |
+| `Percent` | `20%` — exact, shown as a percentage; a format as a `Decimal`'s, `Percent[.1f]`, gives `41.7%`; with none it is shown to two places |
 | `Float` | `1.5e3` — floating point, only when asked for; `Inf`, `-Inf`, `NaN` (as text, `'Inf'` in code, `"Inf"` in a cell), which is what a division by zero gives |
-| `Scientific` | `10.5(3)` or `10 ± 0.3` — a value with its measurement uncertainty; digits in brackets are the uncertainty in the last places, an exponent after them scales both: `7.297_352_5643(11)e-3`. It carries through `+ - * / **` and the math functions to first order (independent, in quadrature), `sum` and `mean`; shown as `11.000(82)`, or as a column format in brackets after the type says: `±`, places `.4`, an exponent `e-3`, or together `±.4e-3`. No uncertain complex: beside a `Complex` it becomes a `Float`, with a warning |
+| `Scientific` | `10.5(3)` or `10 ± 0.3` — a value with its measurement uncertainty; digits in brackets are the uncertainty in the last places, an exponent after them scales both: `7.297_352_5643(11)e-3`. It carries through `+ - * / **` and the math functions to first order (independent, in quadrature), `sum` and `mean`; shown as `1.1000(82)e1`, or as a column format in brackets after the type says: `±`, places `.4`, an exponent `e-3`, or together `±.4e-3`. No uncertain complex: beside a `Complex` it becomes a `Float`, with a warning |
 | `Quantity` and its kinds | `5kg`, `300cm`, `9.81m.s^-2`, `10.5(3)e-3kg`, `20°C` — a number and an SI unit with no space, `.` between terms, `^` and a whole exponent, no `/`; only metric units in a cell (prefixes `q`..`Q`, and `g m s A K mol cd`, `b B`, `Hz N Pa J W C V F Ω S Wb T H Bq Gy Sv kat`, `°C`, and the non-SI metric units `l`/`L` `t` `kt` `Mt` `ct` `ha` `are` `barn` `bar` `atm` `torr` `eV` `cal` `Wh` `mhp` (metric horsepower) `gsm` `Da`, `nit` (cd per m²; kind `Luminance`), computing `tok` `flop` `op` `px` with rates `tok.s^-1` `FLOPS` `OPS` `IOPS` `bps` (`PFLOPS`, `Mtok`; kinds `Tokens` `TokenRate` `Flops` `FlopRate` `Operations` `OperationRate` `Pixels`), time `min` `h` `d` `wk` `yr`, length `au` `ly` `ld` `pc` `Å` `nmi`, `kn` `gon` `rev` `rpm`, `rem` `Ci` `R` `Jy` `tog` `sverdrup`; `u` is the prefix `μ`; and the imperial and US units `in` `ft` `yd` `mi` `lb` `oz` `st` `ton` `ac` `gal` `qt` `pt` `cup` `floz` `psi` `btu` `hp` (mechanical) `mph` `°F` `°R` and the like, which take no prefix; no cgs units). `5kg + 300g` is `5.3kg`; a sum needs one dimension and converts the right side to the left's unit; a product or quotient combines units; a result with no dimension is a plain number; `x.to('g')` converts, `x.unit()` is its unit as text and `x.value()` its number as a `Float` without the uncertainty (a plain number is accepted too: a `Scientific` gives its base number, others are unchanged); `1k.` is a scale, the number 1000, and `5m.` is 0.005 while `5m` is five metres. A column `Load : Mass` holds a cell in the preferred unit, `kg`, or the one in brackets, `Mass[g]`, and reads a bare number in it; its head shows the unit once, `Mass[kg]`, and its cells are numbers, and `v` puts the unit in each row too, `Mass[g; v]`; a cell of another dimension is an error; `std` and `var` are not taken. A kind is also a function or method that gives a value of it: `Length(2.5)` is `2.5m`, `Length(2.5, 'km')` and `Length('5km')` are `2.5km` and `5km`, `(5km).Length('mi')` converts, `Mass(5km)` is an error, and `Quantity` needs a unit given; `x.type()` is the name of x's type as text |
-| `Complex` | `3+4i`, `-1.5-2i`, `2i` — two `Float` parts, the most infectious number type; no order, so no `<` or sort. `re im conj arg` and every math function but `round floor ceil radians degrees` take one; a real past a domain gives one (`sqrt(-4)` is `0+2i`, so a column declared `Float` holding it is an error); `z.Float` works only where the imaginary part is zero |
+| `Complex` | `3+4i`, `-1.5-2i`, `2i` — two `Float` parts, the most infectious number type; no order, so no `<` or sort. `re im conj arg` and every math function but `round floor ceil radians degrees` take one; a real past a domain gives one (`sqrt(-4)` is `0+2i`, so a column declared `Float` holding it is an error); `z.Float()` works only where the imaginary part is zero |
 | `Boolean` | `true`, `false`; a declared column also reads `1`, `0`, `x`, `o`, `X`, `O`, and shows them by a format of any two characters: `Boolean[10]`, `[xo]`, `[✓✗]` |
 | `Date`, `Time`, `Datetime` | `2025-01-31`, `09:30`, `2025-01-31T09:30` — always ISO. A fraction of a second goes after the seconds, `09:30:15.5`: nine digits for a `Time`, six for a `Datetime` |
-| `Duration` | `PT1H30M`, `P2D`, `-PT30M` (ISO 8601, weeks to seconds only: no `Y`, no calendar `M`), `139s`, or `+11:30` / `-0:00:30.5` (a sign, then `hh:mm:ss`; an unsigned `11:30` is a `Time`). A kind of `Quantity` for time: `Duration` is `Duration[s]`, its head shows the unit and its cells are numbers; `Duration[h; .2f]`, `Duration[iso]`, `Duration[%H:%M:%S]` or any of `%H`, `%M`, `%S` (`Duration[%M:%S]`) change that. `10.5(3)s` gives it an uncertainty (held as seconds, and it cannot move a date). Two dates or times subtract to one; `Duration / Duration` is a number; `Duration(x)` takes a quantity of time, or a number in seconds or the unit given, `Duration(2.5, 'ms')`, and there is no `.Quantity`; get a number with `.total_hours()` and the like |
+| `Duration` | `PT1H30M`, `P2D`, `-PT30M` (ISO 8601, weeks to seconds only: no `Y`, no calendar `M`), `139s`, or `+11:30` / `-0:00:30.5` (a sign, then `hh:mm:ss`; an unsigned `11:30` is a `Time`). A kind of `Quantity` for time: `Duration` is `Duration[s]`, its head shows the unit and its cells are numbers; `Duration[h; .2f]`, `Duration[iso]`, `Duration[%H:%M:%S]` or any of `%H`, `%M`, `%S` (`Duration[%M:%S]`) change that. `10.5(3)s` gives it an uncertainty (held as seconds, and it cannot move a date). Two dates or times subtract to one; `Duration / Duration` is a number; `Duration(x)` takes a quantity of time, or a number in seconds or the unit given, `Duration(2.5, 'ms')`, and there is no `.Quantity()`; get a number with `.total_hours()` and the like |
 | `Currency` | `$5`, `5€`, `£100`, `5USD`, `0.001BTC` — money, a kind of `Quantity` with the US dollar for its unit: any code of currency-api (about 340, crypto too: `BTC`) written after the number, or its sign (`$ € £ ¥ ￥ ₹ ₩ ฿`) before or after it; `-$5` for a negative. A sum converts by the rates in use (`omasheet rates`, `omasheet rates update`). A column `Price : Currency[EUR]` holds and shows euros to two places; `Currency[EUR; $]` shows `€4.50` in each row. `$>` puts the sign after, `Currency[JPY; $>.0f]` shows `144¥`, and `$>_` a space between, `144 ¥`. `Currency[GBP; $p]` shows pence, `24.5p`, and `$c` cents, `3.5¢`; a price for each of something is a plain `Quantity[GBP.kWh^-1; $p]`, shown `24.5p⋅kWh⁻¹`, and a plot draws such a column in pence too. `$-1` is still a sequence's term before |
 | `Url`, `Email`, `Uuid` | `https://example.com`, `name@example.com`, `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f` — text read as something narrower |
 
 `Url`, `Email` and `Uuid` are never taken from the cells: declare one, or
-read text as one by name — `Checked := Written.Email`, which marks the cells
+read text as one by name — `Checked := Written.Email()`, which marks the cells
 that do not read as one and leaves the rest of the file calculating. A
 declared one stops the file until every cell reads, so for data that came in
 from elsewhere, read it by name first and declare it once it is clean.
@@ -179,34 +184,28 @@ Computing units: `tok`, `flop`, `op` and `px` are each a dimension of their own,
 
 Put a unit on the column, not in its name: `Vram : Data[GiB]` over a column `Vram`, not `VramGB`. Memory capacity (RAM, VRAM, cache) is binary, so write it in `GiB` (`MiB`, `TiB`) even where it is sold as "GB": a "16GB" graphics card holds `16GiB`. `GB` is 10^9 bytes, which is right for drive capacities and for bandwidth quoted in decimal units.
 
-An `Integer` is a `Decimal`. Sums, products, divisions and averages of decimals
-are all `Decimal`; a quotient of whole numbers is a `Fraction`, and an average of them a `Decimal`. An `Integer` holds 64 bits and a `Decimal` 38 significant digits; a
-whole number past an `Integer` becomes a `Decimal`, and one past 38 digits
-keeps its 38 and moves the point, so `10**1000` is exact in one digit.
-Only past `1e2147483685`, where the point stops, is a number reported as
-too large rather than rounded away.
-
 A `Percent` is the number it stands for, so `Net * (1 + VatRate)` works as
 written and gives a plain number. Only percentages added to percentages stay
-a `Percent`. To show a share as a percentage, declare the column, as in
-`Margin : Percent` over `Margin := Profit / Revenue`, or write `x.Percent`;
-do not multiply by 100. It is shown rounded to two digits, `41.67%`.
+a `Percent`. To show a share as a percentage, convert it, `Margin :=
+(Profit / Revenue).Percent()`; do not multiply by 100.
 
-A `Fraction` is the same number shown as a fraction of whole numbers: to
-show a column that way, declare it, as in `Share : Fraction`, or write
-`x.Fraction`. The fraction is worked out from the number, so
-`(2/7 + 3/7).Fraction` is `5/7`; a denominator past 10000 is shown as a
-decimal instead. Two fractions give a fraction; a fraction with any other number gives a Decimal.
+Arithmetic is exact: `0.1 + 0.2 == 0.3` is true, and nothing wraps. The less
+exact type wins, `Integer` < `Fraction` < `Decimal` < `Float` < `Scientific` <
+`Complex`. A quotient of whole numbers is an exact `Fraction` (an `Integer`
+where it divides exactly), so `2/7 + 3/7 == 5/7` is true; a quotient with a
+decimal in it is a rounded `Decimal`.
 
-Arithmetic is exact decimal arithmetic: `0.1 + 0.2 == 0.3` is true, and
-nothing wraps. A quotient of whole numbers is an exact `Fraction`, so
-`1/3 * 3` is `1` and `2/7 + 3/7 == 5/7` is true; a quotient with a decimal in
-it is rounded. A long decimal shown cut and marked is correct, not a
-fault: do not "fix" it with `.Float`, and use `round(x)` only when the user
-wants a rounded number. A number is shown in at most 23 characters:
-from `1e15` up, or below `1e-15`, it is in e notation, `1e+60`, and digits
-that do not fit are cut and marked `·`. A `Decimal`, `Float` or `Complex` is shown to three places after the point and marked `·` where it has more, `0.333·`; a `Scientific` is not cut. Only the display is cut, and
-`--exact` shows it in full.
+**Display.** With no format a number is shown in full, in its type's literal
+form: `1234567`, `7/3`, `0.333333333333333333`, `1.4142135623730951e0`,
+`5.3e0kg`. Only a `Percent` and money are shown to a few places. A long number
+is correct, not a fault: do not "fix" it with `.Float()` or `round`. To make
+it readable, give the column a format, which changes the display alone:
+`Decimal[.2f]`, or `General`, which rounds to three places, uses e notation for
+very large and small numbers and marks what it cuts with `·`. It is written
+`Price : Decimal[General]`, `Load : Mass[g; General]`, or `Total : [General]`
+for an untyped column, which takes no other format. Use `round(x, n)` only when
+the user wants the value itself rounded. `omasheet eval --exact` gives a shown
+value in full.
 
 ## Expressions
 
@@ -267,7 +266,7 @@ that do not fit are cut and marked `·`. A `Decimal`, `Float` or `Complex` is sh
   `sum mean min max count len median`, `abs round floor ceil sqrt` and the
   usual maths, `today() now() year month day weekday`, `succ` for the next
   value, and the type names as conversions,
-  `x.Integer`, `x.Float`, `x.Fraction`, `x.Percent`, `x.String`.
+  `x.Integer()`, `x.Float()`, `x.Fraction()`, `x.Percent()`, `x.String()`.
 - `x.fmt('.2f')` is text. As the whole of a computed or `agg` column with no
   type line, a number's format leaves the column numeric and shows it so.
 - Down a column: `Amount.cum_sum()` is a running total, and `cum_min cum_max
@@ -278,8 +277,8 @@ that do not fit are cut and marked `·`. A `Decimal`, `Float` or `Complex` is sh
   Account)` is a running total for each account in date order, wherever a
   row sits in the file.
 - A date plus a whole number is days later; two dates subtract to days.
-  `n.day`, `n.week`, `n.month` and `n.year` next to a date say which unit:
-  `Placed + 1.month`, which keeps the day of the month or clamps it to the
+  `n.day()`, `n.week()`, `n.month()` and `n.year()` next to a date say which unit:
+  `Placed + 1.month()`, which keeps the day of the month or clamps it to the
   last day of a short one. `month_end(x)` is the last day of a date's month.
 - The names are Polars': `mean` not `avg`, `len` for a sheet's rows where
   `count` counts what is not empty, `month_end` not `eom`, `arcsin` not
@@ -319,6 +318,8 @@ omasheet render report.md --html -o report.html
   is checked against the value the workbook held; one that cannot be
   translated, or does not agree, comes in as its value, and a `note:` says
   which cells and why. CSV has no formulas.
+- An import declares its number columns with `General`; clear it to see
+  them in full.
 - Import and export print `note:` lines for what was renamed, rounded or left
   behind. Pass them on to the user; they are the lossy parts.
 - After a CSV import the file is plain data. Turning repeated arithmetic

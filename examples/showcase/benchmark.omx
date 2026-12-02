@@ -27,5 +27,5 @@ Beats_50ms  : Boolean[✓✗]
 | Parquet, medium | 236MiB   | 20800000 | 12.8 | 10.8 | *      | *          |
 | Parquet, large  | 610MiB   | 23900000 | 45.6 | 37   | *      | *          |
 
-Change := (Warm/Cold-1).Percent
+Change := (Warm/Cold-1).Percent()
 Beats_50ms := Cold <= Target

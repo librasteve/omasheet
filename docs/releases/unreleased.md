@@ -35,7 +35,7 @@ Notes for the release after 0.1.12, kept here until it is cut. The items marked 
 - **An uncertainty on a `Duration`** (`10.5(3)s`) is held as seconds and the column is calculated by the engine; it cannot move a date or a time, which are exact.
 
 - **A comment line is `//`, not `#`.** A `#` line is a heading in Markdown, so an `.omx` read as Markdown showed its comments as headings. There is no compatibility form: change `# note` to `// note`.
-- **`Decimal(n)` is `Decimal[n]`**, and takes a format after a `;`, `Decimal[2; .4f]`. A declared `Decimal[n]` shows `n` places by default.
+- **`Decimal` has one scale, eighteen places, and there is no `Decimal[n]`.** A `Decimal[2]` column is an error: write `Decimal[.2f]`, which shows two places and rounds nothing, and round a result where you mean to, `round(Price * Qty, 2)`. A product or a quotient is rounded once to eighteen places, a tie to even, so a result is no longer rounded to the cents of its column. A cell with more than eighteen places, or more than twenty digits before the point, is refused in a `Decimal` column and is a `Fraction` in an undeclared one.
 
 ## Display
 

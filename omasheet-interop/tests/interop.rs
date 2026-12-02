@@ -98,7 +98,7 @@ fn csv_keeps_exact_what_ends() {
     let out = csv_of(file, None);
     assert_eq!(
         text_of(&out, 0),
-        "A\n19.99\n1267650600228229401496703205376\n0.3333333333333333\n0.0009765625\n"
+        "A\n19.99\n1267650600228229401496703205376\n0.333333333333333333\n0.0009765625\n"
     );
     // Nothing is rounded to write it: a decimal holds every digit there
     // is of it, so there is nothing to report.
@@ -107,11 +107,11 @@ fn csv_keeps_exact_what_ends() {
 
 #[test]
 fn csv_keeps_percentages() {
-    let file = "sheet T\n\nB : Percent\n\nA | B\n20% | = (2/5).Percent\n12.5% | = (1/3).Percent\n";
+    let file = "sheet T\n\nB : Percent\n\nA | B\n20% | = (2/5).Percent()\n12.5% | = (1/3).Percent()\n";
     let out = csv_of(file, None);
     let text = text_of(&out, 0);
     assert!(
-        text.starts_with("A,B\n20%,40%\n12.5%,33.33333333333333%"),
+        text.starts_with("A,B\n20%,40%\n12.5%,33.3333333333333333%"),
         "{text}"
     );
     assert!(out.notices.is_empty(), "{:?}", out.notices);
@@ -186,7 +186,7 @@ fn csv_quotes_as_rfc_4180() {
 
 #[test]
 fn csv_leaves_a_failed_cell_empty_and_says_so() {
-    let file = "sheet T\n\nA | B\n1 | = Inf.Int\n";
+    let file = "sheet T\n\nA | B\n1 | = Inf.Int()\n";
     let out = csv_of(file, None);
     assert_eq!(text_of(&out, 0), "A,B\n1,\n");
     assert_eq!(
@@ -210,7 +210,7 @@ fn csv_imports_a_sheet_named_after_the_file() {
     let out = csv::import("sales", b"Month,Revenue,Cost\nJan,100,60.5\nFeb,120,\n").unwrap();
     assert_eq!(
         out.source,
-        "sheet sales\n\nRevenue : Integer[General]\nCost    : Decimal[1; General]\n\n| Month | Revenue | Cost |\n| ----- | ------- | ---- |\n| Jan   | 100     | 60.5 |\n| Feb   | 120     |      |\n"
+        "sheet sales\n\nRevenue : Integer[General]\nCost    : Decimal[General]\n\n| Month | Revenue | Cost |\n| ----- | ------- | ---- |\n| Jan   | 100     | 60.5 |\n| Feb   | 120     |      |\n"
     );
     assert!(out.notices.is_empty(), "{:?}", out.notices);
     lints(&out.source);
@@ -219,12 +219,14 @@ fn csv_imports_a_sheet_named_after_the_file() {
 
 #[test]
 fn csv_reads_every_digit() {
-    let out = csv::import("t", b"A\n0.12345678901234567890123\n").unwrap();
-    // Every digit is read and kept, and the places it needs are declared:
-    // 23 of them are a `Decimal[23]`, and multiplying out brings them back.
+    let out = csv::import("t", b"A\n19.99\n0.12345678901234567890123\n").unwrap();
+    // Every digit is read and kept: more than a `Decimal` has places for,
+    // 23 of them are the exact `Fraction`, and multiplying out brings them back.
+    // The cell that fits stays a `Decimal`.
+    assert_eq!(eval(&out.source, "t[A; 0].type()"), "Decimal");
     assert_eq!(
-        eval(&out.source, "t[A; 0] * 1000000000000000"),
-        "123456789012345.67890123"
+        eval(&out.source, "t[A; 1] * 1000000000000000"),
+        "12345678901234567890123/100000000"
     );
 }
 
@@ -585,7 +587,7 @@ fn xlsx_imports_a_sheet_for_each_worksheet() {
     let out = xlsx::import(&workbook(), options()).unwrap();
     assert_eq!(
         out.source,
-        "sheet Sales\n\nRevenue  : Decimal[2; General]\nUnitCost : Integer[General]\nClosed   : Datetime\n\n| Month | Revenue | UnitCost | Closed           | Total                |\n| ----- | ------- | -------- | ---------------- | -------------------- |\n| Jan   | 19.99   | 6000     | 2025-01-31T00:00 | = Revenue + UnitCost |\n| Feb   | 0.1     |          | 2025-02-01T12:00 | 0.1                  |\n\nsheet Customers\n\nColumn2 : Boolean\n\n| Name | Column2 |\n| ---- | ------- |\n| \"42\" | true    |\n"
+        "sheet Sales\n\nRevenue  : Decimal[General]\nUnitCost : Integer[General]\nClosed   : Datetime\n\n| Month | Revenue | UnitCost | Closed           | Total                |\n| ----- | ------- | -------- | ---------------- | -------------------- |\n| Jan   | 19.99   | 6000     | 2025-01-31T00:00 | = Revenue + UnitCost |\n| Feb   | 0.1     |          | 2025-02-01T12:00 | 0.1                  |\n\nsheet Customers\n\nColumn2 : Boolean\n\n| Name | Column2 |\n| ---- | ------- |\n| \"42\" | true    |\n"
     );
     assert_eq!(
         out.notices,
@@ -777,7 +779,7 @@ N : Float
 F : Decimal
 
 Name | Count | Price | Rate | N    | F   | On    | Day        | At    | Gap | Bad
-a    | 7     | 19.99 | 20%  | 1e20 | 0.3333333333 | true  | 2025-01-31 | 09:30 |     | = Inf.Int
+a    | 7     | 19.99 | 20%  | 1e20 | 0.3333333333 | true  | 2025-01-31 | 09:30 |     | = Inf.Int()
 \"42\" | -3    | 0.125 | -5%  | Inf  | 0.125 | false | 2025-02-01 | 17:05 | x   | 1
 ";
 
@@ -1132,7 +1134,7 @@ fn parquet_holds_a_duration_uncertainty_as_a_struct() {
 fn parquet_keeps_a_decimal_exact() {
     // A decimal column is written as a Parquet decimal, so every digit of it
     // survives the trip: this is what CSV cannot do.
-    let file = "sheet T\n\nA : Decimal\n\nA\n19.99\n0.0009765625\n= (1/3).Decimal\n";
+    let file = "sheet T\n\nA : Decimal\n\nA\n19.99\n0.0009765625\n= (1/3).Decimal()\n";
     let out = parquet_of(file, None);
     let back = parquet::import("t", &out.files[0].bytes).expect("imports");
     lints(&back.source);
@@ -1141,12 +1143,12 @@ fn parquet_keeps_a_decimal_exact() {
     // A `Decimal` column has its scale, ten places, and a Parquet decimal
     // is written at it: a third is `0.3333333333`, every digit of it.
     assert!(back.source.contains("0.3333333333"), "{}", back.source);
-    assert_eq!(eval(&back.source, "t[A; 2]"), "0.3333333333333333");
+    assert_eq!(eval(&back.source, "t[A; 2]"), "0.333333333333333333");
 }
 
 #[test]
 fn parquet_leaves_a_failed_cell_empty() {
-    let file = "sheet T\n\nA\n= Inf.Int\n1\n";
+    let file = "sheet T\n\nA\n= Inf.Int()\n1\n";
     let out = parquet_of(file, None);
     assert_eq!(
         out.notices,
@@ -1161,7 +1163,7 @@ fn parquet_leaves_a_value_wider_than_the_column_type_empty() {
     // null, and the write says so. The rest of the column is untouched:
     // `2.5` keeps its point rather than being dragged to the one scale the
     // monster would allow.
-    let file = "sheet T\n\nA : Decimal\n\nA\n= (10**1000).Decimal\n2.5\n";
+    let file = "sheet T\n\nA : Decimal\n\nA\n= (10**1000).Decimal()\n2.5\n";
     let out = parquet_of(file, None);
     assert_eq!(
         out.notices,
@@ -2147,7 +2149,7 @@ fn a_workbook_sheet_with_offsets_gaps_and_every_kind_of_cell_reads_as_an_import_
             "Time",
             "Duration",
             "Boolean",
-            "Decimal[1]"
+            "Decimal"
         ]
     );
     let read = declared_as_first_read(
@@ -2388,7 +2390,7 @@ fn a_workbook_with_a_formula_that_is_not_filled_down_a_column_is_imported_not_re
 fn parquet_keeps_a_fraction_exact_as_num_and_den() {
     // A `Fraction` is a struct of two strings, so a googol and its
     // reciprocal come back to the digit (decimal-and-fraction T13).
-    let file = "sheet T\n\nF : Fraction\n\n| F |\n| --- |\n| 1/3 |\n| = (10**100).Fraction |\n| = 1/10**100 |\n| -7/2 |\n";
+    let file = "sheet T\n\nF : Fraction\n\n| F |\n| --- |\n| 1/3 |\n| = (10**100).Fraction() |\n| = 1/10**100 |\n| -7/2 |\n";
     let out = parquet_of(file, None);
     assert!(out.notices.is_empty(), "{:?}", out.notices);
     let back = parquet::import("t", &out.files[0].bytes).expect("imports");

@@ -10,9 +10,6 @@
 // of a calculation shown as nought, so 5e-324 is shown 0 where the Spec
 // column, which is the table as first written, has it in e notation.
 //
-// A declared `Decimal[n]` of fewer than ten places shows its n places, as `.nf`
-// does, so the two Decimal columns of places 1 and 0 below show in full what
-// a bare `Decimal` would show in e notation.
 
 sheet Ints
 
@@ -28,57 +25,58 @@ Spec  : String
 | Medium | 123456789012345678 | "1.23456789012345678e+17" |
 | Medium | = 10**18 - 1       | "9.99999999999999999e+17" |
 
-// A Decimal keeps the places its column says, so numbers of very different
-// sizes go in columns of different scales: 38 places for the tiny, 23 for
-// those with a long tail, 1 for the large, and none for the largest. What
-// one column cannot hold is a Fraction.
+// A Decimal keeps 18 places and 20 digits before the point, whatever its
+// column, so there are three sheets of it by size, and what it has no room
+// for is a Fraction.
 
 sheet Tiny
 
-Value : Decimal[38]
+Value : Decimal
 Spec  : String
 
-| Size   | Value                                          | Spec                      |
-| ------ | ---------------------------------------------- | ------------------------- |
-| Small  | 0.00000000000000000000000000000000000001       | "1e-38"                   |
-| Small  | 0.00000000000000012345678901234567890          | "1.2345678901234567e-16·" |
-| Small  | 0.00000000000000099                            | "9.9e-16"                 |
+| Size   | Value                | Spec            |
+| ------ | -------------------- | --------------- |
+| Small  | 0.000000000000000001 | "1e-18"         |
+| Small  | 0.000000000000123456 | "1.23456e-13"   |
+| Small  | 0.000000000000000099 | "9.9e-17"       |
 
 sheet Decimals
 
-Value : Decimal[23]
+Value : Decimal
 Spec  : String
 
-| Size   | Value                     | Spec                      |
-| ------ | ------------------------- | ------------------------- |
-| Medium | 0.000000000000001         | "0.000000000000001"       |
-| Medium | 0.0000000000000012345678  | "1.2345678e-15"           |
-| Medium | 0.125                     | "0.125"                   |
-| Medium | 19.99                     | "19.99"                   |
-| Medium | 200000.0                  | "200,000"                 |
-| Medium | 0.12345678901234567890123 | "0.123·"                  |
-| Medium | 999999999999999.9999999   | "999999999999999.9999999" |
+| Size   | Value                       | Spec                      |
+| ------ | --------------------------- | ------------------------- |
+| Medium | 0.000000000000001           | "0.000000000000001"       |
+| Medium | 0.000000000000001234        | "1.234e-15"               |
+| Medium | 0.125                       | "0.125"                   |
+| Medium | 19.99                       | "19.99"                   |
+| Medium | 200000.0                    | "200,000"                 |
+| Medium | 0.123456789012345678        | "0.123·"                  |
+| Medium | 999999999999999.999999      | "999999999999999.999999"  |
 
 sheet Large
 
-Value : Decimal[1]
+Value : Decimal
 Spec  : String
 
-| Size  | Value                | Spec                     |
-| ----- | -------------------- | ------------------------ |
-| Large | 1000000000000000.0   | "1000000000000000.0"     |
-| Large | = (2**64).Decimal    | "18446744073709551616.0" |
-| Large | 1234567890123456.5   | "1234567890123456.5"     |
-| Large | 123456789012345678.5 | "123456789012345678.5"   |
+| Size  | Value                   | Spec                     |
+| ----- | ----------------------- | ------------------------ |
+| Large | 1000000000000000.0      | "1000000000000000.0"     |
+| Large | = (2**64).Decimal()     | "18446744073709551616.0" |
+| Large | 1234567890123456.5      | "1234567890123456.5"     |
+| Large | 99999999999999999999.0  | "99999999999999999999.0" |
 
+// Past 20 digits before the point there is no room for a Decimal, so what the
+// column holds is the exact Fraction.
 sheet Largest
 
-Value : Decimal[0]
+Value : Fraction
 Spec  : String
 
 | Size  | Value                                    | Spec                                     |
 | ----- | ---------------------------------------- | ---------------------------------------- |
-| Large | 10000000000000000000000000000000000000   | "10000000000000000000000000000000000000" |
+| Large | 10000000000000000000000000000000000000/1 | "10000000000000000000000000000000000000" |
 
 // A Fraction is shown as a fraction of whole numbers where there is one of a
 // denominator up to 10000, and as a decimal where there is not.
@@ -111,10 +109,10 @@ Spec  : String
 | Medium | 0.005%                 | "0.01%"               |
 | Medium | 12.5%                  | "12.5%"               |
 | Medium | 20%                    | "20%"                 |
-| Medium | = (5 / 12).Percent     | "41.67%"              |
+| Medium | = (5 / 12).Percent()   | "41.67%"              |
 | Medium | 999999999999999.99%    | "999999999999999.99%" |
-| Large  | = (10**13).Percent     | "1e+15%"              |
-| Large  | = (10**18 / 7).Percent | "1.43e+19%"           |
+| Large  | = (10**13).Percent()   | "1e+15%"              |
+| Large  | = (10**18 / 7).Percent() | "1.43e+19%"         |
 
 sheet Nums
 
@@ -127,9 +125,9 @@ Spec  : String
 | Small  | 9.999999999999999e-16   | "1.000e-15·"             |
 | Medium | 1e-15                   | "0.000000000000001"       |
 | Medium | 1.2345678e-15           | "1.235e-15·"              |
-| Medium | = (1/3).Float             | "0.333·"                 |
-| Medium | = 0.1.Float + 0.2.Float     | "0.300·"                 |
-| Medium | = 999999999999999.9.Float | "999999999999999.9"       |
+| Medium | = (1/3).Float()           | "0.333·"                 |
+| Medium | = 0.1.Float() + 0.2.Float() | "0.300·"                 |
+| Medium | = 999999999999999.9.Float() | "999999999999999.9"     |
 | Large  | 1e15                    | "1e+15"                   |
 | Large  | 1.7976931348623157e308  | "1.798e+308·"           |
 
@@ -145,8 +143,8 @@ Spec  : String
 | Medium | 1i                                      | "0+1i"                   |
 | Medium | 3+4i                                    | "3+4i"                   |
 | Medium | 0.5+0.25i                               | "0.5+0.25i"              |
-| Medium | = (1/3).Float + 1i                      | "0.333+1i·"            |
-| Medium | = (1/3).Float + (1/3).Float * 1i        | "0.333+0.333i·"       |
+| Medium | = (1/3).Float() + 1i                    | "0.333+1i·"            |
+| Medium | = (1/3).Float() + (1/3).Float() * 1i    | "0.333+0.333i·"       |
 | Medium | =300000+300000i                         | "300,000+300,000i"       |
 | Large  | = 1e20 + 0i                             | "1e+20+0i"               |
 | Large  | = 1.2345678901234567e20 * (1 + 1i)      | "1.235e+20+1.235e+20i·" |

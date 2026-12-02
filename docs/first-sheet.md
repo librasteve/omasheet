@@ -18,7 +18,7 @@ sheet Benchmark
 | Parquet, medium | 236      | 20800000 | 12.8 | 10.8 | *      | *          |
 | Parquet, large  | 610      | 23900000 | 45.6 | 37   | *      | *          |
 
-Change := (Warm/Cold-1).Percent
+Change := (Warm/Cold-1).Percent()
 Beats_50ms := Cold <= Target
 ```
 
@@ -49,11 +49,11 @@ Run             | FileSize | Rows     | Cold | Warm | Change  | Beats_50ms
 ----------------|----------|----------|------|------|---------|-----------
 CSV, large      |     1060 | 20800000 |   57 |   27 | -52.63% | false
 XLSX, large     |       42 |  1048575 |      |   23 |         |
-Parquet, medium |      236 | 20800000 | 12.8 | 10.8 | -15.63% | true
+Parquet, medium |      236 | 20800000 | 12.8 | 10.8 | -15.62% | true
 Parquet, large  |      610 | 23900000 | 45.6 |   37 | -18.86% | true
 ```
 
-The `*` cells are filled in. `Change` is a `Percent` because the formula says `.Percent`, and the workbook row has no `Change` and no `Beats_50ms`, since there is no `Cold` figure to work from.
+The `*` cells are filled in. `Change` is a `Percent` because the formula says `.Percent()`, and the workbook row has no `Change` and no `Beats_50ms`, since there is no `Cold` figure to work from.
 
 ## Ask it questions
 

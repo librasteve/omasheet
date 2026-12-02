@@ -252,19 +252,27 @@ fn inner(node: &Node, cx: &Cx) -> Option<Out> {
 }
 
 /// A product or a quotient of exact numbers, worked out exactly by Polars
-/// and rounded once to `places`, half away from zero, as the engine rounds
-/// it.
+/// and rounded once to `places`, a tie to even, as the engine rounds it.
 ///
 /// Polars multiplies at the larger of the two scales, so the sides are cast to
-/// their sum first (`arith`) and the product is exact. The cast to `places`
-/// then rounds to nearest, a tie to even, where the engine rounds a tie away
-/// from zero: that one case is put right.
+/// their sum first (`arith`) and the product is exact, to be rounded by the
+/// cast to `places`.
 fn settle(places: u32, node: &Node, cx: &Cx) -> Option<Out> {
     let Ir::Binary(op, l, r) = &node.kind else {
         return None;
     };
     let exact = match op {
-        BinOp::Mul => inner(node, cx)?,
+        BinOp::Mul => {
+            let (a, b) = (inner(l, cx)?, inner(r, cx)?);
+            match (exact_scale(&a.dtype), exact_scale(&b.dtype)) {
+                // More places between them than are kept, and neither side
+                // has more: Polars multiplies and rounds in one step.
+                (Some(x), Some(y)) if x.max(y) <= places && x + y > places => {
+                    return rounded_product(a, b, places, cx);
+                }
+                _ => arith(BinOp::Mul, a, b, cx)?,
+            }
+        }
         // A small whole power is the base multiplied by itself, exactly:
         // each step holds the scale of the steps so far, and `arith` refuses
         // one that passes 38 digits or may not fit (T19). The one rounding
@@ -296,23 +304,31 @@ fn settle(places: u32, node: &Node, cx: &Cx) -> Option<Out> {
         return Out::new(exact.expr.strict_cast(target.clone()), target);
     }
     // A cast to a smaller scale rounds to the nearest, a tie to the even
-    // one (Polars 0.55); the engine rounds a tie away from zero. So only a
-    // tie, a remainder of exactly half a unit of the place to keep, is
-    // looked for, where the cast went toward zero, and moved one unit on.
-    let half = AnyValue::Decimal(5 * 10i128.pow(held - places - 1), 38, held as usize);
-    let at = decimal(held);
-    let half = lit(Scalar::new(at.clone(), half));
-    let unit = lit(Scalar::new(target.clone(), AnyValue::Decimal(1, 38, places as usize)));
-    let zero = lit(Scalar::new(at.clone(), AnyValue::Decimal(0, 38, held as usize)));
-    let x = exact.expr;
-    let cast = x.clone().cast(target.clone());
-    let remainder = x.clone() - cast.clone().cast(at);
-    let rounded = when(remainder.clone().eq(half.clone()).and(x.clone().gt_eq(zero.clone())))
-        .then(cast.clone() + unit.clone())
-        .when(remainder.eq(zero.clone() - half).and(x.lt(zero)))
-        .then(cast.clone() - unit)
-        .otherwise(cast);
-    Out::new(rounded, target)
+    // one (Polars 0.55), as the engine does.
+    Out::new(exact.expr.cast(target.clone()), target)
+}
+
+/// A product rounded once to `places`, a tie to even: both sides at that
+/// scale, where Polars multiplies in 256 bits and rounds the product back to
+/// it. Casting to the sum of the scales instead, as [`arith`] does to keep a
+/// product exact, would leave two sides of eighteen places room for no more
+/// than 99. Neither side may have more than `places`, or the cast would
+/// round it before the product did.
+fn rounded_product(l: Out, r: Out, places: u32, cx: &Cx) -> Option<Out> {
+    let (lf, rf) = (
+        l.expr.clone().cast(DataType::Float64),
+        r.expr.clone().cast(DataType::Float64),
+    );
+    // As in `arith`: a row near what 38 digits hold is not one the plan is
+    // believed for.
+    let limit = 9.9e37 / 10f64.powi(places as i32);
+    for size in [lf.clone(), rf.clone(), lf * rf] {
+        let beyond = size.clone().gt_eq(lit(limit)).or(size.lt_eq(lit(-limit)));
+        cx.risks.borrow_mut().push(beyond);
+    }
+    let target = decimal(places);
+    let product = l.expr.strict_cast(target.clone()) * r.expr.strict_cast(target.clone());
+    Out::new(product, target)
 }
 
 /// A window function (`cum_sum`, `diff`, `rank`, `rolling_min`...) down a

@@ -141,7 +141,7 @@ fn frame(
                     .collect();
                 Series::new(name, v)
             }
-            S::Decimal(_) | S::Percent => {
+            S::Decimal | S::Percent => {
                 // One scale for the whole column, as a Parquet decimal has:
                 // the widest scale any value needs, but no wider than the
                 // narrowest any of them can be written at: one long value
@@ -671,7 +671,7 @@ fn cell(value: AnyValue<'_>, ty: S) -> Datum {
         AnyValue::UInt64(n) => Datum::Lit(
             n.to_string(),
             if n > i64::MAX as u64 {
-                S::DECIMAL
+                S::Decimal
             } else {
                 S::Int
             },
@@ -681,7 +681,7 @@ fn cell(value: AnyValue<'_>, ty: S) -> Datum {
         AnyValue::Decimal(unscaled, _, scale) => match Dec::new(unscaled, scale as i32) {
             // The places the column keeps ride on the type, so that one with
             // many is declared and not read back as a fraction.
-            Some(d) => Datum::Lit(d.to_plain_string(), S::Decimal(scale.min(38) as u8)),
+            Some(d) => Datum::Lit(d.to_plain_string(), S::Decimal),
             None => Datum::Empty,
         },
         AnyValue::Date(days) => Datum::Lit(date::format(days), S::Date),

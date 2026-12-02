@@ -76,7 +76,7 @@ From the loosest to the tightest:
 
 ## Calls
 
-`f(x, y)`, `x.f(y)` and `x |> f(y)` are the same call. A type name converts: `Integer(x)`, `x.Integer`, `x.Integer()`. The standard functions are listed under [Functions](expressions.md#functions).
+`f(x, y)`, `x.f(y)` and `x |> f(y)` are the same call. A type name converts: `Integer(x)`, `x.Integer()`. The standard functions are listed under [Functions](expressions.md#functions).
 
 ## Sequences
 

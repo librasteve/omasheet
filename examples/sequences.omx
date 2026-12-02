@@ -103,9 +103,9 @@ Monthly  := 2025-01-01, 2025-02-01, 2025-03-01 ... Inf
 MonthEnd := 2025-01-31, 2025-02-28 ... Inf
 Quarter  := 2025-01-15, 2025-04-15 ... Inf
 
-// Or say it outright: `n.month`, `n.year` and `n.week` next to a date, and
+// Or say it outright: `n.month()`, `n.year()` and `n.week()` next to a date, and
 // `month_end` for the last day of a month, from wherever the sequence starts.
-Due      := month_end(2025-01-10), month_end($-1 + 1.month) ... Inf
+Due      := month_end(2025-01-10), month_end($-1 + 1.month()) ... Inf
 
 // Chance, as Raku has it. `rand()` is a Float from 0 up to 1. `roll` takes
 // values from a column and puts each back, so a count may pass its length;

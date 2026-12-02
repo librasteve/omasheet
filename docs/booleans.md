@@ -26,8 +26,8 @@ Or   := A or B
 Xor  := A xor B
 Nand := A nand B
 Nor  := A nor B
-Sum  := A.Integer + B.Integer
-Mul  := A.Integer * B.Integer
+Sum  := A.Integer() + B.Integer()
+Mul  := A.Integer() * B.Integer()
 ```
 
 ```text
@@ -51,7 +51,7 @@ Column A | = Board.A.count() == 3 and Board.A.all()
 
 ## Choosing
 
-`if … then … else …` picks one of two values: `if Lines.X.Integer.sum() > 0 then 'X' else 'no one yet'`.
+`if … then … else …` picks one of two values: `if Lines.X.Integer().sum() > 0 then 'X' else 'no one yet'`.
 
 ## An example
 

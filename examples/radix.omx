@@ -23,8 +23,8 @@ Wide  : Hex[08X]
 Next   := Addr + 0x4
 Mask   := Flags + 0b1
 Plain  := Addr + 1
-Count  := Addr.Integer
-Others := Mode.Hex
+Count  := Addr.Integer()
+Others := Mode.Hex()
 Double := Wide * 0x2
 
 sheet Totals
