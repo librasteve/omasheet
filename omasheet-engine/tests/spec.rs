@@ -2640,7 +2640,19 @@ Chain := (V + S) * V / S
 ";
     let (lowered, shown) = calculated(file, Lowering::Always);
     let (_, engine) = calculated(file, Lowering::Never);
-    assert_eq!(shown, engine);
+    // An uncertainty is a `Float`, which two paths (and two platforms' maths
+    // libraries) agree on to the last digit or two, not always the last.
+    assert_eq!(shown.len(), engine.len());
+    for (a, b) in shown.iter().zip(&engine) {
+        let (a, b): (Vec<&str>, Vec<&str>) = (a.split(' ').collect(), b.split(' ').collect());
+        assert_eq!(a.len(), b.len(), "{a:?} {b:?}");
+        for (x, y) in a.iter().zip(&b) {
+            match (x.parse::<f64>(), y.parse::<f64>()) {
+                (Ok(x), Ok(y)) => assert!((x - y).abs() <= 1e-13 * x.abs().max(y.abs()), "{x} {y}"),
+                _ => assert_eq!(x, y),
+            }
+        }
+    }
     for name in [
         "Sum", "Diff", "Prod", "Quot", "Scale", "Price", "Tiny", "Whole", "Mix", "Chain",
     ] {
