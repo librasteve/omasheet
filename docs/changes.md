@@ -8,7 +8,7 @@ Each release's notes are in `docs/releases/`:
 
 | Notes | Covers |
 |---|---|
-| [Next release](releases/unreleased.md) | what has changed since 0.1.12, kept until it is cut |
+| [0.1.13](releases/0.1.13.md) | plots with curve fitting, imperial and other non-SI units, durations, the type laws |
 | [0.1.8 to 0.1.12](releases/0.1.12.md) | five releases: units, `Decimal` scale and exact `Fraction`, windowed columns in Polars, `Boolean` formats and logic, built-in constants |
 | [0.1.11](releases/0.1.11.md), [0.1.10](releases/0.1.10.md), [0.1.9](releases/0.1.9.md), [0.1.8](releases/0.1.8.md) | each release on its own |
 
