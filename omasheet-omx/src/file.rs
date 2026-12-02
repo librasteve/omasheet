@@ -26,7 +26,8 @@ use crate::ast::Expr;
 use crate::colfmt::{Format, closing};
 use crate::diag::{Diagnostic, Span};
 use crate::parser::parse_expr;
-use crate::types::{MAX_DECIMAL_SCALE, S};
+use crate::style::Style;
+use crate::types::S;
 
 #[derive(Debug, Default)]
 pub struct FileAst {
@@ -35,6 +36,76 @@ pub struct FileAst {
     pub consts: Vec<ConstDecl>,
     pub funcs: Vec<FuncDecl>,
     pub sheets: Vec<SheetDecl>,
+    pub plots: Vec<PlotDecl>,
+}
+
+/// The controls a `plot` takes.
+pub const PLOT_KEYS: &str = "type, data, x, y, title, width, height, k, bins, labels, ticks, units, origin, logx, logy, fit, legend, palette";
+
+/// The controls of a plot that are `true` or `false`.
+pub const PLOT_FLAGS: [&str; 3] = ["logx", "logy", "legend"];
+
+/// The palettes of a plot, the first being the default.
+pub const PLOT_PALETTES: [&str; 7] = [
+    "classic", "vivid", "pastel", "earth", "cool", "warm", "mono",
+];
+
+/// What `fit` may be: a kind of curve fitted to the values, or `true` for
+/// the first, or `false` for none.
+pub const PLOT_FITS: &str = "none, straight, quadratic or bezier";
+
+/// The curve `value` of `fit` names: `none` is the points joined by straight
+/// segments, with no fit, and `false` says the same. A line plot left to
+/// itself is `bezier`; any other, `none`.
+pub fn fit_kind(value: &str) -> Option<&'static str> {
+    match value {
+        "false" | "none" => Some("none"),
+        "true" | "straight" => Some("straight"),
+        "quadratic" => Some("quadratic"),
+        "bezier" => Some("bezier"),
+        _ => None,
+    }
+}
+
+/// The controls that are for an axis or both: `x`, `y`, `both`, `true` (as
+/// `both`) or `false`.
+pub const PLOT_AXIS_FLAGS: [&str; 4] = ["labels", "ticks", "units", "origin"];
+
+/// What `value` of an axis control says: for the x axis, and the y axis.
+pub fn axis_flag(value: &str) -> Option<(bool, bool)> {
+    match value {
+        "x" => Some((true, false)),
+        "y" => Some((false, true)),
+        "both" | "true" => Some((true, true)),
+        "false" => Some((false, false)),
+        _ => None,
+    }
+}
+
+/// The kinds of plot.
+pub const PLOT_KINDS: &str = "line, bar, pie, candle, scatter, area, stacked, step, histogram, box, heatmap, waterfall, bubble, donut, hbar, hstacked";
+
+/// `plot <Name>` and its `key: value` lines, to the next blank line.
+#[derive(Debug)]
+pub struct PlotDecl {
+    pub name: String,
+    pub span: Span,
+    pub controls: Vec<PlotControl>,
+    /// Where its last line ends: the declaration is the lines from the one
+    /// with its name to here.
+    pub end: usize,
+}
+
+/// One `key: value` line of a plot.
+#[derive(Debug)]
+pub struct PlotControl {
+    pub key: String,
+    pub key_span: Span,
+    /// The text after the colon, trimmed.
+    pub value: String,
+    pub value_span: Span,
+    /// For `data`: its expression, `None` if it did not parse.
+    pub expr: Option<Expr>,
 }
 
 #[derive(Debug)]
@@ -82,12 +153,21 @@ pub struct SheetDecl {
     /// table, whose rows are read from a file (D90).
     pub formula: Option<SourceDecl>,
     pub schema: Vec<SchemaLine>,
+    /// The columns a `Name : [general]` line names: the format alone, with
+    /// no type declared; each with where its name is.
+    pub general: Vec<(String, Span)>,
     pub header: Vec<(String, Span)>,
     pub rows: Vec<Vec<CellSrc>>,
     /// The header line, the separator line if any, and each kept row's line
     /// (without line endings), for tools that rewrite a sheet in place.
     pub header_line: Span,
     pub separator_line: Option<Span>,
+    /// Each column's style, in the header's order: the alignment its rule
+    /// line says, and the markers of its header cell.
+    pub col_styles: Vec<Style>,
+    /// Each row's style, in the rows' order: the markers of its leftmost
+    /// cell, which are not in the cell's text.
+    pub row_styles: Vec<Style>,
     pub row_lines: Vec<Span>,
     pub computed: Vec<ComputedDecl>,
 }
@@ -193,13 +273,6 @@ fn open_brackets(s: &str) -> i32 {
             '\'' | '"' if quote.is_none_or(|q| q == c) => {
                 quote = if in_string { None } else { Some(c) };
             }
-            '#' if !in_string => {
-                for c in chars.by_ref() {
-                    if c == '\n' {
-                        break;
-                    }
-                }
-            }
             '(' | '[' if !in_string => depth += 1,
             ')' | ']' if !in_string => depth -= 1,
             _ => {}
@@ -297,6 +370,9 @@ pub fn is_zone_name(s: &str) -> bool {
 /// The format `text` of a column of type `ty`, at `span`, or `None` with a
 /// diagnostic where it does not read or the type does not take it.
 fn read_format(text: &str, ty: S, span: Span, diags: &mut Vec<Diagnostic>) -> Option<Format> {
+    if text.trim() == crate::colfmt::GENERAL {
+        return Some(Format::General);
+    }
     let Some(takes) = Format::conversions_of(ty) else {
         diags.push(
             Diagnostic::new(span, format!("{ty} does not take a format")).with_help(
@@ -330,9 +406,13 @@ fn read_format(text: &str, ty: S, span: Span, diags: &mut Vec<Diagnostic>) -> Op
             }
             None => span,
         },
-        Format::Number(_) | Format::Scientific(_) | Format::Quantity(_) | Format::Boolean(_) => {
-            span
-        }
+        Format::Number(_)
+        | Format::Scientific(_)
+        | Format::Quantity(_)
+        | Format::Boolean(_)
+        | Format::Text(_)
+        | Format::Duration(_)
+        | Format::General => span,
     };
     diags.push(
         Diagnostic::new(span, format!("{ty} does not take the format `{f}`"))
@@ -396,7 +476,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
         let trimmed = line.text.trim();
         let lead = line.text.len() - line.text.trim_start().len();
         let at = line.start + lead;
-        if let Some(comment) = trimmed.strip_prefix('#') {
+        if let Some(comment) = trimmed.strip_prefix("//") {
             doc.push(comment.trim());
             i += 1;
             continue;
@@ -412,7 +492,10 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             let n = ident_len(rest);
             let tail = rest[n..].trim_start();
             if n > 0 && tail.starts_with(":=") {
-                ast.sheets.extend(sheet.take());
+                ast.sheets.extend(sheet.take().map(|mut t| {
+                    t.settle_widths();
+                    t
+                }));
                 let name_at = at + (trimmed.len() - rest.len());
                 let expr_at = at + (trimmed.len() - tail.len()) + 2;
                 let (expr, expr_span) = expression(&mut i, expr_at, diags);
@@ -422,9 +505,12 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     source: None,
                     formula: Some(SourceDecl { expr, expr_span }),
                     schema: Vec::new(),
+                    general: Vec::new(),
                     header: Vec::new(),
                     header_line: Span::default(),
                     separator_line: None,
+                    col_styles: Vec::new(),
+                    row_styles: Vec::new(),
                     row_lines: Vec::new(),
                     rows: Vec::new(),
                     computed: Vec::new(),
@@ -440,7 +526,10 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
         if let Some(rest) = after_keyword(trimmed, "sheet") {
             let n = ident_len(rest);
             if n > 0 && rest[n..].trim().is_empty() {
-                ast.sheets.extend(sheet.take());
+                ast.sheets.extend(sheet.take().map(|mut t| {
+                    t.settle_widths();
+                    t
+                }));
                 let name_at = at + (trimmed.len() - rest.len());
                 sheet = Some(SheetDecl {
                     name: rest[..n].to_string(),
@@ -448,9 +537,12 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     source: None,
                     formula: None,
                     schema: Vec::new(),
+                    general: Vec::new(),
                     header: Vec::new(),
                     header_line: Span::default(),
                     separator_line: None,
+                    col_styles: Vec::new(),
+                    row_styles: Vec::new(),
                     row_lines: Vec::new(),
                     rows: Vec::new(),
                     computed: Vec::new(),
@@ -467,7 +559,10 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             let n = ident_len(rest);
             let tail = rest[n..].trim_start();
             if n > 0 && tail.starts_with(":=") {
-                ast.sheets.extend(sheet.take());
+                ast.sheets.extend(sheet.take().map(|mut t| {
+                    t.settle_widths();
+                    t
+                }));
                 let name_at = at + (trimmed.len() - rest.len());
                 let expr_at = at + (trimmed.len() - tail.len()) + 2;
                 let (expr, expr_span) = expression(&mut i, expr_at, diags);
@@ -477,9 +572,12 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     source: Some(SourceDecl { expr, expr_span }),
                     formula: None,
                     schema: Vec::new(),
+                    general: Vec::new(),
                     header: Vec::new(),
                     header_line: Span::default(),
                     separator_line: None,
+                    col_styles: Vec::new(),
+                    row_styles: Vec::new(),
                     row_lines: Vec::new(),
                     rows: Vec::new(),
                     computed: Vec::new(),
@@ -519,12 +617,82 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             continue;
         }
 
+        // plot <Name>, and its `key: value` lines to the next blank line. The
+        // lines are taken here: left to a sheet, `x: Month` would read as
+        // the type of a column `x`.
+        if let Some(rest) = after_keyword(trimmed, "plot") {
+            let n = ident_len(rest);
+            if n > 0 && rest[n..].trim().is_empty() {
+                ast.sheets.extend(sheet.take().map(|mut t| {
+                    t.settle_widths();
+                    t
+                }));
+                in_body = false;
+                after_header = false;
+                let name_at = at + (trimmed.len() - rest.len());
+                let mut plot = PlotDecl {
+                    name: rest[..n].to_string(),
+                    span: Span::new(src, name_at, name_at + n),
+                    controls: Vec::new(),
+                    end: 0,
+                };
+                while i + 1 < lines.len() && !lines[i + 1].text.trim().is_empty() {
+                    i += 1;
+                    let line = &lines[i];
+                    let body = line.text.trim();
+                    if body.starts_with("//") {
+                        continue;
+                    }
+                    let lead = line.text.len() - line.text.trim_start().len();
+                    let from = line.start + lead;
+                    let Some((key, after)) = body.split_once(':') else {
+                        diags.push(
+                            Diagnostic::new(
+                                Span::new(src, from, from + body.len()),
+                                format!("expected `key: value`, found `{body}`"),
+                            )
+                            .with_help(format!("the controls of a plot are {PLOT_KEYS}")),
+                        );
+                        continue;
+                    };
+                    let value = after.trim();
+                    let value_at = from + key.len() + 1 + (after.len() - after.trim_start().len());
+                    let key = key.trim_end();
+                    let expr = if key == "data" && !value.is_empty() {
+                        match parse_expr(value, src, value_at) {
+                            Ok(e) => Some(e),
+                            Err(d) => {
+                                diags.push(d);
+                                None
+                            }
+                        }
+                    } else {
+                        None
+                    };
+                    plot.controls.push(PlotControl {
+                        key: key.to_string(),
+                        key_span: Span::new(src, from, from + key.len()),
+                        value: value.to_string(),
+                        value_span: Span::new(src, value_at, value_at + value.len()),
+                        expr,
+                    });
+                }
+                plot.end = lines[i].start + lines[i].text.len();
+                ast.plots.push(plot);
+                i += 1;
+                continue;
+            }
+        }
+
         // const <Name> = <expr>
         if let Some(rest) = after_keyword(trimmed, "const") {
             let n = ident_len(rest);
             let tail = rest[n..].trim_start();
             if n > 0 && tail.starts_with('=') && !tail.starts_with("==") {
-                ast.sheets.extend(sheet.take());
+                ast.sheets.extend(sheet.take().map(|mut t| {
+                    t.settle_widths();
+                    t
+                }));
                 let name_at = at + (trimmed.len() - rest.len());
                 let expr_at = at + (trimmed.len() - tail.len()) + 1;
                 let (expr, expr_span) = expression(&mut i, expr_at, diags);
@@ -573,7 +741,10 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     i += 1;
                     continue;
                 }
-                ast.sheets.extend(sheet.take());
+                ast.sheets.extend(sheet.take().map(|mut t| {
+                    t.settle_widths();
+                    t
+                }));
                 let expr_at = line.start + line.text.len() - tail.len() + 1;
                 let (expr, expr_span) = expression(&mut i, expr_at, diags);
                 ast.funcs.push(FuncDecl {
@@ -639,28 +810,13 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             // `Datetime("Europe/London")`: the zone its cells are the wall
             // clock of, before any format.
             let mut zone = None;
-            let mut scale: Option<u8> = None;
             if k > 0 && after_ty.starts_with('(') {
                 let open = ty_at + k + 1;
                 let inner = &after_ty[1..];
                 match inner.find(')') {
                     Some(close) => {
                         let text = inner[..close].trim();
-                        if &body[..k] == "Decimal" {
-                            // `Decimal(2)`: the places the column keeps.
-                            match text.parse::<u8>() {
-                                Ok(n) if n <= MAX_DECIMAL_SCALE => scale = Some(n),
-                                _ => diags.push(
-                                    Diagnostic::new(
-                                        Span::new(src, open, open + close),
-                                        "a scale is a whole number of places from 0 to 38"
-                                            .to_string(),
-                                    )
-                                    .with_help("as `Decimal(2)`"),
-                                ),
-                            }
-                            after_ty = &after_ty[close + 2..];
-                        } else {
+                        {
                             let name = text
                                 .strip_prefix('"')
                                 .and_then(|t| t.strip_suffix('"'))
@@ -694,11 +850,18 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     }
                 }
             }
+            if body.trim() == "[general]" {
+                t.general
+                    .push((trimmed[..n].to_string(), Span::new(src, at, at + n)));
+                i += 1;
+                continue;
+            }
             if k > 0 && after_ty.starts_with('[') {
                 let open = ty_at + k + 1;
                 match closing(&after_ty[1..]) {
                     Some(close) => {
-                        format_text = Some((&after_ty[1..close + 1], open));
+                        let inner = &after_ty[1..close + 1];
+                        format_text = Some((inner, open));
                         after_ty = &after_ty[close + 2..];
                     }
                     None => {
@@ -744,10 +907,6 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             }
             match S::from_name(ty_text) {
                 Some(ty) => {
-                    let ty = match (ty, scale) {
-                        (S::Decimal(_), Some(n)) => S::Decimal(n),
-                        (ty, _) => ty,
-                    };
                     let format = format_text.and_then(|(text, open)| {
                         read_format(text, ty, Span::new(src, open, open + text.len()), diags)
                     });
@@ -790,8 +949,15 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
         if !in_body {
             // The header row.
             for cell in split_cells(cells_text, line.start + inside, src) {
-                if ident_len(&cell.text) == cell.text.len() && !cell.text.is_empty() {
-                    t.header.push((cell.text, cell.span));
+                let (style, name) = Style::strip(&cell.text);
+                if ident_len(name) == name.len() && !name.is_empty() {
+                    // The span is the name's alone, so that renaming a
+                    // column keeps its markers.
+                    let at = cell.span.start as usize
+                        + (name.as_ptr() as usize - cell.text.as_ptr() as usize);
+                    let span = Span::new(src, at, at + name.len());
+                    t.col_styles.push(style);
+                    t.header.push((name.to_string(), span));
                 } else {
                     diags.push(
                         Diagnostic::new(
@@ -800,6 +966,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                         )
                         .with_help("column names use letters, digits and `_`"),
                     );
+                    t.col_styles.push(Style::default());
                     t.header.push((format!("_{}", t.header.len()), cell.span));
                 }
             }
@@ -812,6 +979,16 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
 
         if after_header && is_separator(trimmed) {
             t.separator_line = Some(Span::new(src, line.start, line.start + line.text.len()));
+            let rule = split_cells(cells_text, line.start + inside, src);
+            for (style, cell) in t.col_styles.iter_mut().zip(&rule) {
+                style.align = Style::align_of_rule(&cell.text);
+                // A `---` longer than four says a width, in a table with
+                // outer pipes; `settle_widths` drops one that only pads.
+                let dashes = cell.text.trim().chars().count();
+                if outer && dashes >= 4 {
+                    style.width = dashes.min(u16::MAX as usize) as u16;
+                }
+            }
             after_header = false;
             i += 1;
             continue;
@@ -832,14 +1009,65 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                 ),
             ));
         } else {
+            let mut cells = cells;
+            let mut style = Style::default();
+            if let Some(first) = cells.first_mut() {
+                let (st, text) = Style::strip(&first.text);
+                style = st;
+                if !st.is_plain() {
+                    let at = first.span.start as usize
+                        + (text.as_ptr() as usize - first.text.as_ptr() as usize);
+                    first.span = Span::new(src, at, at + text.len());
+                    first.text = text.to_string();
+                }
+            }
+            t.row_styles.push(style);
             t.rows.push(cells);
             t.row_lines
                 .push(Span::new(src, line.start, line.start + line.text.len()));
         }
         i += 1;
     }
-    ast.sheets.extend(sheet.take());
+    ast.sheets.extend(sheet.take().map(|mut t| {
+        t.settle_widths();
+        t
+    }));
     ast
+}
+
+impl SheetDecl {
+    /// A column whose rule line is as wide as its cells needs is aligned,
+    /// not set to a width: its `width` is 0, so that it fits its cells.
+    fn settle_widths(&mut self) {
+        for k in 0..self.header.len() {
+            let Some(style) = self.col_styles.get(k).copied() else {
+                continue;
+            };
+            if style.width == 0 {
+                continue;
+            }
+            let mut natural = style.wrap(&self.header[k].0).chars().count().max(3);
+            for (i, row) in self.rows.iter().enumerate() {
+                let Some(cell) = row.get(k) else { continue };
+                let text = &cell.text;
+                let rs = self.row_styles.get(i).copied().unwrap_or_default();
+                let n = if k == 0
+                    && !rs.is_plain()
+                    && !text.is_empty()
+                    && text != "*"
+                    && !text.starts_with('=')
+                {
+                    rs.wrap(text).chars().count()
+                } else {
+                    text.chars().count()
+                };
+                natural = natural.max(n);
+            }
+            if style.width as usize == natural {
+                self.col_styles[k].width = 0;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -872,7 +1100,7 @@ mod tests {
         assert_eq!(ast.consts.len(), 1);
         let t = &ast.sheets[0];
         assert_eq!((t.header.len(), t.rows.len(), t.computed.len()), (3, 2, 1));
-        assert_eq!(t.schema[0].ty, S::DECIMAL);
+        assert_eq!(t.schema[0].ty, S::Decimal);
     }
 
     #[test]
@@ -908,7 +1136,7 @@ mod tests {
         let ast = parse_file(src, 0, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         let schema = &ast.sheets[0].schema;
-        assert_eq!(schema[0].ty, S::DECIMAL);
+        assert_eq!(schema[0].ty, S::Decimal);
         assert_eq!(
             schema[0].format.as_ref().map(|f| f.to_string()).as_deref(),
             Some("'.2f")
@@ -950,7 +1178,7 @@ mod tests {
         assert!(message.contains("Integer"), "{message}");
         let (at, message) = one("A : String[5d]");
         assert_eq!(at, "5d");
-        assert!(message.contains("String"), "{message}");
+        assert!(message.contains("`clip`"), "{message}");
         assert!(one("A : Integer[d").1.contains("`]`"));
         assert!(one("A : Integer[d] x").1.contains("last thing"));
         assert!(one("A : Integer[]").1.contains("empty"));
@@ -1013,7 +1241,7 @@ mod tests {
     #[test]
     fn parses_a_function() {
         let mut diags = Vec::new();
-        let src = "# Profit as a share\n# of revenue.\nfn Margin(revenue, cost) =\n  (revenue - cost) / revenue\nfn Vat() = 20%\n";
+        let src = "// Profit as a share\n// of revenue.\nfn Margin(revenue, cost) =\n  (revenue - cost) / revenue\nfn Vat() = 20%\n";
         let ast = parse_file(src, 0, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         let f = &ast.funcs[0];

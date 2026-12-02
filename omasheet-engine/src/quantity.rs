@@ -14,7 +14,7 @@ use omasheet_omx::ast::{BinOp, Lit};
 use omasheet_omx::colfmt::SciFormat;
 use omasheet_omx::date::Style;
 use omasheet_omx::funcs::MathFn;
-use omasheet_omx::types::QId;
+use omasheet_omx::types::{QId, S};
 use siquant::{Quantity, Registry, Scope, Unit};
 use std::cmp::Ordering;
 use std::rc::Rc;
@@ -89,6 +89,44 @@ pub fn to_lit(q: &Quantity) -> Lit {
     Lit::Quantity(q.value(), q.sigma(), q.unit().clone())
 }
 
+/// A quantity of time held in a `Duration` column: a whole number of
+/// microseconds, or where that cannot hold it, with an uncertainty or a part
+/// finer than one, a quantity of seconds. An error says what else it
+/// measures.
+pub fn into_duration(q: &Quantity) -> Result<Value, String> {
+    if q.sigma() == 0.0 && !finer(q) {
+        return as_duration(q);
+    }
+    let seconds = Unit::parse("s", Scope::Live).map_err(said)?;
+    let (v, s, f) = (q.value(), q.sigma(), q.unit().factor());
+    if q.unit().dims() != siquant::Dim::of(siquant::Base::Time) {
+        return as_duration(q);
+    }
+    Quantity::new(v * f, s * f, seconds)
+        .map(|q| Value::Quantity(Rc::new(q)))
+        .map_err(said)
+}
+
+/// Whether a quantity of time has a part finer than a microsecond.
+fn finer(q: &Quantity) -> bool {
+    q.unit().dims() == siquant::Dim::of(siquant::Base::Time)
+        && omasheet_omx::duration::finer_than_micro(q.value() * q.unit().factor() * 1e6)
+}
+
+/// A `Duration` of `us` microseconds as a column of the format `f` shows it:
+/// a number of its unit. `None` if the format names a unit that is not one
+/// of time.
+pub fn show_duration_in(
+    us: i64,
+    f: &omasheet_omx::colfmt::QuantityFormat,
+    style: &Style,
+) -> Option<String> {
+    match from_duration(us) {
+        Value::Quantity(q) => Some(show_in(&q, f, style)),
+        _ => None,
+    }
+}
+
 /// A `Duration` as the quantity of seconds it stands for: `PT90M` is `5400s`.
 pub fn from_duration(us: i64) -> Value {
     match Unit::parse("s", Scope::Live) {
@@ -133,7 +171,25 @@ pub fn as_span(op: BinOp, a: &Value, b: &Value) -> Option<Result<(Value, Value),
         Value::Quantity(q) => as_duration(q),
         other => Ok(other.clone()),
     };
+    // A duration with an uncertainty, or a part finer than a microsecond, is
+    // a quantity of seconds, which can be added to another, but cannot move
+    // a date or a time.
+    let fine = |v: &Value| matches!(v, Value::Quantity(q) if finer(q));
+    let uncertain = |v: &Value| matches!(v, Value::Quantity(q) if q.sigma() != 0.0);
     match (a, b) {
+        (q, t) | (t, q)
+            if (uncertain(q) || fine(q))
+                && matches!(t, Value::Duration(_) | Value::Quantity(_)) =>
+        {
+            None
+        }
+        (q, _) | (_, q) if uncertain(q) => Some(Err(
+            "a duration with an uncertainty cannot move a date or a time, which are exact"
+                .to_string(),
+        )),
+        (q, t) | (t, q) if fine(q) && timed(t) => Some(Err(
+            "a duration finer than a microsecond cannot move a date or a time".to_string(),
+        )),
         (Value::Quantity(_), t) | (t, Value::Quantity(_)) if timed(t) => {
             Some(side(a).and_then(|x| side(b).map(|y| (x, y))))
         }
@@ -171,12 +227,30 @@ fn arith_of(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
         BinOp::Mul => x.mul(&y),
         BinOp::Div => x.div(&y),
         BinOp::Pow => {
+            // A root is the power `1/2`, `1/3` or `1/4`.
+            if let Value::Fraction(r) = b
+                && let Some((1, n @ 2..=4)) = r.parts()
+            {
+                return x
+                    .root(n as u16)
+                    .map(|root| {
+                        // A root that is whole, `216000s³` to `60s`, is not
+                        // left a hair off it by the floating point.
+                        let whole = root.value().round();
+                        let exact = whole.powi(n as i32) == x.value();
+                        match Quantity::new(whole, root.sigma(), root.unit().clone()) {
+                            Ok(snapped) if exact && whole != root.value() => value(snapped),
+                            _ => value(root),
+                        }
+                    })
+                    .map_err(|e| explain("take a root of", &x, &y, e));
+            }
             let n = match b {
                 Value::Int(n, _) => i16::try_from(*n)
                     .map_err(|_| "the power of a quantity is out of range".to_string())?,
                 _ => {
                     return Err(format!(
-                        "a quantity takes a whole power, but this is {}",
+                        "a quantity takes a whole power or a root, `1/2`, `1/3` or `1/4`, but this is {}",
                         b.kind()
                     ));
                 }
@@ -196,7 +270,23 @@ fn arith_of(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
             ));
         }
     };
+    let out = out.and_then(|q| match seconds_for(q.unit()) {
+        Some(s) => q.convert(&s),
+        None => Ok(q),
+    });
     out.map(value).map_err(|e| explain(verb, &x, &y, e))
+}
+
+/// The second, where `unit` is one over a hertz alone, `Hz^-1` or `kHz^-1`:
+/// what such a product or quotient is shown in, as it is a time. Any other
+/// unit is the one the operands give.
+pub(crate) fn seconds_for(unit: &Unit) -> Option<Unit> {
+    let [term] = unit.terms() else { return None };
+    let hertz = Unit::parse("Hz", Scope::Live).ok()?;
+    if term.exp != -1 || term.unit != hertz.terms().first()?.unit {
+        return None;
+    }
+    Unit::parse("s", Scope::Live).ok()
 }
 
 /// `a ± b` where `a` is a quantity: the uncertainty is a quantity of the same
@@ -260,6 +350,14 @@ fn aligned(a: &Quantity, b: &Quantity) -> Result<(Pair, Pair), String> {
     Ok(((x.value(), x.sigma()), (y.value(), y.sigma())))
 }
 
+/// A duration as the quantity of seconds it is, any other value as it is.
+fn timed(v: &Value) -> Value {
+    match v {
+        Value::Duration(us) => from_duration(*us),
+        other => other.clone(),
+    }
+}
+
 /// Order two single values where one is a quantity. Two quantities of one
 /// dimension are equal when they differ by no more than their uncertainties
 /// together, as two `Scientific` values are, where `tolerant`. `None` where
@@ -272,7 +370,9 @@ pub fn compare(a: &Value, b: &Value, tolerant: bool) -> Option<Result<Option<Ord
         if matches!(a, Value::Null) || matches!(b, Value::Null) {
             return Ok(None);
         }
-        let (Value::Quantity(x), Value::Quantity(y)) = (a, b) else {
+        // A duration is a quantity of time beside one.
+        let (a, b) = (timed(a), timed(b));
+        let (Value::Quantity(x), Value::Quantity(y)) = (&a, &b) else {
             return Err(format!("cannot compare {} and {}", a.kind(), b.kind()));
         };
         let ((vx, sx), (vy, sy)) = aligned(x, y)?;
@@ -295,6 +395,7 @@ pub fn approx(a: &Value, b: &Value) -> Option<Result<Option<bool>, String>> {
     if !matches!(a, Value::Quantity(_)) && !matches!(b, Value::Quantity(_)) {
         return None;
     }
+    let (a, b) = (&timed(a), &timed(b));
     let (Value::Quantity(x), Value::Quantity(y)) = (a, b) else {
         return Some(Err(format!("cannot compare {} and {}", a.kind(), b.kind())));
     };
@@ -392,16 +493,24 @@ pub fn dms(v: &Value, places: usize) -> Result<Value, String> {
     }
 }
 
-/// `unit(x)` as text, or `value(x)` as a `Scientific`: the two halves of a
-/// quantity.
+/// `unit(x)` as text, or `value(x)` as a number: the two halves of a
+/// quantity. The value is without its uncertainty, and a plain number is its
+/// own.
 pub fn part(v: &Value, unit: bool) -> Result<Value, String> {
     match v {
         Value::Null => Ok(Value::Null),
         Value::Quantity(q) if unit => Ok(Value::text(&q.unit().to_string())),
-        Value::Quantity(q) => Ok(Value::Scientific(q.value(), q.sigma())),
+        Value::Quantity(q) => Ok(Value::Float(q.value())),
+        Value::Scientific(x, _) if !unit => Ok(Value::Float(*x)),
+        Value::Int(..) | Value::Decimal(_) | Value::Fraction(_) | Value::Percent(_) | Value::Float(_)
+            if !unit =>
+        {
+            Ok(v.clone())
+        }
         other => Err(format!(
-            "`{}` needs a quantity, found {}",
+            "`{}` needs {}, found {}",
             if unit { "unit" } else { "value" },
+            if unit { "a quantity" } else { "a number or a quantity" },
             other.kind()
         )),
     }
@@ -438,6 +547,83 @@ pub fn to_unit(v: &Value, unit: &Value) -> Result<Value, String> {
             None => Err(format!("expected a quantity, found {}", other.kind())),
         },
     }
+}
+
+/// `Length(x)`, `Length(x, 'km')`, `Duration(x, 'ms')`: a value as a quantity
+/// kind or a `Duration`. A number, or text that reads as one (`'5km'`), is
+/// taken in `unit`, or the kind's own unit (seconds for a `Duration`); a
+/// quantity is converted to `unit` if it is given and is otherwise kept in the
+/// unit it has. A quantity of another dimension is an error.
+pub fn kind(v: &Value, to: S, unit: Option<&Unit>) -> Result<Value, String> {
+    let v = match v {
+        Value::Null => return Ok(Value::Null),
+        Value::String(text, _) => {
+            let text = text.trim();
+            match omasheet_omx::convert::parse_literal_with(text, true) {
+                Some(lit) => Value::from_lit(&lit),
+                None => return Err(format!("`{text}` is not a number or a quantity")),
+            }
+        }
+        other => other.clone(),
+    };
+    match to {
+        S::Duration => match &v {
+            Value::Duration(_) => Ok(v),
+            Value::Quantity(q) => into_duration(q),
+            number => {
+                let n = lift(number)
+                    .filter(|_| !matches!(number, Value::Duration(_)))
+                    .ok_or_else(|| format!("{} cannot be made a `Duration`", number.kind()))?;
+                let unit = match unit {
+                    Some(u) => u.clone(),
+                    None => Unit::parse("s", Scope::Live).map_err(said)?,
+                };
+                let q = Quantity::new(n.value(), n.sigma(), unit).map_err(said)?;
+                into_duration(&q)
+            }
+        },
+        S::Quantity(id) => {
+            let v = match v {
+                Value::Duration(us) => from_duration(us),
+                other => other,
+            };
+            let already = matches!(v, Value::Quantity(_));
+            if let (Some(u), Some(t)) = (unit, id.named())
+                && u.dims() != t.dims()
+            {
+                return Err(format!("`{u}` is not a unit of {}", id.name()));
+            }
+            // A quantity keeps its own unit unless one is asked for.
+            let column = match (unit, already) {
+                (Some(u), _) => Some(u.clone()),
+                (None, true) => None,
+                (None, false) => column_unit(id),
+            };
+            match dress(v, id, column.as_ref())? {
+                out @ Value::Quantity(_) => Ok(out),
+                other => Err(format!(
+                    "{} needs a unit to be a `{}`: write `{}(x, 'unit')`",
+                    other.kind(),
+                    id.name(),
+                    id.name()
+                )),
+            }
+        }
+        other => Err(format!("`{other}` takes no unit")),
+    }
+}
+
+/// The unit named by text, as `'km'`.
+pub fn unit_named(v: &Value) -> Result<Unit, String> {
+    let Value::String(text, _) = v else {
+        return Err(format!("expected the name of a unit, found {}", v.kind()));
+    };
+    Unit::parse(text, Scope::Any).map_err(|e| format!("`{text}` is not a unit: {e}"))
+}
+
+/// `x.type()` of a quantity: its kind, or every kind its dimension has.
+pub fn type_name(q: &Quantity) -> String {
+    omasheet_omx::units::kinds_of(q.unit().dims())
 }
 
 /// Whether a quantity may be held in a column of this type: any quantity in
@@ -483,19 +669,182 @@ pub fn dress(v: Value, id: QId, column: Option<&Unit>) -> Result<Value, String> 
 /// A quantity as its column's format shows it: in the format's unit, if it
 /// can be, and its number as the format says.
 pub fn show_in(q: &Quantity, f: &omasheet_omx::colfmt::QuantityFormat, style: &Style) -> String {
-    let converted = match &f.unit {
-        Some(unit) => q.convert(unit).unwrap_or_else(|_| q.clone()),
-        None => q.clone(),
+    let (converted, fits) = match &f.unit {
+        Some(unit) => match q.convert(unit) {
+            Ok(c) => (c, true),
+            Err(_) => (q.clone(), false),
+        },
+        None => (q.clone(), false),
     };
-    format(&converted, &f.number.unwrap_or_default(), style, false)
+    // type-spike: with no number format the number is shown in full.
+    if f.number.is_none() {
+        let head = fits && f.lifts(false);
+        return literal(&converted, !head);
+    }
+    let mut number = f.number.unwrap_or_default();
+    let converted = match &f.unit {
+        Some(base) if fits && number.prefixed => with_best_prefix(&converted, base),
+        _ => converted,
+    };
+    if let Some(code) = currency_code(&converted) {
+        // Money is shown to the places it is spent in, unless the format says.
+        if number.places.is_none()
+            && number.sub.is_none()
+            && number.conv == omasheet_omx::colfmt::SciConv::General
+            && !number.plus_minus
+            && !number.value_only
+            && converted.sigma() == 0.0
+        {
+            number.conv = omasheet_omx::colfmt::SciConv::Fixed;
+            number.places = Some(money_places(&code));
+        }
+        if number.sign {
+            return render_money(&converted, &code, &number, style);
+        }
+    }
+    // A price for each of something, `£0.245⋅kWh⁻¹` or `24.5p⋅kWh⁻¹`, by the sign.
+    if number.sign
+        && let Some((code, per)) = converted
+            .unit()
+            .to_string()
+            .split_once('.')
+            .and_then(|(c, rest)| rest.ends_with("^-1").then(|| (c.to_string(), rest.to_string())))
+        && Registry::builtin().rate(&code).is_some()
+    {
+        // Per, as any unit with a negative power is: `24.5p⋅kWh⁻¹`.
+        let per = if number.ascii { format!(".{per}") } else { format!("⋅{}", omasheet_omx::colfmt::pretty_unit(&per)) };
+        return format!("{}{per}", render_money(&converted, &code, &number, style));
+    }
+    // The unit is in the column's head where the column has one, unless a
+    // value cannot be put in it, which keeps its own, so it is not mistaken.
+    let head = fits && f.lifts(false);
+    // Pence or cents, in the head's unit: a hundred times the pounds.
+    if head
+        && number.sub.is_some()
+        && let Ok(scaled) = Quantity::new(converted.value() * 100.0, converted.sigma() * 100.0, converted.unit().clone())
+    {
+        return render(&scaled, &number, style, false, false);
+    }
+    render(&converted, &number, style, false, !head)
+}
+
+/// `q` in `base` with the prefix, a power of a thousand, that gives it the
+/// shortest form: `1500g` is `1.5kg` and `0.002m` is `2mm`. Zero and what
+/// has no number stay in `base`, and a value past the prefixes takes the
+/// last of them.
+fn with_best_prefix(q: &Quantity, base: &Unit) -> Quantity {
+    let Ok(in_base) = q.convert(base) else {
+        return q.clone();
+    };
+    let v = in_base.value();
+    if v == 0.0 || !v.is_finite() {
+        return in_base;
+    }
+    // Data, the bit and the byte, takes the binary prefixes, powers of 1024,
+    // `1536B` as `1.5KiB`; any other unit the powers of 1000.
+    let binary = matches!(base.to_string().as_str(), "B" | "b");
+    let (radix, per): (f64, i32) = if binary { (2.0, 10) } else { (10.0, 3) };
+    let steps: Vec<_> = Registry::builtin()
+        .prefixes()
+        .filter(|p| p.base == if binary { 2 } else { 10 } && p.exp != 0 && i32::from(p.exp) % per == 0)
+        .map(|p| (i32::from(p.exp), p.symbol.to_string()))
+        .collect();
+    let lowest = steps.iter().map(|s| s.0).min().unwrap_or(0).min(0);
+    let highest = steps.iter().map(|s| s.0).max().unwrap_or(0).max(0);
+    let want = ((v.abs().log(radix) / f64::from(per)).floor() as i32 * per).clamp(lowest, highest);
+    let Some((_, symbol)) = steps.iter().find(|s| s.0 == want) else {
+        return in_base;
+    };
+    Unit::parse(&format!("{}{base}", symbol), Scope::Any)
+        .and_then(|u| in_base.convert(&u))
+        .unwrap_or(in_base)
+}
+
+/// The code of a quantity of money in one currency, `EUR`: not a price a
+/// kilogram, and not a quantity of anything else.
+fn currency_code(q: &Quantity) -> Option<String> {
+    let code = q.unit().to_string();
+    if code.contains(['.', '^']) {
+        return None;
+    }
+    Registry::builtin().rate(&code).map(|_| code)
+}
+
+/// How many places an amount of a currency is shown to by default: the
+/// least that shows a hundredth of a dollar's worth, so two for the dollar,
+/// the euro and the yen, and seven for a bitcoin; two at the least and eight
+/// at the most.
+pub fn money_places(code: &str) -> u32 {
+    let dollars = Registry::builtin().rate(code).map_or(1.0, |r| 1.0 / r);
+    (100.0 * dollars).log10().round().clamp(2.0, 8.0) as u32
+}
+
+/// An amount of money by its sign, `€4.55` and `-$5.00`, or by its code
+/// after the number where it has no sign, `4.55CHF`.
+fn render_money(q: &Quantity, code: &str, f: &SciFormat, style: &Style) -> String {
+    // In a hundredth of the unit, `24.5p` and `3.5¢`: its own mark after the number.
+    if let Some(letter) = f.sub {
+        let number = crate::value::format_scientific(q.value() * 100.0, q.sigma() * 100.0, f, style);
+        let number = if q.sigma() == 0.0 && !f.plus_minus { number.replacen("(0)", "", 1) } else { number };
+        let mark = match (letter, code) {
+            ('p', _) => "p",
+            (_, "USD") => "¢",
+            _ => "c",
+        };
+        let gap = if f.gap { " " } else { "" };
+        return format!("{number}{gap}{mark}");
+    }
+    let mut number = crate::value::format_scientific(q.value(), q.sigma(), f, style);
+    if q.sigma() == 0.0 && !f.plus_minus {
+        number = number.replacen("(0)", "", 1);
+    }
+    let gap = if f.gap { " " } else { "" };
+    match Registry::builtin().currency_sign(code) {
+        Some(sign) if f.sign_after => format!("{number}{gap}{sign}"),
+        Some(sign) => match number.strip_prefix('-') {
+            Some(digits) => format!("-{sign}{digits}"),
+            None => format!("{sign}{number}"),
+        },
+        None => format!("{number}{gap}{code}"),
+    }
 }
 
 /// A quantity as it is shown: the number as a `Scientific` is, then the
 /// unit with no space. In full, as a file writes it: `5kg`, and `10.5 ±
 /// 0.3kg` with an uncertainty.
 pub fn format(q: &Quantity, f: &SciFormat, style: &Style, exact: bool) -> String {
+    render(q, f, style, exact, true)
+}
+
+/// type-spike: a quantity as it is shown with no format, a `Float` with its
+/// unit, `5e0kg`, or `1.050(30)e1kg` with an uncertainty; with or without the
+/// unit. An amount of money is shown to the places it is spent in, `4.50EUR`.
+pub(crate) fn literal(q: &Quantity, with_unit: bool) -> String {
+    let number = match currency_code(q).filter(|_| q.sigma() == 0.0) {
+        Some(code) => {
+            let places = money_places(&code) as usize;
+            format!("{:.places$}", q.value())
+        }
+        None => crate::value::scientific_literal(q.value(), q.sigma()),
+    };
+    if q.unit().is_dimensionless() || !with_unit {
+        number
+    } else {
+        format!("{number}{}", q.unit())
+    }
+}
+
+/// [`format`], with or without the unit after the number.
+fn render(q: &Quantity, f: &SciFormat, style: &Style, exact: bool, with_unit: bool) -> String {
     let unit = q.unit().to_string();
-    let unit = if q.unit().is_dimensionless() {
+    // Shown as the SI recommends, `m⋅s⁻¹`, unless `^` or the full form asks
+    // for the notation the parser reads, `m.s^-1`.
+    let unit = if exact || f.ascii {
+        unit
+    } else {
+        omasheet_omx::colfmt::pretty_unit(&unit)
+    };
+    let unit = if q.unit().is_dimensionless() || !with_unit {
         String::new()
     } else if f.gap {
         // `_`: the unit set apart from its number, `6.022e+23 mol^-1`.
@@ -514,8 +863,15 @@ pub fn format(q: &Quantity, f: &SciFormat, style: &Style, exact: bool) -> String
     }
     // With no uncertainty and no format, the number is shown as a `Float` is:
     // to three places, cut and marked, `-1.571rad·`.
-    if q.sigma() == 0.0 && (SciFormat { gap: false, ..*f }) == SciFormat::default() {
-        let number = crate::value::format_value(&Value::Float(q.value()), false, style, false);
+    if q.sigma() == 0.0
+        && (SciFormat {
+            gap: false,
+            ascii: false,
+            unit_down: false,
+            ..*f
+        }) == SciFormat::default()
+    {
+        let number = crate::value::format_general(&Value::Float(q.value()), false, style);
         // The mark of a cut number goes last, after the unit, where a
         // display can set it apart: `1.571rad·`.
         // It follows an exponent, `6.022e+23·`, and goes after the unit all
@@ -533,6 +889,11 @@ pub fn format(q: &Quantity, f: &SciFormat, style: &Style, exact: bool) -> String
     // `218.3(0)m.s^-1`. `±` asks for it, as `218.3 ± 0.0`.
     if q.sigma() == 0.0 && !f.plus_minus {
         number = number.replacen("(0)", "", 1);
+    }
+    // The mark of a cut number goes last, after the unit, on the right.
+    if number.contains(crate::value::MORE) {
+        let digits = number.replace(crate::value::MORE, "");
+        return format!("{digits}{unit}{}", crate::value::MORE);
     }
     format!("{number}{unit}")
 }

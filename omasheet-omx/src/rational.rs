@@ -85,6 +85,11 @@ impl Rat {
         self.0.numer()
     }
 
+    /// The numerator and denominator, where both are small.
+    pub fn parts(&self) -> Option<(i64, i64)> {
+        Some((self.0.numer().to_i64()?, self.0.denom().to_i64()?))
+    }
+
     pub fn denom(&self) -> &BigInt {
         self.0.denom()
     }
@@ -166,8 +171,7 @@ impl Rat {
         })
     }
 
-    /// The value as a `Decimal` of `scale` places, rounded half away from
-    /// zero; `None` where it needs more than 38 digits there.
+    /// The value as a `Decimal` of `scale` places, rounded, a tie to even; `None` where it needs more than 38 digits there.
     pub fn to_dec(&self, scale: i32) -> Option<Dec> {
         if !(0..=38).contains(&scale) {
             return None;
@@ -175,9 +179,10 @@ impl Rat {
         let factor = BigInt::from(10).pow(scale as u32);
         let scaled = self.0.numer() * &factor;
         let (q, r) = scaled.div_rem(self.0.denom());
-        // Half away from zero: compare twice the remainder with the divisor.
+        // Compare twice the remainder with the divisor; a tie goes to even.
         let twice = r.abs() * 2;
-        let bump = if twice >= *self.0.denom() {
+        let tie = twice == *self.0.denom();
+        let bump = if twice > *self.0.denom() || (tie && q.is_odd()) {
             self.0.numer().signum()
         } else {
             BigInt::zero()
@@ -324,7 +329,8 @@ mod tests {
         assert_eq!(Rat::from_dec(d), rat(1999, 100));
         assert_eq!(rat(1, 3).to_dec(4).unwrap().to_plain_string(), "0.3333");
         assert_eq!(rat(2, 3).to_dec(4).unwrap().to_plain_string(), "0.6667");
-        assert_eq!(rat(-1, 8).to_dec(2).unwrap().to_plain_string(), "-0.13");
+        assert_eq!(rat(-1, 8).to_dec(2).unwrap().to_plain_string(), "-0.12");
+        assert_eq!(rat(-3, 8).to_dec(2).unwrap().to_plain_string(), "-0.38");
         assert_eq!(rat(3, 8).to_dec_exact().unwrap().to_plain_string(), "0.375");
         assert!(rat(1, 3).to_dec_exact().is_none());
     }

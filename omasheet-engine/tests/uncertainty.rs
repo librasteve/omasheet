@@ -75,7 +75,7 @@ fn the_concise_literal() {
     // An exponent scales both.
     near(parts("7.297_352_5643(11)e-3"), (7.2973525643e-3, 1.1e-12));
     // An uncertainty of zero is no uncertainty.
-    assert_eq!(shown("10.5(0)"), "10.5");
+    assert_eq!(shown("10.5(0)"), "1.05e1");
     assert_eq!(full("-10.5(3)"), "-10.5 ± 0.3");
 }
 
@@ -286,14 +286,14 @@ fn cell_with_warning(formula: &str) -> (String, Option<&'static str>) {
 #[test]
 fn an_uncertain_value_beside_a_complex_becomes_a_float() {
     let (value, warning) = cell_with_warning("(10 ± 1) + 3i");
-    assert_eq!(value, "10+3i");
+    assert_eq!(value, "1e1+3e0i");
     assert_eq!(warning, Some("uncertain complex not supported"));
     // The same where a `Complex` is asked for.
     let (value, warning) = cell_with_warning("Complex(1 ± 0.1, 2)");
-    assert_eq!(value, "1+2i");
+    assert_eq!(value, "1e0+2e0i");
     assert_eq!(warning, Some("uncertain complex not supported"));
-    let (value, warning) = cell_with_warning("(1 ± 0.1).Complex");
-    assert_eq!(value, "1+0i");
+    let (value, warning) = cell_with_warning("(1 ± 0.1).Complex()");
+    assert_eq!(value, "1e0+0e0i");
     assert_eq!(warning, Some("uncertain complex not supported"));
     // A real function of a negative number is `NaN`, as it is for a `Float`.
     let (value, warning) = cell_with_warning("sqrt(-4 ± 0.4)");
@@ -323,15 +323,15 @@ fn the_warning_belongs_to_the_cell_that_degraded() {
 #[test]
 fn the_default_display_is_the_concise_form() {
     // Two digits of uncertainty, and the value cut at the same place.
-    assert_eq!(shown("(10 ± 0.1) + (1 ± 0.2)"), "11.00(22)");
-    assert_eq!(shown("11 ± 0.0816"), "11.000(82)");
+    assert_eq!(shown("(10 ± 0.1) + (1 ± 0.2)"), "1.100(22)e1");
+    assert_eq!(shown("11 ± 0.0816"), "1.1000(82)e1");
     assert_eq!(shown("7.2973525643e-3 ± 1.1e-12"), "7.2973525643(11)e-3");
     // No fallback to plus-minus when the uncertainty is the larger.
-    assert_eq!(shown("0.5 ± 0.8"), "0.50(80)");
+    assert_eq!(shown("0.5 ± 0.8"), "5.0(80)e-1");
     // An uncertainty coarser than the units needs an exponent.
     assert_eq!(shown("1000 ± 200"), "1.00(20)e3");
     // No uncertainty is a plain number.
-    assert_eq!(shown("10 ± 0"), "10");
+    assert_eq!(shown("10 ± 0"), "1e1");
 }
 
 #[test]
@@ -406,15 +406,15 @@ Length : Scientific
 | --------------- | --------------- |
 | = 10 ± 0.1      | *               |
 | = sin(0.5 ± 0.01) | *             |
-| 5               | *               |
+| 5(0)            | *               |
 
 Double := Length * 2
 ";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
-    assert!(out.output.contains("10.00(10)"), "{}", out.output);
-    assert!(out.output.contains("0.4794(88)"), "{}", out.output);
-    assert!(out.output.contains("20.00(20)"), "{}", out.output);
+    assert!(out.output.contains("1.000(10)e1"), "{}", out.output);
+    assert!(out.output.contains("4.794(88)e-1"), "{}", out.output);
+    assert!(out.output.contains("2.000(20)e1"), "{}", out.output);
     // A plain number from a formula is not one: it is said how to make it so.
     let errors = lint(
         "test.omx",
@@ -422,7 +422,7 @@ Double := Length * 2
     )
     .errors;
     assert!(
-        errors.iter().any(|e| e.contains("`.Scientific`")),
+        errors.iter().any(|e| e.contains("write `(...).Scientific()`")),
         "{errors:?}"
     );
 }
@@ -436,14 +436,14 @@ Length : Scientific
 
 Length
 ----------
-10
+10(0)
 10 ± 0.1
 10.5(3)
 ";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
-    assert!(out.output.contains("10.00(10)"), "{}", out.output);
-    assert!(out.output.contains("10.50(30)"), "{}", out.output);
+    assert!(out.output.contains("1.000(10)e1"), "{}", out.output);
+    assert!(out.output.contains("1.050(30)e1"), "{}", out.output);
 }
 
 #[test]
@@ -451,7 +451,7 @@ fn a_format_is_a_number_format_with_plus_minus() {
     // 0.01213 ± 0.00034, and 12345.678 ± 0.5, by each format.
     let table = |format: &str| {
         let file = format!(
-            "sheet S\n\nL : Scientific[{format}]\n\n| L |\n| - |\n| 0.01213 ± 0.00034 |\n| 12345.678 ± 0.5 |\n| -0.01213 ± 0.00034 |\n| 7 |\n"
+            "sheet S\n\nL : Scientific[{format}]\n\n| L |\n| - |\n| 0.01213 ± 0.00034 |\n| 12345.678 ± 0.5 |\n| -0.01213 ± 0.00034 |\n| 7(0) |\n"
         );
         let out = view("test.omx", &file);
         assert!(out.ok(), "{format}: {:?}", out.errors);

@@ -39,6 +39,11 @@ struct Env {
     #[arg(long, value_name = "DATETIME")]
     now: Option<String>,
 
+    /// What seeds `rand`, `roll` and `pick`, in place of the clock, so that a
+    /// run can be repeated
+    #[arg(long, value_name = "NUMBER")]
+    seed: Option<u64>,
+
     /// The time zone of this machine, in place of the one it is set to; it
     /// is also the zone of a file that names none
     #[arg(long, value_name = "ZONE")]
@@ -74,6 +79,7 @@ impl Env {
                 ExitCode::from(2)
             })?);
         }
+        options.seed = self.seed;
         if let Some(text) = &self.now {
             let iso = Style::ISO;
             let day = || Some(iso.parse_date(text)? as i64 * date::DAY_MICROS);
@@ -110,6 +116,17 @@ enum Command {
 
         #[command(flatten)]
         env: Env,
+    },
+    /// Show the exchange rates in use, or fetch the latest
+    ///
+    /// `omasheet rates` says what date they are as of and where they came
+    /// from; `omasheet rates update` fetches the latest from currency-api and
+    /// keeps a copy for when there is no network. A file is never calculated
+    /// on a fetch it did not ask for.
+    Rates {
+        /// `update` to fetch the latest rates
+        #[arg(value_parser = ["update"])]
+        action: Option<String>,
     },
     /// Check a file without evaluating it
     Lint {
@@ -384,6 +401,20 @@ fn finish(outcome: Outcome) -> ExitCode {
 
 fn run(cli: Cli, open: impl FnOnce(Option<&Path>) -> ExitCode) -> Result<ExitCode, ExitCode> {
     match cli.command {
+        Some(Command::Rates { action }) => {
+            if action.is_some() {
+                match omasheet_engine::rates::update() {
+                    Ok(status) => println!("{}", status.describe()),
+                    Err(e) => {
+                        eprintln!("error: no rates fetched: {e}");
+                        return Err(ExitCode::FAILURE);
+                    }
+                }
+            } else {
+                println!("{}", omasheet_engine::rates::status().describe());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Some(Command::Lint { file }) => {
             let text = read(&file)?;
             Ok(finish(omasheet_engine::lint(
@@ -512,6 +543,8 @@ pub fn main(open: impl FnOnce(Option<&Path>) -> ExitCode) -> ExitCode {
         return ExitCode::from(code as u8);
     }
     omasheet_engine::table::copy_in_children();
+    // The rates kept from the last fetch, if later than the bundled ones.
+    omasheet_engine::rates::load_cache();
     match run(Cli::parse(), open) {
         Ok(code) | Err(code) => code,
     }

@@ -276,6 +276,52 @@ fn text_cell(text: &str) -> String {
     out
 }
 
+/// A number, `text` read as a `from`, as a literal of the type `to`, which
+/// is the only way a column declared so takes it: `1.5e3` in a `Float`
+/// column, `3/1` in a `Fraction`, `3.0` in a `Decimal`. `text` itself where
+/// it is one already, or there is no such literal.
+pub(crate) fn literal_of(text: &str, from: S, to: S) -> String {
+    use omasheet_engine::omx::ast::Lit;
+    use omasheet_engine::omx::convert::{convert, parse_literal_with};
+    let whole = |t: &str| t.bytes().all(|b| b.is_ascii_digit() || b == b'-' || b == b'_');
+    let Some(lit) = parse_literal_with(text, true) else {
+        return text.to_string();
+    };
+    match to {
+        S::Float => {
+            let f = match convert(&lit, S::Float) {
+                Ok(Lit::Float(f)) if f.is_finite() => f,
+                _ => return text.to_string(),
+            };
+            format!("{f:e}")
+        }
+        // A whole number of 38 digits has no room for a `.0`, and reads as
+        // a `Decimal` as it is.
+        // One of 38 digits has no room for a `.0`, and reads as a `Decimal`
+        // as it is.
+        S::Decimal if whole(text) && text.trim_start_matches('-').len() < 38 => {
+            format!("{text}.0")
+        }
+        S::Fraction if whole(text) => format!("{text}/1"),
+        S::Fraction if matches!(from, S::Decimal | S::Percent) => {
+            match convert(&lit, S::Fraction) {
+                Ok(Lit::Fraction(r)) => {
+                    let said = r.to_string();
+                    if said.contains('/') { said } else { format!("{said}/1") }
+                }
+                _ => text.to_string(),
+            }
+        }
+        S::Complex if !matches!(lit, Lit::Complex(..)) => format!("{text}+0i"),
+        // The uncertainty of zero goes before an exponent.
+        S::Scientific if !matches!(lit, Lit::Scientific(..)) => match text.split_once(['e', 'E']) {
+            Some((digits, exponent)) => format!("{digits}(0)e{exponent}"),
+            None => format!("{text}(0)"),
+        },
+        _ => text.to_string(),
+    }
+}
+
 /// The type a column is declared to have, from the types of its cells:
 /// `None` to leave it to the file, which reads exact numbers and text for
 /// itself. Also whether the cells are of types that do not go together,
@@ -304,17 +350,23 @@ fn column_type(cells: &[&Datum]) -> (Option<S>, bool) {
         // A fraction written `1/3` is a literal only in a column that says it
         // is one.
         all if all.iter().all(exact) && all.contains(&S::Fraction) => (Some(S::Fraction), false),
-        all if all.iter().all(exact) => {
-            let long = all.iter().filter_map(|s| match s {
-                S::Decimal(n)
-                    if i32::from(*n) > omasheet_engine::omx::convert::MAX_INFERRED_SCALE =>
-                {
-                    Some(*n)
-                }
-                _ => None,
+        [S::Int] => (Some(S::Int), false),
+        // Whole numbers are an `Integer` column and decimals a `Decimal`
+        // one. Where one has no room in a `Decimal` the column is left
+        // undeclared, and each cell is what it reads as: a `Decimal` where it
+        // fits and the exact `Fraction` where it does not.
+        all if all.iter().all(|s| matches!(s, S::Int | S::Decimal)) => {
+            let fits = cells.iter().all(|cell| match cell {
+                Datum::Lit(text, _) => omasheet_engine::omx::decimal::Dec::parse(text)
+                    .is_none_or(|d| omasheet_engine::omx::convert::fits(&d, text).is_ok()),
+                _ => true,
             });
-            (long.max().map(S::Decimal), false)
+            (fits.then_some(S::Decimal), false)
         }
+        [one] if one.is_exact() => (Some(*one), false),
+        // Exact numbers of other kinds together are left to the file, which
+        // reads each cell as what it is.
+        all if all.iter().all(exact) => (None, false),
         [one] => (Some(*one), false),
         all if all.iter().all(|s| exact(s) || *s == S::Float) => (Some(S::Float), false),
         _ => (None, true),
@@ -437,6 +489,13 @@ pub(crate) fn write_named(
                 Some((columns[c].as_str(), ty, zone))
             })
             .collect();
+        // What each declared column's numbers are written as.
+        let spelled: Vec<Option<S>> = (0..width)
+            .map(|c| match kind(c) {
+                Some(k) => S::from_name(k),
+                None => types[c].0,
+            })
+            .collect();
         let longest = declared
             .iter()
             .map(|(name, _, _)| name.len())
@@ -445,7 +504,10 @@ pub(crate) fn write_named(
         for (name, ty, zone) in &declared {
             match zone.filter(|_| *ty == S::Datetime.to_string()) {
                 Some(zone) => out.push_str(&format!("{name:longest$} : {ty}(\"{zone}\")\n")),
-                None => out.push_str(&format!("{name:longest$} : {ty}\n")),
+                None => out.push_str(&format!(
+                    "{name:longest$} : {}\n",
+                    omasheet_engine::doc::general_type(ty)
+                )),
             }
         }
         if !declared.is_empty() {
@@ -467,7 +529,10 @@ pub(crate) fn write_named(
                     .map(|(c, d)| match d {
                         _ if computed[c].is_some() => "*".to_string(),
                         Datum::Empty => String::new(),
-                        Datum::Lit(text, _) => text.clone(),
+                        Datum::Lit(text, from) => match spelled[c] {
+                            Some(to) => literal_of(text, *from, to),
+                            None => text.clone(),
+                        },
                         Datum::Text(text) => text_cell(text),
                         Datum::Formula(f) => format!("= {f}"),
                     })
@@ -553,6 +618,23 @@ impl File<'_> {
     pub fn column(&self, t: usize, c: usize) -> String {
         let sheet = &self.program.sheets[t];
         format!("{}.{}", sheet.name, sheet.cols[c].name)
+    }
+}
+
+/// The unit a column of quantities shows its values in, where its format
+/// names one: `USD` for `Currency[USD]`, `kg` for `Mass`. A format with no
+/// unit names none.
+pub(crate) fn quantity_unit(col: &omasheet_engine::omx::check::Column) -> Option<siquant::Unit> {
+    use omasheet_engine::omx::colfmt::Format;
+    // A bare `Duration` is shown in the forms its cells are written in, and
+    // is written as they are: only one that names a unit has numbers of it.
+    let named = matches!(&col.format, Some(Format::Quantity(q)) if q.unit.is_some());
+    if col.ty == omasheet_engine::omx::types::S::Duration && !named {
+        return None;
+    }
+    match col.shown_format().as_deref() {
+        Some(omasheet_engine::omx::colfmt::Format::Quantity(q)) => q.unit.clone(),
+        _ => None,
     }
 }
 

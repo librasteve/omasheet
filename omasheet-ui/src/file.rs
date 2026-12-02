@@ -10,11 +10,12 @@ use cxx_qt_lib::{QString, QUrl};
 use omasheet_engine::datefmt::Names;
 use omasheet_engine::doc::{BLANK, PAGED_ROWS, entry_hint, format_suggestions, unit_spec};
 use omasheet_engine::omx::date::Style;
+use omasheet_engine::omx::style::{Align, Style as CellStyle};
 use omasheet_engine::{Document, Options, locale};
 use omasheet_interop::parquet;
 use omasheet_interop::{Exported, Imported};
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -37,6 +38,9 @@ pub mod qobject {
         #[qproperty(i32, revision)]
         #[qproperty(QString, status)]
         #[qproperty(QString, notes)]
+        /// What the exchange rates are as of, where the file has money in it:
+        /// `rates 2026-11-18 (live)`; empty where it has none.
+        #[qproperty(QString, rates_note)]
         #[qproperty(bool, can_undo)]
         #[qproperty(bool, can_redo)]
         #[qproperty(bool, dark_mode)]
@@ -57,6 +61,40 @@ pub mod qobject {
         /// The whole file as JSON: sheets, constants and problems.
         #[qinvokable]
         fn snapshot_json(self: &File) -> QString;
+        /// The names of the file's plots, as a JSON list of strings.
+        #[qinvokable]
+        fn plots_json(self: &File) -> QString;
+        /// The sheet each of those reads, in the same order, as a JSON list.
+        #[qinvokable]
+        fn plot_parents_json(self: &File) -> QString;
+        /// The cell the mark of plot `name` at pixel (`x`, `y`) stands for, as
+        /// JSON `{"sheet", "row", "col"}`, or empty where there is no mark.
+        #[qinvokable]
+        fn plot_cell_at(self: &File, name: &QString, width: i32, height: i32, x: f64, y: f64) -> QString;
+        /// What the pane shows of plot `name`, as JSON: its `controls` as
+        /// written, and the `columns` of its data.
+        #[qinvokable]
+        fn plot_info_json(self: &File, name: &QString) -> QString;
+        /// Put a plot of the sheet `data` gives at the end of the file. The
+        /// problem, or empty.
+        #[qinvokable]
+        fn add_plot(self: Pin<&mut File>, name: &QString, kind: &QString, data: &QString) -> QString;
+        /// Set control `key` of plot `name`; an empty `value` takes the
+        /// control out. The problem, or empty.
+        #[qinvokable]
+        fn set_plot_control(self: Pin<&mut File>, name: &QString, key: &QString, value: &QString) -> QString;
+        /// Give plot `name` the name `renamed`. The problem, or empty.
+        #[qinvokable]
+        fn rename_plot(self: Pin<&mut File>, name: &QString, renamed: &QString) -> QString;
+        /// Take plot `name` out of the file. The problem, or empty.
+        #[qinvokable]
+        fn delete_plot(self: Pin<&mut File>, name: &QString) -> QString;
+        /// The SVG of plot `name` for a pane `width` by `height` pixels, in
+        /// the theme's foreground colour and the font family `family`; or,
+        /// where it cannot be drawn, the reason, which does not start with
+        /// `<svg`.
+        #[qinvokable]
+        fn plot_svg(self: &File, name: &QString, width: i32, height: i32, family: &QString) -> QString;
         /// `count` rows of sheet `sheet` from row `from`, as JSON in the
         /// shape of a sheet's `rows`: how the grid reads a paged sheet,
         /// whose rows the snapshot does not hold.
@@ -72,6 +110,9 @@ pub mod qobject {
 
         #[qinvokable]
         fn new_document(self: Pin<&mut File>);
+        /// The path of a file URL, as the file system names it.
+        #[qinvokable]
+        fn local_path(self: &File, url: &QUrl) -> QString;
         #[qinvokable]
         fn open_path(self: Pin<&mut File>, path: &QString) -> bool;
         #[qinvokable]
@@ -174,6 +215,7 @@ pub mod qobject {
             col1: i32,
             text: &QString,
             by_row: bool,
+            by_col: bool,
         ) -> QString;
         /// Paste as `paste_cells` does, but turned about: each copied row
         /// goes down a column.
@@ -211,6 +253,16 @@ pub mod qobject {
         fn insert_rows(self: Pin<&mut File>, sheet: i32, at: i32, count: i32);
         #[qinvokable]
         fn delete_rows(self: Pin<&mut File>, sheet: i32, first: i32, count: i32);
+        // Style a column from its header cell, and rows from their leftmost
+        // cells. `bits` is bold, italic and the heading level, as the
+        // snapshot gives them; `align` is `l`, `c`, `r` or empty.
+        #[qinvokable]
+        fn set_column_style(self: Pin<&mut File>, sheet: i32, col: i32, align: &QString, bits: i32);
+        #[qinvokable]
+        fn set_row_style(self: Pin<&mut File>, sheet: i32, first: i32, count: i32, bits: i32);
+        // A column's width in characters, the length of its `---`; 0 for auto.
+        #[qinvokable]
+        fn set_columns_width(self: Pin<&mut File>, sheet: i32, first: i32, count: i32, width: i32);
 
         // These return an error message, or an empty string on success.
         #[qinvokable]
@@ -263,6 +315,13 @@ pub mod qobject {
             count: i32,
             format: &QString,
         ) -> QString;
+        /// What to ask of the cells a change of type, unit or format leaves
+        /// to be rewritten, or empty.
+        #[qinvokable]
+        fn unit_question(self: &File) -> QString;
+        /// Rewrite them.
+        #[qinvokable]
+        fn rewrite_units(self: Pin<&mut File>, sheet: i32);
         /// How the constants' values are shown, or empty.
         #[qinvokable]
         fn const_format(self: &File) -> QString;
@@ -291,6 +350,17 @@ pub mod qobject {
         /// Why the last filter failed, as `Column: why`.
         #[qinvokable]
         fn filter_problem(self: &File) -> QString;
+
+        // Close the blocks of rows headed by the rows in `heads` (numbers
+        // with commas between), as `filter_rows` hides rows: the count of
+        // the rows left, or -1 while every row shows.
+        #[qinvokable]
+        fn fold_rows(self: &File, sheet: i32, heads: &QString) -> i32;
+        /// Take the rows in `rows` (numbers with commas between) out of
+        /// sheet `sheet`'s grid, as the reader hid them; the next
+        /// `filter_rows` or `fold_rows` applies it.
+        #[qinvokable]
+        fn hide_rows(self: &File, sheet: i32, rows: &QString);
         /// What is wrong with `expr` as a filter of column `col` of sheet
         /// `sheet`, or nothing: checked as it is typed, and no row read.
         #[qinvokable]
@@ -372,6 +442,18 @@ pub mod qobject {
         /// Sheet `to` made a copy of sheet `from`, under its name copied.
         #[qinvokable]
         fn paste_sheet(self: Pin<&mut File>, from: i32, to: i32) -> QString;
+        /// The whole text of a sheet, for the clipboard, to be pasted into
+        /// this file or another; empty if there is no such sheet.
+        #[qinvokable]
+        fn sheet_text(self: &File, sheet: i32) -> QString;
+        /// Whether `text` is one sheet, as `sheet_text` gives it.
+        #[qinvokable]
+        fn is_sheet_text(self: &File, text: &QString) -> bool;
+        /// Add the sheet written in `text` after sheet `after`. Empty on
+        /// success; `warning:` and what its formulas need that this file lacks,
+        /// if it lacks any; or what went wrong.
+        #[qinvokable]
+        fn paste_sheet_text(self: Pin<&mut File>, text: &QString, after: i32) -> QString;
         #[qinvokable]
         fn add_const(self: Pin<&mut File>, name: &QString, expr: &QString) -> QString;
         #[qinvokable]
@@ -380,6 +462,13 @@ pub mod qobject {
         fn delete_const(self: Pin<&mut File>, index: i32) -> QString;
         #[qinvokable]
         fn delete_all_consts(self: Pin<&mut File>);
+        /// Put in a function of the file's own: how it is called,
+        /// `Margin(revenue, cost)`, and what it stands for.
+        #[qinvokable]
+        fn add_function(self: Pin<&mut File>, head: &QString, expr: &QString) -> QString;
+        /// Take the file's own function `name` out.
+        #[qinvokable]
+        fn delete_function(self: Pin<&mut File>, name: &QString) -> QString;
 
         #[qinvokable]
         fn undo(self: Pin<&mut File>);
@@ -404,6 +493,11 @@ pub mod qobject {
         /// Take back the step `set_filters` just made, as its filter failed.
         #[qinvokable]
         fn retract_filters(self: Pin<&mut File>);
+        /// Fetch the latest exchange rates on a worker, and calculate the
+        /// file again with them when they come. Nothing happens if a fetch
+        /// is already under way.
+        #[qinvokable]
+        fn update_rates(self: Pin<&mut File>);
         #[qinvokable]
         fn reload_theme(self: Pin<&mut File>);
         /// Take the theme from now on: Omarchy's as it changes, and without
@@ -488,6 +582,18 @@ pub mod qobject {
         /// Keep a zoomed text size for the next launch; 0 forgets it.
         #[qinvokable]
         fn save_font_size(self: &File, size: i32);
+        /// Whether the plot settings pane is shown: unless it was put away.
+        #[qinvokable]
+        fn saved_plot_settings(self: &File) -> bool;
+        /// Keep whether the plot settings pane is shown.
+        #[qinvokable]
+        fn save_plot_settings(self: &File, shown: bool);
+        /// Whether the plot settings stand under the plot, not beside it.
+        #[qinvokable]
+        fn saved_plot_settings_below(self: &File) -> bool;
+        /// Keep where the plot settings stand.
+        #[qinvokable]
+        fn save_plot_settings_below(self: &File, below: bool);
         /// The file last opened or saved, if it is still there; empty if not.
         #[qinvokable]
         fn last_file(self: &File) -> QString;
@@ -533,6 +639,10 @@ pub struct FileRust {
     status: QString,
     /// What the last import or export changed or left behind, a line each.
     notes: QString,
+    rates_note: QString,
+    /// Is a fetch of the rates under way, and did the last one fail?
+    rates_updating: std::cell::Cell<bool>,
+    rates_failed: bool,
     can_undo: bool,
     can_redo: bool,
     dark_mode: bool,
@@ -566,6 +676,9 @@ pub struct FileRust {
     /// The rows the filter in force shows, and each row's place among them;
     /// `None` while every row shows. See [`qobject::File::filter_rows`].
     shown: RefCell<Option<Shown>>,
+    /// The rows the reader hid, by sheet: out of the grid like a filtered
+    /// row, and still in the file.
+    reader_hidden: RefCell<HashMap<i32, Vec<usize>>>,
     /// The tables' files being read whole on a worker (D157).
     reading: HashSet<PathBuf>,
     /// The CSV files being copied to Parquet on a worker (open-a-big-csv
@@ -591,6 +704,9 @@ impl Default for FileRust {
             revision: 0,
             status: QString::default(),
             notes: QString::default(),
+            rates_note: QString::default(),
+            rates_updating: std::cell::Cell::new(false),
+            rates_failed: false,
             export_warning: QString::default(),
             can_undo: false,
             can_redo: false,
@@ -613,6 +729,7 @@ impl Default for FileRust {
             clip: Clip::default(),
             filter_problem: RefCell::new(String::new()),
             shown: RefCell::new(None),
+            reader_hidden: RefCell::new(HashMap::new()),
             reading: HashSet::new(),
             converting: HashSet::new(),
             filter_asked: std::cell::Cell::new(0),
@@ -655,6 +772,17 @@ fn document(text: &str) -> Document {
     Document::on_screen(text, style(), names.clone())
 }
 
+/// Bold, italic and a heading level from the number the snapshot gives.
+fn style_of(bits: i32) -> CellStyle {
+    CellStyle {
+        bold: bits & 1 != 0,
+        italic: bits & 2 != 0,
+        level: ((bits >> 2) & 7).min(6) as u8,
+        summary: bits & 32 != 0,
+        ..CellStyle::default()
+    }
+}
+
 fn index(n: i32) -> usize {
     n.max(0) as usize
 }
@@ -686,6 +814,7 @@ impl qobject::File {
             status
         };
         self.as_mut().set_status(QString::from(status));
+        self.as_mut().show_rates();
         let next = self.rust().revision.wrapping_add(1);
         self.as_mut().set_revision(next);
     }
@@ -711,6 +840,91 @@ impl qobject::File {
         self.as_mut().rust_mut().doc.set_base(dir);
     }
 
+    fn plots_json(&self) -> QString {
+        QString::from(&json::strings(&self.rust().doc.plots()))
+    }
+
+    fn plot_cell_at(&self, name: &QString, width: i32, height: i32, x: f64, y: f64) -> QString {
+        let size = (width.clamp(100, 4000) as u32, height.clamp(100, 4000) as u32);
+        match self.rust().doc.plot_cell_at(&name.to_string(), size, x, y) {
+            Some((sheet, row, col)) => {
+                let mut out = String::from("{\"sheet\":");
+                json::string(&mut out, &sheet);
+                out.push_str(&format!(",\"row\":{row},\"col\":{col}}}"));
+                QString::from(&out)
+            }
+            None => QString::default(),
+        }
+    }
+
+    fn plot_parents_json(&self) -> QString {
+        QString::from(&json::strings(&self.rust().doc.plot_parents()))
+    }
+
+    fn plot_info_json(&self, name: &QString) -> QString {
+        let name = name.to_string();
+        let doc = &self.rust().doc;
+        let controls = doc.plot_controls(&name).unwrap_or_default();
+        QString::from(&json::plot_info(
+            &controls,
+            &doc.plot_columns(&name),
+            &doc.plot_drawn_columns(&name),
+            &doc.plot_numeric_columns(&name),
+            &doc.plot_unit_columns(&name),
+            &doc.plot_fit(&name),
+            doc.plot_origin_in(&name),
+        ))
+    }
+
+    fn add_plot(self: Pin<&mut Self>, name: &QString, kind: &QString, data: &QString) -> QString {
+        let (name, kind, data) = (name.to_string(), kind.to_string(), data.to_string());
+        self.try_edit(|doc| doc.add_plot(&name, &kind, &data))
+    }
+
+    fn set_plot_control(self: Pin<&mut Self>, name: &QString, key: &QString, value: &QString) -> QString {
+        let (name, key, value) = (name.to_string(), key.to_string(), value.to_string());
+        self.try_edit(|doc| doc.set_plot_control(&name, &key, Some(&value)))
+    }
+
+    fn rename_plot(self: Pin<&mut Self>, name: &QString, renamed: &QString) -> QString {
+        let (name, renamed) = (name.to_string(), renamed.to_string());
+        self.try_edit(|doc| doc.rename_plot(&name, &renamed))
+    }
+
+    fn delete_plot(self: Pin<&mut Self>, name: &QString) -> QString {
+        let name = name.to_string();
+        self.try_edit(|doc| doc.delete_plot(&name))
+    }
+
+    fn plot_svg(&self, name: &QString, width: i32, height: i32, family: &QString) -> QString {
+        let size = (width.clamp(100, 4000) as u32, height.clamp(100, 4000) as u32);
+        let shown = match self.rust().doc.plot_svg(&name.to_string(), size) {
+            // The ink follows the theme: Qt's `Image` does not resolve
+            // `currentColor`.
+            // And the app's own font: the SVG's `sans-serif` is looked up by
+            // Qt as a family of that name, which is not there, and finding
+            // that out costs the window a moment.
+            Ok(svg) => {
+                let family: String = family
+                    .to_string()
+                    .chars()
+                    .filter(|c| !matches!(c, '\'' | '"' | '<' | '>' | '&'))
+                    .collect();
+                // The note under the title is said in the bar, as the `desc` of the drawing.
+                let svg = match svg.find("<text class=\"note\"").and_then(|at| {
+                    svg[at..].find("</text>").map(|end| (at, at + end + "</text>".len()))
+                }) {
+                    Some((at, end)) => format!("{}{}", &svg[..at], &svg[end..]),
+                    None => svg,
+                };
+                svg.replace("currentColor", &self.theme_foreground().to_string())
+                    .replace("font-family=\"sans-serif\"", &format!("font-family=\"{family}\""))
+            }
+            Err(why) => why,
+        };
+        QString::from(&shown)
+    }
+
     fn snapshot_json(&self) -> QString {
         QString::from(&json::snapshot(self.rust().doc.snapshot()))
     }
@@ -730,6 +944,10 @@ impl qobject::File {
     fn set_source_text(self: Pin<&mut Self>, text: &QString) {
         let text = text.to_string();
         self.edit(|doc| doc.set_text(&text));
+    }
+
+    fn local_path(&self, url: &QUrl) -> QString {
+        url.to_local_file_or_default()
     }
 
     fn new_document(mut self: Pin<&mut Self>) {
@@ -758,7 +976,9 @@ impl qobject::File {
         let Ok(text) = omasheet_interop::table_source(path) else {
             return false;
         };
-        let doc = document(&text);
+        let mut doc = document(&text);
+        // So that formulas can name the file's columns.
+        doc.declare_view_columns();
         // A CSV or JSON file is read through a copy, which `convert_tables`
         // writes.
         let csv = omasheet_engine::table::is_converted(path);
@@ -1170,12 +1390,13 @@ impl qobject::File {
         col1: i32,
         text: &QString,
         by_row: bool,
+        by_col: bool,
     ) -> QString {
         let text = text.to_string();
         let (from, to) = ((index(row0), index(col0)), (index(row1), index(col1)));
-        let said = self
-            .as_mut()
-            .clip(|clip, doc| clip.paste_reference_in(doc, index(sheet), from, to, &text, by_row));
+        let said = self.as_mut().clip(|clip, doc| {
+            clip.paste_reference_in(doc, index(sheet), from, to, &text, by_row, by_col)
+        });
         match said {
             Ok(Some(said)) => {
                 self.refresh(&said);
@@ -1222,6 +1443,31 @@ impl qobject::File {
     fn insert_rows(self: Pin<&mut Self>, sheet: i32, at: i32, count: i32) {
         self.edit_sheet(sheet, |doc| {
             doc.insert_rows(index(sheet), index(at), index(count))
+        });
+    }
+
+    fn set_column_style(self: Pin<&mut Self>, sheet: i32, col: i32, align: &QString, bits: i32) {
+        let align = match align.to_string().as_str() {
+            "l" => Align::Left,
+            "c" => Align::Center,
+            "r" => Align::Right,
+            _ => Align::Auto,
+        };
+        let style = CellStyle { align, ..style_of(bits) };
+        self.edit_sheet(sheet, |doc| {
+            doc.set_column_style(index(sheet), index(col), style)
+        });
+    }
+
+    fn set_columns_width(self: Pin<&mut Self>, sheet: i32, first: i32, count: i32, width: i32) {
+        self.edit_sheet(sheet, |doc| {
+            doc.set_columns_width(index(sheet), index(first), index(count), width.clamp(0, 999) as u16)
+        });
+    }
+
+    fn set_row_style(self: Pin<&mut Self>, sheet: i32, first: i32, count: i32, bits: i32) {
+        self.edit_sheet(sheet, |doc| {
+            doc.set_row_style(index(sheet), index(first), index(count), style_of(bits))
         });
     }
 
@@ -1304,6 +1550,14 @@ impl qobject::File {
         })
     }
 
+    fn unit_question(&self) -> QString {
+        QString::from(self.rust().doc.unit_question().unwrap_or(""))
+    }
+
+    fn rewrite_units(self: Pin<&mut Self>, sheet: i32) {
+        self.edit_sheet(sheet, Document::rewrite_units);
+    }
+
     fn const_format(&self) -> QString {
         QString::from(self.rust().doc.const_format())
     }
@@ -1338,8 +1592,7 @@ impl qobject::File {
         let asked = rust.filter_asked.get() + 1;
         rust.filter_asked.set(asked);
         if filters.is_empty() {
-            *rust.shown.borrow_mut() = None;
-            return -1;
+            return self.all_rows(sheet);
         }
         let job = match rust.doc.filter_job(index(sheet), &filters) {
             Ok(job) => job,
@@ -1373,9 +1626,31 @@ impl qobject::File {
         }
     }
 
-    /// Keep `rows` as the rows the filter shows, and give their count.
-    fn show_rows(&self, sheet: i32, rows: Vec<usize>) -> i32 {
+    /// Every row but the ones the reader hid: -1 where none is.
+    fn all_rows(&self, sheet: i32) -> i32 {
         let rust = self.rust();
+        let hidden = rust.reader_hidden.borrow().get(&sheet).map_or(0, |h| h.len());
+        if hidden == 0 {
+            *rust.shown.borrow_mut() = None;
+            return -1;
+        }
+        let n = rust.doc.row_count(index(sheet));
+        self.show_rows(sheet, (0..n).collect())
+    }
+
+    /// The rows the reader hid in sheet `sheet`, numbers with commas
+    /// between; the next filter or fold leaves them out.
+    fn hide_rows(&self, sheet: i32, rows: &QString) {
+        let rows: Vec<usize> = rows.to_string().split(',').filter_map(|r| r.trim().parse().ok()).collect();
+        self.rust().reader_hidden.borrow_mut().insert(sheet, rows);
+    }
+
+    /// Keep `rows` as the rows the filter shows, and give their count.
+    fn show_rows(&self, sheet: i32, mut rows: Vec<usize>) -> i32 {
+        let rust = self.rust();
+        if let Some(hidden) = rust.reader_hidden.borrow().get(&sheet) {
+            rows.retain(|r| !hidden.contains(r));
+        }
         let n = rust.doc.row_count(index(sheet));
         let mut pos = vec![-1; n];
         for (k, &r) in rows.iter().enumerate() {
@@ -1386,6 +1661,22 @@ impl qobject::File {
         let count = rows.len() as i32;
         *rust.shown.borrow_mut() = Some(Shown { rows, pos });
         count
+    }
+
+    fn fold_rows(&self, sheet: i32, heads: &QString) -> i32 {
+        let heads: Vec<usize> = heads
+            .to_string()
+            .split(',')
+            .filter_map(|h| h.trim().parse().ok())
+            .collect();
+        let rust = self.rust();
+        let n = rust.doc.row_count(index(sheet));
+        let away: Vec<usize> = rust.reader_hidden.borrow().get(&sheet).cloned().unwrap_or_default();
+        let rows = rust.doc.unfolded_rows_without(index(sheet), &heads, &away);
+        if rows.len() == n {
+            return self.all_rows(sheet);
+        }
+        self.show_rows(sheet, rows)
     }
 
     fn filter_problem(&self) -> QString {
@@ -1579,6 +1870,32 @@ impl qobject::File {
         self.try_edit(|doc| doc.duplicate_sheet(index(sheet)).map(|_| ()))
     }
 
+    fn sheet_text(&self, sheet: i32) -> QString {
+        QString::from(&self.rust().doc.sheet_block(index(sheet)).unwrap_or_default())
+    }
+
+    fn is_sheet_text(&self, text: &QString) -> bool {
+        let text = text.to_string();
+        let mut diags = Vec::new();
+        let ast = omasheet_engine::omx::file::parse_file(&text, 0, &mut diags);
+        ast.sheets.len() == 1 && ast.consts.is_empty() && ast.funcs.is_empty()
+            && !text.trim_start().starts_with('|')
+    }
+
+    fn paste_sheet_text(mut self: Pin<&mut Self>, text: &QString, after: i32) -> QString {
+        let text = text.to_string();
+        let mut missing = Vec::new();
+        let said = self.as_mut().try_edit(|doc| {
+            let (_, names) = doc.paste_sheet_block(&text, index(after))?;
+            missing = names;
+            Ok(())
+        });
+        if said.is_empty() && !missing.is_empty() {
+            return QString::from(&format!("warning:{}", missing.join(", ")));
+        }
+        said
+    }
+
     fn paste_sheet(self: Pin<&mut Self>, from: i32, to: i32) -> QString {
         self.try_edit(|doc| doc.paste_sheet(index(from), index(to)).map(|_| ()))
     }
@@ -1599,6 +1916,16 @@ impl qobject::File {
 
     fn delete_all_consts(self: Pin<&mut Self>) {
         self.edit(|doc| doc.delete_all_consts());
+    }
+
+    fn add_function(self: Pin<&mut Self>, head: &QString, expr: &QString) -> QString {
+        let (head, expr) = (head.to_string(), expr.to_string());
+        self.try_edit(|doc| doc.add_function(&head, &expr))
+    }
+
+    fn delete_function(self: Pin<&mut Self>, name: &QString) -> QString {
+        let name = name.to_string();
+        self.try_edit(|doc| doc.delete_function(&name))
     }
 
     fn undo(self: Pin<&mut Self>) {
@@ -1678,6 +2005,22 @@ impl qobject::File {
         crate::theme::save_font_size(size.max(0) as u32);
     }
 
+    fn saved_plot_settings(&self) -> bool {
+        crate::theme::read_config("plot-settings").trim() == "1"
+    }
+
+    fn save_plot_settings(&self, shown: bool) {
+        crate::theme::write_config("plot-settings", if shown { "1" } else { "0" });
+    }
+
+    fn saved_plot_settings_below(&self) -> bool {
+        crate::theme::read_config("plot-settings-place").trim() == "below"
+    }
+
+    fn save_plot_settings_below(&self, below: bool) {
+        crate::theme::write_config("plot-settings-place", if below { "below" } else { "beside" });
+    }
+
     fn last_file(&self) -> QString {
         let text = crate::theme::read_config("last-file");
         let path = text.trim();
@@ -1705,21 +2048,12 @@ impl qobject::File {
     }
 
     fn entry_hint(&self, ty: &QString) -> QString {
-        // Only where the way to write a value is not plain from its type.
         let ty = ty.to_string();
-        let quantity = omasheet_engine::omx::S::from_name(&ty).is_some_and(|s| s.is_quantity());
-        if !quantity
-            && !matches!(
-                ty.as_str(),
-                "Date" | "Time" | "Datetime" | "Duration" | "Boolean" | "Url" | "Email" | "Uuid"
-            )
-        {
-            return QString::default();
-        }
         // The header shows the type already.
         let hint = entry_hint(&style(), &ty);
         let hint = hint.strip_prefix(&format!("{ty}: ")).unwrap_or(&hint);
-        QString::from(hint)
+        // `String` has nothing to add to its name.
+        QString::from(if hint == ty { "" } else { hint })
     }
 
     fn check_column_format(&self, sheet: i32, first: i32, count: i32, format: &QString) -> QString {
@@ -1749,7 +2083,7 @@ impl qobject::File {
     fn quantity_kinds(&self) -> QString {
         let reg = siquant::Registry::builtin();
         let mut lines = Vec::new();
-        for group in siquant::GROUPS {
+        for group in reg.groups() {
             for t in reg.quantity_types().filter(|t| t.group() == group) {
                 let unit = t
                     .preferred_unit()
@@ -2022,6 +2356,44 @@ impl qobject::File {
         }
     }
 
+    /// Says what the rates are as of, if the file has money in it.
+    fn show_rates(mut self: Pin<&mut Self>) {
+        let note = if omasheet_engine::rates::mentions(self.rust().doc.text()) {
+            let mut note = omasheet_engine::rates::status().short();
+            if self.rust().rates_failed {
+                note += ", not updated";
+            }
+            note
+        } else {
+            String::new()
+        };
+        if self.rates_note().to_string() != note {
+            self.as_mut().set_rates_note(QString::from(&note));
+        }
+    }
+
+    fn update_rates(self: Pin<&mut Self>) {
+        if self.rust().rates_updating.replace(true) {
+            return;
+        }
+        let thread = self.qt_thread();
+        std::thread::spawn(move || {
+            let fetched = omasheet_engine::rates::update();
+            let _ = thread.queue(move |mut file| {
+                file.rust().rates_updating.set(false);
+                // Only a fetch that came changes what is shown: the sums are
+                // by the new rates, so the file is calculated again.
+                file.as_mut().rust_mut().rates_failed = fetched.is_err();
+                if fetched.is_ok() && omasheet_engine::rates::mentions(file.rust().doc.text()) {
+                    file.as_mut().rust_mut().doc.recalculate();
+                    file.as_mut().refresh("");
+                } else {
+                    file.as_mut().show_rates();
+                }
+            });
+        });
+    }
+
     fn reload_theme(mut self: Pin<&mut Self>) {
         let theme = theme::load(self.system_dark);
         self.as_mut().set_dark_mode(theme.dark);
@@ -2129,99 +2501,95 @@ fn table_as_sheet(doc: &Document, sheet: usize, name: &str) -> Result<String, St
     Ok(format!("sheet {name}\n{rest}"))
 }
 
-/// The units of `Set unit…`, a line each: group, symbol, hint.
+/// The units of `Set unit…`, a line each: group, symbol, hint. The groups and
+/// the order of the units in them are those of siquant's `menu.txt`.
 fn unit_lines() -> String {
     let reg = siquant::Registry::builtin();
-    let mut seen = std::collections::HashSet::new();
     let mut lines = Vec::new();
-    for group in siquant::GROUPS {
-        // The units of the group in the order of the resource file, and
-        // those a kind of the group is held in, `kg`, `m^2`, `m.s^-1`,
-        // named for the unit where the registry has one and for the kind
-        // where it has not. The kinds' come first, which gives the
-        // kilogram, not the gram, and the katal last of its group; only
-        // the Size group lists its own units first.
-        let mut own: Vec<(String, String)> = reg
-            .units()
-            .filter(|u| u.live && u.group == group)
-            .map(|u| (u.symbol.to_string(), u.name.to_string()))
-            .collect();
-        let mut kinds: Vec<(String, String)> = Vec::new();
-        for t in reg.quantity_types().filter(|t| t.group() == group) {
-            if let Some(u) = t.preferred_unit() {
-                let symbol = u.to_string();
-                // A prefixed unit is named for its prefix and its unit:
-                // `kg` is the kilogram.
-                let prefixed = || {
-                    const PREFIXES: [(&str, &str); 8] = [
-                        ("k", "kilo"),
-                        ("M", "mega"),
-                        ("G", "giga"),
-                        ("m", "milli"),
-                        ("u", "micro"),
-                        ("\u{b5}", "micro"),
-                        ("n", "nano"),
-                        ("c", "centi"),
-                    ];
-                    PREFIXES.iter().find_map(|(p, word)| {
-                        let rest = symbol.strip_prefix(p)?;
-                        let r = reg.units().find(|r| r.symbol == rest)?;
-                        Some(format!("{word}{}", r.name))
-                    })
-                };
-                let name = reg
-                    .units()
-                    .find(|r| r.symbol == symbol)
-                    .map(|r| r.name.to_string())
-                    .or_else(prefixed)
-                    .unwrap_or_else(|| t.name().to_string());
-                kinds.push((symbol, name));
-            }
-        }
-        let both = if group != "Size" {
-            kinds.append(&mut own);
-            kinds
-        } else {
-            own.append(&mut kinds);
-            own
-        };
-        // The shorter symbols first, the order otherwise kept; each named
-        // by its kind and, where the registry has one, its unit: `Energy
-        // (joule)`.
-        let mut both = both;
-        // The base units, though, in the order of the SI's own list.
-        const BASE: [&str; 7] = ["m", "kg", "s", "K", "A", "mol", "cd"];
-        both.sort_by_key(|(symbol, _)| {
-            let base = BASE.iter().position(|b| b == symbol).unwrap_or(BASE.len());
-            (
-                if group == "SI Base" { base } else { 0 },
-                symbol == "kat",
-                symbol.chars().count(),
-            )
-        });
-        for (symbol, name) in both {
-            if !seen.insert(symbol.clone()) {
-                continue;
-            }
-            // The kind the unit is held in, else the first of its dimension
-            // (the registry has none for time, so it is a duration).
+    for (group, entries) in reg.menu() {
+        for symbol in entries {
+            // The kind the unit is held in, else the kind of its dimension
+            // that is filed under the same heading (`Radioactivity`, not
+            // `Frequency`, for the curie), else the inferred type of the
+            // dimension.
+            let dims = siquant::Unit::parse(symbol, siquant::Scope::Live)
+                .ok()
+                .map(|u| u.dims());
             let kind = reg
                 .quantity_types()
-                .find(|t| t.preferred_unit().is_some_and(|u| u.to_string() == symbol))
-                .map(|t| t.name().to_string())
+                .find(|t| t.preferred_unit().is_some_and(|u| u.to_string() == *symbol))
                 .or_else(|| {
-                    let u = siquant::Unit::parse(&symbol, siquant::Scope::Live).ok()?;
-                    reg.quantity_types_for(u.dims())
-                        .first()
-                        .map(|t| t.name().to_string())
+                    reg.quantity_types_for(dims?)
+                        .into_iter()
+                        .find(|t| t.group() == group)
                 })
-                .or_else(|| (symbol == "s").then(|| "Duration".to_string()));
+                .or_else(|| reg.infer_type(dims?))
+                .map(|t| t.name().to_string());
+            // A prefixed unit is named for its prefix and its unit: `kg` is
+            // the kilogram.
+            let prefixed = || {
+                const PREFIXES: [(&str, &str); 8] = [
+                    ("k", "kilo"),
+                    ("M", "mega"),
+                    ("G", "giga"),
+                    ("m", "milli"),
+                    ("u", "micro"),
+                    ("\u{b5}", "micro"),
+                    ("n", "nano"),
+                    ("c", "centi"),
+                ];
+                PREFIXES.iter().find_map(|(p, word)| {
+                    let rest = symbol.strip_prefix(p)?;
+                    let r = reg.units().find(|r| r.symbol == rest)?;
+                    Some(format!("{word}{}", r.name))
+                })
+            };
+            let name = reg
+                .units()
+                .find(|r| r.symbol == symbol)
+                .map(|r| r.name.to_string())
+                .or_else(prefixed)
+                .or_else(|| kind.clone())
+                .unwrap_or_else(|| symbol.clone());
             let name = name.replace("degree ", "");
-            let hint = match kind {
+            let mut hint = match kind {
                 Some(k) if k != name => format!("{k} ({name})"),
                 _ => name,
             };
-            lines.push(format!("{group}\t{symbol}\t{hint}"));
+            // The other symbols it is written with, `€` for `EUR`, are in the
+            // description too, so that a search for the sign finds the unit.
+            if let Some(row) = reg.units().find(|r| r.symbol == symbol)
+                && !row.alts.is_empty()
+            {
+                hint = format!("{hint} {}", row.alts.join(" "));
+            }
+            // The sector of the unit, for the buttons of the picker: metric
+            // (nothing), `other` for a non-metric one, or `currency`.
+            // A prefixed one, `kft`, goes with the unit it is a prefix of, and a
+            // compound one, `ft.s^-1`, is non-metric if any of its parts is.
+            let row_of = |sym: &str| {
+                reg.units().find(|r| r.symbol == sym).or_else(|| {
+                    ["k", "M", "G", "m", "u", "\u{b5}", "n", "c"]
+                        .iter()
+                        .find_map(|p| {
+                            let rest = sym.strip_prefix(p)?;
+                            reg.units().find(|r| r.symbol == rest)
+                        })
+                })
+            };
+            let mut sector = "";
+            let parts = symbol
+                .split(|c: char| matches!(c, '.' | '/' | '*' | '(' | ')') || c == '\u{b7}')
+                .map(|p| p.split('^').next().unwrap_or(p))
+                .filter(|p| !p.is_empty() && !p.chars().all(|c| c.is_ascii_digit() || c == '-'));
+            for part in parts {
+                match row_of(part) {
+                    Some(r) if r.currency => sector = "currency",
+                    Some(r) if !r.metric && sector != "currency" => sector = "other",
+                    _ => {}
+                }
+            }
+            lines.push(format!("{group}\t{symbol}\t{hint}\t{sector}"));
         }
     }
     lines.join("\n")
@@ -2238,5 +2606,52 @@ mod relative_tests {
         assert_eq!(rel("/a/b/data/x.csv", "/a/b"), Path::new("data/x.csv"));
         assert_eq!(rel("/a/data/x.csv", "/a/b"), Path::new("../data/x.csv"));
         assert_eq!(rel("/a/b/x.csv", "/a/b"), Path::new("x.csv"));
+    }
+}
+
+#[cfg(test)]
+mod unit_order_tests {
+    use super::unit_lines;
+
+    fn group(name: &str) -> Vec<(String, String)> {
+        unit_lines()
+            .lines()
+            .filter_map(|l| {
+                let mut f = l.split('\t');
+                (f.next()? == name).then(|| {
+                    let symbol = f.next().unwrap().to_string();
+                    (symbol, f.next().unwrap_or("").to_string())
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_unit_describes_the_symbols_it_is_also_written_with() {
+        let hint = |g: &str, s: &str| group(g).into_iter().find(|(u, _)| u == s).unwrap().1;
+        assert!(
+            hint("Europe", "EUR").contains('€'),
+            "{}",
+            hint("Europe", "EUR")
+        );
+        assert!(hint("Americas", "USD").contains('$'));
+        assert!(hint("Asia-Pacific", "JPY").contains('¥'));
+        assert!(hint("Asia-Pacific", "JPY").contains('￥'));
+        // Not for a unit with only the one symbol.
+        assert!(!hint("SI Base", "m").contains("  "));
+    }
+
+    #[test]
+    fn units_go_in_the_order_of_the_menu() {
+        let symbols = |g: &str| group(g).into_iter().map(|(s, _)| s).collect::<Vec<_>>();
+        assert_eq!(symbols("SI Base"), ["m", "kg", "s", "A", "K", "mol", "cd"]);
+        let contextual = symbols("Contextual");
+        let at = |s: &str| contextual.iter().position(|x| x == s).unwrap();
+        assert_eq!(at("rpm"), at("rev") + 1);
+        // A unit is named for its kind where the registry has one for it.
+        let radiation = group("Radiation");
+        let hint = |s: &str| radiation.iter().find(|(u, _)| u == s).unwrap().1.clone();
+        assert_eq!(hint("Ci"), "Radioactivity (curie)");
+        assert_eq!(hint("Gy"), "Dose (gray)");
     }
 }

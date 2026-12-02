@@ -1,0 +1,94 @@
+sheet Length
+
+Item    | Amount   | Same
+--------|----------|----------------------
+screw   | 5e0in    | 1.27e2mm
+door    | 7e0ft    | 2.1336e0m
+pitch   | 1e2yd    | 9.144000000000001e1m
+hike    | 3e0mi    | 4.828032e0km
+race    | 8e0fur   | 1.609344e0km
+depth   | 6e0ftm   | 1.0972800000000001e1m
+cricket | 1e0chain | 2.01168e1m
+fence   | 4e1rod   | 2.01168e2m
+gauge   | 1e1thou  | 2.54e2μm
+
+sheet Mass
+
+Item   | Amount  | Same
+-------|---------|----------------------
+letter | 1e0oz   | 2.8349523125e1g
+bag    | 2.5e1lb | 1.133980925e1kg
+rider  | 1.1e1st | 6.985322498000001e1kg
+coal   | 2e0cwt  | 9.0718474e1kg
+truck  | 2e1ton  | 1.8143694800000002e1t
+ship   | 1e0lton | 1.0160469088000001e0t
+pellet | 1.5e1gr | 9.719836500000002e2mg
+gold   | 5e0ozt  | 1.5551738399999996e2g
+ring   | 3e0dwt  | 4.6655215199999995e0g
+engine | 2e0slug | 2.9187805874412e1kg
+
+sheet Area
+
+Item   | Amount    | Same
+-------|-----------|-------------------------
+room   | 2e2ft^2   | 1.8580608e1m^2
+tile   | 1.6e1in^2 | 1.0322559999999999e2cm^2
+county | 4e1mi^2   | 1.0359952441344001e2km^2
+farm   | 1.6e2ac   | 6.47497027584e1ha
+
+sheet Volume
+
+Item    | Amount     | Same
+--------|------------|------------------------
+freezer | 5e0ft^3    | 1.4158423296000004e2l
+engine  | 3.5e2in^3  | 5.735472399999999e0l
+tank    | 1.5e1gal   | 5.678117676e1l
+milk    | 1e0qt      | 9.463529460000001e2ml
+beer    | 1e0pt      | 4.7317647300000004e2ml
+rice    | 2.00cup    | 4.7317647300000004e2ml
+shot    | 1.5e0floz  | 4.4360294343750006e1ml
+spoon   | 2e0tbsp    | 2.9573529562500003e1ml
+dose    | 1e0tsp     | 4.92892159375e0ml
+crude   | 1e0bbl     | 1.58987294928e2l
+fuel    | 1e1impgal  | 4.546090000000001e1l
+pub     | 1e0imppint | 5.682612500000001e2ml
+wood    | 1e0cord    | 3.6245563637760005e0m^3
+
+sheet Mechanical
+
+Item  | Amount          | Same
+------|-----------------|---------------------------
+road  | 6e1mph          | 9.656063999999999e1km.h^-1
+pitch | 9e1mph          | 4.02336e1m.s^-1
+rifle | 2.8e3fps        | 8.5344e2m.s^-1
+fall  | 3.2174e1ft.s^-2 | 9.8066352e0m.s^-2
+
+sheet Physical
+
+Item   | Amount    | Same
+-------|-----------|------------------------
+thrust | 1e3lbf    | 4.4482216152605e0kN
+punch  | 8e0ozf    | 2.22411080763025e0N
+tyre   | 3.2e1psi  | 2.2063223338138755e2kPa
+heater | 1.2e4btu  | 1.2660672e1MJ
+gas    | 1e0therm  | 1.055056e2MJ
+wrench | 8e1ft.lbf | 1.0846543586651202e2N.m
+engine | 2e2hp     | 1.4913997431645404e2kW
+
+sheet Thermal
+
+Item     | Amount   | Same                   | Back                   | Check
+---------|----------|------------------------|------------------------|------
+boiling  | 2.12e2°F | 1.0000000000000006e2°C | 1.0000000000000006e2°C | true
+freezing | 3.2e1°F  | 2.7315000000000003e2K  | 3.2e1°F                | true
+body     | 9.86e1°F | 3.7e1°C                | 9.859999999999997e1°F  | true
+zero     | 0e0°R    | 0e0K                   | 0e0°R                  | true
+room     | 6.8e1°F  | 2.0000000000000057e1°C | 6.800000000000006e1°F  | true
+
+sheet Typographic
+
+Item   | Amount     | Same
+-------|------------|-----------------------
+column | 1.2e1pica  | 5.08e1mm
+body   | 1.2e1point | 4.2333333333333325e0mm
+page   | 6.6e1pica  | 1.1e1in

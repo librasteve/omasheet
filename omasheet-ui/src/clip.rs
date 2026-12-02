@@ -216,7 +216,9 @@ fn block_text(doc: &Document, sheet: usize, from: Cell, to: Cell, values: bool) 
             // A value in full, where it is shown with fewer digits than it
             // has.
             .map(|(c, cell)| match &t.columns[c].formula {
-                _ if values => cell.exact.clone().unwrap_or_else(|| cell.display.clone()),
+                _ if values => omasheet_engine::value::copied_uncertain(&cell.value)
+                    .or_else(|| cell.exact.clone())
+                    .unwrap_or_else(|| cell.display.clone()),
                 Some(formula) => format!("= {formula}"),
                 // A cell of a file's has no text behind it: its value is
                 // what it holds.
@@ -696,12 +698,15 @@ impl Clip {
         to: Cell,
         text: &str,
     ) -> Result<Option<String>, String> {
-        self.paste_reference_in(doc, sheet, from, to, text, false)
+        self.paste_reference_in(doc, sheet, from, to, text, false, false)
     }
 
     /// As `paste_reference`. Onto whole rows (`by_row`) the formula columns
     /// are passed over: a row has no formula of its own to set in one, and
     /// each of its other cells is frozen to the source cell it stands for.
+    /// Whole columns (`by_col`) pasted over whole columns of data make them
+    /// formula columns, each one formula reading its source column, where
+    /// cells would each hold a reference of their own.
     pub fn paste_reference_in(
         &mut self,
         doc: &mut Document,
@@ -710,6 +715,7 @@ impl Clip {
         to: Cell,
         text: &str,
         by_row: bool,
+        by_col: bool,
     ) -> Result<Option<String>, String> {
         let Some(r) = self
             .refer
@@ -736,7 +742,12 @@ impl Clip {
         } else {
             (r.rows.len(), r.cols.len())
         };
+        let whole = by_col
+            && !by_row
+            && r.rows.len() == r.sheet_rows
+            && r.rows.windows(2).all(|w| w[1] == w[0] + 1);
         let mut formulas = Vec::new();
+        let mut converts = Vec::new();
         let mut cells = Vec::new();
         for j in 0..cols {
             let col = from.1 + j;
@@ -764,6 +775,9 @@ impl Clip {
                 formulas.push((col, expr));
             } else if let Some(why) = doc.read_only_cell(sheet, col) {
                 return Err(why);
+            } else if whole {
+                let expr = column_ref(same, &r.sheet, name, r.rows[0] as i64 - from.0 as i64);
+                converts.push((col, expr));
             } else {
                 for i in 0..rows {
                     let row = r.rows[if single { 0 } else { i }];
@@ -772,20 +786,34 @@ impl Clip {
                 }
             }
         }
-        if formulas.is_empty() && cells.is_empty() {
+        if formulas.is_empty() && converts.is_empty() && cells.is_empty() {
             return Ok(None);
         }
-        let said = formulas.first().map(|(_, e)| e.clone()).or_else(|| {
-            cells
-                .first()
-                .map(|(_, _, e)| e.trim_start_matches("= ").to_string())
-        });
+        let said = formulas
+            .first()
+            .or(converts.first())
+            .map(|(_, e)| e.clone())
+            .or_else(|| {
+                cells
+                    .first()
+                    .map(|(_, _, e)| e.trim_start_matches("= ").to_string())
+            });
+        let mut failed = None;
         let changed = doc.as_one(|doc| {
             for (col, expr) in &formulas {
                 doc.set_column_formula(sheet, *col, expr);
             }
+            for (col, expr) in &converts {
+                if let Err(why) = doc.set_column_as_formula(sheet, *col, "", expr) {
+                    failed = Some(why);
+                    return;
+                }
+            }
             doc.set_cells(sheet, &cells);
         });
+        if let Some(why) = failed {
+            return Err(why);
+        }
         // What was cut stays where it is: a reference moves nothing.
         self.cut = None;
         Ok(changed.then(|| said.map_or_else(String::new, |s| format!("Pasted `{s}`"))))
@@ -944,6 +972,17 @@ mod tests {
         let mut clip = Clip::default();
         assert_eq!(clip.copy(&doc, 0, (0, 2), (0, 3)), "= A+B\t= A + B");
         assert_eq!(Clip::text(&doc, 0, (0, 0), (1, 1)), "1\t2\n10\t20");
+    }
+
+    #[test]
+    fn an_uncertain_value_is_copied_in_the_concise_form() {
+        let doc = Document::from_text(
+            "sheet T\n\nG                    | H\n6.6743e-11 ± 1.5e-15 | *\n\nH := 6.6743e-11kg ± 1.5e-15kg\n",
+        );
+        let values = block_text(&doc, 0, (0, 0), (0, 1), true);
+        let (g, h) = values.split_once('\t').unwrap();
+        assert!(g.contains("(15)") && !g.contains('±'), "{g}");
+        assert!(h.contains("(15)") && h.ends_with("kg") && !h.contains('±'), "{h}");
     }
 
     #[test]
@@ -1250,6 +1289,16 @@ mod tests {
     }
 
     #[test]
+    fn a_grouped_number_is_copied_without_its_grouping() {
+        let style = omasheet_engine::omx::date::Style::ISO.numbers('.', ',');
+        let src = "sheet T\n\nB : Integer\n\n| A       | B         |\n| ------- | --------- |\n| 1234567 | 1_234_567 |\n";
+        let doc = Document::with_style(src, style);
+        let mut clip = Clip::default();
+        let written = clip.copy(&doc, 0, (0, 0), (0, 1));
+        assert_eq!(clip.clipboard_out(&written), "1234567\t1234567");
+    }
+
+    #[test]
     fn a_block_is_pasted_turned_about() {
         let mut doc = doc();
         let mut clip = Clip::default();
@@ -1305,6 +1354,21 @@ mod tests {
     }
 
     #[test]
+    fn whole_columns_as_a_reference_make_formula_columns() {
+        let mut doc = doc();
+        let mut clip = Clip::default();
+        let last = doc.snapshot().sheets[0].nrows - 1;
+        // T's column A in full, pasted by reference onto U's column A.
+        let text = clip.copy(&doc, 0, (0, 0), (last, 0));
+        let nrows = doc.snapshot().sheets[1].nrows;
+        let said = clip.paste_reference_in(&mut doc, 1, (0, 0), (nrows - 1, 0), &text, false, true);
+        assert_eq!(said, Ok(Some("Pasted `T[A; *]`".to_string())));
+        let target = &doc.snapshot().sheets[1].columns[0];
+        assert_eq!(target.name, "X");
+        assert_eq!(target.formula.as_deref(), Some("T[A; *]"));
+    }
+
+    #[test]
     fn one_cell_as_a_reference_fills_the_block_it_is_pasted_on() {
         let mut doc = doc();
         let mut clip = Clip::default();
@@ -1332,7 +1396,7 @@ mod tests {
         let mut doc = doc();
         let mut clip = Clip::default();
         let text = clip.copy(&doc, 0, (0, 0), (0, 3));
-        let said = clip.paste_reference_in(&mut doc, 0, (2, 0), (2, 3), &text, true);
+        let said = clip.paste_reference_in(&mut doc, 0, (2, 0), (2, 3), &text, true, false);
         assert!(matches!(said, Ok(Some(_))), "{said:?}");
         assert_eq!(held(&doc, 0)[2], "= [A; 0]|= [B; 0]|= [C; 0]|");
         // The formula column is as it was.
@@ -1439,7 +1503,7 @@ mod tests {
         .unwrap();
         assert!(
             doc.text()
-                .contains("SiblingsSpousesAboard : Integer from 'Siblings/Spouses Aboard'"),
+                .contains("SiblingsSpousesAboard : Integer[general] from 'Siblings/Spouses Aboard'"),
             "{}",
             doc.text()
         );
@@ -1739,6 +1803,34 @@ mod tests {
         assert_eq!(clip.paste(&mut doc, 1, (0, 0), (0, 0), &block), Ok(true));
         // `B` is in the block, now `P`; the row of T by name is left alone.
         assert_eq!(held(&doc, 1)[0], "2|= T[A; 1] + P|");
+    }
+
+    #[test]
+    fn a_clock_duration_is_copied_with_its_sign() {
+        let doc = Document::from_text(
+            "sheet T\n\n| A | B |\n| - | - |\n| +17:04 | = 10s + PT17H4M |\n| -00:00:30 | = A * 2 |\n| PT1H | = A |\n",
+        );
+        for values in [false, true] {
+            let text = block_text(&doc, 0, (0, 0), (2, 1), values);
+            for cell in text.split(['\t', '\n']) {
+                if cell.contains(':') {
+                    assert!(cell.starts_with(['+', '-']), "{values}: {text:?}");
+                }
+            }
+        }
+        let out = block_text(&doc, 0, (0, 0), (2, 1), true);
+        assert_eq!(
+            out,
+            "+17:04:00\t+17:04:10\n-00:00:30\t-00:01:00\n+01:00:00\t+01:00:00"
+        );
+        // Declared, the same.
+        let doc = Document::from_text(
+            "sheet T\n\nA : Duration[%H:%M:%S]\nB : Duration[%H:%M:%S]\n\n| A | B |\n| - | - |\n| PT1H | = A / 2 |\n| -PT30S | = A |\n",
+        );
+        assert_eq!(
+            block_text(&doc, 0, (0, 0), (1, 1), true),
+            "+01:00:00\t+00:30:00\n-00:00:30\t-00:00:30"
+        );
     }
 
     #[test]

@@ -21,10 +21,48 @@ pub enum Tail {
     Scale { base: u8, exp: i16 },
 }
 
-/// Can `c` be part of a unit symbol? Letters, and the degree, minute and
-/// second signs of an angle.
+/// The signs of money, each written for a currency: `$` the dollar and `€`
+/// the euro, `£`, `¥` and the full-width `￥`, `₹`, `₩`, `฿`, `₽`, `₺`, `₪`,
+/// `₱`, `₴`, `₫` and `₦`.
+pub const MONEY: &[char] = &[
+    '$', '€', '£', '¥', '￥', '₹', '₩', '฿', '₽', '₺', '₪', '₱', '₴', '₫', '₦',
+];
+
+/// Can `c` be part of a unit symbol? Letters, the degree, minute and
+/// second signs of an angle, and the signs of money, as `$` is in `A$`, `m.$^-1`.
 fn symbol_char(c: char) -> bool {
-    c.is_alphabetic() || matches!(c, '°' | '′' | '″')
+    c.is_alphabetic()
+        || matches!(
+            c,
+            '°' | '′'
+                | '″'
+                | '⋅'
+                | '⁻'
+                | '⁰'
+                | '¹'
+                | '²'
+                | '³'
+                | '⁴'
+                | '⁵'
+                | '⁶'
+                | '⁷'
+                | '⁸'
+                | '⁹'
+        )
+        || MONEY.contains(&c)
+}
+
+/// A sign of money at `text[at..]` with a digit straight after it, `€5.50`,
+/// `$100`: the currency it stands for and where the amount starts. `$-1` is
+/// not one: that is a term counted back in a sequence.
+pub fn money(text: &str, at: usize) -> Option<(Unit, usize)> {
+    let sign = text[at..].chars().next().filter(|c| MONEY.contains(c))?;
+    let start = at + sign.len_utf8();
+    if !text[start..].starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let unit = Unit::parse(&text[at..start], Scope::Live).ok()?;
+    Some((unit, start))
 }
 
 /// The length in bytes of the run of symbol characters at the start of `s`.
@@ -82,6 +120,22 @@ pub fn tail(text: &str, at: usize) -> Option<(Tail, usize)> {
     let first = run(rest);
     if first == 0 {
         return None;
+    }
+
+    // A scale word, `ppm`, is a scale as it stands: no `.` after it.
+    if let Some(sc) = siquant::scale_word(&rest[..first])
+        && !rest[first..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+    {
+        return Some((
+            Tail::Scale {
+                base: sc.base,
+                exp: sc.exp,
+            },
+            at + first,
+        ));
     }
 
     // A prefix and a `.` on their own is a scale, unless something that
@@ -144,9 +198,19 @@ pub fn tail(text: &str, at: usize) -> Option<(Tail, usize)> {
     None
 }
 
-/// What a dimension is called: the names of the quantity types that have it
-/// (`Mass`, `Energy/Torque`), or its symbols where none does.
+/// What a dimension is called: the type a result of it is given (`Energy`,
+/// not `Torque`, see `Registry::infer_type`), or its symbols where no type
+/// has it.
 pub fn kind_of(dims: siquant::Dim) -> String {
+    match Registry::builtin().infer_type(dims) {
+        Some(t) => t.name().to_string(),
+        None => dims.to_string(),
+    }
+}
+
+/// Every name a dimension has (`Energy/Torque`), for where a unit is
+/// checked against a column type that may be any of them.
+pub fn kinds_of(dims: siquant::Dim) -> String {
     let names: Vec<String> = Registry::builtin()
         .quantity_types_for(dims)
         .iter()
@@ -157,6 +221,54 @@ pub fn kind_of(dims: siquant::Dim) -> String {
     } else {
         names.join("/")
     }
+}
+
+/// The type of `a * b` or `a / b` of two named quantity types, where it
+/// can be told before the values are known: the inferred type of the
+/// product's dimension, `None` for a result with none (a number) or for
+/// either side not named.
+pub fn product_type(a: QId, b: QId, divide: bool) -> Option<QId> {
+    let (da, db) = (a.named()?.dims(), b.named()?.dims());
+    let db = if divide { db.checked_scale(-1)? } else { db };
+    let dims = da.checked_add(db)?;
+    if dims.is_dimensionless() {
+        return None;
+    }
+    let t = Registry::builtin().infer_type(dims)?;
+    QId::from_name(t.name())
+}
+
+/// The type of `a ^ (num/den)` of a named quantity type, `den` being 1 for a
+/// power and 2 to 4 for a root: the inferred type of the new dimension. `Ok(None)`
+/// for a result with no type or none of dimension; an error where a root
+/// does not divide the dimension, as a square root of a length.
+pub fn power_type(a: QId, num: i16, den: u16) -> Result<Option<QId>, String> {
+    let Some(t) = a.named() else { return Ok(None) };
+    let mut dims = t
+        .dims()
+        .checked_scale(num)
+        .ok_or("the power is out of range")?;
+    if den > 1 {
+        let n = i8::try_from(den).map_err(|_| "the root is out of range")?;
+        let mut out = siquant::Dim::NONE;
+        for base in siquant::Base::ALL {
+            let e = dims.exponent(base);
+            if e % n != 0 {
+                return Err(format!(
+                    "a {} has no root of {den}: every exponent of its dimension must divide by it",
+                    t.name()
+                ));
+            }
+            out = out.with(base, e / n);
+        }
+        dims = out;
+    }
+    if dims.is_dimensionless() {
+        return Ok(None);
+    }
+    Ok(Registry::builtin()
+        .infer_type(dims)
+        .and_then(|t| QId::from_name(t.name())))
 }
 
 /// The unit a column of this type holds its values in, unless it says
@@ -249,10 +361,12 @@ mod tests {
     #[test]
     fn what_is_not_a_unit() {
         for text in [
-            "", " kg", "m2", "kgfoo", "ft", "k", "m^", "m^x", "5", "lb", "1",
+            "", " kg", "m2", "kgfoo", "xyz", "k", "m^", "m^x", "5", "foo", "1",
         ] {
             assert!(tail(text, 0).is_none(), "{text}");
         }
+        // The imperial units are units now, `5ft` and `5lb`.
+        assert!(tail("ft", 0).is_some() && tail("lb", 0).is_some());
         assert!(tail("m s", 0).is_some()); // the metre; the space ends it
         assert_eq!(unit("m s"), Some(("m".into(), 1)));
     }
@@ -282,6 +396,15 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn a_scale_word_is_a_scale_with_no_dot() {
+        assert_eq!(
+            tail("ppm", 0),
+            Some((Tail::Scale { base: 10, exp: -6 }, 3))
+        );
+        assert!(!matches!(tail("ppmx", 0), Some((Tail::Scale { .. }, _))));
     }
 
     #[test]

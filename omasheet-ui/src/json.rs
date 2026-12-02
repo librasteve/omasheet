@@ -5,7 +5,7 @@
 use omasheet_engine::doc::{CellSnap, FuncSnap, Snapshot, read_only_why};
 use omasheet_engine::omx::funcs::FuncDoc;
 
-fn string(out: &mut String, s: &str) {
+pub fn string(out: &mut String, s: &str) {
     out.push('"');
     for c in s.chars() {
         match c {
@@ -19,6 +19,67 @@ fn string(out: &mut String, s: &str) {
         }
     }
     out.push('"');
+}
+
+/// What the pane needs of a plot: its controls as written, and the names
+/// of the columns of its data.
+pub fn plot_info(
+    controls: &[(String, String)],
+    columns: &[String],
+    drawn: &[String],
+    numeric: &[String],
+    unit_cols: &[String],
+    fit: &[(String, String)],
+    origin_in: (bool, bool),
+) -> String {
+    let mut out = String::from("{\"controls\":{");
+    for (i, (key, value)) in controls.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        field(&mut out, key, value);
+    }
+    out.push_str("},\"columns\":");
+    out.push_str(&strings(columns));
+    out.push_str(",\"drawn\":");
+    out.push_str(&strings(drawn));
+    out.push_str(",\"numeric\":");
+    out.push_str(&strings(numeric));
+    out.push_str(",\"unitCols\":");
+    out.push_str(&strings(unit_cols));
+    out.push_str(",\"fit\":{");
+    for (i, (kind, why)) in fit.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        field(&mut out, kind, why);
+    }
+    out.push_str(&format!("}},\"originIn\":{{\"x\":{},\"y\":{}}},\"palettes\":[", origin_in.0, origin_in.1));
+    for (i, (name, colours)) in omasheet_engine::plot::palettes().iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"name\":");
+        string(&mut out, name);
+        out.push_str(",\"colours\":");
+        out.push_str(&strings(colours));
+        out.push('}');
+    }
+    out.push_str("]}");
+    out
+}
+
+/// A list of strings.
+pub fn strings(items: &[String]) -> String {
+    let mut out = String::from("[");
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        string(&mut out, item);
+    }
+    out.push(']');
+    out
 }
 
 fn field(out: &mut String, name: &str, value: &str) {
@@ -50,6 +111,10 @@ fn cell_rows(out: &mut String, rows: &[Vec<CellSnap>]) {
         list(out, row, |out, cell| {
             out.push('{');
             field(out, "d", &cell.display);
+            if let Some(unit) = &cell.unit {
+                out.push(',');
+                field(out, "u", unit);
+            }
             out.push(',');
             field(out, "s", &cell.source);
             out.push(',');
@@ -73,12 +138,23 @@ fn cell_rows(out: &mut String, rows: &[Vec<CellSnap>]) {
                     .replace("</em>", "</i>");
                 field(out, "h", &html);
             }
+            // What a number is, said in the footer once the cell has one.
+            if cell.numeric {
+                out.push(',');
+                let kind = match &cell.value {
+                    omasheet_engine::value::Value::Quantity(q) => {
+                        omasheet_engine::quantity::type_name(q)
+                    }
+                    other => other.kind().to_string(),
+                };
+                field(out, "t", &kind);
+            }
             out.push_str(&format!(",\"n\":{},\"f\":{}}}", cell.numeric, cell.formula));
         });
     });
 }
 
-/// Cells are `{d: display, s: source, n: numeric, f: formula, e: error,
+/// Cells are `{d: display, s: source, t: the type of a number, n: numeric, f: formula, e: error,
 /// w: a warning, where the value is not quite what was asked for, x: the value in full when the display is shortened, h: text that is
 /// Markdown as HTML}`.
 pub fn snapshot(snap: &Snapshot) -> String {
@@ -108,6 +184,11 @@ pub fn snapshot(snap: &Snapshot) -> String {
             field(out, "format", c.format.as_deref().unwrap_or(""));
             out.push(',');
             field(out, "unit", &c.unit);
+            out.push(',');
+            field(out, "align", c.style.align_letter());
+            out.push_str(&format!(",\"width\":{}", c.style.width));
+            out.push_str(&format!(",\"style\":{}", c.style.bits()));
+            out.push_str(&format!(",\"lifted\":{}", c.lifted));
             out.push_str(&format!(
                 ",\"computed\":{},\"declared\":{}}}",
                 c.formula.is_some(),
@@ -115,9 +196,22 @@ pub fn snapshot(snap: &Snapshot) -> String {
             ));
         });
         out.push_str(&format!(
-            ",\"nrows\":{},\"paged\":{},\"sampled\":{}",
-            t.nrows, t.paged, t.sampled
+            ",\"nrows\":{},\"paged\":{},\"sampled\":{},\"tree\":{}",
+            t.nrows, t.paged, t.sampled, t.tree
         ));
+        for (key, blocks) in [("rowBlocks", &t.row_outline), ("colBlocks", &t.col_outline)] {
+            out.push_str(&format!(",\"{key}\":"));
+            list(out, blocks, |out, b| {
+                out.push_str(&format!("[{},{},{}]", b.head, b.end, b.depth))
+            });
+        }
+        // The block each summary row or column closes, by its head, or -1.
+        for (key, owners) in [("rowOwners", &t.row_owner), ("colOwners", &t.col_owner)] {
+            out.push_str(&format!(",\"{key}\":"));
+            list(out, owners, |out, o| out.push_str(&o.map_or(-1, |h| h as i64).to_string()));
+        }
+        out.push_str(",\"rowStyles\":");
+        list(out, &t.row_styles, |out, s| out.push_str(&s.bits().to_string()));
         out.push_str(",\"rows\":");
         cell_rows(out, &t.rows);
         out.push('}');
@@ -218,7 +312,7 @@ mod tests {
         ));
         assert!(json.contains("\"d\":\"say \\\"hi\\\"\""), "{json}");
         assert!(json.contains(
-            "\"formula\":\"B * 2\",\"format\":\"\",\"unit\":\"\",\"computed\":true,\"declared\":false"
+            "\"formula\":\"B * 2\",\"format\":\"\",\"unit\":\"\",\"align\":\"\",\"width\":0,\"style\":0,\"lifted\":false,\"computed\":true,\"declared\":false"
         ));
         assert!(json.contains("\"d\":\"4\""));
         // The built-in constants are listed, none of them the file's own.
@@ -244,7 +338,7 @@ mod tests {
 
     #[test]
     fn the_files_own_functions_lead_the_directory() {
-        let doc = Document::from_text("# Twice over.\nfn Twice(x) = x * 2\nfn Half(x) = x / 2\n");
+        let doc = Document::from_text("// Twice over.\nfn Twice(x) = x * 2\nfn Half(x) = x / 2\n");
         let json = super::functions(
             &doc.snapshot().funcs,
             omasheet_engine::omx::funcs::FUNCTIONS,
@@ -291,7 +385,7 @@ mod big_table_tests {
         let mut doc = Document::on_screen(&source, Style::ISO, Names::default());
         omasheet_engine::table::convert(&csv).unwrap();
         assert!(doc.converted(&csv));
-        doc.insert_computed(0, 2, "Twice", "b * 2e0").unwrap();
+        doc.insert_computed(0, 2, "Twice", "b * 10.0 ** 40").unwrap();
         assert!(doc.set_column_types(0, &[2], Some("Decimal")));
         let problems = &doc.snapshot().problems;
         assert_eq!(problems.len(), 201, "{}", problems.len());

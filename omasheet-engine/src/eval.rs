@@ -21,10 +21,11 @@ use crate::{Lowering, Options, ROW_THRESHOLD, lower};
 use omasheet_omx::ast::Lit;
 use omasheet_omx::ast::{BinOp, UnOp};
 use omasheet_omx::check::Join;
-use omasheet_omx::colfmt::Format;
+use omasheet_omx::colfmt::{DurationStyle, Format};
 use omasheet_omx::cycle;
 use omasheet_omx::date;
 use omasheet_omx::decimal::{Dec, SHOWN_PRECISION};
+use omasheet_omx::duration;
 use omasheet_omx::funcs::MathFn;
 use omasheet_omx::ir::{Bound, ColSel, Func, Ir, Node, Offset, RowSel};
 use omasheet_omx::types::Base;
@@ -98,6 +99,22 @@ enum Rows {
 type GroupRows = (usize, Rc<Vec<usize>>);
 /// The rows of each group of a grouped sheet, a row of it each.
 type Groups = Vec<Rc<Vec<usize>>>;
+
+/// The rows of a `rollup` sheet: for each, how many of the keys it covers
+/// and whether it heads a group, is one of the innermost groups, or sums
+/// up a group of the outer keys.
+#[derive(Debug, Default)]
+struct Roll {
+    depth: Vec<usize>,
+    kind: Vec<RollKind>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RollKind {
+    Head,
+    Leaf,
+    Summary,
+}
 /// The values of an aggregate of a grouped sheet Polars took, one a group.
 type AggValues = Rc<Vec<Value>>;
 /// The rows of a sheet in partitions, one for each value of key columns:
@@ -208,6 +225,8 @@ pub struct Engine<'p> {
     /// sheet its view groups, once the view has been evaluated: one entry a
     /// row of the grouped sheet.
     groups: RefCell<Vec<Option<Rc<Groups>>>>,
+    /// What each row of a `rollup` sheet is, once its view has been evaluated.
+    rolls: RefCell<Vec<Option<Rc<Roll>>>>,
     /// The group an aggregate of `agg` is being worked out for, innermost
     /// last: the sheet grouped and the rows of the group.
     grouping: RefCell<Vec<GroupRows>>,
@@ -218,6 +237,9 @@ pub struct Engine<'p> {
     /// each row of the join pairs with: none, for a left row a left join
     /// kept with nothing to pair it with.
     joined: RefCell<Vec<Option<Paired>>>,
+    /// The rows an `apply` that gave rows of another sheet paired with,
+    /// until the sheet it makes takes them.
+    apply_paired: RefCell<Option<Paired>>,
     /// The partitions of a whole sheet by its key columns, for `*-1 by
     /// Region`: worked out once, so a column of such offsets is not a pass
     /// over the sheet for every cell.
@@ -236,6 +258,8 @@ pub struct Engine<'p> {
     zones: RefCell<HashMap<String, Option<Rc<Zone>>>>,
     /// What `now()` gives.
     now: i64,
+    /// The state of the generator `rand`, `roll` and `pick` draw from.
+    rng: std::cell::Cell<u64>,
 }
 
 /// The complaint about a file that names a time zone there is none of.
@@ -275,6 +299,12 @@ fn fail<T>(span: Span, message: impl Into<String>) -> R<T> {
 fn lit_value(l: &Lit, ty: S) -> Value {
     match ty {
         S::Fraction => Value::from_lit(l).fraction(),
+        // type-spike: a cell written as a decimal, `1.0`, stays one when
+        // whole; one written `1` is an `Int` even in a `Decimal` column.
+        S::Decimal => match l {
+            Lit::Decimal(d) => Value::Decimal(*d),
+            _ => Value::from_lit(l),
+        },
         _ => Value::from_lit(l),
     }
 }
@@ -480,8 +510,10 @@ impl<'p> Engine<'p> {
             .now
             .or_else(|| home.from_utc(utc_now()))
             .unwrap_or(0);
+        let seed = options.seed.unwrap_or_else(|| utc_now() as u64);
         // Moved in last: every other field is made from it.
         Engine {
+            rng: std::cell::Cell::new(seed),
             tables,
             held: RefCell::new(
                 prog.sheets
@@ -509,8 +541,10 @@ impl<'p> Engine<'p> {
             ),
             views: RefCell::new(vec![Slot::Pending; prog.sheets.len()]),
             groups: RefCell::new(vec![None; prog.sheets.len()]),
+            rolls: RefCell::new(vec![None; prog.sheets.len()]),
             grouping: RefCell::new(Vec::new()),
             joined: RefCell::new(vec![None; prog.sheets.len()]),
+            apply_paired: RefCell::new(None),
             partitions: RefCell::new(HashMap::new()),
             agg_held: RefCell::new(
                 prog.sheets
@@ -715,13 +749,13 @@ impl<'p> Engine<'p> {
             .collect()
             .ok()
             .filter(|df| windowed || accounted_for(df))
-            .and_then(|df| df.get_columns().first().cloned())
+            .and_then(|df| df.columns().first().cloned())
             .filter(|column| column.len() == len)?;
         // Polars gives arithmetic a dtype of precision `None`; the full 38
         // is what a Parquet write and the schema in the text agree on
         // (D72a).
         match column.dtype() {
-            DataType::Decimal(None, Some(scale)) => {
+            DataType::Decimal(_, scale) => {
                 column.cast(&crate::dtype::decimal(*scale as u32)).ok()
             }
             _ => Some(column),
@@ -906,7 +940,8 @@ impl<'p> Engine<'p> {
         };
         let column = |c| self.plan_column(t, c);
         let constant = |i| self.const_value(i).ok();
-        let cx = lower::Cx::new(&column, &constant);
+        let unit = |c| self.quantity_unit(t, c);
+        let cx = lower::Cx::new(&column, &constant, &unit);
         let Some(out) = lower::expr(node, &cx) else {
             return refused(self);
         };
@@ -922,7 +957,7 @@ impl<'p> Engine<'p> {
         if columns.is_empty() {
             return refused(self);
         }
-        let Ok(frame) = DataFrame::new(columns) else {
+        let Ok(frame) = DataFrame::new_infer_height(columns) else {
             return refused(self);
         };
         // A row an arithmetic of the condition might not fit is one Polars
@@ -945,7 +980,7 @@ impl<'p> Engine<'p> {
             self.filters.borrow_mut().push((t, Attempt::Failed));
             return None;
         };
-        let keep: Option<Vec<usize>> = kept.into_iter().map(|p| Some(p? as usize)).collect();
+        let keep: Option<Vec<usize>> = kept.iter().map(|p| Some(p? as usize)).collect();
         self.filters.borrow_mut().push((t, Attempt::Lowered));
         keep
     }
@@ -986,7 +1021,8 @@ impl<'p> Engine<'p> {
         let nrows = self.prog.sheets[t].nrows;
         let column = |c| self.plan_column(t, c);
         let constant = |i| self.const_value(i).ok();
-        let cx = lower::Cx::new(&column, &constant);
+        let unit = |c| self.quantity_unit(t, c);
+        let cx = lower::Cx::new(&column, &constant, &unit);
         let out = lower::expr(node, &cx)?;
         if out.dtype != DataType::Boolean {
             return None;
@@ -996,7 +1032,7 @@ impl<'p> Engine<'p> {
         if columns.is_empty() || columns.iter().any(|c| c.len() != nrows) {
             return None;
         }
-        let frame = DataFrame::new(columns).ok()?;
+        let frame = DataFrame::new_infer_height(columns).ok()?;
         if risk.is_some_and(|risk| any_at_risk(&frame, risk)) {
             return None;
         }
@@ -1038,7 +1074,7 @@ impl<'p> Engine<'p> {
             }
             by.push(col(name));
         }
-        let Ok(frame) = DataFrame::new(columns) else {
+        let Ok(frame) = DataFrame::new_infer_height(columns) else {
             return refused(self);
         };
         // The same order the engine's own sort puts them in:
@@ -1061,9 +1097,206 @@ impl<'p> Engine<'p> {
             self.filters.borrow_mut().push((t, Attempt::Failed));
             return None;
         };
-        let order: Option<Vec<usize>> = order.into_iter().map(|p| Some(p? as usize)).collect();
+        let order: Option<Vec<usize>> = order.iter().map(|p| Some(p? as usize)).collect();
         self.filters.borrow_mut().push((t, Attempt::Lowered));
         order
+    }
+
+    /// The rows of the sheet `o` each group's function picks by what the
+    /// group's first row holds, `on` pairs of a column of the grouped sheet
+    /// and one of `o`: a join of the groups' first rows to `o`, by the
+    /// join's own rules (D85), taken by Polars. Given back as the rows of
+    /// the grouped sheet, each group's first row repeated for each row of `o`
+    /// it gets, and the row of `o` beside each. `None` leaves it to the
+    /// engine.
+    fn run_group_lookup(
+        &self,
+        view: &crate::value::View,
+        keys: &[usize],
+        o: usize,
+        on: &[(usize, usize)],
+        span: Span,
+    ) -> Option<(Vec<usize>, Vec<Option<usize>>)> {
+        let right = crate::value::View {
+            sheet: o,
+            rows: Rc::new((0..self.prog.sheets[o].nrows).collect()),
+            cols: self.all_cols[o].clone(),
+        };
+        let join = Join {
+            right: Node::new(Ir::Sheet(o), span),
+            left_keys: on.iter().map(|&(l, _)| l).collect(),
+            right_keys: on.iter().map(|&(_, r)| r).collect(),
+            left: false,
+        };
+        let pairs = self.run_join(view, &right, &join)?;
+        let mut matches: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (l, r) in pairs {
+            matches.entry(l).or_default().push(r?);
+        }
+        let groups = match self.run_group(view.sheet, &view.rows, keys, &[]) {
+            Some((groups, _)) => groups,
+            None => self.plain_groups(view, keys, span).ok()?,
+        };
+        let (mut rows, mut paired) = (Vec::new(), Vec::new());
+        for g in groups {
+            for &r in matches.get(&g[0]).map(Vec::as_slice).unwrap_or(&[]) {
+                rows.push(g[0]);
+                paired.push(Some(r));
+            }
+        }
+        Some((rows, paired))
+    }
+
+    /// The rows each group's function gives, taken by Polars in one
+    /// `group_by`, the groups in the order of their keys as `run_group` has
+    /// them and each group's rows in the order its steps put them. The
+    /// conditions are of single rows, so they are asked of the whole sheet
+    /// first; a group they leave nothing of has no rows, as it has none
+    /// there. `None` leaves the groups to the engine.
+    fn run_group_rows(
+        &self,
+        t: usize,
+        rows: &[usize],
+        keys: &[usize],
+        steps: &[Step],
+    ) -> Option<Vec<usize>> {
+        if self.options.lowering == Lowering::Never {
+            return None;
+        }
+        let nrows = self.prog.sheets[t].nrows;
+        if nrows == 0 || (self.options.lowering == Lowering::Auto && nrows < ROW_THRESHOLD) {
+            return None;
+        }
+        if rows.len() != nrows || rows.iter().enumerate().any(|(p, &r)| p != r) {
+            return None;
+        }
+        let refused = |engine: &Engine| {
+            engine.filters.borrow_mut().push((t, Attempt::Refused));
+            None
+        };
+        let mut columns: Vec<PlColumn> = Vec::new();
+        let take = |c: usize, columns: &mut Vec<PlColumn>| -> Option<polars::prelude::PlSmallStr> {
+            let column = self.pl_column(t, c)?;
+            let name = column.name().clone();
+            if !columns.iter().any(|held| held.name() == &name) {
+                columns.push(column);
+            }
+            Some(name)
+        };
+        let mut by: Vec<Expr> = Vec::with_capacity(keys.len());
+        let mut key_names = Vec::with_capacity(keys.len());
+        for &c in keys {
+            let Some(name) = take(c, &mut columns) else {
+                return refused(self);
+            };
+            by.push(col(name.clone()));
+            key_names.push(name);
+        }
+        let mut wanted: Option<Expr> = None;
+        let mut expr = col(ROW_INDEX);
+        for step in steps {
+            match step {
+                Step::Filter(node) => {
+                    let Some((frame, cond)) = self.filter_plan(t, node) else {
+                        return refused(self);
+                    };
+                    for column in frame.into_columns() {
+                        if !columns.iter().any(|held| held.name() == column.name()) {
+                            columns.push(column);
+                        }
+                    }
+                    wanted = Some(match wanted {
+                        Some(w) => w.and(cond.fill_null(polars::prelude::lit(false))),
+                        None => cond.fill_null(polars::prelude::lit(false)),
+                    });
+                }
+                Step::Sort(sort_keys, desc) => {
+                    let mut sort_by = Vec::with_capacity(sort_keys.len());
+                    for &c in sort_keys {
+                        let Some(name) = take(c, &mut columns) else {
+                            return refused(self);
+                        };
+                        sort_by.push(col(name));
+                    }
+                    let options = SortMultipleOptions::default()
+                        .with_order_descending(*desc)
+                        .with_nulls_last(*desc)
+                        .with_maintain_order(true);
+                    expr = expr.sort_by(sort_by, options);
+                }
+                Step::Head(n) => expr = expr.head(Some(*n)),
+                Step::Tail(n) => expr = expr.tail(Some(*n)),
+            }
+        }
+        let Ok(frame) = DataFrame::new_infer_height(columns) else {
+            return refused(self);
+        };
+        let mut lazy = frame.lazy().with_row_index(ROW_INDEX, None);
+        if let Some(w) = wanted {
+            lazy = lazy.filter(w);
+        }
+        let options = SortMultipleOptions::default()
+            .with_nulls_last(false)
+            .with_maintain_order(true);
+        let Ok(out) = lazy
+            .group_by_stable(by.clone())
+            .agg([expr.alias(ROW_INDEX)])
+            .sort_by_exprs(by, options)
+            .collect()
+        else {
+            self.filters.borrow_mut().push((t, Attempt::Failed));
+            return None;
+        };
+        let limit = 10i128.pow(SHOWN_PRECISION);
+        for name in &key_names {
+            let column = out.column(name).ok()?;
+            if matches!(column.dtype(), DataType::Decimal(..)) {
+                for i in 0..column.len() {
+                    if let Ok(AnyValue::Decimal(n, _, _)) = column.get(i)
+                        && n.unsigned_abs() >= limit as u128
+                    {
+                        return refused(self);
+                    }
+                }
+            }
+        }
+        let listed = out.column(ROW_INDEX).ok()?.list().ok()?.clone();
+        let mut given = Vec::new();
+        for list in listed.amortized_iter() {
+            for p in list?.as_ref().u32().ok()?.iter() {
+                given.push(p? as usize);
+            }
+        }
+        self.filters.borrow_mut().push((t, Attempt::Lowered));
+        Some(given)
+    }
+
+    /// An expression over the columns of the grouped sheet `t`, lowered to
+    /// be one value for each row of the sheet: the columns it reads, the
+    /// expression, its dtype and its type. `None` where it does not lower,
+    /// reads a number a row of it might not hold, or has a cell empty for it
+    /// to read, the engine's answer there being its own.
+    fn derived(&self, t: usize, node: &Node) -> Option<(Vec<PlColumn>, Expr, DataType, S)> {
+        let constant = |i| self.const_value(i).ok();
+        let unit = |c| self.quantity_unit(t, c);
+        let column = |c| self.pl_column(t, c);
+        let cx = lower::Cx::new(&column, &constant, &unit);
+        let out = lower::expr(node, &cx)?;
+        if out.unit.is_some() || matches!(out.dtype, DataType::Struct(_)) || cx.windowed() {
+            return None;
+        }
+        let risk = cx.at_risk();
+        let taken = cx.taken();
+        if taken.is_empty() || taken.iter().any(|c| c.null_count() > 0) {
+            return None;
+        }
+        if let Some(risk) = risk
+            && any_at_risk(&DataFrame::new_infer_height(taken.clone()).ok()?, risk)
+        {
+            return None;
+        }
+        let elem = out.ty()?;
+        Some((taken, out.expr, out.dtype, elem))
     }
 
     /// The groups of a whole sheet by its key columns, and the aggregates of
@@ -1084,7 +1317,7 @@ impl<'p> Engine<'p> {
         t: usize,
         rows: &[usize],
         keys: &[usize],
-        aggs: &[(usize, Func, usize)],
+        aggs: &[(usize, Func, Source)],
     ) -> Option<(Groups, Vec<(usize, AggValues)>)> {
         if self.options.lowering == Lowering::Never {
             return None;
@@ -1126,9 +1359,29 @@ impl<'p> Engine<'p> {
         // `run_agg` asks of a whole column.
         let mut select = vec![col(ROW_INDEX)];
         let mut plans = Vec::with_capacity(aggs.len());
-        for (k, &(_, func, c)) in aggs.iter().enumerate() {
-            let Some((name, dtype)) = take(c) else {
-                continue;
+        let mut derived: Vec<Expr> = Vec::new();
+        let mut extra: Vec<PlColumn> = Vec::new();
+        for (k, (_, func, source)) in aggs.iter().enumerate() {
+            let func = *func;
+            let (name, dtype, elem) = match source {
+                Source::Col(c) => {
+                    let Some((name, dtype)) = take(*c) else {
+                        continue;
+                    };
+                    (name, dtype, self.prog.sheets[t].cols[*c].ty)
+                }
+                // The aggregate of an expression over the columns: the
+                // expression is a column of its own, taken whole, and then
+                // aggregated as any column is.
+                Source::Expr(node) => {
+                    let Some((taken, expr, dtype, elem)) = self.derived(t, node) else {
+                        continue;
+                    };
+                    let name: polars::prelude::PlSmallStr = format!("d{k}").into();
+                    extra.extend(taken);
+                    derived.push(expr.alias(name.clone()));
+                    (name, dtype, elem)
+                }
             };
             let mean = func == Func::Mean;
             let Some(expr) = lower::aggregate(if mean { Func::Sum } else { func }, &name, &dtype)
@@ -1160,9 +1413,14 @@ impl<'p> Engine<'p> {
                 parts.push(lower::has_a_number(&name).alias(format!("n{k}")));
             }
             select.extend(parts);
-            plans.push((k, mean, total, guard));
+            plans.push((k, mean, total, guard, elem));
         }
-        let Ok(frame) = DataFrame::new(columns) else {
+        for column in extra {
+            if !columns.iter().any(|held| held.name() == column.name()) {
+                columns.push(column);
+            }
+        }
+        let Ok(frame) = DataFrame::new_infer_height(columns) else {
             return refused(self);
         };
         let options = SortMultipleOptions::default()
@@ -1170,6 +1428,7 @@ impl<'p> Engine<'p> {
             .with_maintain_order(true);
         let Ok(out) = frame
             .lazy()
+            .with_columns(derived)
             .with_row_index(ROW_INDEX, None)
             .group_by(by.clone())
             .agg(select)
@@ -1186,7 +1445,7 @@ impl<'p> Engine<'p> {
             let column = out.column(name).ok()?;
             if matches!(column.dtype(), DataType::Decimal(..)) {
                 for i in 0..column.len() {
-                    if let Ok(AnyValue::Decimal(n, _)) = column.get(i)
+                    if let Ok(AnyValue::Decimal(n, _, _)) = column.get(i)
                         && n.unsigned_abs() >= limit as u128
                     {
                         return refused(self);
@@ -1196,12 +1455,13 @@ impl<'p> Engine<'p> {
         }
         let mut groups: Groups = Vec::with_capacity(out.height());
         let listed = out.column(ROW_INDEX).ok()?.list().ok()?.clone();
-        for list in listed.into_iter() {
+        for list in listed.amortized_iter() {
             let list = list?;
             let mut members: Vec<usize> = list
+                .as_ref()
                 .u32()
                 .ok()?
-                .into_iter()
+                .iter()
                 .map(|p| Some(rows[p? as usize]))
                 .collect::<Option<_>>()?;
             // Polars keeps no promise about the order inside a group, and
@@ -1210,10 +1470,10 @@ impl<'p> Engine<'p> {
             groups.push(Rc::new(members));
         }
         self.filters.borrow_mut().push((t, Attempt::Lowered));
-        let ty = |c: usize| self.prog.sheets[t].cols[c].ty;
         let mut held = Vec::new();
-        'agg: for (k, mean, total, guard) in plans {
-            let (at, func, c) = aggs[k];
+        'agg: for (k, mean, total, guard, elem) in plans {
+            let (at, func, _) = &aggs[k];
+            let (at, func) = (*at, *func);
             let get = |part: &str, i: usize| out.column(&format!("{part}{k}")).ok()?.get(i).ok();
             let mut values = Vec::with_capacity(groups.len());
             for (i, group) in groups.iter().enumerate() {
@@ -1230,17 +1490,17 @@ impl<'p> Engine<'p> {
                         true => Some(get("c", i)?.try_extract::<i64>().ok()?),
                         false => None,
                     };
-                    agg_value(func, ty(c), get("a", i)?, count)
+                    agg_value(func, elem, get("a", i)?, count)
                 })();
                 match answer {
                     Some(v) => values.push(v),
                     None => {
-                        self.aggregates.borrow_mut().push((t, c, Attempt::Refused));
+                        self.aggregates.borrow_mut().push((t, at, Attempt::Refused));
                         continue 'agg;
                     }
                 }
             }
-            self.aggregates.borrow_mut().push((t, c, Attempt::Lowered));
+            self.aggregates.borrow_mut().push((t, at, Attempt::Lowered));
             held.push((at, Rc::new(values)));
         }
         Some((groups, held))
@@ -1314,7 +1574,7 @@ impl<'p> Engine<'p> {
         for column in lcols.iter().chain(rcols.iter()) {
             if matches!(column.dtype(), DataType::Decimal(..)) {
                 for i in 0..column.len() {
-                    if let Ok(AnyValue::Decimal(n, _)) = column.get(i)
+                    if let Ok(AnyValue::Decimal(n, _, _)) = column.get(i)
                         && n.unsigned_abs() >= limit
                     {
                         return refused(self);
@@ -1322,7 +1582,7 @@ impl<'p> Engine<'p> {
                 }
             }
         }
-        let (Ok(lframe), Ok(rframe)) = (DataFrame::new(lcols), DataFrame::new(rcols)) else {
+        let (Ok(lframe), Ok(rframe)) = (DataFrame::new_infer_height(lcols), DataFrame::new_infer_height(rcols)) else {
             return refused(self);
         };
         let how = if join.left {
@@ -1354,8 +1614,8 @@ impl<'p> Engine<'p> {
         let ls = out.column(LEFT_ROW).ok()?.u32().ok()?.clone();
         let rs = out.column(RIGHT_ROW).ok()?.u32().ok()?.clone();
         let pairs = ls
-            .into_iter()
-            .zip(&rs)
+            .iter()
+            .zip(rs.iter())
             .map(|(l, r)| Some((left.rows[l? as usize], r.map(|r| right.rows[r as usize]))))
             .collect::<Option<Vec<_>>>()?;
         self.filters
@@ -1481,7 +1741,7 @@ impl<'p> Engine<'p> {
                 );
             }
             for column in columns {
-                let part = DataFrame::new(vec![column])?
+                let part = DataFrame::new_infer_height(vec![column])?
                     .lazy()
                     .select(select)
                     .collect()?;
@@ -1706,7 +1966,7 @@ impl<'p> Engine<'p> {
             select.push(hi.alias("hi"));
         }
         let out = match &groups {
-            None => DataFrame::new(vec![column])
+            None => DataFrame::new_infer_height(vec![column])
                 .ok()?
                 .lazy()
                 .select(select)
@@ -1773,12 +2033,16 @@ impl<'p> Engine<'p> {
     ) -> Option<(DataFrame, Expr, bool)> {
         let col = &self.prog.sheets[t].cols[c];
         let constant = |i| self.const_value(i).ok();
-        let cx = lower::Cx::new(column, &constant);
+        let unit = |cc| self.quantity_unit(t, cc);
+        let cx = lower::Cx::new(column, &constant, &unit);
         let out = lower::expr(node, &cx)?;
+        // A quantity is held in the unit of the column it is for.
+        let was_quantity = out.unit.is_some();
+        let out = lower::in_unit(out, self.quantity_unit(t, c).as_ref())?;
         // The same answer the row path's `fit` gives: a column that says
         // what it holds holds it, and a lowered result of another type is
         // one the two paths would disagree about.
-        if col.declared && !out.ty()?.assignable_to(col.ty) {
+        if col.declared && !was_quantity && !out.ty()?.assignable_to(col.ty) {
             return None;
         }
         // A row whose result might not fit is nothing here, and a nothing
@@ -1792,7 +2056,7 @@ impl<'p> Engine<'p> {
         if columns.is_empty() {
             return None;
         }
-        let frame = DataFrame::new(columns).ok()?;
+        let frame = DataFrame::new_infer_height(columns).ok()?;
         let expr = match risk {
             // A window function has empty cells of its own, so the empty
             // cell that stands for a result that might not fit cannot be
@@ -1860,8 +2124,13 @@ impl<'p> Engine<'p> {
                 })) => Some(u.clone()),
                 _ => crate::quantity::column_unit(id),
             };
-            return crate::quantity::dress(lit_value(l, col.ty), id, unit.as_ref())
-                .unwrap_or(Value::Error);
+            let sub = matches!(&col.format, Some(Format::Quantity(q)) if q.number.is_some_and(|n| n.sub.is_some()));
+            let v = lit_value(l, col.ty);
+            let v = match (sub, &v) {
+                (true, Value::Float(x)) => Value::Float(x * 0.01),
+                _ => v,
+            };
+            return crate::quantity::dress(v, id, unit.as_ref()).unwrap_or(Value::Error);
         }
         lit_value(l, col.ty)
     }
@@ -1884,9 +2153,27 @@ impl<'p> Engine<'p> {
     /// back out of the copy.
     fn plan_column(&self, t: usize, c: usize) -> Option<PlColumn> {
         let col = &self.prog.sheets[t].cols[c];
+        // A `Scientific`, and a column that declares a named quantity type,
+        // are read into a plan as a `value` and a `sigma`; the units of a
+        // quantity are the plan's own (widen-polars-lowering D-W4, D-W5).
+        let quantity = self.quantity_unit(t, c);
+        if (col.ty == S::Scientific || quantity.is_some()) && !matches!(col.kind, ColKind::Frame) {
+            return self.uncertain_column(t, c, quantity.as_ref());
+        }
+        // A plan is over a column whose type the checker knows, declared or
+        // inferred from all of its cells (widen-polars-lowering D-W1, D-W2).
+        // Where it is one type, that type is the plan's. A `Fraction` is
+        // arbitrary precision, not a `Decimal(38, s)`, and `Any` has no type
+        // to choose a lowering by, so a plan over either is the engine's.
+        if matches!(col.ty, S::Fraction | S::Any) {
+            return None;
+        }
         // A column of quantities is numbers in a dataframe, and the unit is
         // the engine's own; a plan over it would work on the numbers alone.
-        if col.ty.is_quantity() && matches!(col.kind, ColKind::Frame) {
+        if col.ty.is_quantity()
+            && matches!(col.kind, ColKind::Frame)
+            && self.quantity_unit(t, c).is_none()
+        {
             return None;
         }
         let (Some((zone, _)), false) = (&col.zone, matches!(col.kind, ColKind::Frame)) else {
@@ -1899,6 +2186,58 @@ impl<'p> Engine<'p> {
             .map(|r| self.cell_shown(t, c, r))
             .collect();
         let built = crate::dtype::zoned_column(&col.name, zone, &values)?;
+        self.copies.borrow_mut()[t][c] = Some(built.clone());
+        Some(built)
+    }
+
+    /// The unit a column that declares a named quantity type holds its values
+    /// in: the unit of its format, or the preferred unit of the type. `None`
+    /// for any other column, and for one that only has the type of its
+    /// formulas, whose values are each in the unit they came out in.
+    fn quantity_unit(&self, t: usize, c: usize) -> Option<siquant::Unit> {
+        let col = &self.prog.sheets[t].cols[c];
+        let S::Quantity(id) = col.ty else {
+            return None;
+        };
+        // A table's own column has the kind and the unit its file gives it.
+        let own = matches!(col.kind, ColKind::Frame);
+        if !(col.declared || own) || id.named().is_none() {
+            return None;
+        }
+        match &col.format {
+            Some(Format::Quantity(omasheet_omx::colfmt::QuantityFormat {
+                unit: Some(u), ..
+            })) => Some(u.clone()),
+            _ => crate::quantity::column_unit(id),
+        }
+    }
+
+    /// A `Scientific` column, or one of quantities in `unit`, as the struct of
+    /// `value` and `sigma` a plan reads. A quantity in another unit than the
+    /// column's, or a value that is neither a number nor empty, is not one a
+    /// plan is made over.
+    fn uncertain_column(
+        &self,
+        t: usize,
+        c: usize,
+        unit: Option<&siquant::Unit>,
+    ) -> Option<PlColumn> {
+        if let Some(copy) = self.copies.borrow()[t][c].clone() {
+            return Some(copy);
+        }
+        let col = &self.prog.sheets[t].cols[c];
+        let values: Vec<Value> = (0..self.prog.sheets[t].nrows)
+            .map(|r| self.cell_shown(t, c, r))
+            .collect();
+        let fits = |v: &Value| match (v, unit) {
+            (Value::Quantity(q), Some(unit)) => q.unit() == unit,
+            (Value::Quantity(_), None) | (_, Some(_)) if !matches!(v, Value::Null) => false,
+            _ => true,
+        };
+        if !values.iter().all(fits) {
+            return None;
+        }
+        let built = crate::dtype::uncertain_column(&col.name, &values)?;
         self.copies.borrow_mut()[t][c] = Some(built.clone());
         Some(built)
     }
@@ -2049,6 +2388,9 @@ impl<'p> Engine<'p> {
             // keeps: nothing of it is stored here (D91).
             (None, ColKind::View(source)) => match self.view(t) {
                 Ok(view) => match view.rows.get(r) {
+                    // A rollup's head and summary rows name only the keys
+                    // they cover.
+                    Some(_) if self.rolled_blank(t, *source, r) => Ok(Value::Null),
                     Some(&row) => self.cell(view.sheet, *source, row),
                     None => Ok(Value::Null),
                 },
@@ -2056,6 +2398,9 @@ impl<'p> Engine<'p> {
             },
             // An aggregate is worked out over the rows of its group, which
             // the names of the grouped sheet's columns read.
+            (None, ColKind::Agg(_)) if self.view(t).is_ok() && self.roll_kind(t, r) == Some(RollKind::Head) => {
+                Ok(Value::Null)
+            }
             (None, ColKind::Agg(node)) => match self.group(t, r) {
                 // Taken by Polars with the groups.
                 Ok(Some(_)) if self.agg_held.borrow()[t][c].is_some() => {
@@ -2422,9 +2767,9 @@ impl<'p> Engine<'p> {
         // type, so it has one dress, and both paths put it on.
         let v = dressed(v, col);
         // A column that declares the places it keeps holds a formula's result
-        // to them, rounded half away from zero.
+        // to them, a tie to even.
         let v = match col.ty {
-            S::Decimal(places) if col.declared => self.settled(v, places, span)?,
+            S::Decimal if col.declared => self.settled(v, omasheet_omx::types::DEFAULT_SCALE, span)?,
             _ => v,
         };
         // A column declared as a quantity type holds its values in that
@@ -2441,6 +2786,14 @@ impl<'p> Engine<'p> {
                 };
                 crate::quantity::dress(v, id, unit.as_ref()).or_else(|m| fail(span, m))?
             }
+            // A `Duration` column holds a quantity of time as microseconds,
+            // or with an uncertainty as seconds.
+            S::Duration => match &v {
+                Value::Quantity(q) => {
+                    crate::quantity::into_duration(q).or_else(|m| fail(span, m))?
+                }
+                _ => v,
+            },
             _ => v,
         };
         // A column with a zone shows an instant on that zone's clocks.
@@ -2466,9 +2819,9 @@ impl<'p> Engine<'p> {
                     | (_, S::Any)
                     | (
                         Value::Int(..),
-                        S::Int | S::Hex | S::Octal | S::Binary | S::Decimal(_)
+                        S::Int | S::Hex | S::Octal | S::Binary | S::Decimal
                     )
-                    | (Value::Decimal(_), S::Decimal(_))
+                    | (Value::Decimal(_), S::Decimal)
                     | (Value::Fraction(_), S::Fraction)
                     | (Value::Percent(_), S::Percent)
                     | (Value::Float(_), S::Float)
@@ -2479,6 +2832,8 @@ impl<'p> Engine<'p> {
                     | (Value::Boolean(_), S::Boolean)
                     | (Value::Date(_), S::Date)
                     | (Value::Time(_), S::Time)
+                    | (Value::Duration(_), S::Duration)
+                    | (Value::Quantity(_), S::Duration)
                     | (
                         Value::Datetime(_, None) | Value::Datetime(_, Some(_)),
                         S::Datetime
@@ -2491,7 +2846,7 @@ impl<'p> Engine<'p> {
             // divided, which an exact column cannot hold.
             let hint = match &v {
                 Value::Fraction(_) if col.ty.is_decimal() => {
-                    "; the value does not fit its places, so declare a wider `Decimal(n)` or `Fraction`"
+                    "; the value does not fit a `Decimal`, so declare it `Fraction`"
                 }
                 Value::Float(f) if !f.is_finite() && col.ty.is_exact() => {
                     "; a division by zero is Inf or NaN, so declare the column `Float` \
@@ -2550,6 +2905,20 @@ impl<'p> Engine<'p> {
         // where its key columns read, and the groups are kept for its
         // aggregates.
         let value = match (value, &self.prog.sheets[t].group) {
+            (Value::Sheet(view), Some(keys)) if self.prog.sheets[t].rollup => {
+                match self.rolled(&view, keys, node.span) {
+                    Ok((firsts, groups, roll)) => {
+                        self.groups.borrow_mut()[t] = Some(Rc::new(groups));
+                        self.rolls.borrow_mut()[t] = Some(Rc::new(roll));
+                        Value::Sheet(firsts)
+                    }
+                    Err(Fail::Diag(d)) => {
+                        self.diags.borrow_mut().push(d);
+                        Value::Error
+                    }
+                    Err(Fail::Poison) => Value::Error,
+                }
+            }
             (Value::Sheet(view), Some(keys)) => match self.grouped(t, &view, keys, node.span) {
                 Ok((firsts, groups)) => {
                     self.groups.borrow_mut()[t] = Some(Rc::new(groups));
@@ -2580,6 +2949,11 @@ impl<'p> Engine<'p> {
             },
             (value, _) => value,
         };
+        if self.prog.sheets[t].paired
+            && let Some(paired) = self.apply_paired.borrow_mut().take()
+        {
+            self.joined.borrow_mut()[t] = Some(paired);
+        }
         self.views.borrow_mut()[t] = Slot::Done(value.clone());
         match value {
             Value::Sheet(view) => Ok(view),
@@ -2611,7 +2985,7 @@ impl<'p> Engine<'p> {
         // places of its type; Polars answers it unrounded and the engine
         // rounds what comes back.
         let mut settles: Vec<(usize, u8)> = Vec::new();
-        let aggs: Vec<(usize, Func, usize)> = self.prog.sheets[t]
+        let aggs: Vec<(usize, Func, Source)> = self.prog.sheets[t]
             .cols
             .iter()
             .enumerate()
@@ -2619,30 +2993,30 @@ impl<'p> Engine<'p> {
                 let ColKind::Agg(node) = &col.kind else {
                     return None;
                 };
+                // A call of a function `apply` makes is the body of the
+                // function over the group's columns.
+                let node = group_form(node)?;
                 let (node, places) = match &node.kind {
                     Ir::Call(Func::Settle(p), inner) => match inner.as_slice() {
-                        [inner] => (inner, Some(*p)),
+                        [inner] => (inner.clone(), Some(*p)),
                         _ => return None,
                     },
-                    _ => (node, None),
+                    _ => (node.clone(), None),
                 };
                 let Ir::Call(func, args) = &node.kind else {
                     return None;
                 };
-                match args.as_slice() {
-                    [
-                        Node {
-                            kind: Ir::GroupCol(c),
-                            ..
-                        },
-                    ] => {
-                        if let Some(p) = places {
-                            settles.push((at, p));
-                        }
-                        Some((at, *func, *c))
-                    }
-                    _ => None,
+                let [arg] = args.as_slice() else {
+                    return None;
+                };
+                let source = match &arg.kind {
+                    Ir::GroupCol(c) => Source::Col(*c),
+                    _ => Source::Expr(arg.clone()),
+                };
+                if let Some(p) = places {
+                    settles.push((at, p));
                 }
+                Some((at, *func, source))
             })
             .collect();
         if let Some((groups, held)) = self.run_group(view.sheet, &view.rows, keys, &aggs) {
@@ -2662,6 +3036,116 @@ impl<'p> Engine<'p> {
             }
             return Ok((firsts(&groups), groups));
         }
+        let groups = self.plain_groups(view, keys, span)?;
+        Ok((firsts(&groups), groups))
+    }
+
+    /// The groups of a `rollup` by `keys`: for each group of the outer keys
+    /// a head row, then the groups inside it, then a summary row over all of
+    /// its rows; the innermost groups are the rows between. Given back with
+    /// the view of each row's first row of its group.
+    fn rolled(
+        &self,
+        view: &crate::value::View,
+        keys: &[usize],
+        span: Span,
+    ) -> Result<(crate::value::View, Groups, Roll), Fail> {
+        let leaves = self.plain_groups(view, keys, span)?;
+        let mut key_of: Vec<Vec<Value>> = Vec::with_capacity(leaves.len());
+        for g in &leaves {
+            let mut row = Vec::with_capacity(keys.len());
+            for &c in keys {
+                row.push(self.cell(view.sheet, c, g[0])?);
+            }
+            key_of.push(row);
+        }
+        let n = keys.len();
+        let same = |a: &Value, b: &Value| matches!(sort_order(a, b), Ok(Ordering::Equal));
+        let mut groups: Groups = Vec::new();
+        let mut firsts: Vec<usize> = Vec::new();
+        let mut roll = Roll::default();
+        // Where the open group of each outer key began, as a leaf's number.
+        let mut open: Vec<usize> = vec![0; n.saturating_sub(1)];
+        let close = |p: usize,
+                     from: usize,
+                     to: usize,
+                     groups: &mut Groups,
+                     firsts: &mut Vec<usize>,
+                     roll: &mut Roll| {
+            let rows: Vec<usize> = leaves[from..to].iter().flat_map(|g| g.iter().copied()).collect();
+            firsts.push(rows[0]);
+            groups.push(Rc::new(rows));
+            roll.depth.push(p + 1);
+            roll.kind.push(RollKind::Summary);
+        };
+        for i in 0..leaves.len() {
+            // The outermost key that has a new value here.
+            let changed = if i == 0 {
+                0
+            } else {
+                (0..n).find(|&p| !same(&key_of[i][p], &key_of[i - 1][p])).unwrap_or(n)
+            };
+            if i > 0 {
+                for p in (changed..n.saturating_sub(1)).rev() {
+                    close(p, open[p], i, &mut groups, &mut firsts, &mut roll);
+                }
+            }
+            for p in changed..n.saturating_sub(1) {
+                open[p] = i;
+                firsts.push(leaves[i][0]);
+                groups.push(Rc::new(Vec::new()));
+                roll.depth.push(p + 1);
+                roll.kind.push(RollKind::Head);
+            }
+            firsts.push(leaves[i][0]);
+            groups.push(leaves[i].clone());
+            roll.depth.push(n);
+            roll.kind.push(RollKind::Leaf);
+        }
+        if !leaves.is_empty() {
+            for p in (0..n.saturating_sub(1)).rev() {
+                close(p, open[p], leaves.len(), &mut groups, &mut firsts, &mut roll);
+            }
+        }
+        let firsts = crate::value::View {
+            sheet: view.sheet,
+            rows: Rc::new(firsts),
+            cols: Rc::new(keys.to_vec()),
+        };
+        Ok((firsts, groups, roll))
+    }
+
+    /// The style of each row of a `rollup` sheet: a heading level for the
+    /// rows of the outer keys, and `^` for their summaries. Empty for any
+    /// other sheet.
+    pub fn roll_styles(&self, t: usize) -> Vec<omasheet_omx::style::Style> {
+        if !self.prog.sheets.get(t).is_some_and(|s| s.rollup) || self.view(t).is_err() {
+            return Vec::new();
+        }
+        let rolls = self.rolls.borrow();
+        let Some(roll) = rolls[t].as_ref() else {
+            return Vec::new();
+        };
+        roll.kind
+            .iter()
+            .zip(&roll.depth)
+            .map(|(kind, &depth)| omasheet_omx::style::Style {
+                level: if *kind == RollKind::Leaf { 0 } else { depth.min(6) as u8 },
+                summary: *kind == RollKind::Summary,
+                ..Default::default()
+            })
+            .collect()
+    }
+
+    /// The rows of `view` in groups by the key columns `keys`, each group's
+    /// rows in the order they came in, the groups in the order a sort by the
+    /// keys puts them.
+    fn plain_groups(
+        &self,
+        view: &crate::value::View,
+        keys: &[usize],
+        span: Span,
+    ) -> Result<Groups, Fail> {
         let mut cells = Vec::with_capacity(view.rows.len());
         for &r in view.rows.iter() {
             let mut row = Vec::with_capacity(keys.len());
@@ -2688,7 +3172,7 @@ impl<'p> Engine<'p> {
         if !current.is_empty() {
             groups.push(Rc::new(current));
         }
-        Ok((firsts(&groups), groups))
+        Ok(groups)
     }
 
     /// The pairs of rows of `left` and of the sheet `join` joins it to whose
@@ -2818,6 +3302,27 @@ impl<'p> Engine<'p> {
             self.partitions.borrow_mut().insert(key, part.clone());
         }
         Ok(part)
+    }
+
+    fn roll_kind(&self, t: usize, r: usize) -> Option<RollKind> {
+        self.rolls.borrow().get(t)?.as_ref()?.kind.get(r).copied()
+    }
+
+    /// Whether key column `source` of rollup sheet `t` is left empty in row
+    /// `r`, which covers fewer keys than the column is.
+    fn rolled_blank(&self, t: usize, source: usize, r: usize) -> bool {
+        let Some(keys) = &self.prog.sheets[t].group else {
+            return false;
+        };
+        let Some(at) = keys.iter().position(|&k| k == source) else {
+            return false;
+        };
+        self.rolls
+            .borrow()
+            .get(t)
+            .and_then(|r| r.as_ref())
+            .and_then(|roll| roll.depth.get(r).copied())
+            .is_some_and(|depth| at >= depth)
     }
 
     /// The sheet grouped and the rows of group `r` of grouped sheet `t`, or
@@ -3008,6 +3513,116 @@ impl<'p> Engine<'p> {
                     return fail(span, "a column of a group outside `agg`");
                 };
                 self.column(t, *col, &rows)
+            }
+            // The rows of the group `apply` is calling a function on, as the
+            // sheet they are rows of.
+            Ir::GroupSheet => {
+                let Some((t, rows)) = self.grouping.borrow().last().cloned() else {
+                    return fail(span, "the rows of a group outside `apply`");
+                };
+                Ok(Value::Sheet(View {
+                    sheet: t,
+                    rows,
+                    cols: self.all_cols[t].clone(),
+                }))
+            }
+            // `apply` of a function that gives rows of the sheet it groups:
+            // each group's rows, in the order of the groups, are the rows of
+            // the sheet, read through the key columns and the function's own.
+            Ir::GroupApply {
+                base,
+                keys,
+                body,
+                cols,
+                other,
+            } => {
+                let Value::Sheet(view) = self.eval(base, fr)? else {
+                    return Err(Fail::Poison);
+                };
+                // A body of `sort`, `head`, `tail` and conditions over the
+                // rows is the groups' rows taken by Polars at once.
+                if other.is_none()
+                    && let Some(steps) = group_steps(body)
+                    && let Some(rows) = self.run_group_rows(view.sheet, &view.rows, keys, &steps)
+                {
+                    return Ok(Value::Sheet(View {
+                        sheet: view.sheet,
+                        rows: Rc::new(rows),
+                        cols: Rc::new(cols.clone()),
+                    }));
+                }
+                // Rows of another sheet picked by what the group's first row
+                // holds are a join of the groups to it, taken by Polars.
+                if let Some(o) = other
+                    && let Some(on) = group_lookup(body, *o)
+                    && let Some((rows, paired)) = self.run_group_lookup(&view, keys, *o, &on, span)
+                {
+                    *self.apply_paired.borrow_mut() = Some((*o, Rc::new(paired)));
+                    return Ok(Value::Sheet(View {
+                        sheet: view.sheet,
+                        rows: Rc::new(rows),
+                        cols: Rc::new(cols.clone()),
+                    }));
+                }
+                // Rows of another sheet are each paired with the first row
+                // of their group, where the keys are read.
+                let mut paired: Vec<Option<usize>> = Vec::new();
+                let groups = self.plain_groups(&view, keys, span)?;
+                let wanted = &cols[keys.len()..];
+                let mut rows: Vec<usize> = Vec::new();
+                for g in groups {
+                    let label = keys
+                        .iter()
+                        .map(|&c| {
+                            let name = &self.prog.sheets[view.sheet].cols[c].name;
+                            let shown = self
+                                .cell(view.sheet, c, g[0])
+                                .map(|v| self.show(&v, true))
+                                .unwrap_or_default();
+                            format!("{name} = {shown}")
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    self.grouping.borrow_mut().push((view.sheet, g.clone()));
+                    let given = self.eval(body, &mut Vec::new());
+                    self.grouping.borrow_mut().pop();
+                    let say = |why: String| {
+                        self.diags.borrow_mut().push(Diagnostic::new(
+                            body.span,
+                            format!("in the group {label}: {why}"),
+                        ));
+                    };
+                    match given {
+                        Ok(Value::Sheet(got))
+                            if got.sheet == other.unwrap_or(view.sheet) && *got.cols == *wanted =>
+                        {
+                            if other.is_some() {
+                                rows.extend(std::iter::repeat_n(g[0], got.rows.len()));
+                                paired.extend(got.rows.iter().map(|&r| Some(r)));
+                            } else {
+                                rows.extend(got.rows.iter().copied());
+                            }
+                        }
+                        Ok(Value::Sheet(_)) => say(
+                            "the function gave a sheet with other columns than for the other groups"
+                                .to_string(),
+                        ),
+                        Ok(other) => say(format!(
+                            "the function gave {}, not rows of the sheet",
+                            other.kind()
+                        )),
+                        Err(Fail::Diag(d)) => say(d.message),
+                        Err(Fail::Poison) => {}
+                    }
+                }
+                if let Some(sheet) = other {
+                    *self.apply_paired.borrow_mut() = Some((*sheet, Rc::new(paired)));
+                }
+                Ok(Value::Sheet(View {
+                    sheet: view.sheet,
+                    rows: Rc::new(rows),
+                    cols: Rc::new(cols.clone()),
+                }))
             }
             Ir::RowIndex { depth } => {
                 let (_, r) = fr[fr.len() - 1 - depth];
@@ -3266,6 +3881,127 @@ impl<'p> Engine<'p> {
         }
     }
 
+    /// The next 64 random bits: SplitMix64, which is small and passes the
+    /// usual tests, and is repeatable from a seed.
+    fn draw(&self) -> u64 {
+        let state = self.rng.get().wrapping_add(0x9E37_79B9_7F4A_7C15);
+        self.rng.set(state);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A random whole number from 0 up to `n`.
+    fn below(&self, n: usize) -> usize {
+        ((self.draw() as u128 * n as u128) >> 64) as usize
+    }
+
+    /// `x.roll()` and `x.pick()`, as Raku has them: with no count, one value
+    /// of a vector at random; with a count, that many in a vector, `roll`
+    /// putting each back, so that it may come again, and `pick` not, so
+    /// that it comes once, and no more than the vector holds.
+    fn choose(&self, func: Func, args: &[Node], span: Span, fr: &mut Frames) -> R {
+        // A range written out is the whole numbers it spans: `(1..6).roll()`
+        // is a die.
+        let items = match &args[0].kind {
+            Ir::Binary(op @ (BinOp::Range | BinOp::RangeEx), lo, hi) => {
+                let (lo, hi) = (self.int(lo, fr)?, self.int(hi, fr)?);
+                let end = if *op == BinOp::Range { hi.saturating_add(1) } else { hi };
+                if end.saturating_sub(lo) > 10_000_000 {
+                    return fail(args[0].span, "this range is too long to take from");
+                }
+                Rc::new((lo..end).map(Value::int).collect::<Vec<_>>())
+            }
+            _ => match self.eval(&args[0], fr)? {
+                Value::Vector(items) => items,
+                _ => return fail(args[0].span, "expected a column or a vector here"),
+            },
+        };
+        let count = match args.get(1) {
+            Some(n) => match self.int(n, fr)? {
+                n if n >= 0 => Some(n as usize),
+                _ => return fail(n.span, "the count must not be negative"),
+            },
+            None => None,
+        };
+        if items.is_empty() {
+            return match count {
+                Some(_) => Ok(Value::Vector(Rc::new(Vec::new()))),
+                None => Ok(Value::Null),
+            };
+        }
+        let mut taken = Vec::new();
+        if func == Func::Roll {
+            for _ in 0..count.unwrap_or(1) {
+                taken.push(items[self.below(items.len())].clone());
+            }
+        } else {
+            // A partial shuffle: each place swaps with one of those after it.
+            let mut order: Vec<usize> = (0..items.len()).collect();
+            let n = count.unwrap_or(1).min(items.len());
+            for i in 0..n {
+                let j = i + self.below(items.len() - i);
+                order.swap(i, j);
+                taken.push(items[order[i]].clone());
+            }
+        }
+        let _ = span;
+        match count {
+            Some(_) => Ok(Value::Vector(Rc::new(taken))),
+            None => Ok(taken.pop().unwrap_or(Value::Null)),
+        }
+    }
+
+    /// `x.fmt(spec)`: a value, or each of a column's, as text in a format.
+    fn fmt(&self, args: &[Node], fr: &mut Frames) -> R {
+        let spec = match self.eval(&args[1], fr)? {
+            Value::String(s, _) => s,
+            other => {
+                return fail(
+                    args[1].span,
+                    format!("expected a format as text, found {}", other.kind()),
+                );
+            }
+        };
+        let one = |v: &Value| -> R {
+            let ty = match v {
+                Value::Null => return Ok(Value::Null),
+                Value::Int(_, Base::Dec) => S::Int,
+                Value::Int(_, Base::Hex) => S::Hex,
+                Value::Int(_, Base::Oct) => S::Octal,
+                Value::Int(_, Base::Bin) => S::Binary,
+                Value::Decimal(_) => S::Decimal,
+                Value::Fraction(_) => S::Fraction,
+                Value::Percent(_) => S::Percent,
+                Value::Float(_) => S::Float,
+                Value::Scientific(..) => S::Scientific,
+                Value::Quantity(_) => S::Quantity(omasheet_omx::types::QId::ANY),
+                Value::Boolean(_) => S::Boolean,
+                Value::Date(_) => S::Date,
+                Value::Time(_) => S::Time,
+                Value::Datetime(..) => S::Datetime,
+                Value::Duration(_) => S::Duration,
+                other => {
+                    return fail(
+                        args[0].span,
+                        format!("{} does not take a format", other.kind()),
+                    );
+                }
+            };
+            match Format::read_for(&spec, ty) {
+                Ok(f) => Ok(Value::text(&self.show_in(v, false, Some(&f)))),
+                Err(why) => fail(args[1].span, why),
+            }
+        };
+        match self.eval(&args[0], fr)? {
+            Value::Vector(items) => Ok(Value::Vector(Rc::new(
+                items.iter().map(one).collect::<R<Vec<_>>>()?,
+            ))),
+            single => one(&single),
+        }
+    }
+
     /// One of the tests Polars has that look at a value alone, or a text
     /// function they are written with (filter-by-expression D174). Empty
     /// of an empty cell, as Polars answers a null.
@@ -3363,7 +4099,7 @@ impl<'p> Engine<'p> {
     }
 
     /// A product, a quotient or a power of exact numbers, worked out exactly
-    /// and rounded once to `places`, half away from zero. A quotient goes
+    /// and rounded once to `places`, a tie to even. A quotient goes
     /// straight to the scale, so no digit is rounded twice. Anything that is
     /// not two exact scalars is worked out as it always was and then
     /// rounded.
@@ -3658,8 +4394,21 @@ impl<'p> Engine<'p> {
         }
         match func {
             Func::To(to) => {
-                let convert =
-                    |v: &Value| -> R { v.converted(to).or_else(|message| fail(span, message)) };
+                // `Length(x, 'km')`: the unit is the second argument.
+                let unit = match args.get(1) {
+                    Some(u) => Some(
+                        crate::quantity::unit_named(&self.eval(u, fr)?)
+                            .or_else(|message| fail(span, message))?,
+                    ),
+                    None => None,
+                };
+                let convert = |v: &Value| -> R {
+                    match &unit {
+                        Some(u) => crate::quantity::kind(v, to, Some(u)),
+                        None => v.converted(to),
+                    }
+                    .or_else(|message| fail(span, message))
+                };
                 match self.eval(&args[0], fr)? {
                     Value::Vector(items) => Ok(Value::Vector(Rc::new(
                         items.iter().map(convert).collect::<R<Vec<_>>>()?,
@@ -3667,6 +4416,10 @@ impl<'p> Engine<'p> {
                     single => convert(&single),
                 }
             }
+            Func::TypeOf => match self.eval(&args[0], fr)? {
+                Value::Quantity(q) => Ok(Value::text(&crate::quantity::type_name(&q))),
+                other => Ok(Value::text(other.kind())),
+            },
             Func::Succ => {
                 let next = |v: &Value| -> R {
                     match v {
@@ -3788,6 +4541,9 @@ impl<'p> Engine<'p> {
             | Func::Contains
             | Func::Matches
             | Func::ContainsAny => self.test(func, args, fr),
+            Func::Fmt => self.fmt(args, fr),
+            Func::Rand => Ok(Value::Float((self.draw() >> 11) as f64 / (1u64 << 53) as f64)),
+            Func::Roll | Func::Pick => self.choose(func, args, span, fr),
             Func::IsUnique | Func::IsDuplicated | Func::IsFirstDistinct | Func::IsLastDistinct => {
                 self.among(func, args, fr)
             }
@@ -4172,7 +4928,7 @@ impl<'p> Engine<'p> {
                     Ok(var)
                 } else {
                     // The root is taken of the variance at thirty places, not
-                    // of the ten it is given as an answer, so that the
+                    // of the eighteen it is given as an answer, so that the
                     // deviation is as good as a float can say it.
                     let wide = match &squares {
                         Value::Int(q, _) => Some(Dec::from_i64(*q)),
@@ -4580,6 +5336,31 @@ impl<'p> Engine<'p> {
                 }
                 Rows::Many(keep)
             }
+            RowSel::Block { levels, summary } => {
+                let at = cursor(fr)?.max(0) as usize;
+                let out = omasheet_omx::style::outline(levels, summary);
+                // A head, or the summary row that closes a block.
+                let Some(b) = out.blocks.iter().find(|b| {
+                    b.head == at || out.owner.get(at).copied().flatten() == Some(b.head)
+                }) else {
+                    return Ok(Rows::Many(Vec::new()));
+                };
+                let leaf = |r: usize| {
+                    levels.get(r).copied().unwrap_or(0) == 0
+                        && !summary.get(r).copied().unwrap_or(false)
+                };
+                let (head, end) = (b.head, b.end);
+                let keep = match sheet {
+                    Some((_, file_rows)) => file_rows
+                        .iter()
+                        .enumerate()
+                        .filter(|&(_, &r)| r > head && r < end && leaf(r))
+                        .map(|(p, _)| p)
+                        .collect(),
+                    None => (head + 1..end).filter(|&p| leaf(p)).collect(),
+                };
+                Rows::Many(keep)
+            }
             RowSel::Order { keys, desc } => {
                 let Some((t, file_rows)) = sheet else {
                     return fail(span, "`sort` needs a sheet to order");
@@ -4743,6 +5524,21 @@ impl<'p> Engine<'p> {
             },
             Some(Format::Quantity(f)) => match v {
                 Value::Quantity(q) => Some(crate::quantity::show_in(q, f, &style)),
+                Value::Duration(us) => crate::quantity::show_duration_in(*us, f, &style),
+                // `general` on a column of quantities rounds its other
+                // values too, such as a `Complex` beside them.
+                other if f.number == Some(Default::default()) => Some(
+                    crate::value::format_general(other, quoted, &self.options.style),
+                ),
+                _ => None,
+            },
+            Some(Format::Duration(d)) => match v {
+                Value::Duration(us) => Some(match d.resolve(*us) {
+                    DurationStyle::Clock => duration::format_clock(*us),
+                    DurationStyle::Pattern(p) => duration::format_pattern(*us, &p),
+                    DurationStyle::Seconds => duration::format_seconds(*us),
+                    _ => duration::format(*us),
+                }),
                 _ => None,
             },
             Some(Format::Boolean(f)) => match v {
@@ -4752,7 +5548,12 @@ impl<'p> Engine<'p> {
             Some(Format::Date(f)) => self
                 .moment(v)
                 .and_then(|m| format_date(&m, f, &self.options.names)),
-            None => None,
+            // Grouped as a column with no format is, not as a number format.
+            Some(Format::General) => {
+                Some(crate::value::format_general(v, quoted, &self.options.style))
+            }
+            // How text flows is for the grid to draw; the text is as it is.
+            Some(Format::Text(_)) | None => None,
         };
         shown.unwrap_or_else(|| self.show(v, quoted))
     }
@@ -4794,7 +5595,7 @@ impl<'p> Engine<'p> {
     pub fn render_view(&self, v: &View) -> String {
         let sheet = &self.prog.sheets[v.sheet];
         let mut grid: Vec<Vec<String>> =
-            vec![v.cols.iter().map(|&c| sheet.cols[c].name.clone()).collect()];
+            vec![v.cols.iter().map(|&c| sheet.cols[c].head()).collect()];
         let mut numeric = vec![true; v.cols.len()];
         for &r in v.rows.iter() {
             let mut line = Vec::with_capacity(v.cols.len());
@@ -4806,7 +5607,7 @@ impl<'p> Engine<'p> {
                 // A row is a line, so a cell holding a newline is written
                 // as the escape the file holds it by: the grid keeps its
                 // shape and what is printed reads back as what it was.
-                let text = self.show_in(&value, false, sheet.cols[c].format.as_ref());
+                let text = self.show_in(&value, false, sheet.cols[c].shown_format().as_deref());
                 line.push(if text.contains(['\n', '\r', '\t']) {
                     format!(
                         "\"{}\"",
@@ -4886,7 +5687,7 @@ fn has_room(lo: AnyValue, hi: AnyValue, n: usize, scale: u32) -> Option<bool> {
     // An empty column has no extremes and sums to nothing, which has room
     // anywhere.
     let unscaled = |any: AnyValue| match any {
-        AnyValue::Decimal(n, _) => Some(n),
+        AnyValue::Decimal(n, _, _) => Some(n),
         AnyValue::Null => Some(0),
         _ => None,
     };
@@ -4963,7 +5764,7 @@ fn ordered(keys: &[Vec<Value>], desc: bool, span: Span) -> R<Vec<usize>> {
 }
 
 /// A total shared among `n`: an average, which for whole numbers is the
-/// decimal it comes to, ten places or fewer, and not the fraction a quotient
+/// decimal it comes to, eighteen places or fewer, and not the fraction a quotient
 /// of whole numbers is.
 pub(crate) fn average(total: &Value, n: i64) -> Result<Value, String> {
     let mean = arith(BinOp::Div, total, &Value::int(n))?;
@@ -4993,7 +5794,7 @@ fn any_at_risk(frame: &DataFrame, risk: Expr) -> bool {
         .select([risk.any(true)])
         .collect()
         .ok()
-        .and_then(|df| df.get_columns().first()?.bool().ok()?.get(0))
+        .and_then(|df| df.columns().first()?.bool().ok()?.get(0))
         .unwrap_or(true)
 }
 
@@ -5017,9 +5818,9 @@ fn dressed(v: Value, col: &Column) -> Value {
         // written or worked out in.
         // A fraction in a column of decimals is rounded to the places it
         // keeps.
-        S::Decimal(places) => match v {
+        S::Decimal => match v {
             Value::Percent(r) => Value::exact(r),
-            Value::Fraction(r) => match r.to_dec(i32::from(places)) {
+            Value::Fraction(r) => match r.to_dec(i32::from(omasheet_omx::types::DEFAULT_SCALE)) {
                 Some(d) => Value::exact(d),
                 None => Value::Fraction(r),
             },
@@ -5107,6 +5908,30 @@ fn scalar_op(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
 /// left, and widening when it runs off the end.
 pub fn succ_text(s: &str) -> String {
     let chars: Vec<char> = s.chars().collect();
+    // Text that ends in a letter or a sign beyond ASCII, as `α` or `♈`, goes on
+    // by one place in Unicode's order: the signs of the zodiac and the letters
+    // of the Greek alphabet are in runs, and the final sigma `ς` is left out.
+    // A sign may end in a variation selector, `♈️` is `♈` and U+FE0F: the sign
+    // is the one that goes on, and the selector stays.
+    let base = chars
+        .iter()
+        .rposition(|&c| !matches!(c, '\u{FE0E}' | '\u{FE0F}'))
+        .unwrap_or(0);
+    if let Some(&last) = chars.get(base)
+        && !last.is_ascii()
+        && !last.is_whitespace()
+    {
+        let next = match last {
+            'ρ' => 'σ',
+            'Ρ' => 'Σ',
+            c => char::from_u32(c as u32 + 1)
+                .or_else(|| char::from_u32(0xE000))
+                .unwrap_or(c),
+        };
+        let mut out = chars;
+        out[base] = next;
+        return out.into_iter().collect();
+    }
     let Some(end) = chars.iter().rposition(char::is_ascii_alphanumeric) else {
         return format!("{s}1");
     };
@@ -5186,4 +6011,189 @@ pub fn run_filter_plan(frame: DataFrame, expr: Expr) -> Option<Vec<bool>> {
         mask[r as usize] = true;
     }
     Some(mask)
+}
+
+/// What an aggregate of a group is over: a column of the grouped sheet, or an
+/// expression over its columns.
+enum Source {
+    Col(usize),
+    Expr(Node),
+}
+
+/// The body of an aggregate as it reads the group's columns: a call of a
+/// function `apply` makes, over the rows of the group, is the function's body
+/// with each column of those rows (`rows.Qty`) the group's own column. `None`
+/// where the body reads the rows any other way.
+fn group_form(node: &Node) -> Option<Node> {
+    let Ir::Apply { args, body, .. } = &node.kind else {
+        return Some(node.clone());
+    };
+    if !args.iter().all(|a| matches!(a.kind, Ir::GroupSheet)) {
+        return None;
+    }
+    fn rows(node: &Node) -> Option<Node> {
+        let kind = match &node.kind {
+            Ir::Lit(_) | Ir::Const(_) | Ir::GroupCol(_) => return Some(node.clone()),
+            Ir::Field { base, col } if matches!(base.kind, Ir::Arg(_)) => Ir::GroupCol(*col),
+            Ir::Unary(op, x) => Ir::Unary(*op, Box::new(rows(x)?)),
+            Ir::Binary(op, l, r) => Ir::Binary(*op, Box::new(rows(l)?), Box::new(rows(r)?)),
+            Ir::If(c, y, n) => Ir::If(Box::new(rows(c)?), Box::new(rows(y)?), Box::new(rows(n)?)),
+            Ir::Call(f, xs) => Ir::Call(*f, xs.iter().map(rows).collect::<Option<_>>()?),
+            _ => return None,
+        };
+        Some(Node::new(kind, node.span))
+    }
+    rows(body)
+}
+
+/// One step of what a function does to the rows of its group, where each is
+/// one Polars can do for every group at once.
+enum Step {
+    /// A condition of one row at a time.
+    Filter(Node),
+    /// `sort` by the columns, descending or not.
+    Sort(Vec<usize>, bool),
+    Head(usize),
+    Tail(usize),
+}
+
+/// The steps of a function that gives rows of its group: `sort`, `head`,
+/// `tail`, a row condition and `select`, over the group's rows. The
+/// conditions are asked of the whole sheet before the groups are made, so
+/// they come before the first `head` or `tail`, and the one `sort` too, each
+/// step after a `sort` working on the rows in the order it gave. `None`
+/// where the body does anything else.
+fn group_steps(body: &Node) -> Option<Vec<Step>> {
+    let Ir::Apply { args, body, .. } = &body.kind else {
+        return None;
+    };
+    if !matches!(args.as_slice(), [a] if matches!(a.kind, Ir::GroupSheet)) {
+        return None;
+    }
+    fn walk(node: &Node, steps: &mut Vec<Step>) -> Option<()> {
+        match &node.kind {
+            Ir::Arg(0) => Some(()),
+            Ir::Index { base, rows, cols } => {
+                walk(base, steps)?;
+                if matches!(cols, ColSel::One(_)) {
+                    return None;
+                }
+                let cut = steps
+                    .iter()
+                    .any(|s| matches!(s, Step::Head(_) | Step::Tail(_)));
+                match rows {
+                    RowSel::All => {}
+                    RowSel::Order { keys, desc } if !keys.is_empty() => {
+                        if cut || steps.iter().any(|s| matches!(s, Step::Sort(..))) {
+                            return None;
+                        }
+                        steps.push(Step::Sort(keys.clone(), *desc));
+                    }
+                    RowSel::Pred(cond) => {
+                        if cut {
+                            return None;
+                        }
+                        steps.push(Step::Filter((**cond).clone()));
+                    }
+                    RowSel::RangeVal(range) => match &range.kind {
+                        Ir::Unary(UnOp::UpTo, n) => steps.push(Step::Head(whole(n)?)),
+                        Ir::Binary(BinOp::Range, lo, hi) => {
+                            let (Ir::Unary(UnOp::Neg, n), Ir::Lit(Lit::Int(-1, _))) =
+                                (&lo.kind, &hi.kind)
+                            else {
+                                return None;
+                            };
+                            steps.push(Step::Tail(whole(n)?));
+                        }
+                        _ => return None,
+                    },
+                    _ => return None,
+                }
+                Some(())
+            }
+            _ => None,
+        }
+    }
+    fn whole(n: &Node) -> Option<usize> {
+        match &n.kind {
+            Ir::Lit(Lit::Int(n, _)) => usize::try_from(*n).ok(),
+            _ => None,
+        }
+    }
+    let mut steps = Vec::new();
+    walk(body, &mut steps)?;
+    (!steps.is_empty()).then_some(steps)
+}
+
+/// The columns a function that gives rows of the sheet `o` picks them by:
+/// each pair a column of the group's first row and the column of `o` it must
+/// equal, from `Other[; Col == rows[Key; 0]]` and then `select`. `None` for
+/// anything else.
+fn group_lookup(body: &Node, o: usize) -> Option<Vec<(usize, usize)>> {
+    let Ir::Apply { args, body, .. } = &body.kind else {
+        return None;
+    };
+    if !matches!(args.as_slice(), [a] if matches!(a.kind, Ir::GroupSheet)) {
+        return None;
+    }
+    fn equal(cond: &Node, on: &mut Vec<(usize, usize)>) -> Option<()> {
+        let Ir::Binary(op, l, r) = &cond.kind else {
+            return None;
+        };
+        match op {
+            BinOp::And => {
+                equal(l, on)?;
+                equal(r, on)
+            }
+            BinOp::Eq => {
+                let (Ir::RowCol { depth: 0, col }, Ir::Index { base, rows, cols }) =
+                    (&l.kind, &r.kind)
+                else {
+                    return None;
+                };
+                let (Ir::Arg(0), RowSel::Pos(at), ColSel::One(key)) = (&base.kind, rows, cols)
+                else {
+                    return None;
+                };
+                matches!(at.kind, Ir::Lit(Lit::Int(0, _))).then_some(())?;
+                on.push((*key, *col));
+                Some(())
+            }
+            _ => None,
+        }
+    }
+    fn walk(node: &Node, o: usize, on: &mut Vec<(usize, usize)>) -> Option<()> {
+        match &node.kind {
+            Ir::Sheet(s) if *s == o => Some(()),
+            Ir::Index { base, rows, cols } => {
+                if matches!(cols, ColSel::One(_)) {
+                    return None;
+                }
+                walk(base, o, on)?;
+                match rows {
+                    RowSel::All => Some(()),
+                    RowSel::Pred(cond) => equal(cond, on),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+    let mut on = Vec::new();
+    walk(body, o, &mut on)?;
+    (!on.is_empty()).then_some(on)
+}
+
+#[cfg(test)]
+mod succ_text_tests {
+    use super::succ_text;
+
+    #[test]
+    fn signs_beyond_ascii_go_on_in_unicode_order() {
+        assert_eq!(succ_text("α"), "β");
+        assert_eq!(succ_text("ρ"), "σ");
+        assert_eq!(succ_text("♈"), "♉");
+        // The selector that asks for the emoji stays where it is.
+        assert_eq!(succ_text("♈\u{FE0F}"), "♉\u{FE0F}");
+    }
 }

@@ -738,9 +738,9 @@ impl Scope<'_> {
                 self.one(&args[0])?.at(Tight::Or)
             )),
             ("INT", 1) => Omx::whole(format!("floor({})", self.one(&args[0])?.at(Tight::Or))),
-            ("TRUNC", 1) => Omx::whole(format!("{}.Int", self.one(&args[0])?.at(Tight::Whole))),
+            ("TRUNC", 1) => Omx::whole(format!("{}.Int()", self.one(&args[0])?.at(Tight::Whole))),
             ("DATEVALUE", 1) => {
-                Omx::whole(format!("{}.Date", self.one(&args[0])?.at(Tight::Whole)))
+                Omx::whole(format!("{}.Date()", self.one(&args[0])?.at(Tight::Whole)))
             }
             // To so many digits is to the nearest power of ten: `ROUND(x,2)`
             // is `round(x, 0.01)`, and `ROUND(x,-2)` is `round(x, 100)`.
@@ -1135,7 +1135,7 @@ mod tests {
         assert_eq!(omx("INT(B3)+ABS(C3)"), "floor(Revenue) + abs(Cost)");
         assert_eq!(omx("POWER(B3,2)"), "Revenue ** 2");
         assert_eq!(omx("YEAR(TODAY())"), "year(today())");
-        assert_eq!(omx("DATEVALUE(A2)+1"), "[Month; *-1].Date + 1");
+        assert_eq!(omx("DATEVALUE(A2)+1"), "[Month; *-1].Date() + 1");
         assert_eq!(omx("WEEKDAY(A3,2)"), "weekday(Month)");
         // A workbook's Sunday is 1, and OMX's is 7.
         assert_eq!(

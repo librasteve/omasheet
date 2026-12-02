@@ -117,7 +117,7 @@ formula that reads one is written with what the constant is.
 
 A workbook has no uncertainty: a `Scientific` value is written as its value, a plain number, and a note says the uncertainties were dropped.
 
-A workbook has no units either: a quantity is written as text, `5kg`, and a note says so. CSV and JSON write the same text, `5kg` or `10.5 ± 0.3kg`, and Parquet writes a column of a named kind, `Mass` or `Mass[g]`, as the numbers in the column's unit: a `double`, or a `struct` of `value` and `sigma` (`double`) where a cell has an uncertainty. A plain `Quantity` column has a unit in each cell, so it is text, `5kg`. The kind is kept as a string in the file's key-value metadata, under `omasheet.kind.<column>`, with no need of `--meta`, and a Parquet file read back with one is a column of that kind, whether it is imported or opened as a view in place; without it, a `double` is a `Float`. Nothing that is imported is read as a quantity, so `12g` or `10m` in a CSV stays text: the type is set by declaring a column `Quantity` or `Mass` in the `.omx` file.
+A workbook has no units either, so a quantity of an unnamed kind is written as text, `5kg`, and a note says so. Money is the exception: a column of a currency, `Currency[EUR]`, is written as numbers of the currency, in the column's unit, with a number format that shows its sign, `"€"#,##0.00`, or its code where it has none, `#,##0.00 "CHF"`, to the places the column shows or its currency is spent in, so that a workbook can add it up; a cell in another currency is converted by the rates in use. A CSV column of quantities that names a unit has its unit once, in the head, as a printed table has it, `Price [EUR]`, and plain numbers under it, and a CSV head written so is read back as a column of that kind, `Price : Currency[EUR]`. JSON writes the text, `5kg` or `10.5 ± 0.3kg`, and Parquet writes a column of a named kind, `Mass` or `Mass[g]`, as the numbers in the column's unit: a `double`, or a `struct` of `value` and `sigma` (`double`) where a cell has an uncertainty. A plain `Quantity` column has a unit in each cell, so it is text, `5kg`. The kind is kept as a string in the file's key-value metadata, under `omasheet.kind.<column>`, with no need of `--meta`, and a Parquet file read back with one is a column of that kind, whether it is imported or opened as a view in place; without it, a `double` is a `Float`. Nothing that is imported is read as a quantity, so `12g` or `10m` in a CSV stays text: the type is set by declaring a column `Quantity` or `Mass` in the `.omx` file.
 
 A sheet becomes a worksheet whose first row is the header, so a column and a
 row become a cell. Each formula is written for the row it is on:
@@ -139,7 +139,7 @@ row become a cell. Each formula is written for the row it is on:
   of rows or a list; `sum`, `mean` and `len` of the rows where columns equal
   values; a row found where one column equals a value; `abs`, `round`,
   `floor`, `ceil`, `sqrt`, the logarithms and the trigonometry; `today`,
-  `now`, `year` to `second`, `weekday`, `date` and `time`; `x.Integer`, and a
+  `now`, `year` to `second`, `weekday`, `date` and `time`; `x.Integer()`, and a
   function the file defines.
 - These are not, and the value is written: a calculation on a whole column
   at once, `Sales.Revenue * 2`; rows picked by any other condition, by a
@@ -164,7 +164,7 @@ row become a cell. Each formula is written for the row it is on:
 
 | | XLSX | CSV |
 |---|---|---|
-| `Integer`, `Decimal` | the nearest floating-point number | in full, to the places it keeps: `1/3` is `0.3333333333` |
+| `Integer`, `Decimal` | the nearest floating-point number | in full, to its 18 places: `1.0/3` is `0.333333333333333333` |
 | `Fraction` | the nearest floating-point number | its text, `1/7`: exact, and read back as a fraction here |
 | `Percent` | that number, formatted as a percentage | `40%`; `33.33333333%` for a third |
 | `Date`, `Time`, `Datetime` | a date or time cell | `2025-01-31`, `09:30`, `2025-01-31T09:30` |
@@ -229,7 +229,7 @@ type its own name stands for rather than converted into something near it.
 | | Parquet |
 |---|---|
 | `Integer` | `int64` |
-| `Decimal(s)`, `Percent` | `decimal(38, s)`, at the column's own scale, which a `decimal(p, s)` of a file brings back as `Decimal(s)`; a `Decimal` of more than eighteen places is declared in the `.omx` written, or it would read back as a fraction |
+| `Decimal`, `Percent` | `decimal(38, s)`, at the scale its values need, which a `decimal(p, s)` of a file brings back as `Decimal`; a value of more than eighteen places, or twenty digits before the point, is a `Fraction` |
 | `Fraction` | a `struct` of two UTF-8 strings, `num` and `den`: exact, however long, and read back as a `Fraction` column. With `--decimal` it is the nearest `double` instead, and a note says the column was cut |
 | `Float` | `double` |
 | `Scientific` | a `struct` of two `double`s, `value` and `sigma` |

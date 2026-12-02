@@ -1,0 +1,75 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starship Flight 15 Vignette</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 16px/1.6 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+sheet { border-collapse: collapse; margin: 1rem 0; font-variant-numeric: tabular-nums; }
+th, td { padding: 0.25rem 0.75rem; border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+th { border-bottom-width: 2px; }
+code, pre { font-family: ui-monospace, monospace; font-size: 0.9em; }
+pre { overflow-x: auto; padding: 0.75rem; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+</style>
+</head>
+<body>
+<h1>Starship Flight 15: a vignette</h1>
+<p>Booster 22 and Ship 42 stand 124.4m tall and weigh 5250Mg at liftoff, with 26 Starlink V3
+satellites aboard. Every figure below is worked out from the sheets in <a href="flight15.omx"><code>flight15.omx</code></a>; the ones read from the published description of the flight are listed, with their links, at the end.</p>
+<p><em>Authored in <a href="https://omasheet.org">omasheet</a>.</em></p>
+<h2>1. Launch</h2>
+<p>The 33 Raptor 3 engines of the booster give 80807kN at liftoff, a thrust-to-weight of 1.570·. The booster burns for 139s and the ship, once it has separated, for 348s.</p>
+<table><thead><tr><th style="text-align: left">Stage</th><th style="text-align: right">Thrust [kN]</th><th style="text-align: right">Exhaust [m.s^-1]</th><th style="text-align: right">MassFlow [kg.s^-1]</th><th style="text-align: right">Propellant [Mg]</th><th style="text-align: right">StartMass [Mg]</th><th style="text-align: right">EndMass [Mg]</th><th style="text-align: right">DeltaV [m.s^-1]</th></tr></thead><tbody>
+<tr><td style="text-align: left">Booster 22</td><td style="text-align: right">80807</td><td style="text-align: right">3236.2</td><td style="text-align: right">24970</td><td style="text-align: right">3471</td><td style="text-align: right">5250</td><td style="text-align: right">1779</td><td style="text-align: right">3501.8</td></tr>
+<tr><td style="text-align: left">Ship 42</td><td style="text-align: right">13223</td><td style="text-align: right">3530.4</td><td style="text-align: right">3745</td><td style="text-align: right">1303</td><td style="text-align: right">1504</td><td style="text-align: right">201</td><td style="text-align: right">7109.5</td></tr>
+</tbody></table>
+<p>Together the two stages give 10611.270m.s^-1·. A circular orbit at 275km needs 7744.417m.s^-1·, so 2866.853m.s^-1· goes to gravity and drag. At that speed the 52Mg of satellites carry 1559.376GJ· of kinetic energy, and lifting them to altitude takes another 140.235GJ·. One orbit takes 5392.020s·, so 14 of them are 20.969· hours.</p>
+<h2>2. Fuel</h2>
+<p>Starship burns methane with liquid oxygen. The reaction gives out 11.1194MJ.kg^-1 of propellant, against 9.8552MJ.kg^-1 for RP-1 and 15.8748MJ.kg^-1 for hydrogen.</p>
+<table><thead><tr><th style="text-align: left">Fuel</th><th style="text-align: left">Reaction</th><th style="text-align: right">MixRatio</th><th style="text-align: right">SpecificEnergy [MJ.kg^-1]</th><th style="text-align: right">CO2PerKg</th></tr></thead><tbody>
+<tr><td style="text-align: left">Methane</td><td style="text-align: left">CH4 + 2 O2 -&gt; CO2 + 2 H2O</td><td style="text-align: right">3.9900</td><td style="text-align: right">11.1194</td><td style="text-align: right">0.54985</td></tr>
+<tr><td style="text-align: left">RP-1</td><td style="text-align: left">2 C12H26 + 37 O2 -&gt; 24 CO2 + 26 H2O</td><td style="text-align: right">3.4754</td><td style="text-align: right">9.8552</td><td style="text-align: right">0.69276</td></tr>
+<tr><td style="text-align: left">Hydrogen</td><td style="text-align: left">2 H2 + O2 -&gt; 2 H2O</td><td style="text-align: right">7.9365</td><td style="text-align: right">15.8748</td><td style="text-align: right">0.00000</td></tr>
+</tbody></table>
+<p>The booster uses 3470.797Mg· in 139s, 24969.760kg.s^-1· between 33 engines, or 756.659kg.s^-1· each. That releases 38.593TJ·, a chemical power of 277.650GW·, of which 130.754GW· ends up in the exhaust: an efficiency of 47.09%. Burning it makes 1908.418Mg· of carbon dioxide. The same mass of RP-1 would give 34.205TJ· and of hydrogen 55.098TJ·.</p>
+<h2>3. Re-entry</h2>
+<p>The ship enters the atmosphere 1290s before its landing burn, carrying 3.599TJ· of kinetic energy, as much as 860.076Mg· of TNT. The air in front of it reaches 6270.599K· (5997.449°C·), but the tiles, which glow until they radiate what arrives, settle at 1610.195K· (1337.045°C·) under a peak heat flux of 324kW.m^-2. That is 62.955°C· under their rating, and the peak dynamic pressure is 20.48kPa.</p>
+<table><thead><tr><th style="text-align: right">Altitude [km]</th><th style="text-align: right">Speed [km.s^-1]</th><th style="text-align: right">Dynamic [kPa]</th><th style="text-align: right">StagTemp [K]</th><th style="text-align: right">HeatFlux [kW.m^-2]</th><th style="text-align: right">WallTemp [K]</th><th style="text-align: right">HeatLoad [MJ.m^-2]</th></tr></thead><tbody>
+<tr><td style="text-align: right">80</td><td style="text-align: right">7.74</td><td style="text-align: right">0.5398</td><td style="text-align: right">6271</td><td style="text-align: right">12.54</td><td style="text-align: right">714.2</td><td style="text-align: right">1.254</td></tr>
+<tr><td style="text-align: right">70</td><td style="text-align: right">7.60</td><td style="text-align: right">2.3970</td><td style="text-align: right">6049</td><td style="text-align: right">54.65</td><td style="text-align: right">1031.9</td><td style="text-align: right">8.198</td></tr>
+<tr><td style="text-align: right">60</td><td style="text-align: right">7.20</td><td style="text-align: right">8.0352</td><td style="text-align: right">5457</td><td style="text-align: right">173.56</td><td style="text-align: right">1377.5</td><td style="text-align: right">34.712</td></tr>
+<tr><td style="text-align: right">50</td><td style="text-align: right">6.00</td><td style="text-align: right">18.0000</td><td style="text-align: right">3873</td><td style="text-align: right">324.00</td><td style="text-align: right">1610.2</td><td style="text-align: right">64.800</td></tr>
+<tr><td style="text-align: right">40</td><td style="text-align: right">3.20</td><td style="text-align: right">20.4800</td><td style="text-align: right">1297</td><td style="text-align: right">196.61</td><td style="text-align: right">1421.2</td><td style="text-align: right">29.491</td></tr>
+<tr><td style="text-align: right">30</td><td style="text-align: right">1.20</td><td style="text-align: right">12.9600</td><td style="text-align: right">417</td><td style="text-align: right">46.66</td><td style="text-align: right">991.9</td><td style="text-align: right">4.666</td></tr>
+</tbody></table>
+<p>Over the whole descent each square metre takes 143.121MJ.m^-2·. Tiles do not ablate, but a shield that did would lose 21.203mm· of thickness.</p>
+<h2>Where the figures come from</h2>
+<table><thead><tr><th style="text-align: left">Item</th><th style="text-align: right">Value</th><th style="text-align: left">Source</th></tr></thead><tbody>
+<tr><td style="text-align: left">StackHeight</td><td style="text-align: right">124.4m</td><td style="text-align: left"><a href="https://www.spacelaunchschedule.com/launch/starship-starlink-group-31-2-starship-flight-15">Space Launch Schedule</a>, <a href="https://nextspaceflight.com/launches/details/8403/">Next Spaceflight</a></td></tr>
+<tr><td style="text-align: left">ShipHeight</td><td style="text-align: right">52.1m</td><td style="text-align: left"><a href="https://www.spacelaunchschedule.com/launch/starship-starlink-group-31-2-starship-flight-15">Space Launch Schedule</a> (171 ft in <a href="https://tech-insider.org/spacex-starship-flight-15-november-dual-catch-2026/">Tech Insider</a>)</td></tr>
+<tr><td style="text-align: left">LaunchMass</td><td style="text-align: right">5250Mg</td><td style="text-align: left"><a href="https://www.spacelaunchschedule.com/launch/starship-starlink-group-31-2-starship-flight-15">Space Launch Schedule</a></td></tr>
+<tr><td style="text-align: left">LiftoffThrust</td><td style="text-align: right">80807kN</td><td style="text-align: left"><a href="https://www.spacelaunchschedule.com/launch/starship-starlink-group-31-2-starship-flight-15">Space Launch Schedule</a>, 80,800 kN in <a href="https://nextspaceflight.com/launches/details/8403/">Next Spaceflight</a></td></tr>
+<tr><td style="text-align: left">LeoCapacity</td><td style="text-align: right">100000kg</td><td style="text-align: left"><a href="https://nextspaceflight.com/launches/details/8403/">Next Spaceflight</a></td></tr>
+<tr><td style="text-align: left">OrbitAltitude</td><td style="text-align: right">275km</td><td style="text-align: left"><a href="https://nextspaceflight.com/launches/details/8403/">Next Spaceflight</a></td></tr>
+<tr><td style="text-align: left">MaxQ</td><td style="text-align: right">58s</td><td style="text-align: left"><a href="https://www.spacelaunchschedule.com/launch/starship-starlink-group-31-2-starship-flight-15">Space Launch Schedule</a></td></tr>
+<tr><td style="text-align: left">MECO</td><td style="text-align: right">139s</td><td style="text-align: left"><a href="https://www.spacelaunchschedule.com/launch/starship-starlink-group-31-2-starship-flight-15">Space Launch Schedule</a></td></tr>
+<tr><td style="text-align: left">StageSeparation</td><td style="text-align: right">141s</td><td style="text-align: left"><a href="https://www.spacelaunchschedule.com/launch/starship-starlink-group-31-2-starship-flight-15">Space Launch Schedule</a></td></tr>
+<tr><td style="text-align: left">BoosterLanding</td><td style="text-align: right">395s</td><td style="text-align: left"><a href="https://www.spacelaunchschedule.com/launch/starship-starlink-group-31-2-starship-flight-15">Space Launch Schedule</a>, <a href="https://tech-insider.org/spacex-starship-flight-15-november-dual-catch-2026/">Tech Insider</a></td></tr>
+<tr><td style="text-align: left">SECO1</td><td style="text-align: right">489s</td><td style="text-align: left"><a href="https://www.spacelaunchschedule.com/launch/starship-starlink-group-31-2-starship-flight-15">Space Launch Schedule</a></td></tr>
+<tr><td style="text-align: left">AtmosphericEntry</td><td style="text-align: right">79846s</td><td style="text-align: left"><a href="https://www.spacelaunchschedule.com/launch/starship-starlink-group-31-2-starship-flight-15">Space Launch Schedule</a></td></tr>
+<tr><td style="text-align: left">ShipLandingBurn</td><td style="text-align: right">81136s</td><td style="text-align: left"><a href="https://www.spacelaunchschedule.com/launch/starship-starlink-group-31-2-starship-flight-15">Space Launch Schedule</a></td></tr>
+<tr><td style="text-align: left">Engines</td><td style="text-align: right">33</td><td style="text-align: left"><a href="https://tech-insider.org/spacex-starship-flight-15-november-dual-catch-2026/">Tech Insider</a></td></tr>
+<tr><td style="text-align: left">Payload</td><td style="text-align: right">26</td><td style="text-align: left"><a href="https://tech-insider.org/spacex-starship-flight-15-november-dual-catch-2026/">Tech Insider</a></td></tr>
+<tr><td style="text-align: left">Orbits</td><td style="text-align: right">14</td><td style="text-align: left"><a href="https://tech-insider.org/spacex-starship-flight-15-november-dual-catch-2026/">Tech Insider</a></td></tr>
+<tr><td style="text-align: left">TileLimit</td><td style="text-align: right">1400°C</td><td style="text-align: left"><a href="https://starship-spacex.fandom.com/wiki/Starship_Thermal_Protection_System_(TPS)">Starship wiki: Thermal Protection System</a></td></tr>
+</tbody></table>
+<p>Anything not in that table is an assumption: the Isp and throttle of each stage, the masses of a satellite and of the empty
+stages, and the speeds, dwell times and heat coefficient of the re-entry bands. They are marked where they are written in
+<code>flight15.omx</code>.</p>
+<p><em>This illustration is inspired by SpaceX Flight15 planned for Friday 13-Nov-2026 to show some of the cool features of
+Omasheet.</em>
+More info: https://omasheet.org</p>
+</body>
+</html>

@@ -222,13 +222,28 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
             i += 1;
             continue;
         }
-        if c == b'#' {
-            while i < b.len() && b[i] != b'\n' {
-                i += 1;
-            }
+        let start = i;
+        // Money written the other way round: the sign first, `€5.50`, `$100`.
+        if units && let Some((unit, at)) = units::money(text, i) {
+            let (tok, end) =
+                number(text, at, false).map_err(|(msg, s, e)| Diagnostic::new(span(s, e), msg))?;
+            let raw = || text[at..end].replace('_', "");
+            let (value, sigma) = match tok {
+                Tok::Int(n, Base::Dec) => (n as f64, 0.0),
+                Tok::Decimal(_) | Tok::Float(_) => (raw().parse().unwrap_or(f64::NAN), 0.0),
+                Tok::Scientific(v, s) => (v, s),
+                _ => {
+                    return Err(Diagnostic::new(span(start, end), "not an amount of money")
+                        .with_help("write a plain number after the sign, `€5.50`"));
+                }
+            };
+            out.push(Token {
+                tok: Tok::Quantity(value, sigma, unit),
+                span: span(start, end),
+            });
+            i = end;
             continue;
         }
-        let start = i;
         if let Some(found) = based(text, i) {
             // `0Bq` is zero becquerel, not a bad binary number: where what
             // follows a zero reads as a unit, that is read before the error.
@@ -264,6 +279,19 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
             });
             i = end;
             continue;
+        }
+        // A `+` or `-` after an operand is the operator, so `09:00 + +01:30`
+        // is a time plus a duration; anywhere else it signs a duration.
+        if (c == b'+' || c == b'-') && !out.last().is_some_and(|t| ends_operand(&t.tok)) {
+            if let Some(found) = clock_duration(text, i) {
+                let (tok, end) = found.map_err(|(msg, s, e)| Diagnostic::new(span(s, e), msg))?;
+                out.push(Token {
+                    tok,
+                    span: span(start, end),
+                });
+                i = end;
+                continue;
+            }
         }
         if let Some(found) = iso_duration(text, i) {
             let (tok, end) = found.map_err(|(msg, s, e)| Diagnostic::new(span(s, e), msg))?;
@@ -496,6 +524,76 @@ fn based(text: &str, i: usize) -> Option<Result<(Tok, usize), NumErr>> {
     } else {
         Ok((Tok::Int(n, base), j))
     })
+}
+
+/// Whether a token ends an operand, so that a `+` or `-` after it is an
+/// operator.
+fn ends_operand(t: &Tok) -> bool {
+    matches!(
+        t,
+        Tok::Int(..)
+            | Tok::Decimal(_)
+            | Tok::Float(_)
+            | Tok::Percent(_)
+            | Tok::Imag(_)
+            | Tok::Scientific(..)
+            | Tok::Quantity(..)
+            | Tok::Str(_)
+            | Tok::Text(_)
+            | Tok::Date(_)
+            | Tok::Time(_)
+            | Tok::Datetime(_)
+            | Tok::Duration(_)
+            | Tok::Ident(_)
+            | Tok::True
+            | Tok::False
+            | Tok::RParen
+            | Tok::RBracket
+    )
+}
+
+/// Lex a duration in the signed colon form, `+11:30` or `-0:00:30.5`, if one
+/// starts at `i`, which is a `+` or `-`.
+fn clock_duration(text: &str, i: usize) -> Option<Result<(Tok, usize), NumErr>> {
+    let b = text.as_bytes();
+    let mut end = i + 1;
+    let run = |end: &mut usize| {
+        let start = *end;
+        while b.get(*end).is_some_and(u8::is_ascii_digit) {
+            *end += 1;
+        }
+        *end > start
+    };
+    if !run(&mut end) || b.get(end) != Some(&b':') {
+        return None;
+    }
+    end += 1;
+    if !run(&mut end) {
+        return None;
+    }
+    if b.get(end) == Some(&b':') {
+        end += 1;
+        if !run(&mut end) {
+            return None;
+        }
+        if b.get(end) == Some(&b'.') {
+            end += 1;
+            if !run(&mut end) {
+                return None;
+            }
+        }
+    }
+    // Followed by a letter or digit it is something else.
+    if b.get(end)
+        .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
+    {
+        return None;
+    }
+    match duration::parse_clock(&text[i..end]) {
+        Ok(micros) => Some(Ok((Tok::Duration(micros), end))),
+        Err(NotDuration::Says(msg)) => Some(Err((msg, i, end))),
+        Err(NotDuration::Shape) => None,
+    }
 }
 
 /// Lex an ISO 8601 duration, `PT1H30M`, if one starts at `i`. A word that
@@ -941,7 +1039,6 @@ mod tests {
             vec![Tok::Int(3, Base::Dec), Tok::Plus, Tok::Imag(2.5), Tok::Eof]
         );
         assert_eq!(toks("Inf\\i")[0], Tok::Imag(f64::INFINITY));
-        assert!(lex("2in", 0, 0).is_err());
     }
 
     #[test]
@@ -1026,7 +1123,7 @@ mod tests {
         assert!(lex("24:00", 0, 0).is_err());
         assert!(lex("9:30", 0, 0).is_err());
         assert!(lex("09:30:1", 0, 0).is_err());
-        assert_eq!(toks("a // b |> c ..^ d # note").len(), 8);
+        assert_eq!(toks("a // b |> c ..^ d").len(), 8);
     }
 
     // ---- units and scales (add-si-units) ----
@@ -1036,6 +1133,28 @@ mod tests {
             Tok::Quantity(v, sigma, u) => (v, sigma, u.to_string()),
             other => panic!("`{s}` is {other:?}"),
         }
+    }
+
+    #[test]
+    fn money_is_written_by_its_code_or_its_sign_either_side() {
+        // The sign after, as any unit; the code is shown for it.
+        assert_eq!(quantity("5USD"), (5.0, 0.0, "USD".into()));
+        assert_eq!(quantity("5$"), (5.0, 0.0, "USD".into()));
+        assert_eq!(quantity("5€"), (5.0, 0.0, "EUR".into()));
+        assert_eq!(quantity("5A$"), (5.0, 0.0, "AUD".into()));
+        // Before, where money is usually written.
+        assert_eq!(quantity("$5"), (5.0, 0.0, "USD".into()));
+        assert_eq!(quantity("£1_000.50"), (1000.5, 0.0, "GBP".into()));
+        assert_eq!(quantity("\u{ffe5}100"), (100.0, 0.0, "JPY".into()));
+        assert_eq!(quantity("€3.5(2)"), (3.5, 0.2, "EUR".into()));
+        // Money per something is a unit like any other.
+        assert_eq!(quantity("5KiB.$^-1"), (5.0, 0.0, "KiB.USD^-1".into()));
+        // `$-1` is a term counted back in a sequence, not money.
+        let toks = lex("$-1", 0, 0).unwrap();
+        assert_eq!(toks[0].tok, Tok::Dollar);
+        // A sign with no amount is no money.
+        assert!(lex("€", 0, 0).is_err());
+        assert!(lex("€x", 0, 0).is_err());
     }
 
     #[test]
@@ -1098,7 +1217,7 @@ mod tests {
         // None of these lexes to a quantity token. (`5km/s` is the quantity
         // `5km`, a `/` and a name; that is not one literal, see convert.rs.)
         for bad in [
-            "5 kg", "5m2", "5ft", "5lb", "5min", "5kgx", "5k", "5m^", "10 m", "5Kg",
+            "5 kg", "5m2", "5xyz", "5pounds", "5kgx", "5k", "5m^", "10 m", "5Kg",
         ] {
             let ok = lex(bad, 0, 0)
                 .map(|t| t.iter().any(|t| matches!(t.tok, Tok::Quantity(..))))
@@ -1106,10 +1225,9 @@ mod tests {
             assert!(!ok, "`{bad}` should not lex as a quantity");
         }
         assert!(lex("5m2", 0, 0).is_err());
-        assert!(lex("5ft", 0, 0).is_err());
+        assert!(lex("5xyz", 0, 0).is_err());
         assert!(lex("5 kg", 0, 0).is_ok()); // a number, then a name
-        assert!(lex("2in", 0, 0).is_err());
-        let e = lex("5ft", 0, 0).unwrap_err();
+        let e = lex("5xyz", 0, 0).unwrap_err();
         assert!(e.help.as_deref().is_some_and(|h| h.contains("SI")), "{e:?}");
     }
 
@@ -1202,6 +1320,12 @@ mod tests {
         use crate::funcs::FUNCTIONS;
         use siquant::{Scope, Unit};
         for f in FUNCTIONS {
+            // `min` is the minute too. A function is called with brackets, and
+            // after a number `.` continues a unit only where no `(` follows
+            // (D237): `5kg.min()` is the call, `5kg.min` kilogram minutes.
+            if f.name == "min" {
+                continue;
+            }
             assert!(
                 Unit::parse(f.name, Scope::Live).is_err(),
                 "the function `{}` is also a unit symbol",

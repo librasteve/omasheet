@@ -1,8 +1,8 @@
 const Aboard = 887
 const Lived = 342
 const Lost = 545
-const MeanFare = 32.305·
-const Eldest = 80
+const MeanFare = 3.230542018038328e1
+const Eldest = 8e1
 const SurvivalRate = 38.56%
 const WomenLived = 74.2%
 const MenLived = 19.02%
@@ -18,7 +18,7 @@ Survived | Pclass | Name                                                        
        1 |      1 | Mrs. Jacques Heath (Lily May Peel) Futrelle                                       | female |   35 |     53.1 |                     1 |                     0 |      1
        0 |      3 | Mr. William Henry Allen                                                           | male   |   35 |     8.05 |                     0 |                     0 |      0
        0 |      3 | Mr. James Moran                                                                   | male   |   27 |   8.458· |                     0 |                     0 |      0
-       0 |      1 | Mr. Timothy J McCarthy                                                            | male   |   54 |  51.863· |                     0 |                     0 |      0
+       0 |      1 | Mr. Timothy J McCarthy                                                            | male   |   54 |  51.862· |                     0 |                     0 |      0
        0 |      3 | Master. Gosta Leonard Palsson                                                     | male   |    2 |   21.075 |                     3 |                     1 |      4
        1 |      3 | Mrs. Oscar W (Elisabeth Vilhelmina Berg) Johnson                                  | female |   27 |  11.133· |                     0 |                     2 |      2
        1 |      2 | Mrs. Nicholas (Adele Achem) Nasser                                                | female |   14 |  30.071· |                     1 |                     0 |      1
@@ -80,7 +80,7 @@ Survived | Pclass | Name                                                        
        1 |      2 | Mrs. (Elizabeth Ramell) Nye                                                       | female |   29 |     10.5 |                     0 |                     0 |      0
        0 |      3 | Mr. Ernest James Crease                                                           | male   |   19 |   8.158· |                     0 |                     0 |      0
        1 |      3 | Miss. Erna Alexandra Andersson                                                    | female |   17 |    7.925 |                     4 |                     2 |      6
-       0 |      3 | Mr. Vincenz Kink                                                                  | male   |   26 |   8.663· |                     2 |                     0 |      2
+       0 |      3 | Mr. Vincenz Kink                                                                  | male   |   26 |   8.662· |                     2 |                     0 |      2
        0 |      2 | Mr. Stephen Curnow Jenkin                                                         | male   |   32 |     10.5 |                     0 |                     0 |      0
        0 |      3 | Miss. Lillian Amy Goodwin                                                         | female |   16 |     46.9 |                     5 |                     2 |      7
        0 |      2 | Mr. Ambrose Jr Hood                                                               | male   |   21 |     73.5 |                     0 |                     0 |      0
@@ -165,16 +165,16 @@ Survived | Pclass | Name                                                        
        1 |      1 | Mrs. Thomas (Edith Wearne) Pears                                                  | female |   22 |     66.6 |                     1 |                     0 |      1
        0 |      3 | Mr. Alfonzo Meo                                                                   | male   | 55.5 |     8.05 |                     0 |                     0 |      0
        0 |      3 | Mr. Austin Blyler van Billiard                                                    | male   | 40.5 |     14.5 |                     0 |                     2 |      2
-       0 |      3 | Mr. Ole Martin Olsen                                                              | male   |   27 |   7.313· |                     0 |                     0 |      0
+       0 |      3 | Mr. Ole Martin Olsen                                                              | male   |   27 |   7.312· |                     0 |                     0 |      0
        0 |      1 | Mr. Charles Duane Williams                                                        | male   |   51 |  61.379· |                     0 |                     1 |      1
        1 |      3 | Miss. Katherine Gilnagh                                                           | female |   16 |   7.733· |                     0 |                     0 |      0
        0 |      3 | Mr. Harry Corn                                                                    | male   |   30 |     8.05 |                     0 |                     0 |      0
-       0 |      3 | Mr. Mile Smiljanic                                                                | male   |   37 |   8.663· |                     0 |                     0 |      0
+       0 |      3 | Mr. Mile Smiljanic                                                                | male   |   37 |   8.662· |                     0 |                     0 |      0
        0 |      3 | Master. Thomas Henry Sage                                                         | male   |    5 |    69.55 |                     8 |                     2 |     10
        0 |      3 | Mr. John Hatfield Cribb                                                           | male   |   44 |     16.1 |                     0 |                     1 |      1
        1 |      2 | Mrs. James (Elizabeth Inglis Milne) Watt                                          | female |   40 |    15.75 |                     0 |                     0 |      0
        0 |      3 | Mr. John Viktor Bengtsson                                                         | male   |   26 |    7.775 |                     0 |                     0 |      0
-       0 |      3 | Mr. Jovo Calic                                                                    | male   |   17 |   8.663· |                     0 |                     0 |      0
+       0 |      3 | Mr. Jovo Calic                                                                    | male   |   17 |   8.662· |                     0 |                     0 |      0
        0 |      3 | Master. Eino Viljami Panula                                                       | male   |    1 |  39.688· |                     4 |                     1 |      5
        1 |      3 | Master. Frank John William Goldsmith                                              | male   |    9 |   20.525 |                     0 |                     2 |      2
        1 |      1 | Mrs. (Edith Martha Bowerman) Chibnall                                             | female |   48 |       55 |                     0 |                     1 |      1
@@ -188,7 +188,7 @@ Survived | Pclass | Name                                                        
        0 |      1 | Mr. James Clinch Smith                                                            | male   |   56 |  30.696· |                     0 |                     0 |      0
        0 |      3 | Mr. Klas Albin Klasen                                                             | male   |   18 |   7.854· |                     1 |                     1 |      2
        0 |      3 | Master. Henry Forbes Lefebre                                                      | male   |    5 |  25.467· |                     3 |                     1 |      4
-       0 |      1 | Miss. Ann Elizabeth Isham                                                         | female |   50 |  28.713· |                     0 |                     0 |      0
+       0 |      1 | Miss. Ann Elizabeth Isham                                                         | female |   50 |  28.712· |                     0 |                     0 |      0
        0 |      2 | Mr. Reginald Hale                                                                 | male   |   30 |       13 |                     0 |                     0 |      0
        0 |      3 | Mr. Lionel Leonard                                                                | male   |   36 |        0 |                     0 |                     0 |      0
        0 |      3 | Miss. Constance Gladys Sage                                                       | female |    8 |    69.55 |                     8 |                     2 |     10
@@ -216,7 +216,7 @@ Survived | Pclass | Name                                                        
        0 |      3 | Mr. Jakob Alfred Johanson                                                         | male   |   34 |   6.496· |                     0 |                     0 |      0
        0 |      3 | Mr. Gerious Youseff                                                               | male   | 45.5 |    7.225 |                     0 |                     0 |      0
        1 |      3 | Mr. Gurshon Cohen                                                                 | male   |   18 |     8.05 |                     0 |                     0 |      0
-       0 |      3 | Miss. Telma Matilda Strom                                                         | female |    2 |  10.463· |                     0 |                     1 |      1
+       0 |      3 | Miss. Telma Matilda Strom                                                         | female |    2 |  10.462· |                     0 |                     1 |      1
        0 |      3 | Mr. Karl Alfred Backstrom                                                         | male   |   32 |    15.85 |                     1 |                     0 |      1
        1 |      3 | Mr. Nassef Cassem Albimona                                                        | male   |   26 |  18.788· |                     0 |                     0 |      0
        1 |      3 | Miss. Helen Carr                                                                  | female |   16 |     7.75 |                     0 |                     0 |      0
@@ -262,10 +262,10 @@ Survived | Pclass | Name                                                        
        1 |      1 | Mr. Richard Leonard Beckwith                                                      | male   |   37 |  52.554· |                     1 |                     1 |      2
        0 |      2 | Rev. Ernest Courtenay Carter                                                      | male   |   54 |       26 |                     1 |                     0 |      1
        0 |      3 | Mr. James George Reed                                                             | male   |   18 |     7.25 |                     0 |                     0 |      0
-       0 |      3 | Mrs. Wilhelm (Elna Matilda Persson) Strom                                         | female |   29 |  10.463· |                     1 |                     1 |      2
+       0 |      3 | Mrs. Wilhelm (Elna Matilda Persson) Strom                                         | female |   29 |  10.462· |                     1 |                     1 |      2
        0 |      1 | Mr. William Thomas Stead                                                          | male   |   62 |    26.55 |                     0 |                     0 |      0
        0 |      3 | Mr. William Arthur Lobb                                                           | male   |   30 |     16.1 |                     1 |                     0 |      1
-       0 |      3 | Mrs. Viktor (Helena Wilhelmina) Rosblom                                           | female |   41 |  20.213· |                     0 |                     2 |      2
+       0 |      3 | Mrs. Viktor (Helena Wilhelmina) Rosblom                                           | female |   41 |  20.212· |                     0 |                     2 |      2
        1 |      3 | Mrs. Darwis (Hanne Youssef Razi) Touma                                            | female |   29 |  15.246· |                     0 |                     2 |      2
        1 |      1 | Mrs. Gertrude Maybelle Thorne                                                     | female |   38 |     79.2 |                     0 |                     0 |      0
        1 |      1 | Miss. Gladys Cherry                                                               | female |   30 |     86.5 |                     0 |                     0 |      0
@@ -278,7 +278,7 @@ Survived | Pclass | Name                                                        
        0 |      2 | Mr. David Reeves                                                                  | male   |   36 |     10.5 |                     0 |                     0 |      0
        0 |      3 | Mr. Ernesti Arvid Panula                                                          | male   |   16 |  39.688· |                     4 |                     1 |      5
        1 |      3 | Mr. Ernst Ulrik Persson                                                           | male   |   25 |    7.775 |                     1 |                     0 |      1
-       1 |      1 | Mrs. William Thompson (Edith Junkins) Graham                                      | female |   58 | 153.463· |                     0 |                     1 |      1
+       1 |      1 | Mrs. William Thompson (Edith Junkins) Graham                                      | female |   58 | 153.462· |                     0 |                     1 |      1
        1 |      1 | Miss. Amelia Bissette                                                             | female |   35 | 135.633· |                     0 |                     0 |      0
        0 |      1 | Mr. Alexander Cairns                                                              | male   |   28 |       31 |                     0 |                     0 |      0
        1 |      3 | Mr. William Henry Tornquist                                                       | male   |   25 |        0 |                     0 |                     0 |      0
@@ -295,7 +295,7 @@ Survived | Pclass | Name                                                        
        0 |      3 | Mr. Alfons de Pelsmaeker                                                          | male   |   16 |      9.5 |                     0 |                     0 |      0
        1 |      3 | Mr. Edward Arthur Dorking                                                         | male   |   19 |     8.05 |                     0 |                     0 |      0
        0 |      1 | Mr. Richard William Smith                                                         | male   |   57 |       26 |                     0 |                     0 |      0
-       0 |      3 | Mr. Ivan Stankovic                                                                | male   |   33 |   8.663· |                     0 |                     0 |      0
+       0 |      3 | Mr. Ivan Stankovic                                                                | male   |   33 |   8.662· |                     0 |                     0 |      0
        1 |      3 | Mr. Theodore de Mulder                                                            | male   |   30 |      9.5 |                     0 |                     0 |      0
        0 |      3 | Mr. Penko Naidenoff                                                               | male   |   22 |   7.896· |                     0 |                     0 |      0
        1 |      2 | Mr. Masabumi Hosono                                                               | male   |   42 |       13 |                     0 |                     0 |      0
@@ -342,7 +342,7 @@ Survived | Pclass | Name                                                        
        1 |      1 | Miss. Jean Gertrude Hippach                                                       | female |   16 |  57.979· |                     0 |                     1 |      1
        1 |      3 | Miss. Agnes McCoy                                                                 | female |   28 |    23.25 |                     2 |                     0 |      2
        0 |      1 | Mr. Austen Partner                                                                | male   | 45.5 |     28.5 |                     0 |                     0 |      0
-       0 |      1 | Mr. George Edward Graham                                                          | male   |   38 | 153.463· |                     0 |                     1 |      1
+       0 |      1 | Mr. George Edward Graham                                                          | male   |   38 | 153.462· |                     0 |                     1 |      1
        0 |      3 | Mr. Leo Edmondus Vander Planke                                                    | male   |   16 |       18 |                     2 |                     0 |      2
        1 |      1 | Mrs. Henry William (Clara Heinsheimer) Frauenthal                                 | female |   42 |   133.65 |                     1 |                     0 |      1
        0 |      3 | Mr. Mitto Denkoff                                                                 | male   |   30 |   7.896· |                     0 |                     0 |      0
@@ -359,7 +359,7 @@ Survived | Pclass | Name                                                        
        1 |      2 | Miss. Marion Elsie Smith                                                          | female |   40 |       13 |                     0 |                     0 |      0
        1 |      3 | Mrs. Thomas Henry (Mary E Finck) Davison                                          | female |   34 |     16.1 |                     1 |                     0 |      1
        1 |      3 | Master. William Loch Coutts                                                       | male   |    3 |     15.9 |                     1 |                     1 |      2
-       0 |      3 | Mr. Jovan Dimic                                                                   | male   |   42 |   8.663· |                     0 |                     0 |      0
+       0 |      3 | Mr. Jovan Dimic                                                                   | male   |   42 |   8.662· |                     0 |                     0 |      0
        0 |      3 | Mr. Nils Martin Odahl                                                             | male   |   23 |    9.225 |                     0 |                     0 |      0
        0 |      1 | Mr. Fletcher Fellows Williams-Lambert                                             | male   |   43 |       35 |                     0 |                     0 |      0
        0 |      3 | Mr. Tannous Elias                                                                 | male   |   15 |   7.229· |                     1 |                     1 |      2
@@ -388,7 +388,7 @@ Survived | Pclass | Name                                                        
        1 |      1 | Mrs. Edgar Joseph (Leila Saks) Meyer                                              | female |   25 |  82.171· |                     1 |                     0 |      1
        1 |      3 | Miss. Aurora Adelia Landergren                                                    | female |   22 |     7.25 |                     0 |                     0 |      0
        0 |      1 | Mr. Harry Elkins Widener                                                          | male   |   27 |    211.5 |                     0 |                     2 |      2
-       0 |      3 | Mr. Tannous Betros                                                                | male   |   20 |   4.013· |                     0 |                     0 |      0
+       0 |      3 | Mr. Tannous Betros                                                                | male   |   20 |   4.012· |                     0 |                     0 |      0
        0 |      3 | Mr. Karl Gideon Gustafsson                                                        | male   |   19 |    7.775 |                     0 |                     0 |      0
        1 |      1 | Miss. Rosalie Bidois                                                              | female |   42 |  227.525 |                     0 |                     0 |      0
        1 |      3 | Miss. Maria Nakid                                                                 | female |    1 |  15.742· |                     0 |                     2 |      2
@@ -414,7 +414,7 @@ Survived | Pclass | Name                                                        
        0 |      3 | Mr. John Adams                                                                    | male   |   26 |     8.05 |                     0 |                     0 |      0
        0 |      3 | Miss. Mari Aina Jussila                                                           | female |   21 |    9.825 |                     1 |                     0 |      1
        0 |      3 | Mr. Pekka Pietari Hakkarainen                                                     | male   |   28 |    15.85 |                     1 |                     0 |      1
-       0 |      3 | Miss. Marija Oreskovic                                                            | female |   20 |   8.663· |                     0 |                     0 |      0
+       0 |      3 | Miss. Marija Oreskovic                                                            | female |   20 |   8.662· |                     0 |                     0 |      0
        0 |      2 | Mr. Shadrach Gale                                                                 | male   |   34 |       21 |                     1 |                     0 |      1
        0 |      3 | Mr. Carl/Charles Peter Widegren                                                   | male   |   51 |     7.75 |                     0 |                     0 |      0
        1 |      2 | Master. William Rowe Richards                                                     | male   |    3 |    18.75 |                     1 |                     1 |      2
@@ -433,7 +433,7 @@ Survived | Pclass | Name                                                        
        0 |      3 | Mr. David Charters                                                                | male   |   21 |   7.733· |                     0 |                     0 |      0
        0 |      3 | Mr. Leo Zimmerman                                                                 | male   |   29 |    7.875 |                     0 |                     0 |      0
        0 |      3 | Mrs. Ernst Gilbert (Anna Sigrid Maria Brogren) Danbom                             | female |   28 |     14.4 |                     1 |                     1 |      2
-       0 |      3 | Mr. Viktor Richard Rosblom                                                        | male   |   18 |  20.213· |                     1 |                     1 |      2
+       0 |      3 | Mr. Viktor Richard Rosblom                                                        | male   |   18 |  20.212· |                     1 |                     1 |      2
        0 |      3 | Mr. Phillippe Wiseman                                                             | male   |   54 |     7.25 |                     0 |                     0 |      0
        1 |      2 | Mrs. Charles V (Ada Maria Winfield) Clarke                                        | female |   28 |       26 |                     1 |                     0 |      1
        1 |      2 | Miss. Kate Florence Phillips                                                      | female |   19 |       26 |                     0 |                     0 |      0
@@ -453,7 +453,7 @@ Survived | Pclass | Name                                                        
        0 |      3 | Mr. Leon Hampe                                                                    | male   |   20 |      9.5 |                     0 |                     0 |      0
        0 |      3 | Mr. Johan Emil Petterson                                                          | male   |   25 |    7.775 |                     1 |                     0 |      1
        1 |      2 | Ms. Encarnacion Reynaldo                                                          | female |   28 |       13 |                     0 |                     0 |      0
-       1 |      3 | Mr. Bernt Johannesen-Bratthammer                                                  | male   |   29 |   8.113· |                     0 |                     0 |      0
+       1 |      3 | Mr. Bernt Johannesen-Bratthammer                                                  | male   |   29 |   8.112· |                     0 |                     0 |      0
        1 |      1 | Master. Washington Dodge                                                          | male   |    4 |  81.858· |                     0 |                     2 |      2
        1 |      2 | Miss. Madeleine Violet Mellinger                                                  | female |   13 |     19.5 |                     0 |                     1 |      1
        1 |      1 | Mr. Frederic Kimber Seward                                                        | male   |   34 |    26.55 |                     0 |                     0 |      0
@@ -466,7 +466,7 @@ Survived | Pclass | Name                                                        
        0 |      3 | Mr. Joseph Peduzzi                                                                | male   |   24 |     8.05 |                     0 |                     0 |      0
        1 |      3 | Mr. Ivan Jalsevac                                                                 | male   |   29 |   7.896· |                     0 |                     0 |      0
        0 |      1 | Mr. Francis Davis Millet                                                          | male   |   65 |    26.55 |                     0 |                     0 |      0
-       1 |      1 | Mrs. Frederick R (Marion) Kenyon                                                  | female |   41 |  51.863· |                     1 |                     0 |      1
+       1 |      1 | Mrs. Frederick R (Marion) Kenyon                                                  | female |   41 |  51.862· |                     1 |                     0 |      1
        1 |      2 | Miss. Ellen Toomey                                                                | female |   50 |     10.5 |                     0 |                     0 |      0
        0 |      3 | Mr. Maurice O'Connor                                                              | male   |   17 |     7.75 |                     0 |                     0 |      0
        1 |      1 | Mr. Harry Anderson                                                                | male   |   48 |    26.55 |                     0 |                     0 |      0
@@ -480,7 +480,7 @@ Survived | Pclass | Name                                                        
        0 |      3 | Mr. James Scanlan                                                                 | male   |   22 |    7.725 |                     0 |                     0 |      0
        1 |      3 | Miss. Helene Barbara Baclini                                                      | female | 0.75 |  19.258· |                     2 |                     1 |      3
        0 |      3 | Mr. Arthur Keefe                                                                  | male   |   39 |     7.25 |                     0 |                     0 |      0
-       0 |      3 | Mr. Luka Cacic                                                                    | male   |   38 |   8.663· |                     0 |                     0 |      0
+       0 |      3 | Mr. Luka Cacic                                                                    | male   |   38 |   8.662· |                     0 |                     0 |      0
        1 |      2 | Mrs. Edwy Arthur (Ada Mary Worth) West                                            | female |   33 |    27.75 |                     1 |                     2 |      3
        1 |      2 | Mrs. Amin S (Marie Marthe Thuillard) Jerwan                                       | female |   23 |  13.792· |                     0 |                     0 |      0
        0 |      3 | Miss. Ida Sofia Strandberg                                                        | female |   22 |   9.838· |                     0 |                     0 |      0
@@ -509,7 +509,7 @@ Survived | Pclass | Name                                                        
        0 |      3 | Mr. Frederick William Shellard                                                    | male   |   55 |     15.1 |                     0 |                     0 |      0
        0 |      1 | Mrs. Hudson J C (Bessie Waldo Daniels) Allison                                    | female |   25 |   151.55 |                     1 |                     2 |      3
        0 |      3 | Mr. Olof Svensson                                                                 | male   |   24 |   7.796· |                     0 |                     0 |      0
-       0 |      3 | Mr. Petar Calic                                                                   | male   |   17 |   8.663· |                     0 |                     0 |      0
+       0 |      3 | Mr. Petar Calic                                                                   | male   |   17 |   8.662· |                     0 |                     0 |      0
        0 |      3 | Miss. Mary Canavan                                                                | female |   21 |     7.75 |                     0 |                     0 |      0
        0 |      3 | Miss. Bridget Mary O'Sullivan                                                     | female |   21 |   7.629· |                     0 |                     0 |      0
        0 |      3 | Miss. Kristina Sofia Laitinen                                                     | female |   37 |   9.588· |                     0 |                     0 |      0
@@ -543,7 +543,7 @@ Survived | Pclass | Name                                                        
        0 |      3 | Mr. Nakli Toufik                                                                  | male   |   17 |   7.229· |                     0 |                     0 |      0
        0 |      3 | Mr. Joseph Jr Elias                                                               | male   |   17 |   7.229· |                     1 |                     1 |      2
        1 |      3 | Mrs. Catherine (Catherine Rizk) Peter                                             | female |   24 |  22.358· |                     0 |                     2 |      2
-       0 |      3 | Miss. Marija Cacic                                                                | female |   30 |   8.663· |                     0 |                     0 |      0
+       0 |      3 | Miss. Marija Cacic                                                                | female |   30 |   8.662· |                     0 |                     0 |      0
        1 |      2 | Miss. Eva Miriam Hart                                                             | female |    7 |    26.25 |                     0 |                     2 |      2
        0 |      1 | Major. Archibald Willingham Butt                                                  | male   |   45 |    26.55 |                     0 |                     0 |      0
        1 |      1 | Miss. Bertha LeRoy                                                                | female |   30 |  106.425 |                     0 |                     0 |      0
@@ -556,7 +556,7 @@ Survived | Pclass | Name                                                        
        0 |      1 | Mr. Walter Donald Douglas                                                         | male   |   50 |  106.425 |                     1 |                     0 |      1
        0 |      1 | Mr. Arthur Ernest Nicholson                                                       | male   |   64 |       26 |                     0 |                     0 |      0
        1 |      2 | Mrs. Edward (Ethel Clarke) Beane                                                  | female |   19 |       26 |                     1 |                     0 |      1
-       1 |      2 | Mr. Julian Padro y Manent                                                         | male   |   27 |  13.863· |                     0 |                     0 |      0
+       1 |      2 | Mr. Julian Padro y Manent                                                         | male   |   27 |  13.862· |                     0 |                     0 |      0
        0 |      3 | Mr. Frank John Goldsmith                                                          | male   |   33 |   20.525 |                     1 |                     1 |      2
        1 |      2 | Master. John Morgan Jr Davies                                                     | male   |    8 |    36.75 |                     1 |                     1 |      2
        1 |      1 | Mr. John Borland Jr Thayer                                                        | male   |   17 | 110.883· |                     0 |                     2 |      2
@@ -593,7 +593,7 @@ Survived | Pclass | Name                                                        
        1 |      1 | Mrs. John Borland (Marian Longstreth Morris) Thayer                               | female |   39 | 110.883· |                     1 |                     1 |      2
        0 |      2 | Mr. William James Downton                                                         | male   |   54 |       26 |                     0 |                     0 |      0
        0 |      1 | Mr. John Hugo Ross                                                                | male   |   36 |   40.125 |                     0 |                     0 |      0
-       0 |      3 | Mr. Uscher Paulner                                                                | male   |   16 |   8.713· |                     0 |                     0 |      0
+       0 |      3 | Mr. Uscher Paulner                                                                | male   |   16 |   8.712· |                     0 |                     0 |      0
        1 |      1 | Miss. Ruth Taussig                                                                | female |   18 |    79.65 |                     0 |                     2 |      2
        0 |      2 | Mr. John Denzil Jarvis                                                            | male   |   47 |       15 |                     0 |                     0 |      0
        1 |      1 | Mr. Maxmillian Frolicher-Stehli                                                   | male   |   60 |     79.2 |                     1 |                     1 |      2
@@ -618,7 +618,7 @@ Survived | Pclass | Name                                                        
        0 |      3 | Mr. Milan Karaic                                                                  | male   |   30 |   7.896· |                     0 |                     0 |      0
        1 |      1 | Mr. Robert Williams Daniel                                                        | male   |   27 |     30.5 |                     0 |                     0 |      0
        1 |      2 | Mrs. Joseph (Juliette Marie Louise Lafargue) Laroche                              | female |   22 |  41.579· |                     1 |                     2 |      3
-       1 |      1 | Miss. Elizabeth W Shutes                                                          | female |   40 | 153.463· |                     0 |                     0 |      0
+       1 |      1 | Miss. Elizabeth W Shutes                                                          | female |   40 | 153.462· |                     0 |                     0 |      0
        0 |      3 | Mrs. Anders Johan (Alfrida Konstantia Brogren) Andersson                          | female |   39 |   31.275 |                     1 |                     5 |      6
        0 |      3 | Mr. Jose Neto Jardin                                                              | male   |   21 |     7.05 |                     0 |                     0 |      0
        1 |      3 | Miss. Margaret Jane Murphy                                                        | female |   18 |     15.5 |                     1 |                     0 |      1
@@ -733,7 +733,7 @@ Survived | Pclass | Name                                                        
        0 |      2 | Mr. William Henry Gillespie                                                       | male   |   34 |       13 |                     0 |                     0 |      0
        0 |      2 | Mr. Henry Price Hodges                                                            | male   |   50 |       13 |                     0 |                     0 |      0
        1 |      1 | Mr. Norman Campbell Chambers                                                      | male   |   27 |     53.1 |                     1 |                     0 |      1
-       0 |      3 | Mr. Luka Oreskovic                                                                | male   |   20 |   8.663· |                     0 |                     0 |      0
+       0 |      3 | Mr. Luka Oreskovic                                                                | male   |   20 |   8.662· |                     0 |                     0 |      0
        1 |      2 | Mrs. Peter Henry (Lillian Jefferys) Renouf                                        | female |   30 |       21 |                     3 |                     0 |      3
        1 |      3 | Miss. Margareth Mannion                                                           | female |   28 |   7.738· |                     0 |                     0 |      0
        0 |      2 | Mr. Kurt Arnold Gottfrid Bryhl                                                    | male   |   25 |       26 |                     1 |                     0 |      1
@@ -777,7 +777,7 @@ Survived | Pclass | Name                                                        
        0 |      1 | Dr. Arthur Jackson Brewe                                                          | male   |   46 |     39.6 |                     0 |                     0 |      0
        0 |      3 | Miss. Mary Mangan                                                                 | female | 30.5 |     7.75 |                     0 |                     0 |      0
        0 |      3 | Mr. Daniel J Moran                                                                | male   |   28 |    24.15 |                     1 |                     0 |      1
-       0 |      3 | Mr. Daniel Danielsen Gronnestad                                                   | male   |   32 |   8.363· |                     0 |                     0 |      0
+       0 |      3 | Mr. Daniel Danielsen Gronnestad                                                   | male   |   32 |   8.362· |                     0 |                     0 |      0
        0 |      3 | Mr. Rene Aime Lievens                                                             | male   |   24 |      9.5 |                     0 |                     0 |      0
        0 |      3 | Mr. Niels Peder Jensen                                                            | male   |   48 |   7.854· |                     0 |                     0 |      0
        0 |      2 | Mrs. (Mary) Mack                                                                  | female |   57 |     10.5 |                     0 |                     0 |      0
@@ -829,7 +829,7 @@ Survived | Pclass | Name                                                        
        0 |      3 | Mr. John Fredrik Alexander Holm                                                   | male   |   43 |     6.45 |                     0 |                     0 |      0
        0 |      3 | Master. Karl Thorsten Skoog                                                       | male   |   10 |     27.9 |                     3 |                     2 |      5
        1 |      1 | Mrs. Charles Melville (Clara Jennings Gregg) Hays                                 | female |   52 |     93.5 |                     1 |                     1 |      2
-       1 |      3 | Mr. Nikola Lulic                                                                  | male   |   27 |   8.663· |                     0 |                     0 |      0
+       1 |      3 | Mr. Nikola Lulic                                                                  | male   |   27 |   8.662· |                     0 |                     0 |      0
        0 |      1 | Jonkheer. John George Reuchlin                                                    | male   |   38 |        0 |                     0 |                     0 |      0
        1 |      3 | Mrs. (Beila) Moor                                                                 | female |   27 |   12.475 |                     0 |                     1 |      1
        0 |      3 | Master. Urho Abraham Panula                                                       | male   |    2 |  39.688· |                     4 |                     1 |      5
@@ -844,7 +844,7 @@ Survived | Pclass | Name                                                        
        0 |      3 | Mr. Albert Augustsson                                                             | male   |   23 |   7.854· |                     0 |                     0 |      0
        0 |      3 | Mr. Owen George Allum                                                             | male   |   18 |      8.3 |                     0 |                     0 |      0
        1 |      1 | Miss. Sara Rebecca Compton                                                        | female |   39 |  83.158· |                     1 |                     1 |      2
-       0 |      3 | Mr. Jakob Pasic                                                                   | male   |   21 |   8.663· |                     0 |                     0 |      0
+       0 |      3 | Mr. Jakob Pasic                                                                   | male   |   21 |   8.662· |                     0 |                     0 |      0
        0 |      3 | Mr. Maurice Sirota                                                                | male   |   20 |     8.05 |                     0 |                     0 |      0
        1 |      3 | Mr. Chang Chip                                                                    | male   |   32 |  56.496· |                     0 |                     0 |      0
        1 |      1 | Mr. Pierre Marechal                                                               | male   |   29 |     29.7 |                     0 |                     0 |      0
@@ -852,7 +852,7 @@ Survived | Pclass | Name                                                        
        0 |      2 | Mr. Thomas Charles Mudd                                                           | male   |   16 |     10.5 |                     0 |                     0 |      0
        1 |      1 | Miss. Augusta Serepeca                                                            | female |   30 |       31 |                     0 |                     0 |      0
        0 |      3 | Mr. Peter L Lemberopolous                                                         | male   | 34.5 |   6.438· |                     0 |                     0 |      0
-       0 |      3 | Mr. Jeso Culumovic                                                                | male   |   17 |   8.663· |                     0 |                     0 |      0
+       0 |      3 | Mr. Jeso Culumovic                                                                | male   |   17 |   8.662· |                     0 |                     0 |      0
        0 |      3 | Mr. Anthony Abbing                                                                | male   |   42 |     7.55 |                     0 |                     0 |      0
        0 |      3 | Mr. Douglas Bullen Sage                                                           | male   |   18 |    69.55 |                     8 |                     2 |     10
        0 |      3 | Mr. Marin Markoff                                                                 | male   |   35 |   7.896· |                     0 |                     0 |      0
@@ -967,7 +967,7 @@ sheet FirstClassWomenLost
 
 Name                                           | Age | Fare
 -----------------------------------------------|-----|--------
-Miss. Ann Elizabeth Isham                      |  50 | 28.713·
+Miss. Ann Elizabeth Isham                      |  50 | 28.712·
 Miss. Helen Loraine Allison                    |   2 |  151.55
 Mrs. Hudson J C (Bessie Waldo Daniels) Allison |  25 |  151.55
 
@@ -995,20 +995,20 @@ sheet FaresByClass
 
 Pclass | MeanFare | MedianFare | Fare_max
 -------|----------|------------|---------
-     1 |    84.15 |      60.29 | 512.329·
-     2 |    20.66 |      14.25 |     73.5
+     1 |    84.15 |      60.29 |   512.33
+     2 |    20.66 |      14.25 |    73.50
      3 |    13.71 |       8.05 |    69.55
 
 sheet ClassAndSex
 
 Pclass | Sex    | Aboard | Lived  | MeanAge
 -------|--------|--------|--------|--------
-     1 | female |     94 | 96.81% |    35.3
-     1 | male   |    122 | 36.89% |    41.5
-     2 | female |     76 | 92.11% |      29
-     2 | male   |    108 | 15.74% |    30.5
-     3 | female |    144 |    50% |    22.1
-     3 | male   |    343 |  13.7% |    26.5
+     1 | female |     94 | 96.81% |   35.26
+     1 | male   |    122 | 36.89% |   41.51
+     2 | female |     76 | 92.11% |   28.98
+     2 | male   |    108 | 15.74% |   30.49
+     3 | female |    144 |    50% |   22.14
+     3 | male   |    343 |  13.7% |   26.47
 
 sheet ByFamily
 
@@ -1028,9 +1028,9 @@ sheet Luckiest
 
 Pclass | Sex    | Aboard | Lived  | MeanAge
 -------|--------|--------|--------|--------
-     1 | female |     94 | 96.81% |    35.3
-     2 | female |     76 | 92.11% |      29
-     3 | female |    144 |    50% |    22.1
+     1 | female |     94 | 96.81% |   35.26
+     2 | female |     76 | 92.11% |   28.98
+     3 | female |    144 |    50% |   22.14
 
 sheet Classes
 
@@ -1044,12 +1044,12 @@ sheet Named
 
 Pclass | Sex    | Aboard | Lived  | MeanAge | Class
 -------|--------|--------|--------|---------|-------
-     1 | female |     94 | 96.81% |    35.3 | First
-     1 | male   |    122 | 36.89% |    41.5 | First
-     2 | female |     76 | 92.11% |      29 | Second
-     2 | male   |    108 | 15.74% |    30.5 | Second
-     3 | female |    144 |    50% |    22.1 | Third
-     3 | male   |    343 |  13.7% |    26.5 | Third
+     1 | female |     94 | 96.81% |   35.26 | First
+     1 | male   |    122 | 36.89% |   41.51 | First
+     2 | female |     76 | 92.11% |   28.98 | Second
+     2 | male   |    108 | 15.74% |   30.49 | Second
+     3 | female |    144 |    50% |   22.14 | Third
+     3 | male   |    343 |  13.7% |   26.47 | Third
 
 sheet ClassNames
 

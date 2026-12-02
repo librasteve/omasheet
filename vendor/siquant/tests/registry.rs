@@ -386,14 +386,15 @@ fn a_scale_is_a_base_and_an_exponent() {
 
 #[test]
 fn types_and_units_are_grouped_for_menus() {
-    use siquant::{GROUPS, Registry};
+    use siquant::Registry;
     let reg = Registry::builtin();
     let group = |n: &str| reg.quantity_type(n).unwrap().group().to_string();
+    // A type is filed under the heading of its preferred unit.
     assert_eq!(group("Mass"), "SI Base");
-    assert_eq!(group("Area"), "Size");
-    assert_eq!(group("Force"), "Mechanical");
+    assert_eq!(group("Area"), "Magnitude");
+    assert_eq!(group("Force"), "Physical");
     assert_eq!(group("Resistance"), "Electromagnetic");
-    assert_eq!(group("SpecificHeat"), "Thermodynamic");
+    assert_eq!(group("SpecificHeat"), "Thermal");
     assert_eq!(group("Dose"), "Radiation");
     assert_eq!(group("Dimensionless"), "Other");
     let unit = |s: &str| {
@@ -404,31 +405,273 @@ fn types_and_units_are_grouped_for_menus() {
             .to_string()
     };
     // The gram is not an SI base unit: the kilogram is, which is `Mass`'s.
-    assert_eq!(unit("g"), "Size");
+    assert_eq!(unit("g"), "Magnitude");
+    assert_eq!(unit("au"), "Astronomical");
+    assert_eq!(unit("ct"), "Contextual");
+    assert_eq!(unit("rpm"), "Contextual");
     assert_eq!(unit("m"), "SI Base");
-    assert_eq!(unit("N"), "Mechanical");
-    assert_eq!(unit("°C"), "Size");
-    let order: Vec<&str> = reg
-        .units()
-        .filter(|u| u.group == "Size")
-        .map(|u| u.symbol)
-        .collect();
-    assert_eq!(order, ["g", "°C", "Hz", "l", "t", "ha", "Da"]);
+    assert_eq!(unit("N"), "Physical");
+    assert_eq!(unit("°C"), "Thermal");
+    assert_eq!(unit("kat"), "Chemical");
+    // The headings and what is under them are those of `resources/menu.txt`,
+    // in its order.
+    let menu: Vec<(&str, &[String])> = reg.menu().collect();
+    assert_eq!(menu[0].0, "SI Base");
+    assert_eq!(menu[0].1, ["m", "kg", "s", "A", "K", "mol", "cd"]);
+    let contextual = menu.iter().find(|(h, _)| *h == "Contextual").unwrap();
+    let at = |s: &str| contextual.1.iter().position(|u| u == s).unwrap();
+    assert_eq!(at("rpm"), at("rev") + 1);
+    // `Other` is added last for what the menu does not name, a type of no unit.
+    assert_eq!(reg.groups().last(), Some(&"Other"));
     // Every group named is one of the headings.
-    assert!(reg.quantity_types().all(|t| GROUPS.contains(&t.group())));
-    assert!(reg.units().all(|u| GROUPS.contains(&u.group)));
-    // The base types are the six with a base unit of their own here.
+    let groups = reg.groups();
+    assert!(reg.quantity_types().all(|t| groups.contains(&t.group())));
+    assert!(reg.units().all(|u| groups.contains(&u.group)));
+    // The base types are the seven with a base unit of their own, `Duration`
+    // being the one for time.
     assert_eq!(
         reg.quantity_types()
             .filter(|t| t.group() == "SI Base")
             .count(),
-        6
+        7
     );
 }
 
 #[test]
-fn the_katal_is_filed_under_thermodynamic() {
+fn every_live_unit_and_preferred_unit_is_in_the_menu() {
+    use siquant::Registry;
+    // A menu that leaves one out is refused, naming it.
+    let units = "- {symbol: m, name: metre, base: Length}\n- {symbol: ft, name: foot, defn: m, factor: \"0.3048\"}";
+    let err = Registry::from_yaml_with_menu("[]", units, "[]", "== A\nm | the metre\n")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("`ft` is in no group"), "{err}");
+    // And one that names a unit twice, or one that is not a unit.
+    let err = Registry::from_yaml_with_menu("[]", units, "[]", "== A\nm\nft\n== B\nm\n")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("twice"), "{err}");
+    let err = Registry::from_yaml_with_menu("[]", units, "[]", "== A\nm\nft\nfurlong\n")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("furlong"), "{err}");
+    let ok = Registry::from_yaml_with_menu("[]", units, "[]", "== A\nm\n== B\nft | foot\n");
+    assert!(ok.is_ok());
+}
+
+#[test]
+fn a_dimension_with_several_types_is_inferred_as_the_fixed_one() {
+    use siquant::{Registry, Scope, Unit};
+    let reg = Registry::builtin();
+    let of = |unit: &str| {
+        let u = Unit::parse(unit, Scope::Live).unwrap();
+        reg.infer_type(u.dims()).map(|t| t.name().to_string())
+    };
+    // One type with the dimension: that one.
+    assert_eq!(of("m.s^-1").as_deref(), Some("Speed"));
+    assert_eq!(of("s").as_deref(), Some("Duration"));
+    // Several: the fixed one, whichever the resource file lists first.
+    assert_eq!(of("J").as_deref(), Some("Energy"));
+    assert_eq!(of("N.m").as_deref(), Some("Energy"));
+    assert_eq!(of("Hz").as_deref(), Some("Frequency"));
+    assert_eq!(of("kg.m.s^-1").as_deref(), Some("Momentum"));
+    assert_eq!(of("J.kg^-1").as_deref(), Some("SpecificEnergy"));
+    assert_eq!(of("m^2").as_deref(), Some("Area"));
+    // None: a plain quantity.
+    assert_eq!(of("kg.m^5"), None);
+}
+
+#[test]
+fn the_astronomical_and_metric_units_have_their_values() {
+    use siquant::{Quantity, Registry, Scope, Unit};
+    let reg = Registry::builtin();
+    let _ = reg;
+    let to = |v: f64, from: &str, into: &str| {
+        let a = Quantity::exact(v, Unit::parse(from, Scope::Live).unwrap());
+        a.convert(&Unit::parse(into, Scope::Live).unwrap())
+            .unwrap()
+            .value()
+    };
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs();
+    // A light year is a Julian year at the speed of light.
+    assert!(near(to(1.0, "ly", "m"), 299_792_458.0 * 31_557_600.0));
+    assert!(near(to(1.0, "ld", "m"), 299_792_458.0 * 86_400.0));
+    assert!(near(to(1.0, "au", "km"), 149_597_870.7));
+    assert!(near(to(1.0, "pc", "ly"), 3.261_563_777_167_433));
+    assert!(near(to(1.0, "pc", "au"), 648_000.0 / std::f64::consts::PI));
+    assert!(near(to(1.0, "kpc", "pc"), 1000.0) && near(to(1.0, "Gyr", "yr"), 1e9));
+    assert!(near(to(1.0, "yr", "d"), 365.25) && near(to(1.0, "Å", "pm"), 100.0));
+    assert!(near(to(1.0, "nmi", "m"), 1852.0) && near(to(1.0, "kn", "m.s^-1"), 1852.0 / 3600.0));
+    assert!(near(to(1.0, "are", "m^2"), 100.0) && near(to(1.0, "barn", "m^2"), 1e-28));
+    assert!(near(to(1.0, "mbarn", "barn"), 1e-3));
+    assert!(near(to(1.0, "ct", "mg"), 200.0));
+    assert!(near(to(1.0, "kt", "t"), 1000.0) && near(to(1.0, "Mt", "kt"), 1000.0));
+    assert!(near(to(1.0, "rev", "°"), 360.0) && near(to(100.0, "gon", "°"), 90.0));
+    assert!(near(to(1.0, "atm", "Pa"), 101_325.0) && near(to(760.0, "torr", "atm"), 1.0));
+    assert!(near(to(1.0, "mhp", "W"), 735.498_75));
+    assert!(near(to(100.0, "rem", "Sv"), 1.0) && near(to(1.0, "Ci", "Bq"), 3.7e10));
+    assert!(near(to(1.0, "R", "C.kg^-1"), 2.58e-4) && near(to(1.0, "mCi", "Bq"), 3.7e7));
+    assert!(near(to(1.0, "Jy", "W.m^-2.Hz^-1"), 1e-26) && near(to(1.0, "tog", "K.m^2.W^-1"), 0.1));
+    assert!(near(to(1.0, "sverdrup", "m^3.s^-1"), 1e6));
+    // `PS` is a petasiemens, and `b` the bit: neither is a horsepower or a barn.
+    assert!(
+        Unit::parse("PS", Scope::Live).unwrap().dims()
+            == Unit::parse("S", Scope::Live).unwrap().dims()
+    );
+    assert_eq!(to(1.0, "B", "b"), 8.0);
+}
+
+#[test]
+fn the_non_metric_units_have_their_values() {
+    use siquant::{Registry, Scope, Unit};
+    let reg = Registry::builtin();
+    let to = |v: f64, from: &str, into: &str| {
+        let a = Unit::parse(from, Scope::Live).unwrap();
+        let b = Unit::parse(into, Scope::Live).unwrap();
+        a.convert_value(v, &b).unwrap()
+    };
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs().max(1.0);
+    assert!(near(to(1.0, "ft", "m"), 0.3048));
+    assert!(near(to(1.0, "mi", "m"), 1609.344));
+    assert!(near(to(1.0, "lb", "g"), 453.592_37));
+    assert!(near(to(1.0, "ton", "kg"), 907.184_74));
+    assert!(near(to(1.0, "gal", "l"), 3.785_411_784));
+    assert!(near(to(1.0, "ac", "m^2"), 4_046.856_422_4));
+    assert!(near(to(1.0, "ft^2", "m^2"), 0.092_903_04));
+    assert!(near(to(1.0, "psi", "Pa"), 6_894.757_293_168_361));
+    assert!(near(to(1.0, "hp", "W"), 745.699_871_582_270_2));
+    assert!(near(to(1.0, "mph", "m.s^-1"), 0.447_04));
+    assert!(near(to(212.0, "°F", "°C"), 100.0));
+    assert!(near(to(32.0, "°F", "K"), 273.15));
+    // The gram per square metre, which is metric.
+    assert!(near(to(80.0, "gsm", "kg.m^-2"), 0.08));
+    let metric = |s: &str| reg.units().find(|u| u.symbol == s).unwrap().metric;
+    assert!(metric("gsm") && metric("mhp") && !metric("ft") && !metric("°F"));
+    assert!(
+        reg.units()
+            .filter(|u| u.currency)
+            .all(|u| u.dims == Dim::of(Base::Currency))
+    );
+}
+
+#[test]
+fn every_menu_entry_is_written_as_the_registry_writes_it() {
+    use siquant::{Registry, Scope, Unit};
+    let reg = Registry::builtin();
+    for (_, entries) in reg.menu() {
+        for e in entries {
+            let u = Unit::parse(e, Scope::Live).unwrap();
+            assert_eq!(&u.to_string(), e, "`{e}` is written another way");
+        }
+    }
+}
+
+#[test]
+fn a_currency_is_a_dimension_of_its_own() {
+    use siquant::{Registry, Scope, Unit};
+    let reg = Registry::builtin();
+    // The dollar is the base, and its symbol is an alternate of `USD`.
+    let usd = Unit::parse("USD", Scope::Live).unwrap();
+    assert_eq!(Unit::parse("$", Scope::Live).unwrap(), usd);
+    assert_eq!(usd.to_string(), "USD");
+    for alt in ["€", "£", "¥", "￥", "A$", "NZ$"] {
+        assert!(Unit::parse(alt, Scope::Live).is_ok(), "{alt}");
+    }
+    assert_eq!(
+        Unit::parse("￥", Scope::Live).unwrap(),
+        Unit::parse("JPY", Scope::Live).unwrap()
+    );
+    // Money over data is its own dimension: `KiB/$`.
+    let per = Unit::parse("KiB.$^-1", Scope::Live).unwrap();
+    assert_eq!(
+        per.dims(),
+        Dim::NONE.with(Base::Data, 1).with(Base::Currency, -1)
+    );
+    // Every currency, crypto included, is in the registry and in the menu.
+    assert!(reg.units().filter(|u| u.currency).count() > 300);
+    for region in ["Europe", "Americas", "Africa", "Asia-Pacific", "Digital"] {
+        assert!(reg.groups().contains(&region), "{region}");
+    }
+    let sector = |code: &str| {
+        reg.units()
+            .find(|u| u.symbol == code)
+            .unwrap()
+            .group
+            .to_string()
+    };
+    assert_eq!(sector("EUR"), "Europe");
+    assert_eq!(sector("USD"), "Americas");
+    assert_eq!(sector("ZAR"), "Africa");
+    assert_eq!(sector("JPY"), "Asia-Pacific");
+    assert_eq!(sector("BTC"), "Digital");
+    assert_eq!(sector("XAU"), "Other");
+    for code in ["EUR", "BTC", "ETH", "XAU"] {
+        assert!(reg.rate(code).is_some(), "{code}");
+    }
+}
+
+#[test]
+fn a_unit_says_the_other_symbols_it_is_written_with() {
     let reg = siquant::Registry::builtin();
-    let kat = reg.units().find(|u| u.symbol == "kat").unwrap();
-    assert_eq!(kat.group, "Thermodynamic");
+    let alts = |code: &str| {
+        reg.units()
+            .find(|u| u.symbol == code)
+            .unwrap()
+            .alts
+            .to_vec()
+    };
+    assert_eq!(alts("EUR"), ["€"]);
+    assert_eq!(alts("JPY"), ["¥", "￥"]);
+    assert!(alts("m").is_empty());
+}
+
+#[test]
+fn a_currency_has_a_sign_to_show_it_by() {
+    let reg = siquant::Registry::builtin();
+    assert_eq!(reg.currency_sign("USD"), Some("$"));
+    assert_eq!(reg.currency_sign("EUR"), Some("€"));
+    assert_eq!(reg.currency_sign("AUD"), Some("A$"));
+    // No sign, or no currency.
+    assert_eq!(reg.currency_sign("CHF"), None);
+    assert_eq!(reg.currency_sign("kg"), None);
+}
+
+#[test]
+fn rates_set_what_a_currency_is_worth() {
+    use siquant::{Quantity, Registry, Scope, Unit};
+    let reg = Registry::builtin();
+    reg.set_rates(
+        "2030-01-01",
+        [("eur", 0.8), ("GBP", 0.5), ("nonsense", 2.0), ("usd", 9.0)],
+    );
+    assert_eq!(reg.rates_as_of(), "2030-01-01");
+    // The dollar is the base: it is always one, and no rate moves it.
+    assert_eq!(reg.rate("USD"), Some(1.0));
+    assert_eq!(reg.rate("EUR"), Some(0.8));
+    let eur = Unit::parse("EUR", Scope::Live).unwrap();
+    let gbp = Unit::parse("GBP", Scope::Live).unwrap();
+    // 0.8 EUR make a dollar and 0.5 GBP make one, so 1 GBP is 1.6 EUR.
+    let q = Quantity::new(1.0, 0.0, gbp).unwrap().convert(&eur).unwrap();
+    assert!((q.value() - 1.6).abs() < 1e-12, "{}", q.value());
+    // A bad rate is left out.
+    assert_eq!(
+        reg.set_rates("x", [("EUR", -1.0), ("EUR", f64::NAN), ("EUR", 0.0)]),
+        0
+    );
+    assert_eq!(reg.rates_as_of(), "2030-01-01");
+}
+
+#[test]
+fn a_scale_is_a_word_for_a_power_of_ten_and_no_unit() {
+    use siquant::{Scope, Unit, scale_word, scales};
+    let ppm = scale_word("ppm").unwrap();
+    assert_eq!((ppm.base, ppm.exp), (10, -6));
+    assert!(scale_word("m").is_none());
+    for s in scales() {
+        assert!(
+            Unit::parse(&s.symbol, Scope::Live).is_err(),
+            "`{}` is a unit",
+            s.symbol
+        );
+    }
 }

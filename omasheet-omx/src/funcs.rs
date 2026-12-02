@@ -83,7 +83,7 @@ impl MathFn {
         matches!(self, MathFn::Arcsin | MathFn::Arccos | MathFn::Arctan)
     }
 
-    /// Whether the argument is cast to `Float` first, as `x.Float` does:
+    /// Whether the argument is cast to `Float` first, as `x.Float()` does:
     /// the exponential, logarithmic and trigonometric functions, which
     /// give a `Float` whatever they are given.
     pub fn casts_to_float(self) -> bool {
@@ -413,6 +413,14 @@ pub const FUNCTIONS: &[FuncDoc] = &[
     ),
     doc(
         PIPE,
+        "rollup",
+        "sheet ByPlace := Sales |> rollup(Region, City) |> agg(Revenue.sum())",
+        "Like group_by, with the groups laid out as blocks: a head row for each group of the outer \
+         keys, the rows of the groups inside it, and a summary row of the same aggregates at its \
+         foot. It ends a sheet's formula, with agg after it.",
+    ),
+    doc(
+        PIPE,
         "join",
         "sheet Both := Sales |> join(Targets, Month, left)",
         "The rows of two sheets paired where their key columns are equal, a row for every pair. \
@@ -426,6 +434,14 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "A row for each group: the key columns, then an aggregate of each group's rows. \
          Revenue.sum() makes the column Revenue_sum, and Name := names it. The groups are in the \
          order of their keys.",
+    ),
+    doc(
+        PIPE,
+        "apply",
+        "Orders |> group_by(Region) |> apply(Worth)",
+        "A row for each group: the key columns, then what a function gives for the group's rows, \
+         which it takes as a sheet. The column is named for the function, and Name := apply(Fn) \
+         names it. The groups are in the order of their keys.",
     ),
     doc(MATH, "is_null", ".is_null()", "Whether a cell is empty."),
     doc(
@@ -579,77 +595,106 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "The square root, as a Float. A negative x gives a complex number: sqrt(-4) is 0+2i.",
         MathFn::Sqrt,
     ),
-    doc(CONVERT, "Integer", ".Integer", "A whole number: truncates."),
+    doc(
+        CONVERT,
+        "fmt",
+        "Price.fmt('.2f')",
+        "A value, or each value of a column, as text in a format written as a column's is: \
+         Price.fmt('.2f') shows 3.5 as 3.50, and Count.fmt('x') shows 255 as ff. The format \
+         must suit the type.",
+    ),
+    doc(
+        MATH,
+        "rand",
+        "rand()",
+        "A random Float from 0 up to, but not including, 1: Raku's rand. rand() * 6 is from 0 up to 6.",
+    ),
+    doc(
+        MATH,
+        "roll",
+        "Name.roll(3)",
+        "Values taken at random from a column, one with no count, or a vector of that many. Each \
+         is put back, so it may come again, as a die rolls: (1..6).roll(2).",
+    ),
+    doc(
+        MATH,
+        "pick",
+        "Name.pick(3)",
+        "Values taken at random from a column, one with no count, or a vector of that many. None \
+         comes twice, and no more come than the column holds, as a hand is dealt: Name.pick(Name.len()) \
+         shuffles it.",
+    ),
+    doc(CONVERT, "Integer", ".Integer()", "A whole number: truncates."),
     doc(
         CONVERT,
         "Hex",
-        ".Hex",
+        ".Hex()",
         "A whole number shown in hex, as Integer(x) gives it: 255 gives 0xff. Also written \
          Hex(x).",
     ),
     doc(
         CONVERT,
         "Octal",
-        ".Octal",
+        ".Octal()",
         "A whole number shown in octal, as Integer(x) gives it: 15 gives 0o17. Also written \
          Octal(x).",
     ),
     doc(
         CONVERT,
         "Binary",
-        ".Binary",
+        ".Binary()",
         "A whole number shown in binary, as Integer(x) gives it: 5 gives 0b101. Also written \
          Binary(x).",
     ),
     doc(
         CONVERT,
         "Decimal",
-        ".Decimal",
+        ".Decimal()",
         "An exact number shown as a decimal.",
     ),
     doc(
         CONVERT,
         "Fraction",
-        ".Fraction",
+        ".Fraction()",
         "A Decimal shown as a fraction.",
     ),
     doc(
         CONVERT,
         "Percent",
-        ".Percent",
+        ".Percent()",
         "A Decimal shown as a percentage (%).",
     ),
-    doc(CONVERT, "Float", ".Float", "A floating-point number."),
-    doc(CONVERT, "String", ".String", "Any value as text."),
+    doc(CONVERT, "Float", ".Float()", "A floating-point number."),
+    doc(CONVERT, "String", ".String()", "Any value as text."),
     doc(
         CONVERT,
         "Boolean",
-        ".Boolean",
+        ".Boolean()",
         "true for a number that is not zero, false for zero.",
     ),
     doc(
         CONVERT,
         "Date",
-        ".Date",
+        ".Date()",
         "The Date of a Datetime, or of text such as '2025-01-31'.",
     ),
     doc(
         CONVERT,
         "Time",
-        ".Time",
+        ".Time()",
         "The Time of a Datetime, or of text such as '09:30'.",
     ),
     doc(
         CONVERT,
         "Datetime",
-        ".Datetime",
+        ".Datetime()",
         "A Date at midnight, or text such as '2025-01-31T09:30'.",
     ),
     doc(
         CONVERT,
         "cast",
         "cast(x, Int)",
-        "A value as another type: the same as Int(x) and x.Int.",
+        "A value as another type: the same as Int(x) and x.Int().",
     ),
     math_doc(
         LOG,
@@ -775,7 +820,7 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         COMPLEX,
         "Complex",
         "Complex(re, im)",
-        "A complex number from its real and imaginary parts, or from a real number: x.Complex. \
+        "A complex number from its real and imaginary parts, or from a real number: x.Complex(). \
          Also written 3+4i.",
     ),
     math_doc(
@@ -881,7 +926,7 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "add_months",
         "add_months(x, n)",
         "A date n months on, keeping the day of the month, or the last day of a month too short. \
-         Write it as x + n.month, and x + n.year for years.",
+         Write it as x + n.month(), and x + n.year() for years.",
     ),
     doc(
         TIME,
@@ -989,7 +1034,7 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         UNITS,
         "value",
         ".value()",
-        "The number of a quantity in its own unit, with its uncertainty: 10.5(3)kg.value() gives 10.5(3).",
+        "The number of a quantity in its own unit, or of a plain number, without uncertainty: 10.5(3)kg.value() gives 10.5.",
     ),
     doc(
         UNITS,

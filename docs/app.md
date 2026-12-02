@@ -31,7 +31,7 @@ rewrites the text, and saving writes exactly that.
   all of them. A quantity is just `Quantity` here: its kind comes from
   **Set unit…**. Undo and redo (Ctrl+Z, Ctrl+Y) work on what was applied while
   either box is still open, when nothing is typed in its search box.
-- **Set unit…** is the same kind of box for the units, filed under SI Base, Data,
+- **Set unit…** is the same kind of box for the units, filed under SI Base, Data, Computing,
   Size, Mechanical, Electromagnetic, Thermodynamic, Radiation and Other, each heading opening and closing its group, with a caret beside the
   search box that closes every group or opens them all. It lists `kg`, `N`, `m^2`, or any unit typed,
   `mg` or `kN.m`. The box shows what the column has set, `Mass[mg]`, and ticks that unit, with an
@@ -39,7 +39,8 @@ rewrites the text, and saving writes exactly that.
   table of the prefix names and sizes (`k` kilo 10^3, `Ki` kibi 2^10, and the
   rest). It is there for every column: the column
   becomes a column of the kind of quantity the unit is of (`mg` makes it
-  `Mass[mg]`), and a type it had before goes.
+  `Mass[mg]`), and a type it had before goes. The column's head shows it in full, `Mass[mg]`, and its cells are
+  numbers; a `v` in its number format, `Mass[mg; v]`, puts the unit in each cell too; the head still shows it. A plain `Quantity` column with a unit is shown as `Q[unit]` in its head, to keep it narrow; the file still says `Quantity`.
 - The same menu has **Set format…** for a column of numbers, dates, times
   or quantities, which shows its cells in a format without changing them. Its
   box is the filter box's kind: a field holding the format in use, or an
@@ -70,6 +71,9 @@ rewrites the text, and saving writes exactly that.
   To copy a formula as text, select it in the box at the top.
 - F3 shows the source of the whole file, to read or to edit. An edit is
   taken when the source is left, saved or closed, and undone as one step.
+- The style bar, at the top right, has undo and redo and the style of the selection. In a window half the screen's width or less, as when tiled to a quarter of it, all but undo and redo are in a box under the `⋯` button. F6 moves the keyboard to the bar; Enter on `⋯` opens the box and goes on into it.
+- F7, or the bars button in the footer, shows the plot pane beside the sheet: the plots the file declares ([Plots](format.md#plots)), one at a time, with a button for each. They are drawn in the theme's colours and again after each edit, and the pane's edge can be dragged, by the grip half way down or anywhere along it, to change its width. It is closed when a file is opened, and the bars are in the accent colour where the sheet on view has a plot. While the pane is open, the columns the plot shows, its labels and its values, are tinted in the sheet, with an accent line over their heads. F7 steps round the plot areas: the plots (Left and Right choose one, Enter opens its settings, N makes a plot), then the settings, then both put away; Esc steps back the same way. The settings stand beside the plot, or under it: the two pictures of the window beside the `⋯` at the top of them choose which, the one in use lit, and the choice is kept. The edge between the plot and settings under it can be dragged.
+- `+ Plot`, in the footer, makes a plot: a name, a kind (`line`, `bar`, `pie`, `candle`, `scatter`, `area`, `stacked`, `step`, `histogram`, `box`, `heatmap`, `waterfall`, `bubble`, `donut`, `hbar` or `hstacked`) and the data, a sheet or an expression that gives one, which is the sheet on view to begin with. The pane follows the sheet on view: it lists the plots whose `data` reads that sheet (its parent). The constants have no plots, and `+ Plot` is not offered there. The settings of the plot are in a pane of their own to the right of it (the gear at the top right of the plot pane puts it away, and the divider stays where it is): the `type` as tiles of pictures in a box that scrolls (a kind the data does not suit is dimmed, and says why in the bar below when the pointer is on it), the `data` expression, the columns as chips (one for the labels, `x`, and any number to tick for the values, `y`, where none ticked is all the others), the `title`, the `width` and `height`, and `k` for a candle and `bins` for a histogram; a field takes its change when Enter is pressed or it is left. The `palette` is a tile of swatches, with a grip below to show more or fewer. The `⋯` renames or deletes the plot. A click on a line or a bar lights up its row in the sheet, and on a heatmap its cell. A change that would make the file wrong is refused, with why. Each is one step to undo.
 - Selecting several cells shows their count, sum and average in the footer.
 - Beside that box is the selection, written as a formula would write it:
 
@@ -87,50 +91,18 @@ rewrites the text, and saving writes exactly that.
 - Cells that are copied stay highlighted through as many pastes and inserts
   as you like, until Esc or the next copy. Cells that are cut stay where
   they are, highlighted, until they are pasted.
-- A number is shown in at most 23 characters: plain from `1e-15` to `1e15`,
-  `19.99` or `1/3`, and in e notation otherwise, `1e+60`. One with more
-  digits than fit is cut and marked, `1.8446744073709551e+19·`. A `Decimal`,
-  a `Float` and the parts of a `Complex` are shown to three places after the
-  point, `0.333·` and `1.414·`, and a `Percent` is rounded, `41.67%`; pointing at it shows the value in full, as
-  does pointing at any text cut off at the cell's edge. A plain number of
-  five digits or more is grouped in threes, and numbers follow your locale:
-  `12,345.678` in Britain, `12.345,678` in Germany. The file does not: a
-  number is typed as a file writes it, `12345.678`, or `12_345.678` to group
-  it, and copying a cell copies it that way.
+- Numbers are shown as [Number display](number-display.md) describes: in full
+  unless the column has a format. Where a value is shown rounded or cut, the
+  bottom bar gives it in full, and pointing at any text cut off at the cell's
+  edge shows it whole. Grouping and, in a formatted column, the decimal point
+  follow your locale. The file does not: a number is typed as a file writes it,
+  `12345.678`, or `12_345.678` to group it, and copying a cell copies it that
+  way.
 - Dates and times follow your locale; the file stays ISO.
+- In a `Date` column (or a `Datetime` one, for the start of the day) a day and month alone, `2/3`, is read in your locale's order, day first in Britain and month first in the US. It takes the year of the nearest cell above in the column that has one, or this year if none has, and the file holds the whole date, `2026-03-02`. A day that month does not have, `31/4`, is left as typed.
 - A file in another time zone is shown on your clocks.
 
-| Keys | |
-|---|---|
-| Ctrl+. | Context menu |
-| Ctrl+? | Keyboard shortcuts |
-| Ctrl++ / Ctrl+- | Zoom in / out (Ctrl+0 resets) |
-| Ctrl+Z / Ctrl+Y | Undo / redo |
-| Ctrl+Arrows | Go to end |
-| Shift+Arrows | Select block |
-| Ctrl+Alt+Left/Right | Previous / next sheet |
-| Ctrl+C / X / V | Copy / Cut / Paste |
-| Ctrl+Shift+V | Paste values: not formulas |
-| Ctrl+Shift+T | Paste transposed: rows as columns |
-| Ctrl+Shift+R | Paste reference: a live link to the cells copied |
-| Ctrl+Enter | Insert row/col after (Shift: before) |
-| Delete | Clear |
-| Ctrl+Delete | Delete the selected rows, columns or sheet |
-| Ctrl+O / S | Open / save |
-| Ctrl+Shift+S | Save as |
-| Ctrl+E | Export as an XLSX Workbook, CSV or JSON |
-| Ctrl+K | New constant |
-| Ctrl+Shift+F | Filter this column |
-| Ctrl+D | Duplicate sheet |
-| Ctrl+N | New sheet |
-| Ctrl+Alt+Shift+Left/Right | Move sheet left / right |
-| Ctrl+Shift+N | New window on this file |
-| Ctrl+Alt+N | New file |
-| F1 | View functions |
-| F2 | Edit |
-| F3 | View source |
-| F4 | Cycle column settings: the filter, type, unit and format boxes in turn (Shift+F4 goes back) |
-| F11 | Fullscreen |
+The keyboard shortcuts are listed in [Keyboard shortcuts](keyboard.md), and Ctrl+/ shows them in the app (Cmd+/ on a Mac).
 
 ### Read-only views, and pasting a reference
 
@@ -176,8 +148,8 @@ leave it from the first line going up or the last going down. It is checked
 as it is typed, before anything is read: the box turns red while it is
 wrong, and holding the pointer over it says why. So the popup opens at once
 on a view of millions of rows. The circle is solid while the column is
-filtered, and filters on several columns all apply. Ctrl+Shift+F opens the
-popup of the column the cursor is in. **Operators** opens a legend of what a filter can say for the
+filtered, and filters on several columns all apply. F4 opens it for the column
+the cursor is in, the first of the column settings it cycles through. **Operators** opens a legend of what a filter can say for the
 column's type: the comparisons, `in`, the text and date functions, `and`, `or`
 and `not`, each with an example (the text is
 `omasheet-engine/resources/filter_help.txt`).
@@ -194,7 +166,7 @@ and `not`, each with an example (the text is
 | `*.len_chars() > 3` | is longer than three characters |
 | `* == ''`, `*.is_null()`, `* != ''` | is empty, or is not |
 | `*.is_nan()`, `*.is_finite()` | holds NaN, or a finite number |
-| `*.year == 2025`, `*.weekday >= 6` | falls in 2025, or on a weekend |
+| `*.year() == 2025`, `*.weekday() >= 6` | falls in 2025, or on a weekend |
 | `*.is_duplicated()`, `*.is_first_distinct()` | is in the column more than once, or is the first of its value |
 | `* > 10 and * != 15`, `not *.contains('x')` | both, or not |
 
@@ -213,7 +185,15 @@ Press F2 on a cell holding a formula, or type one, and each thing it reads is li
 
 ### Moving columns
 
-Click a column's header to select it, then drag the header to move it: a mark shows where it will land, and the drop is one step to undo. Held near either edge, the grid scrolls sideways to reach a column off screen. Select several columns first (drag along the headers, or Shift-click) and drag one of them to move them together. Dragging from a header that is not selected selects along the headers instead. The circle at the right of a header opens its popup instead, and does not drag.
+Setting a column's type, unit or format may ask about its cells. Cells with a unit of their own, as `300g`, can have it removed, becoming bare numbers in the column's unit (`0.3` in a column of kilograms); and where the unit changes, as from kg to g or to pence with `$p`, bare numbers can be converted so that they stand for what they did. Yes rewrites them, and one undo takes that back along with the change; No leaves the cells as written. A cell is converted only where it can be exactly: a number that cannot be is left with its unit, or given the one it had.
+
+Click a column's header to select it, then drag the header to move it: a mark shows where it will land, and the drop is one step to undo. Held near either edge, the grid scrolls sideways to reach a column off screen. Select several columns first (drag along the headers, or Shift-click) and drag one of them to move them together. Dragging from a header that is not selected selects along the headers instead. The circle at the right of a header opens its popup instead, and does not drag. With the pointer over a header, the message bar gives the column's name and its type with the format in full, as `Net : Decimal[.2f]`.
+
+### A sheet to another file
+
+Right-click a sheet's tab and choose **Copy sheet**; in the tab of a sheet in another file, or the same one, choose **Paste sheet**. The sheet goes on the clipboard as its own text, the `sheet` line, its column types, its rows and its formula lines, so it can also be pasted into a text editor, or from one. The pasted sheet is added after the one whose tab you used, as one step to undo, under its own name, or `Name_001`, `Name_002` and so on if a sheet, a constant or a function of that name is there already.
+
+Only the sheet comes: a formula that uses a constant, a function or another sheet of the first file cannot be worked out in a file that lacks it. The footer then says so in amber, `Pasted; this file has no VatRate, Orders, which its formulas use`, and the cells that need them show `#ERROR` until you add them. A `view` sheet reads its data file from a path relative to the file it was in.
 
 ### Two sheets side by side
 
@@ -229,11 +209,19 @@ once, and undo and save work from either. Each window has its own sheet,
 cursor and text size. Cells cut or copied in one can be pasted in the other.
 
 Closing one window leaves the file open in the other; the last one asks
-about unsaved changes. Opening another file, or a new file, changes every
-window.
+about unsaved changes.
 
-Starting the app twice on the same file is not the same thing: those are two
-separate copies, and the one saved last overwrites the other.
+A new file (Ctrl+N), or another file opened (Ctrl+O), is a document of its
+own, in a window of its own, in the same running app, and leaves the windows
+you have as they are. Opening a file that is already open brings its window
+forward rather than opening it twice. Quitting the app (Cmd+Q on a Mac)
+closes every window, each asking about its own unsaved changes.
+
+The app runs once to a user. On a Mac that is the system's doing; on Windows
+and Linux a second launch, a double click on another `.omx` file, say, hands
+its file to the app that is running and ends, and the file opens there in a
+new window. A launch with no file brings the running app forward. Set
+`OMASHEET_NEW_INSTANCE` to start a separate copy regardless.
 
 ## The command line
 
@@ -249,7 +237,7 @@ omasheet lint file.omx                # check without calculating
 | `--locale` | show dates and times as this machine's locale writes them |
 | `--now 2025-01-31T09:30` | fix what `today()` and `now()` give |
 | `--zone Europe/London` | stand in for this machine's time zone |
-| `--exact` | show every number in full: `18446744073709551616`, not `1.8446744073709551e+19·`, and `125/3%`, not `41.67%` |
+| `--exact` | show a shortened value in full: `41.6666666666666667%`, not `41.67%` |
 
 From the source tree, `omasheet` is `cargo run --`.
 

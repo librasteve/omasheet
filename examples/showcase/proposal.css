@@ -1,0 +1,22 @@
+/* "Halden Systems" proposal theme (a made-up house style).
+   Light, system fonts only. Link it from a report:
+   <link rel="stylesheet" href="proposal.css"> */
+:root { color-scheme: light; --navy: #0b2545; --teal: #13827e; --ink: #1d2733; --dim: #5d6b7a; --rule: #d5dde5; --tint: #f2f6f8; }
+html { background: #fff; }
+body { max-width: 50rem; margin: 0 auto; padding: 0 2.25rem 2rem; background: #fff; color: var(--ink); font: 14px/1.55 -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+header { display: flex; align-items: center; gap: 12px; margin: 0 -2.25rem 1.8rem; padding: 18px 2.25rem; background: var(--navy); border-bottom: 5px solid var(--teal); color: #fff; }
+header b { font-size: 19px; letter-spacing: .16em; }
+header span { margin-left: auto; text-align: right; font-size: 11px; line-height: 1.6; letter-spacing: .08em; text-transform: uppercase; opacity: .85; }
+h1 { margin: 0 0 1rem; color: var(--navy); font-size: 1.75rem; line-height: 1.2; }
+h2 { margin: 1.6rem 0 .6rem; padding-bottom: .25rem; border-bottom: 1px solid var(--rule); color: var(--teal); font-size: .82rem; letter-spacing: .1em; text-transform: uppercase; break-after: avoid; }
+p, ul { margin: .55rem 0; }
+table { width: 100%; margin: .8rem 0; border-collapse: collapse; font-size: .93rem; font-variant-numeric: tabular-nums; break-inside: avoid; }
+th { padding: 7px 10px; background: var(--navy); color: #fff; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; }
+td { padding: 6px 10px; border-bottom: 1px solid var(--rule); }
+tbody tr:nth-child(even) td { background: var(--tint); }
+table:last-of-type td { height: 2.4em; }
+svg { max-width: 100%; height: auto; break-inside: avoid; }
+header svg { flex: none; }
+footer { margin-top: 2rem; padding-top: 10px; border-top: 3px solid var(--navy); color: var(--dim); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
+@page { margin: 12mm; }
+@media print { body { max-width: none; font-size: 12px; } }

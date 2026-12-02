@@ -1,112 +1,174 @@
 sheet Literals
 
 Name         | Value
--------------|--------------
-mass         | 5kg
-length       | 300cm
-acceleration | 9.81m.s^-2
-energy       | 5kg.m^2.s^-2
-force        | 2kN
-temperature  | 20°C
-uncertain    | 0.01050(30)kg
+-------------|---------------
+mass         | 5e0kg
+length       | 3e2cm
+acceleration | 9.81e0m.s^-2
+energy       | 5e0kg.m^2.s^-2
+force        | 2e0kN
+temperature  | 2e1°C
+uncertain    | 1.050(30)e-2kg
 kilo         | 1500
 milli        | 0.005
-micro        | 10μF
+micro        | 1e1μF
+duration     | 4.2e1s
 
 sheet Arithmetic
 
 Name          | Value
---------------|-----------
-sum           | 5.3kg
-other way     | 5300g
-difference    | 4.7kg
-product       | 6m^2
-quotient      | 2.5m.s^-1
-scaled        | 10kg
-power         | 8m^3
-root          | 9m
-no dimension  | 200
-in grams      | 5000g
-in kelvin     | 293.15K
-warmer by     | 10°C
+--------------|-------------
+sum           | 5.3e0kg
+other way     | 5.3e3g
+difference    | 4.7e0kg
+product       | 6e0m^2
+quotient      | 2.5e0m.s^-1
+scaled        | 1e1kg
+power         | 8e0m^3
+root          | 9e0m
+no dimension  | 2e2
+in grams      | 5e3g
+in kelvin     | 2.9315e2K
+warmer by     | 1e1°C
 equal         | true
 ordered       | true
-uncertain sum | 7.00(50)m
-plus-minus    | 5.00(10)kg
+uncertain sum | 7.00(50)e0m
+plus-minus    | 5.00(10)e0kg
 kilo of a sum | 2000
 
 sheet Pantry
 
-Item  | Weight
-------|--------------
-flour | 5kg
-sugar | 0.3kg
-salt  | 5kg
-yeast | 7.50(20)e-3kg
+Item  | Amount [kg]
+------|------------
+flour | 5e0
+sugar | 3e-1
+salt  | 5e0
+yeast | 7.50(20)e-3
 
 sheet Display
 
-Item  | Kilos | Grams | Metres
-------|-------|-------|----------
-flour | 5kg   | 5000g | 2m
-sugar | 0.3kg | 300g  | 150m
-salt  | 5kg   | 5g    | 3.50(20)m
+Item  | Kilos [kg] | Grams [g] | Rows  | Metres [m]
+------|------------|-----------|-------|-----------
+flour | 5e0        | 5e3       | 5000g | 2e0
+sugar | 3e-1       | 3e2       | 300g  | 1.5e2
+salt  | 5e0        | 5e0       | 5g    | 3.50(20)e0
 
 sheet Constants
 
 Name           | Value
 ---------------|------------------
 Newton         | 6.67430(15)e-11m
-reduced Planck | 1.05457182e-34J.s
+reduced Planck | 1.05457182e-34J⋅s
 Faraday        | 96485.3321C
 whole          | 5kg
 
 sheet Totals
 
 Name     | Value
----------|---------------
-total    | 10.30750(20)kg
-mean     | 2.576875(50)kg
-largest  | 5kg
+---------|-----------------
+total    | 1.030750(20)e1kg
+mean     | 2.576875(50)e0kg
+largest  | 5e0kg
 smallest | 7.50(20)e-3kg
-in grams | 10307.50(20)g
+in grams | 1.030750(20)e4g
 
 sheet Boxes
 
-Box   | Width | Height | Area    | Perimeter
-------|-------|--------|---------|----------
-small | 0.2m  | 0.3m   | 0.06m^2 | 1m
-big   | 2m    | 1.5m   | 3m^2    | 7m
+Box   | Width [m] | Height [m] | Area [m²] | Perimeter [m]
+------|-----------|------------|-----------|--------------
+small | 2e-1      | 3e-1       | 6e-2      | 1e0
+big   | 2e0       | 1.5e0      | 3e0       | 7e0
 
 sheet Drives
 
-Drive | Capacity | Platter | Density
-------|----------|---------|----------------
-old   | 500GiB   | 100cm^2 | 390.625Tib.m^-2
-new   | 4096GiB  | 100cm^2 | 3200Tib.m^-2
-tiny  | 0.125GiB | 5cm^2   | 1.953Tib.m^-2·
+Drive | Capacity [GiB] | Platter [cm²] | Density [Tib⋅m⁻²]
+------|----------------|---------------|------------------
+old   | 5e2            | 1e2           | 3.90625e2
+new   | 4.096e3        | 1e2           | 3.2e3
+tiny  | 1.25e-1        | 5e0           | 1.953125e0
 
 sheet Data
 
-File   | Size     | Rate         | Seconds
--------|----------|--------------|--------
-photo  | 4MiB     | 100Mib.s^-1  | 0.32s
-film   | 1536MiB  | 50Mib.s^-1   | 245.76s
-backup | 8192MiB  | 1024Mib.s^-1 | 64s
-log    | 0.625MiB | 8Mib.s^-1    | 0.625s
-dump   | 1MiB     | 100Mib.s^-1  | 0.08s
+File   | Size [MiB] | Rate [Mib⋅s⁻¹] | Seconds
+-------|------------|----------------|----------
+photo  | 4e0        | 1e2            | 3.2e-1s
+film   | 1.536e3    | 5e1            | 2.4576e2s
+backup | 8.192e3    | 1.024e3        | 6.4e1s
+log    | 6.25e-1    | 8e0            | 6.25e-1s
+dump   | 1e0        | 1e2            | 8e-2s
 
 sheet Metric
 
-Item    | Amount  | Same
---------|---------|----------
-tank    | 2.5l    | 2.5dm^3
-can     | 330ml   | 0.33l
-cargo   | 1.2t    | 1200kg
-field   | 3ha     | 30000m^2
-tyre    | 2.2bar  | 220kPa
-snack   | 250kcal | 1046kJ
-battery | 12kWh   | 43.2MJ
-photon  | 511keV  | 81.871fJ·
-carbon  | 12Da    | 19.926yg·
-hair    | 70μm    | 0.07mm
+Item    | Amount        | Same
+--------|---------------|-------------------------
+tank    | 2.5e0l        | 2.4999999999999996e0dm^3
+can     | 3.3e2ml       | 3.3e-1l
+cargo   | 1.2e0t        | 1.2e3kg
+field   | 3e0ha         | 3e4m^2
+tyre    | 2.2e0bar      | 2.2000000000000003e2kPa
+snack   | 2.5e2kcal     | 1.046e3kJ
+battery | 1.2e1kWh      | 4.32e1MJ
+photon  | 5.11e2keV     | 8.187122599739999e1fJ
+carbon  | 1.2e1Da       | 1.9926468827040008e1yg
+hair    | 7e1μm         | 6.999999999999999e-2mm
+star    | 4.25e0ly      | 1.30305592358859e0pc
+orbit   | 1e0au         | 1.495978707e2Gm
+gem     | 5e0ct         | 1e0g
+weather | 1e0atm        | 1.01325e2kPa
+engine  | 1e2mhp        | 7.3549875e1kW
+ship    | 1.2e1kn       | 2.2224e1km.h^-1
+lens    | 5e0Å          | 5e-1nm
+target  | 1.2e1barn     | 1.2e3fm^2
+scan    | 5e1rem        | 5e2mSv
+source  | 3e0Ci         | 1.11e2GBq
+current | 1.5e1sverdrup | 1.5e1hm^3.s^-1
+
+sheet Durations
+
+Task   | Spent [min] | Hours [h] | Clock     | Iso     | Seconds [s] | Share | Pace [km⋅h⁻¹]
+-------|-------------|-----------|-----------|---------|-------------|-------|--------------
+plan   | 4.5e1       | 0.75      | +00:45:00 | PT45M   | 2.7e3       |  0.10 | 16.0
+build  | 1.2e2       | 2.00      | +02:00:00 | PT2H    | 7.2e3       |  0.27 | 6.0
+test   | 9e1         | 1.50      | +01:30:00 | PT1H30M | 5.4e3       |  0.20 | 8.0
+review | 4.5e1       | 0.75      | +00:45:00 | PT45M   | 2.7e3       |  0.10 | 16.0
+ship   | 1.44e2      | 2.40      | +02:24:00 | PT2H24M | 8.64e3      |  0.32 | 5.0
+
+sheet Stopwatch
+
+Lap    | Time [s]   | Total [s]   | Double [s]
+-------|------------|-------------|-----------
+first  | 10.5 ± 0.3 | 20.5 ± 0.3  | 21.0(6)
+second | 90.0 ± 2.0 | 100.0 ± 2.0 | 180.0(40)
+third  | 60.0 ± 0.0 | 70.0 ± 0.0  | 120.0
+
+sheet Flight
+
+A       | B                | C         | D        | E                | F                | G                       | H                          | I                  | J
+--------|------------------|-----------|----------|------------------|------------------|-------------------------|----------------------------|--------------------|------
+LHR-SFO | 2025-03-10T11:05 | +11:10:00 | 8.61e3km | 2025-03-10T10:25 | 2025-03-10T22:25 | 10/03/2025 15:25 -07:00 | 2.1417910447761193e2m.s^-1 | 0.6244288760280231 | 11.17
+MUC-SFO | 2025-03-10T12:30 | +11:35:00 | 9.12e3km | 2025-03-10T11:50 | 2025-03-11T00:15 | 10/03/2025 17:15 -07:00 | 2.18705035971223e2m.s^-1   | 0.6376240115779096 | 11.58
+SFO-LHR | 2025-03-10T21:30 | +10:20:00 | 8.61e3km | 2025-03-10T20:50 | 2025-03-11T08:00 | 11/03/2025 01:00 -07:00 | 2.314516129032258e2m.s^-1  | 0.6747860434496379 | 10.33
+
+sheet Prefixed
+
+Distance [*m] | Weight [*g]
+--------------|------------
+1.5km         | 1.5kg
+2mm           | 500mg
+3m            | 2g
+127mm         | 0g
+
+sheet Notation
+
+Recommended [m⋅s⁻¹] | Written [m.s^-1]
+--------------------|-----------------
+9.81e0              | 9.81
+3e0                 | 3
+
+sheet Scales
+
+Sample | Lead    | Limit | Over
+-------|---------|-------|------
+A      |  5.0ppm | 10ppm | false
+B      | 12.5ppm | 10ppm | true
+C      |  0.5ppm | 10ppm | false

@@ -15,16 +15,8 @@
 //!
 //! Arithmetic is exact wherever the result fits: adding and subtracting line
 //! the scales up, multiplying adds them. Division is the one operation that
-//! need not terminate, so it rounds half away from zero at the widest scale
+//! need not terminate, so it rounds, a tie to the even digit, at the widest scale
 //! the result can hold.
-//!
-//! No fixed-point decimal is closed under division, so the last digits of a
-//! long one are where the rounding of every operation before it has
-//! collected: `1/7 + 1/7` and `2/7` are both a seventh of two, and differ in
-//! the thirty-eighth digit. The last [`GUARD_DIGITS`] digits are therefore
-//! working room: they are held, so that a long sum of long numbers has room
-//! to be right, but they are not compared and not shown. That is what makes
-//! `2/7 + 3/7 == 5/7`, and `1/3 * 3` one rather than all nines.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -42,10 +34,8 @@ pub const MAX_SCALE: i32 = i32::MAX;
 /// largest number there is: `(10^38 - 1) * 10^2147483647`.
 pub const MIN_SCALE: i32 = -i32::MAX;
 
-/// How many of the digits a `Decimal128` carries are working room: held, but
-/// neither compared nor shown, so that the rounding a long calculation
-/// collects in them does not reach the number anybody reads. See the module
-/// documentation.
+/// How many of the digits a `Decimal128` carries are held but neither
+/// compared nor shown.
 pub const GUARD_DIGITS: u32 = 0;
 
 /// How many significant digits a number is compared and shown to.
@@ -155,8 +145,16 @@ impl Dec {
         }
     }
 
+    /// The nearest `f64`. Both parts are exact as doubles up to 2^53 and
+    /// `1e22`, and one division then rounds once; past them the digits are
+    /// read as text, which rounds the whole number once and not twice (a
+    /// number of 17 digits, `0.23800000000000002`, would lose its last).
     pub fn to_f64(self) -> f64 {
-        self.unscaled as f64 / 10f64.powi(self.scale)
+        const EXACT: u128 = 1 << 53;
+        if self.unscaled.unsigned_abs() <= EXACT && (0..=22).contains(&self.scale) {
+            return self.unscaled as f64 / 10f64.powi(self.scale);
+        }
+        format!("{}e-{}", self.unscaled, self.scale).parse().unwrap_or_else(|_| self.unscaled as f64 / 10f64.powi(self.scale))
     }
 
     /// The shortest decimal that reads back as the same `f64`. `None` for an
@@ -179,28 +177,24 @@ impl Dec {
         }
     }
 
-    /// This number without its guard digits: kept to [`SHOWN_PRECISION`]
-    /// significant digits, which is the number as it is compared and shown.
-    /// One of fewer digits than that is itself, so money, any other decimal
-    /// that ends, and the smallest numbers there are, whose every digit is
-    /// significant, are all untouched.
+    /// This number kept to [`SHOWN_PRECISION`] significant digits, which is
+    /// the number as it is compared and shown. One of fewer digits than that
+    /// is itself, so money, any other decimal that ends, and the smallest
+    /// numbers there are, whose every digit is significant, are all
+    /// untouched.
     pub fn guarded(self) -> Dec {
         let d = self.trimmed();
         let held = d.precision();
         if held <= SHOWN_PRECISION {
             return d;
         }
-        // Only digits after the point are given up: the guard digits are
-        // where the rounding of a long calculation collects, and a whole
-        // number has none of them. `2**100` is exact in 31 digits, so all
-        // 31 of them are shown.
+        // Only digits after the point are given up.
         let scale = (d.scale - (held - SHOWN_PRECISION) as i32).max(d.scale.min(0));
         d.rescale(scale).unwrap_or(d).trimmed()
     }
 
     /// Whether this number holds more digits than it shows, so that what is
-    /// held is a rounding of it: a quotient keeps every digit it can, so one
-    /// that reaches into the guard digits is one that did not end.
+    /// held is a rounding of it: past [`SHOWN_PRECISION`].
     pub fn is_long(self) -> bool {
         self.precision() > SHOWN_PRECISION
     }
@@ -212,9 +206,7 @@ impl Dec {
     /// The convergents of the continued fraction of the number are the
     /// simplest fractions there are at each size of denominator, so the
     /// first of them that comes back to the number is the answer. "Comes
-    /// back to" is this type's own equality, which ignores the guard digits,
-    /// and that is what lets a seventh be read back out of a number that was
-    /// rounded to hold it.
+    /// back to" is this type's own equality.
     pub fn to_fraction(self, max_den: i64) -> Option<(i64, i64)> {
         let whole = self.guarded();
         let size = whole.checked_abs()?;
@@ -318,13 +310,13 @@ impl Dec {
         }
     }
 
-    /// To the nearest whole number, half away from zero.
+    /// To the nearest whole number, a tie to the even one.
     pub fn round(self) -> Dec {
         self.rescale(0).unwrap_or_else(|| self.trunc())
     }
 
     /// The same number at `scale`, or `None` if widening it overflows. A
-    /// narrower scale rounds half away from zero.
+    /// narrower scale rounds to the nearest, a tie to the even digit.
     pub fn rescale(self, scale: i32) -> Option<Dec> {
         if scale == self.scale {
             return Some(self);
@@ -345,8 +337,7 @@ impl Dec {
             let factor = pow10(step as u32)?;
             let whole = self.unscaled / factor;
             let rest = self.unscaled % factor;
-            // Half away from zero.
-            let bump = if rest.unsigned_abs() * 2 >= factor.unsigned_abs() {
+            let bump = if rounds_away(whole, rest, factor) {
                 if self.unscaled < 0 { -1 } else { 1 }
             } else {
                 0
@@ -401,7 +392,7 @@ impl Dec {
                 let back = |n: i128| {
                     let (whole, rest) = (n / 10, n % 10);
                     whole
-                        + if rest.unsigned_abs() * 2 >= 10 {
+                        + if rounds_away(whole, rest, 10) {
                             n.signum()
                         } else {
                             0
@@ -445,7 +436,7 @@ impl Dec {
         }
     }
 
-    /// `self / other`, rounded half away from zero at the widest scale the
+    /// `self / other`, rounded, a tie to even, at the widest scale the
     /// result will hold. `None` when dividing by zero or it will not fit.
     pub fn checked_div(self, other: Dec) -> Option<Dec> {
         if other.is_zero() {
@@ -486,7 +477,7 @@ impl Dec {
             };
             let q = num / den;
             let rest = num % den;
-            let bump = if rest.unsigned_abs() * 2 >= den.unsigned_abs() {
+            let bump = if rounds_away(q, rest, den) {
                 if (num < 0) != (den < 0) { -1 } else { 1 }
             } else {
                 0
@@ -525,7 +516,7 @@ impl Dec {
         })
     }
 
-    /// `self / other` rounded half away from zero to exactly `scale` places,
+    /// `self / other` rounded, a tie to even, to exactly `scale` places,
     /// in one step: no digit is rounded twice. `None` when dividing by zero
     /// or when the quotient is too large for 38 digits at that scale.
     pub fn div_at(self, other: Dec, scale: i32) -> Option<Dec> {
@@ -547,7 +538,7 @@ impl Dec {
         };
         let q = num / den;
         let rest = num % den;
-        let bump = if rest.unsigned_abs() * 2 >= den.unsigned_abs() {
+        let bump = if rounds_away(q, rest, den) {
             if (num < 0) != (den < 0) { -1 } else { 1 }
         } else {
             0
@@ -587,9 +578,7 @@ impl Dec {
         Some(acc)
     }
 
-    /// Two numbers compared without their guard digits, so that two ways of
-    /// reaching the same number reach the same answer: see the module
-    /// documentation.
+    /// Two numbers compared by value, each as [`Dec::guarded`] gives it.
     pub fn cmp_dec(self, other: Dec) -> Ordering {
         let (a, b) = (self.guarded(), other.guarded());
         match Dec::align(a, b) {
@@ -683,14 +672,14 @@ impl Dec {
     }
 }
 
-/// A number in e notation, signed as the app writes one: `1e+1000`.
+/// A number in e notation, as the app writes one: `1e1000`.
 fn exponential(d: Dec) -> String {
     let (digits, e) = d.digits_and_exponent();
     let mantissa = match digits.split_at(1) {
         (first, "") => first.to_string(),
         (first, rest) => format!("{first}.{rest}"),
     };
-    format!("{mantissa}e{}{}", if e < 0 { '-' } else { '+' }, e.abs())
+    format!("{mantissa}e{e}")
 }
 
 /// How many digits a magnitude is written with.
@@ -702,6 +691,15 @@ fn digits(n: i128) -> u32 {
         d += 1;
     }
     d
+}
+
+/// Whether the quotient `q`, with `rest` left over from dividing by `den`,
+/// rounds one further from zero: past half way it does, and at exactly half
+/// way only where that makes it even (banker's rounding).
+fn rounds_away(q: i128, rest: i128, den: i128) -> bool {
+    let (rest, den) = (rest.unsigned_abs(), den.unsigned_abs());
+    // `rest` is under `den`, so the difference cannot overflow.
+    rest > den - rest || (rest == den - rest && q % 2 != 0)
 }
 
 /// A value too wide to hold, rounded back by giving up decimal places: the
@@ -899,9 +897,11 @@ mod tests {
     }
 
     #[test]
-    fn rescaling_rounds_half_away_from_zero() {
-        assert_eq!(d("1.25").rescale(1).unwrap().to_plain_string(), "1.3");
-        assert_eq!(d("-1.25").rescale(1).unwrap().to_plain_string(), "-1.3");
+    fn rescaling_rounds_a_tie_to_even() {
+        assert_eq!(d("1.25").rescale(1).unwrap().to_plain_string(), "1.2");
+        assert_eq!(d("1.35").rescale(1).unwrap().to_plain_string(), "1.4");
+        assert_eq!(d("1.251").rescale(1).unwrap().to_plain_string(), "1.3");
+        assert_eq!(d("-1.25").rescale(1).unwrap().to_plain_string(), "-1.2");
         assert_eq!(d("1.24").rescale(1).unwrap().to_plain_string(), "1.2");
         assert_eq!(d("1.5").rescale(0).unwrap().to_plain_string(), "2");
     }
@@ -933,8 +933,8 @@ mod tests {
 
     #[test]
     fn nothing_is_held_beyond_what_is_compared() {
-        // There is no working room: every one of the 38 digits is compared
-        // and shown (decimal-and-fraction).
+        // Every one of the 38 digits is compared and shown
+        // (decimal-and-fraction).
         assert_eq!(GUARD_DIGITS, 0);
         assert!(!d("0.125").is_long());
     }
@@ -988,7 +988,7 @@ mod tests {
         assert_eq!(square.checked_div(big).unwrap(), big);
         // The atoms in the universe, which 38 digits could not hold. Too
         // wide to write out, so e notation stands in for the zeros.
-        assert_eq!(d("1e80").to_plain_string(), "1e+80");
+        assert_eq!(d("1e80").to_plain_string(), "1e80");
     }
 
     #[test]

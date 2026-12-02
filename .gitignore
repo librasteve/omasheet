@@ -18,3 +18,8 @@ coinvent-omasheet-format-chatgpt.md
 *.swp
 /macos/dist
 /windows/dist
+
+reddit-tues.md
+
+# A page rendered from examples/report.md to look at, `omasheet render --html`.
+/examples/report.html

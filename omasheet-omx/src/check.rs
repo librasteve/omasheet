@@ -8,13 +8,13 @@
 
 use crate::ast::{BinOp, Expr, ExprKind, Lit, UnOp};
 use crate::colfmt::Format;
-use crate::convert::{formula_lit_type, inferred, lit_type, parse_literal_with};
+use crate::convert::{inferred, lit_type, parse_literal_with};
 use crate::cycle::{self, Cyc};
 use crate::date;
 use crate::decimal::Dec;
 use crate::deps;
 use crate::diag::{Diagnostic, Span};
-use crate::file::{FileAst, SourceDecl, parse_file};
+use crate::file::{FileAst, PLOT_KEYS, PLOT_KINDS, SourceDecl, parse_file};
 use crate::funcs::{FUNCTIONS, MathFn};
 use crate::ir::{Bound, ColSel, Func, Ir, Node, Offset, RowSel, Spec, Ties, Win};
 use crate::parser::parse_expr;
@@ -38,6 +38,47 @@ pub struct Program {
     /// Where the source names a column of a sheet: `(span, sheet, column)`.
     /// A formula checked more than once is listed more than once.
     pub col_refs: Vec<(Span, usize, usize)>,
+    /// The plots the file declares.
+    pub plots: Vec<Plot>,
+}
+
+/// A checked `plot`: what to draw, and the expression that gives the sheet
+/// to draw it from. Its columns are named; which of the sheet's they are is
+/// settled when it is drawn.
+#[derive(Debug)]
+pub struct Plot {
+    pub name: String,
+    pub span: Span,
+    /// One of the kinds of `PLOT_KINDS`.
+    pub kind: String,
+    pub data: Node,
+    pub data_span: Span,
+    pub x: Option<String>,
+    pub y: Vec<String>,
+    pub title: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub k: Option<f64>,
+    pub bins: Option<usize>,
+    /// Data labels, axis tick marks, logarithmic axes, a fitted line, and
+    /// the units of the columns on the axes and in the legend.
+    /// Each of the first three is for the x axis and the y axis.
+    pub labels: (bool, bool),
+    pub ticks: (bool, bool),
+    pub units: (bool, bool),
+    /// The axis reaches zero.
+    pub origin: (bool, bool),
+    pub logx: bool,
+    pub logy: bool,
+    /// `straight`, `quadratic` or `bezier`; empty for none.
+    pub fit: String,
+    /// `None` is the plot's own choice: a legend where there are several
+    /// columns of values.
+    pub legend: Option<bool>,
+    /// The palette its colours come from; empty for the first.
+    pub palette: String,
+    /// The sheet its `data` is a view of, where it is known: its parent.
+    pub sheet: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -65,9 +106,16 @@ pub struct Sheet {
     /// sheet [`Sheet::view`] gives: that sheet's rows are then grouped, one
     /// row a group, and the view keeps the first row of each (D81, D82).
     pub group: Option<Vec<usize>>,
+    /// The sheet's groups are a `rollup`: a head row for each group of the
+    /// outer keys, its rows, and a summary row.
+    pub rollup: bool,
     /// What a sheet computed by `join` joins the sheet [`Sheet::view`]
     /// gives to (D85).
     pub join: Option<Join>,
+    /// A sheet computed by `apply` of a function that gives rows of another
+    /// sheet: its rows are those of the group they came of, with the row of
+    /// the other sheet each pairs with, as a join's are.
+    pub paired: bool,
 }
 
 /// A join of the sheet a view gives to another: its rows are the pairs of
@@ -90,6 +138,115 @@ pub struct Source {
     pub path: String,
     /// The string in the `table` line, for a diagnostic to point at.
     pub span: Span,
+}
+
+impl Column {
+    /// The format that shows the column's cells. A declared column of a kind
+    /// of quantity that names no unit is shown in the kind's preferred one,
+    /// as `Mass` is `Mass[kg]`.
+    pub fn shown_format(&self) -> Option<std::borrow::Cow<'_, crate::colfmt::Format>> {
+        use crate::colfmt::{Format, QuantityFormat};
+        use std::borrow::Cow;
+        // `general` on a quantity or duration keeps the unit it has with no
+        // format, and asks for a number format, the usual one, so that the
+        // number is rounded rather than shown in full.
+        if matches!(self.format, Some(Format::General))
+            && matches!(self.ty, S::Quantity(_) | S::Duration)
+        {
+            let unit = match self.format_as(None).as_deref() {
+                Some(Format::Quantity(q)) => q.unit.clone(),
+                _ => None,
+            };
+            return Some(Cow::Owned(Format::Quantity(QuantityFormat {
+                unit,
+                number: Some(Default::default()),
+            })));
+        }
+        self.format_as(self.format.as_ref())
+    }
+
+    /// [`Column::shown_format`], were the column's format `format`.
+    fn format_as<'a>(
+        &self,
+        format: Option<&'a crate::colfmt::Format>,
+    ) -> Option<std::borrow::Cow<'a, crate::colfmt::Format>> {
+        use crate::colfmt::{Format, QuantityFormat};
+        use std::borrow::Cow;
+        match (format, self.ty) {
+            (Some(Format::Quantity(q)), S::Quantity(id))
+                if q.unit.is_none() && self.declared && id.named().is_some() =>
+            {
+                let unit = crate::units::preferred(id)?;
+                Some(Cow::Owned(Format::Quantity(QuantityFormat {
+                    unit: Some(unit),
+                    number: q.number,
+                })))
+            }
+            // A bare `Duration` is `Duration[s]`.
+            (None, S::Duration) if self.duration_kinds != 0 && !self.declared => Some(Cow::Owned(
+                Format::Duration(crate::colfmt::DurationStyle::Auto(self.duration_kinds)),
+            )),
+            (None, S::Duration) => Some(Cow::Owned(Format::Quantity(QuantityFormat {
+                unit: siquant::Unit::parse("s", siquant::Scope::Any).ok(),
+                number: None,
+            }))),
+            (Some(Format::Quantity(q)), S::Duration) if q.unit.is_none() => {
+                Some(Cow::Owned(Format::Quantity(QuantityFormat {
+                    unit: siquant::Unit::parse("s", siquant::Scope::Any).ok(),
+                    number: q.number,
+                })))
+            }
+            (Some(f), _) => Some(Cow::Borrowed(f)),
+            (None, S::Quantity(id)) if self.declared && id.named().is_some() => {
+                let unit = crate::units::preferred(id)?;
+                Some(Cow::Owned(Format::Quantity(QuantityFormat {
+                    unit: Some(unit),
+                    number: None,
+                })))
+            }
+            (None, _) => None,
+        }
+    }
+
+    /// The column's name for a printed table: with its unit after it where
+    /// the cells are numbers, `Weight [kg]`.
+    pub fn head(&self) -> String {
+        // A column in whichever prefix suits each cell says so: `[*m]`.
+        if let Some(crate::colfmt::Format::Quantity(q)) = self.shown_format().as_deref()
+            && let Some(u) = &q.unit
+            && q.number.is_some_and(|n| n.prefixed)
+        {
+            return format!("{} [*{}]", self.name, head_unit_text(u, q.number));
+        }
+        match self.head_unit() {
+            Some(u) => format!("{} [{u}]", self.name),
+            None => self.name.clone(),
+        }
+    }
+
+    /// The unit a quantity column shows once, in its head, where its cells
+    /// are numbers; `None` for a column that shows it in each row.
+    pub fn head_unit(&self) -> Option<String> {
+        match self.shown_format().as_deref() {
+            Some(crate::colfmt::Format::Quantity(q)) if q.lifts(false) => {
+                q.unit.as_ref().map(|u| head_unit_text(u, q.number))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// A unit as a column's head shows it: as the SI recommends, `m⋅s⁻¹`, or as
+/// the parser reads it, `m.s^-1`, where the format has `^`.
+fn head_unit_text(unit: &impl ToString, number: Option<crate::colfmt::SciFormat>) -> String {
+    let text = unit.to_string();
+    if let Some(sub) = number.and_then(|n| n.sub) {
+        crate::colfmt::sub_unit_text(&text, sub)
+    } else if number.is_some_and(|n| n.ascii) {
+        text
+    } else {
+        crate::colfmt::pretty_unit(&text)
+    }
 }
 
 #[derive(Debug)]
@@ -122,6 +279,10 @@ pub struct Column {
     /// columns, as an elementwise one is. It is never calculated for a
     /// window of the rows, which would restart the running total.
     pub framewise: bool,
+    /// For a `Duration` column that declares no format: the forms its
+    /// literals are written in (`colfmt::KIND_*`), which choose how it is
+    /// shown. Nothing for any other column.
+    pub duration_kinds: u8,
 }
 
 #[derive(Debug)]
@@ -323,12 +484,24 @@ struct Checker<'a> {
     col_state: Vec<Vec<St<S>>>,
     col_out: Vec<Vec<Option<ColKind>>>,
     col_deps: Vec<Vec<Vec<Dep>>>,
+    /// The columns, (sheet, column), with a cell that reads a later row.
+    cells_forward: Vec<(usize, usize)>,
     /// Per sheet and column, whether every column it reads it reads in the
     /// same row: [`Column::elementwise`]. Worked out in [`Checker::order`],
     /// which is where the dependencies are still to hand.
     elementwise: Vec<Vec<bool>>,
     /// And [`Column::framewise`].
     framewise: Vec<Vec<bool>>,
+    /// And [`Column::duration_kinds`], by sheet and column.
+    duration_kinds: std::collections::HashMap<(usize, usize), u8>,
+    /// The format of a column whose formula ends in `fmt`, by sheet and
+    /// column.
+    fmt_formats: std::collections::HashMap<(usize, usize), Format>,
+    /// The `fmt` last lowered: where it is, and the type it formats.
+    last_fmt: Option<(Span, S)>,
+    /// For a column of a calculated sheet that is another sheet's column, as
+    /// a view's are, the sheet and column it is: it is shown as that one is.
+    origin: std::collections::HashMap<(usize, usize), (usize, usize)>,
     /// Per sheet, the other sheets its formulas pick a row of with the
     /// cursor, each once. A sheet that holds no rows is as long as these.
     row_reads: Vec<Vec<usize>>,
@@ -338,7 +511,9 @@ struct Checker<'a> {
     view_state: Vec<St<Ty>>,
     view_out: Vec<Option<Node>>,
     group_out: Vec<Option<Vec<usize>>>,
+    rollup_out: Vec<bool>,
     join_out: Vec<Option<Join>>,
+    paired_out: Vec<bool>,
     view_deps: Vec<Vec<(DepNode, DepKind)>>,
     const_state: Vec<St<Ty>>,
     const_out: Vec<Option<Node>>,
@@ -348,6 +523,7 @@ struct Checker<'a> {
     deps: Vec<Dep>,
     done: Vec<Diagnostic>,
     col_refs: Vec<(Span, usize, usize)>,
+    plots: Vec<Plot>,
 }
 
 /// Compile a file. If any diagnostic is returned the program must not be
@@ -370,6 +546,11 @@ pub fn compile(text: &str, src: u32) -> (Program, Vec<Diagnostic>) {
     for t in 0..ck.sheets.len() {
         for c in 0..ck.sheets[t].cols.len() {
             ck.ensure_col(t, c);
+        }
+    }
+    if let Some(ast) = ck.ast {
+        for decl in &ast.plots {
+            ck.ensure_plot(decl);
         }
     }
     let order = ck.order();
@@ -626,20 +807,12 @@ fn as_filter(e: &mut Expr, name: &str) -> Result<(), Diagnostic> {
         ExprKind::Call(f, at, _) => {
             Err(Diagnostic::new(*at, format!("a filter cannot call `{f}`")).with_help(calls))
         }
-        // `*.year`, a part written without its brackets, is a call.
-        ExprKind::Field(base, f, at) if FILTER_CALLS.contains(&f.as_str()) => {
-            as_filter(base, name)?;
-            let (f, at) = (f.clone(), *at);
-            let base = std::mem::replace(
-                base.as_mut(),
-                Expr {
-                    kind: ExprKind::Cursor,
-                    span,
-                },
-            );
-            e.kind = ExprKind::Call(f, at, vec![base]);
-            Ok(())
-        }
+        // A function is always written with its parentheses.
+        ExprKind::Field(_, f, at) if FILTER_CALLS.contains(&f.as_str()) => Err(Diagnostic::new(
+            *at,
+            format!("`{f}` is a function"),
+        )
+        .with_help(format!("write `*.{f}()`"))),
         _ => Err(
             Diagnostic::new(span, "a filter compares `*`, the cell, with values")
                 .with_help("as `* > 10`, `0 < * <= 5` or `*.starts_with('A')`"),
@@ -664,6 +837,14 @@ fn const_int(e: &Expr) -> Option<i64> {
         ExprKind::Unary(UnOp::Neg, inner) => const_int(inner).and_then(|n| n.checked_neg()),
         _ => None,
     }
+}
+
+/// A power written out, as the numerator and the denominator: `3`, `-2`,
+/// `1/3`, `(1/2)`. A root is a denominator above 1.
+fn const_power(e: &Expr) -> Option<(i16, u16)> {
+    let (r, _) = seed_rat(e)?;
+    let (num, den) = r.parts()?;
+    Some((i16::try_from(num).ok()?, u16::try_from(den).ok()?))
 }
 
 /// Whether `a / b` is a quotient of whole numbers written out that comes to a
@@ -693,7 +874,7 @@ fn from_quotient(e: &Expr) -> bool {
 /// it is one, or it is a `Decimal` that a quotient made and whose value is
 /// read when it is used, a fraction of it being reported there.
 fn whole_enough(ty: &Ty, e: &Expr) -> bool {
-    ty.is_whole() || (matches!(ty, Ty::Scalar(S::Decimal(_) | S::Fraction)) && from_quotient(e))
+    ty.is_whole() || (matches!(ty, Ty::Scalar(S::Decimal | S::Fraction)) && from_quotient(e))
 }
 
 fn static_of(e: &Expr) -> Option<Static> {
@@ -800,6 +981,56 @@ enum Rule {
 /// beside it means: days for a `Date`, seconds for a `Time` or a
 /// `Datetime`. That is the unit the step is then written in, so it is the
 /// unit the terms must be compared in — not the finer one they are held in.
+/// A seed written as a quantity, `5m` or `-0.5s`: value, uncertainty, unit.
+fn seed_quantity(e: &Expr) -> Option<(f64, f64, siquant::Unit)> {
+    match &e.kind {
+        ExprKind::Lit(Lit::Quantity(v, s, u)) => Some((*v, *s, u.clone())),
+        ExprKind::Unary(UnOp::Neg, inner) => seed_quantity(inner).map(|(v, s, u)| (-v, s, u)),
+        _ => None,
+    }
+}
+
+/// The rule of a sequence of quantities of one dimension, `1m, 2m ...` or
+/// `0s, 0.5s ...`: a constant step added, or a constant ratio multiplied,
+/// in the unit of the first term.
+fn quantity_rule(seeds: &[Expr], span: Span) -> Option<Rule> {
+    let quants: Vec<(f64, f64, siquant::Unit)> =
+        seeds.iter().map(seed_quantity).collect::<Option<_>>()?;
+    let unit = quants[0].2.clone();
+    if quants.iter().any(|q| q.2.dims() != unit.dims()) {
+        return None;
+    }
+    let base: Vec<f64> = quants.iter().map(|q| q.0 * q.2.factor()).collect();
+    let at = |kind| Expr { kind, span };
+    let back = || at(ExprKind::Back(1));
+    let by = |op, v: f64, u: &siquant::Unit| {
+        let lit = match op {
+            BinOp::Add => Lit::Quantity(v / u.factor(), 0.0, u.clone()),
+            _ => Lit::Float(v),
+        };
+        Rule::By(at(ExprKind::Binary(
+            op,
+            Box::new(back()),
+            Box::new(at(ExprKind::Lit(lit))),
+        )))
+    };
+    let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1e-300);
+    if base.len() == 1 {
+        return Some(by(BinOp::Add, unit.factor(), &unit));
+    }
+    let diff = base[1] - base[0];
+    if base.windows(2).all(|w| close(w[1] - w[0], diff)) {
+        return Some(by(BinOp::Add, diff, &unit));
+    }
+    if base[0] != 0.0 {
+        let ratio = base[1] / base[0];
+        if base.windows(2).all(|w| w[0] != 0.0 && close(w[1] / w[0], ratio)) {
+            return Some(by(BinOp::Mul, ratio, &unit));
+        }
+    }
+    None
+}
+
 fn seed_time(e: &Expr) -> Option<i64> {
     match &e.kind {
         ExprKind::Lit(Lit::Date(d)) => Some(*d as i64),
@@ -809,11 +1040,10 @@ fn seed_time(e: &Expr) -> Option<i64> {
     }
 }
 
-/// `1.month` and the rest: how many, and of what. Only a plain number
-/// takes a unit, so `Placed.month` is still the month of a date.
+/// `1.month()` and the rest: how many, and of what. Only a plain number
+/// takes a unit, so `Placed.month()` is still the month of a date.
 fn duration_of(e: &Expr) -> Option<(i64, &'static str)> {
     let (base, name) = match &e.kind {
-        ExprKind::Field(base, name, _) => (&**base, name.as_str()),
         ExprKind::Call(name, _, args) if args.len() == 1 => (&args[0], name.as_str()),
         _ => return None,
     };
@@ -883,23 +1113,27 @@ fn monthly_step(seeds: &[Expr]) -> Option<Rule> {
     })
 }
 
-/// The base, keys and aggregates of `Base |> group_by(Keys) |> agg(Aggs)`.
-fn grouped(e: &Expr) -> Option<(&Expr, &[Expr], &[Expr])> {
+/// The base, keys and aggregates of `Base |> group_by(Keys) |> agg(Aggs)`,
+/// or the base, keys and function of `... |> apply(Fn)`, and whether it is
+/// the second.
+fn grouped(e: &Expr) -> Option<(&Expr, &[Expr], &[Expr], bool, bool)> {
     let ExprKind::Call(name, _, args) = &e.kind else {
         return None;
     };
-    if name != "agg" {
-        return None;
-    }
+    let apply = match name.as_str() {
+        "agg" => false,
+        "apply" => true,
+        _ => return None,
+    };
     let (inner, aggs) = args.split_first()?;
     let ExprKind::Call(name, _, args) = &inner.kind else {
         return None;
     };
-    if name != "group_by" {
+    if name != "group_by" && name != "rollup" {
         return None;
     }
     let (base, keys) = args.split_first()?;
-    Some((base, keys, aggs))
+    Some((base, keys, aggs, apply, name == "rollup"))
 }
 
 /// The name an aggregate's column takes from the expression, when it is a
@@ -908,6 +1142,10 @@ fn derived_name(e: &Expr) -> Option<String> {
     let ExprKind::Call(func, _, args) = &e.kind else {
         return None;
     };
+    // Formatting changes how an aggregate is shown, not what it is of.
+    if func == "fmt" {
+        return args.first().and_then(derived_name);
+    }
     match args.first().map(|a| &a.kind) {
         Some(ExprKind::Name(col)) => Some(format!("{col}_{func}")),
         _ => None,
@@ -996,13 +1234,20 @@ impl<'a> Checker<'a> {
             col_state: Vec::new(),
             col_out: Vec::new(),
             col_deps: Vec::new(),
+            cells_forward: Vec::new(),
             elementwise: Vec::new(),
             framewise: Vec::new(),
+            duration_kinds: std::collections::HashMap::new(),
+            fmt_formats: std::collections::HashMap::new(),
+            last_fmt: None,
+            origin: std::collections::HashMap::new(),
             row_reads: Vec::new(),
             view_state: Vec::new(),
             view_out: Vec::new(),
             group_out: Vec::new(),
+            rollup_out: Vec::new(),
             join_out: Vec::new(),
+            paired_out: Vec::new(),
             view_deps: Vec::new(),
             const_state: Vec::new(),
             const_out: Vec::new(),
@@ -1011,6 +1256,7 @@ impl<'a> Checker<'a> {
             deps: Vec::new(),
             done: Vec::new(),
             col_refs: Vec::new(),
+            plots: Vec::new(),
         }
     }
 
@@ -1023,7 +1269,9 @@ impl<'a> Checker<'a> {
             ck.view_state.push(St::Done(Ty::Any));
             ck.view_out.push(None);
             ck.group_out.push(None);
+            ck.rollup_out.push(false);
             ck.join_out.push(None);
+            ck.paired_out.push(false);
             ck.view_deps.push(Vec::new());
             ck.sheets.push(SheetInfo {
                 name: t.name.clone(),
@@ -1258,7 +1506,9 @@ impl<'a> Checker<'a> {
             });
             ck.view_out.push(None);
             ck.group_out.push(None);
+            ck.rollup_out.push(false);
             ck.join_out.push(None);
+            ck.paired_out.push(false);
             ck.view_deps.push(Vec::new());
             ck.sheets.push(SheetInfo {
                 name: t.name.clone(),
@@ -1358,10 +1608,18 @@ impl<'a> Checker<'a> {
     /// How many rows sheet `t` has, if the check can know: a file's rows
     /// are not counted until it is read, so a row by number is checked
     /// against them then, not here.
+    /// The rows of sheet `t`, where the text says how many: not those of a
+    /// view, of a sheet calculated from an expression or of one of `:=`
+    /// lines alone, which are known only once it is worked out.
     fn known_rows(&self, t: usize) -> Option<usize> {
-        match self.sheets[t].source {
-            Some(_) => None,
-            None => Some(self.sheets[t].nrows),
+        let info = &self.sheets[t];
+        let calculated = self
+            .ast
+            .is_some_and(|a| a.sheets[info.decl].formula.is_some());
+        if info.source.is_some() || info.rowless || calculated {
+            None
+        } else {
+            Some(info.nrows)
         }
     }
 
@@ -1486,6 +1744,237 @@ impl<'a> Checker<'a> {
         self.done.append(&mut found);
     }
 
+    /// Check a `plot`: its controls, and the sheet its `data` gives.
+    fn ensure_plot(&mut self, decl: &crate::file::PlotDecl) {
+        let saved = (mem::take(&mut self.cur), mem::take(&mut self.deps));
+        let name = decl.name.clone();
+        let taken = self.sheets.iter().any(|t| t.name == name)
+            || self.consts.iter().any(|c| c.name == name)
+            || self.plots.iter().any(|p| p.name == name);
+        if taken {
+            self.err_help(
+                decl.span,
+                format!("the name `{name}` is already used"),
+                "a plot, a sheet and a constant each have a name of their own",
+            );
+        }
+        let mut kind = None;
+        let mut data: Option<(Node, Ty, Span)> = None;
+        let (mut x, mut y, mut title) = (None, Vec::new(), None);
+        let (mut width, mut height, mut k, mut bins) = (None, None, None, None);
+        let mut flags = [false; 2];
+        let mut fit = "";
+        let mut axis_flags = [(false, false); 4];
+        let mut legend = None;
+        let mut palette = "";
+        let mut seen: Vec<&str> = Vec::new();
+        for c in &decl.controls {
+            if !PLOT_KEYS.split(", ").any(|key| key == c.key) {
+                self.err_help(
+                    c.key_span,
+                    format!("`{}` is not a control of a plot", c.key),
+                    format!("the controls are {PLOT_KEYS}"),
+                );
+                continue;
+            }
+            if seen.contains(&c.key.as_str()) {
+                self.err(c.key_span, format!("`{}` is given twice", c.key));
+                continue;
+            }
+            seen.push(&c.key);
+            if c.value.is_empty() {
+                self.err(c.key_span, format!("`{}` has no value", c.key));
+                continue;
+            }
+            match c.key.as_str() {
+                "type" => {
+                    if PLOT_KINDS.split(", ").any(|k| k == c.value) {
+                        kind = Some(c.value.clone());
+                    } else {
+                        self.err_help(
+                            c.value_span,
+                            format!("`{}` is not a kind of plot", c.value),
+                            format!("the types are {PLOT_KINDS}"),
+                        );
+                    }
+                }
+                "data" => {
+                    if let Some(e) = &c.expr {
+                        let mut scope = Scope {
+                            frames: Vec::new(),
+                            own: false,
+                            col: None,
+                            group: None,
+                        };
+                        let (node, ty) = self.lower(e, &mut scope);
+                        data = Some((node, ty, c.value_span));
+                    }
+                }
+                "x" => x = Some((c.value.clone(), c.value_span)),
+                "y" => {
+                    let at = c.value_span.start;
+                    let mut from = 0;
+                    for part in c.value.split(',') {
+                        let lead = part.len() - part.trim_start().len();
+                        let name = part.trim();
+                        let a = at + (from + lead) as u32;
+                        y.push((name.to_string(), Span::new(c.value_span.src, a as usize, a as usize + name.len())));
+                        from += part.len() + 1;
+                    }
+                }
+                "title" => title = Some(c.value.trim_matches('"').to_string()),
+                "width" | "height" => match c.value.parse::<u32>() {
+                    Ok(n) if (100..=4000).contains(&n) => {
+                        if c.key == "width" {
+                            width = Some(n);
+                        } else {
+                            height = Some(n);
+                        }
+                    }
+                    _ => self.err(
+                        c.value_span,
+                        format!("`{}` is a whole number of pixels, 100 to 4000", c.key),
+                    ),
+                },
+                key if crate::file::PLOT_FLAGS.contains(&key) => match c.value.as_str() {
+                    "true" | "false" => {
+                        let on = c.value == "true";
+                        match key {
+                            "logx" => flags[0] = on,
+                            "logy" => flags[1] = on,
+                            _ => legend = Some(on),
+                        }
+                    }
+                    _ => self.err(c.value_span, format!("`{key}` is `true` or `false`")),
+                },
+                "palette" => match crate::file::PLOT_PALETTES.iter().find(|p| **p == c.value) {
+                    Some(name) => palette = name,
+                    None => self.err(
+                        c.value_span,
+                        format!("`palette` is {}", crate::file::PLOT_PALETTES.join(", ")),
+                    ),
+                },
+                "fit" => match crate::file::fit_kind(&c.value) {
+                    Some(kind) => fit = kind,
+                    None => self.err(
+                        c.value_span,
+                        format!("`fit` is {}", crate::file::PLOT_FITS),
+                    ),
+                },
+                key if crate::file::PLOT_AXIS_FLAGS.contains(&key) => {
+                    match crate::file::axis_flag(&c.value) {
+                        Some(on) => {
+                            if let Some(at) = crate::file::PLOT_AXIS_FLAGS.iter().position(|f| *f == key) {
+                                axis_flags[at] = on;
+                            }
+                        }
+                        None => self.err(
+                            c.value_span,
+                            format!("`{key}` is `x`, `y`, `both` or `false`"),
+                        ),
+                    }
+                }
+                "bins" => match c.value.parse::<usize>() {
+                    Ok(n) if (1..=200).contains(&n) => bins = Some(n),
+                    _ => self.err(c.value_span, "`bins` is a whole number, 1 to 200"),
+                },
+                _ => match c.value.parse::<f64>() {
+                    Ok(n) if n > 0.0 && n.is_finite() => k = Some(n),
+                    _ => self.err(c.value_span, "`k` is a number above zero"),
+                },
+            }
+        }
+        if kind.is_none() && !seen.contains(&"type") {
+            self.err_help(
+                decl.span,
+                format!("plot `{name}` needs a `type:`"),
+                format!("write `type: line`; the types are {PLOT_KINDS}"),
+            );
+        }
+        if !seen.contains(&"data") {
+            self.err_help(
+                decl.span,
+                format!("plot `{name}` needs a `data:`"),
+                "write the sheet to plot, such as `data: Readings`",
+            );
+        }
+        // The sheet it gives, and the columns of it that are named.
+        let mut shown = None;
+        let mut parent = None;
+        if let Some((_, ty, span)) = &data {
+            match ty {
+                Ty::Sheet(shape) => {
+                    let names: Vec<String> = shape
+                        .cols
+                        .iter()
+                        .filter_map(|&c| Some(self.sheets[shape.sheet].cols.get(c)?.name.clone()))
+                        .collect();
+                    // A view of a file that declares no columns has none to
+                    // check against until the file is read: then they are
+                    // the file's own.
+                    let unread = names.is_empty() && self.sheets[shape.sheet].source.is_some();
+                    let named = x.iter().chain(y.iter()).filter(|_| !unread);
+                    let mut bad = Vec::new();
+                    for (n, at) in named {
+                        if !names.contains(n) {
+                            bad.push((n.clone(), *at));
+                        }
+                    }
+                    for (n, at) in bad {
+                        self.err_help(
+                            at,
+                            format!("`data` has no column `{n}`"),
+                            format!("its columns are {}", names.join(", ")),
+                        );
+                    }
+                    if y.is_empty() && names.len() < 2 && !unread {
+                        self.err(*span, "`data` has no column of values besides `x`");
+                    }
+                    shown = Some(());
+                    parent = Some(shape.sheet);
+                }
+                Ty::Any => shown = Some(()),
+                other => {
+                    let d = other.describe();
+                    self.err_help(
+                        *span,
+                        format!("`data` gives {d}, and a plot needs a sheet"),
+                        "give a sheet, or a sheet piped through stages, such as `Readings |> select(Time, Value)`",
+                    );
+                }
+            }
+        }
+        let mut found = mem::replace(&mut self.cur, saved.0);
+        self.done.append(&mut found);
+        self.deps = saved.1;
+        if let (Some(kind), Some((node, _, data_span)), Some(())) = (kind, data, shown) {
+            self.plots.push(Plot {
+                name,
+                span: decl.span,
+                kind,
+                data: node,
+                data_span,
+                x: x.map(|(n, _)| n),
+                y: y.into_iter().map(|(n, _)| n).collect(),
+                title,
+                width,
+                height,
+                k,
+                bins,
+                labels: axis_flags[0],
+                ticks: axis_flags[1],
+                units: axis_flags[2],
+                origin: axis_flags[3],
+                logx: flags[0],
+                logy: flags[1],
+                fit: fit.to_string(),
+                legend,
+                palette: palette.to_string(),
+                sheet: parent,
+            });
+        }
+    }
+
     /// Lower the expression of a sheet computed from one. A view is a
     /// sheet-valued expression with no row around it, so this is
     /// [`Checker::ensure_const`] with a shape it insists on.
@@ -1502,8 +1991,11 @@ impl<'a> Checker<'a> {
             return;
         };
         let made = formula.expr.as_ref().and_then(|e| {
-            if let Some((base, keys, aggs)) = grouped(e) {
-                Some(self.lower_group(t, base, keys, aggs, e.span))
+            if let Some((base, keys, aggs, apply, roll)) = grouped(e) {
+                let made = self.lower_group(t, base, keys, aggs, apply, e.span);
+                // A rollup is a grouping with heads and summaries between.
+                self.rollup_out[t] = roll && !apply && self.group_out[t].is_some();
+                Some(made)
             } else if let ExprKind::Call(name, _, args) = &e.kind
                 && name == "join"
             {
@@ -1562,6 +2054,8 @@ impl<'a> Checker<'a> {
                 };
                 let (name, span) = (from.name.clone(), from.span);
                 let ty = self.col_type(shape.sheet, c);
+                self.origin
+                    .insert((t, self.sheets[t].cols.len()), (shape.sheet, c));
                 self.sheets[t].cols.push(ColInfo {
                     name,
                     span,
@@ -1591,9 +2085,15 @@ impl<'a> Checker<'a> {
         base: &Expr,
         keys: &[Expr],
         aggs: &[Expr],
+        apply: bool,
         span: Span,
     ) -> (Node, Ty) {
-        let usage = "Sales |> group_by(Region) |> agg(Revenue.sum())";
+        let usage = if apply {
+            "Sales |> group_by(Region) |> apply(Worth)"
+        } else {
+            "Sales |> group_by(Region) |> agg(Revenue.sum())"
+        };
+        let stage = if apply { "apply" } else { "agg" };
         let keys = &self.spliced(keys, 0)[..];
         let mut scope = Scope {
             frames: Vec::new(),
@@ -1626,11 +2126,24 @@ impl<'a> Checker<'a> {
         if aggs.is_empty() {
             self.err_help(
                 span,
-                "`agg` needs an aggregate to work out for each group",
+                if apply {
+                    "`apply` needs a function to call on each group".to_string()
+                } else {
+                    "`agg` needs an aggregate to work out for each group".to_string()
+                },
                 format!("usage: `{usage}`"),
             );
             return (Node::error(span), Ty::Any);
         }
+        if apply && aggs.len() != 1 {
+            self.err_help(
+                span,
+                "`apply` takes the name of one function",
+                format!("usage: `{usage}`"),
+            );
+            return (Node::error(span), Ty::Any);
+        }
+        let base_node = node.clone();
         let mut names: Vec<(String, Span)> = Vec::new();
         let mut key_cols = Vec::new();
         for k in keys {
@@ -1649,7 +2162,9 @@ impl<'a> Checker<'a> {
             names.push((name.clone(), k.span));
         }
         let mut columns = Vec::new();
+        let mut origins: Vec<Option<(usize, usize)>> = Vec::new();
         for &c in &key_cols {
+            origins.push(Some((shape.sheet, c)));
             let from_span = self.sheets[shape.sheet].cols[c].span;
             let ty = self.col_type(shape.sheet, c);
             columns.push((
@@ -1664,18 +2179,149 @@ impl<'a> Checker<'a> {
                 ExprKind::Named(name, name_span, e) => (Some((name.clone(), *name_span)), &**e),
                 _ => (None, a),
             };
-            let mut scope = Scope {
-                frames: Vec::new(),
-                own: false,
-                col: None,
-                group: Some(shape.clone()),
+            // `apply` calls a function of one sheet on each group's rows;
+            // `agg` works an aggregate out over them.
+            let (mut node, ty, derived) = if apply {
+                let ExprKind::Name(fname) = &e.kind else {
+                    self.err_help(
+                        e.span,
+                        "`apply` takes the name of a function",
+                        format!("usage: `{usage}`"),
+                    );
+                    return (Node::error(span), Ty::Any);
+                };
+                let Some(f) = self.funcs.iter().position(|f| &f.name == fname) else {
+                    self.err_help(
+                        e.span,
+                        format!(
+                            "`apply` needs a function the file defines, and there is no `{fname}`"
+                        ),
+                        "define it with `fn Name(rows) = …`",
+                    );
+                    return (Node::error(span), Ty::Any);
+                };
+                if self.funcs[f].params.len() != 1 {
+                    self.err_help(
+                        e.span,
+                        format!(
+                            "`apply` calls `{fname}` with the rows of one group, so it takes one argument, not {}",
+                            self.funcs[f].params.len()
+                        ),
+                        format!("usage: `{}`", self.funcs[f].usage()),
+                    );
+                    return (Node::error(span), Ty::Any);
+                }
+                let rows = (Node::new(Ir::GroupSheet, e.span), Ty::Sheet(shape.clone()));
+                let (node, ty) = self.apply_nodes(f, e.span, vec![rows], e.span);
+                if matches!(node.kind, Ir::Error) {
+                    return (Node::error(span), Ty::Any);
+                }
+                (node, ty, Some(fname.clone()))
+            } else {
+                let mut scope = Scope {
+                    frames: Vec::new(),
+                    own: false,
+                    col: None,
+                    group: Some(shape.clone()),
+                };
+                let (node, ty) = self.lower(e, &mut scope);
+                (node, ty, derived_name(e))
             };
-            let (node, ty) = self.lower(e, &mut scope);
+            let mut formatted = None;
+            if !apply && matches!(ty, Ty::Scalar(_)) {
+                node = match self.column_fmt(e, node) {
+                    Ok((value, of, format)) => {
+                        formatted = Some((of, format));
+                        value
+                    }
+                    Err(node) => node,
+                };
+            }
             let s = match ty {
+                _ if formatted.is_some() => formatted.as_ref().map_or(S::Any, |f| f.0),
                 Ty::Scalar(s) => s,
                 Ty::Any => S::Any,
                 // The mistake a reader makes first: a column where its
                 // aggregate was meant.
+                // A function that gives rows of the sheet it is called on
+                // makes those rows, with the keys read through the source.
+                Ty::Sheet(rows) if apply => {
+                    let other = rows.sheet != shape.sheet;
+                    for &c in rows.cols.iter() {
+                        if let Some((clash, _)) = names
+                            .iter()
+                            .find(|(n, _)| *n == self.sheets[rows.sheet].cols[c].name)
+                        {
+                            self.err_help(
+                                e.span,
+                                format!(
+                                    "the function gives a column `{clash}`, which is also a key"
+                                ),
+                                "leave it out of the function's sheet, for example with `select`",
+                            );
+                            return (Node::error(span), Ty::Any);
+                        }
+                    }
+                    let cols: Vec<usize> =
+                        key_cols.iter().chain(rows.cols.iter()).copied().collect();
+                    for (at, &c) in cols.iter().enumerate() {
+                        // The keys are the grouped sheet's; the function's
+                        // columns are its own sheet's, read at the row each
+                        // result row pairs with where that is another sheet.
+                        let (from_sheet, kind) = if at < key_cols.len() {
+                            (shape.sheet, ColKind::View(c))
+                        } else if other {
+                            self.deps
+                                .push((DepNode::Col(rows.sheet, c), DepKind::Whole));
+                            (rows.sheet, ColKind::Joined(c))
+                        } else {
+                            (shape.sheet, ColKind::View(c))
+                        };
+                        let from = &self.sheets[from_sheet].cols[c];
+                        let (name, from_span) = (from.name.clone(), from.span);
+                        let ty = self.col_type(from_sheet, c);
+                        self.origin
+                            .insert((t, self.sheets[t].cols.len()), (from_sheet, c));
+                        self.sheets[t].cols.push(ColInfo {
+                            name,
+                            span: from_span,
+                            declared: None,
+                            src: ColSrc::Done,
+                            from: None,
+                        });
+                        self.col_state[t].push(St::Done(ty));
+                        self.col_out[t].push(Some(kind));
+                        self.col_deps[t].push(Vec::new());
+                    }
+                    self.paired_out[t] = other;
+                    let out = SheetTy {
+                        sheet: shape.sheet,
+                        cols: Rc::new(if other {
+                            key_cols.clone()
+                        } else {
+                            cols.clone()
+                        }),
+                        rows: None,
+                        kind: shape.kind,
+                    };
+                    let node = Node::new(
+                        Ir::GroupApply {
+                            base: Box::new(base_node),
+                            keys: key_cols,
+                            body: Box::new(node),
+                            cols,
+                            other: other.then_some(rows.sheet),
+                        },
+                        span,
+                    );
+                    return (node, Ty::Sheet(out));
+                }
+                // A column is one value a group where it has one row, as a
+                // cell's is.
+                Ty::Vector(s, _) if apply => {
+                    node = Node::new(Ir::Single(Box::new(node)), e.span);
+                    s
+                }
                 Ty::Vector(..) => {
                     self.err_help(
                         e.span,
@@ -1699,8 +2345,7 @@ impl<'a> Checker<'a> {
                     return (Node::error(span), Ty::Any);
                 }
             };
-            let Some((name, name_span)) = given.or_else(|| derived_name(e).map(|n| (n, e.span)))
-            else {
+            let Some((name, name_span)) = given.or_else(|| derived.map(|n| (n, e.span))) else {
                 self.err_help(
                     a.span,
                     "this aggregate needs a name for its column",
@@ -1711,15 +2356,24 @@ impl<'a> Checker<'a> {
             if names.iter().any(|(n, _)| *n == name) {
                 self.err_help(
                     a.span,
-                    format!("`agg` makes two columns named `{name}`"),
-                    "name one of them with `:=`, for example `agg(Other := …)`",
+                    format!("`{stage}` makes two columns named `{name}`"),
+                    format!("name one of them with `:=`, for example `{stage}(Other := …)`"),
                 );
                 return (Node::error(span), Ty::Any);
             }
             names.push((name.clone(), name_span));
+            if let Some((_, format)) = formatted {
+                // The columns go in after the loop, in this order.
+                let at = (t, self.sheets[t].cols.len() + columns.len());
+                self.fmt_formats.insert(at, format);
+            }
             columns.push((name, name_span, s, ColKind::Agg(node)));
+            origins.push(None);
         }
-        for (name, span, ty, kind) in columns {
+        for (at, (name, span, ty, kind)) in columns.into_iter().enumerate() {
+            if let Some(from) = origins[at] {
+                self.origin.insert((t, self.sheets[t].cols.len()), from);
+            }
             self.sheets[t].cols.push(ColInfo {
                 name,
                 span,
@@ -1826,7 +2480,9 @@ impl<'a> Checker<'a> {
             right_keys.push(rc);
         }
         let mut columns: Vec<(String, Span, S, ColKind)> = Vec::new();
+        let mut origins: Vec<(usize, usize)> = Vec::new();
         for &c in lshape.cols.iter() {
+            origins.push((lshape.sheet, c));
             let from = &self.sheets[lshape.sheet].cols[c];
             let (name, from_span) = (from.name.clone(), from.span);
             let ty = self.col_type(lshape.sheet, c);
@@ -1853,8 +2509,11 @@ impl<'a> Checker<'a> {
                 .push((DepNode::Col(rshape.sheet, c), DepKind::Whole));
             let ty = self.col_type(rshape.sheet, c);
             columns.push((name, from_span, ty, ColKind::Joined(c)));
+            origins.push((rshape.sheet, c));
         }
-        for (name, span, ty, kind) in columns {
+        for (at, (name, span, ty, kind)) in columns.into_iter().enumerate() {
+            self.origin
+                .insert((t, self.sheets[t].cols.len()), origins[at]);
             self.sheets[t].cols.push(ColInfo {
                 name,
                 span,
@@ -1891,8 +2550,24 @@ impl<'a> Checker<'a> {
                 let cd = &decl.computed[k];
                 match &cd.expr {
                     Some(e) => {
-                        let (node, s) = self.lower_cell(e, t, c);
+                        let (mut node, mut s) = self.lower_cell(e, t, c);
+                        // A declared column keeps its type and format.
+                        if declared.is_none() {
+                            node = match self.column_fmt(e, node) {
+                                Ok((value, of, format)) => {
+                                    s = of;
+                                    self.fmt_formats.insert((t, c), format);
+                                    value
+                                }
+                                Err(node) => node,
+                            };
+                        }
+                        let before = self.cur.len();
                         let s = self.fit_declared(s, declared, e.span, &cd.name);
+                        // A result the column does not hold is not shown.
+                        if self.cur.len() > before {
+                            node = Node::error(e.span);
+                        }
                         (ColKind::Computed(node), s)
                     }
                     None => (
@@ -1919,7 +2594,30 @@ impl<'a> Checker<'a> {
                             _ => None,
                         })
                         .or_else(|| crate::units::preferred(id)),
+                    // A bare number in a `Duration` column is in its unit.
+                    Some(S::Duration) => decl
+                        .schema
+                        .iter()
+                        .find(|l| l.name == self.sheets[t].cols[c].name)
+                        .and_then(|l| match &l.format {
+                            Some(Format::Quantity(q)) => q.unit.clone(),
+                            _ => None,
+                        })
+                        .or_else(|| siquant::Unit::parse("s", siquant::Scope::Any).ok()),
                     _ => None,
+                };
+                // A column of pence or cents reads a bare number as a hundredth.
+                let bare_scale = match declared {
+                    Some(S::Quantity(_)) => decl
+                        .schema
+                        .iter()
+                        .find(|l| l.name == self.sheets[t].cols[c].name)
+                        .and_then(|l| match &l.format {
+                            Some(Format::Quantity(q)) => q.number.and_then(|n| n.sub),
+                            _ => None,
+                        })
+                        .map_or(1.0, |_| 0.01),
+                    _ => 1.0,
                 };
                 // A column of booleans also reads its own two symbols.
                 let symbols = match declared {
@@ -1938,10 +2636,18 @@ impl<'a> Checker<'a> {
                 let mut cells = Vec::with_capacity(decl.rows.len());
                 let mut formulas = Vec::new();
                 let mut inferred: Option<S> = None;
-                let mut widen = |s: S| {
+                // The same, were a quantity of time (`10s`) left a quantity:
+                // it is a duration only where the whole column is durations.
+                let mut as_quantity: Option<S> = None;
+                let mut time_cells: Vec<usize> = Vec::new();
+                let mut widen = |s: S, q: S| {
                     inferred = Some(match inferred {
                         None => s,
                         Some(prev) => prev.join(s).unwrap_or(S::Any),
+                    });
+                    as_quantity = Some(match as_quantity {
+                        None => q,
+                        Some(prev) => prev.join(q).unwrap_or(S::Any),
                     });
                 };
                 for (r, row) in decl.rows.iter().enumerate() {
@@ -1957,10 +2663,25 @@ impl<'a> Checker<'a> {
                             cell.span,
                             declared,
                             column_unit.as_ref(),
+                            bare_scale,
                             symbols,
                         ) {
                             Some(lit) => {
-                                widen(lit_type(&lit));
+                                let seconds = declared.is_none()
+                                    && matches!(lit, Lit::Duration(_))
+                                    && crate::duration::kinds(&cell.text)
+                                        == crate::colfmt::KIND_SECONDS;
+                                if seconds {
+                                    time_cells.push(r);
+                                }
+                                widen(
+                                    lit_type(&lit),
+                                    if seconds {
+                                        S::Quantity(QId::ANY)
+                                    } else {
+                                        lit_type(&lit)
+                                    },
+                                );
                                 cells.push(match lit {
                                     // In quotes it is text as it is.
                                     Lit::String(s) if !quoted(&cell.text) => Cell::Markdown(s),
@@ -1971,6 +2692,14 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
+                if inferred != Some(S::Duration) && !time_cells.is_empty() {
+                    for &r in &time_cells {
+                        if let Some(q) = parse_literal_with(&decl.rows[r][h].text, true) {
+                            cells[r] = Cell::Lit(q);
+                        }
+                    }
+                    inferred = as_quantity;
+                }
                 self.col_state[t][c] = St::Busy(declared.or(inferred).unwrap_or(S::Any));
                 let name = self.sheets[t].cols[c].name.clone();
                 for r in formulas {
@@ -1978,9 +2707,15 @@ impl<'a> Checker<'a> {
                     let at = cell.span.start as usize + 1;
                     match parse_expr(&cell.text[1..], self.src, at) {
                         Ok(e) => {
-                            let (node, s) = self.lower_cell(&e, t, c);
+                            let mark = self.deps.len();
+                            let (mut node, s) = self.lower_cell(&e, t, c);
+                            self.pin_rows(mark, t, c);
                             if declared.is_some() {
+                                let before = self.cur.len();
                                 self.fit_declared(s, declared, e.span, &name);
+                                if self.cur.len() > before {
+                                    node = Node::error(e.span);
+                                }
                             } else if s != S::Any || inferred.is_none() {
                                 inferred = Some(match inferred {
                                     None => s,
@@ -1991,6 +2726,16 @@ impl<'a> Checker<'a> {
                         }
                         Err(d) => self.cur.push(d),
                     }
+                }
+                // A `Duration` column left to its cells is shown in the forms
+                // its literals are written in.
+                if declared.is_none() && inferred == Some(S::Duration) {
+                    let kinds = decl
+                        .rows
+                        .iter()
+                        .map(|row| crate::duration::kinds(&row[h].text))
+                        .fold(0, |a, b| a | b);
+                    self.duration_kinds.insert((t, c), kinds);
                 }
                 (
                     ColKind::Data(cells),
@@ -2068,10 +2813,25 @@ impl<'a> Checker<'a> {
             );
             return fail;
         }
+        let lowered: Vec<(Node, Ty)> = args.iter().map(|arg| self.lower(arg, sc)).collect();
+        self.apply_nodes(f, name_span, lowered, span)
+    }
+
+    /// A call of function `f` with arguments already lowered: its body,
+    /// checked for them. What is wrong inside the body is reported at the
+    /// call.
+    fn apply_nodes(
+        &mut self,
+        f: usize,
+        name_span: Span,
+        args: Vec<(Node, Ty)>,
+        span: Span,
+    ) -> (Node, Ty) {
+        let fail = (Node::error(span), Ty::Any);
+        let func = self.funcs[f].clone();
         let mut nodes = Vec::new();
         let mut params = Vec::new();
-        for (arg, param) in args.iter().zip(&func.params) {
-            let (node, ty) = self.lower(arg, sc);
+        for ((node, ty), param) in args.into_iter().zip(&func.params) {
             // An argument that failed to check is unknown to the body.
             let known = !matches!(node.kind, Ir::Error);
             params.push((param.clone(), known.then_some(ty)));
@@ -2118,6 +2878,23 @@ impl<'a> Checker<'a> {
             ),
             ty,
         )
+    }
+
+    /// A cell of column `c` of sheet `t` is one row, so its own row and any
+    /// offset from it, among the dependencies from `mark` on, are rows fixed
+    /// in place: `*-3` in one cell and `*+2` in another make no cycle of
+    /// their columns. A cell that does read itself is found when it is
+    /// calculated, but for `*` of its own column, which is plain here.
+    fn pin_rows(&mut self, mark: usize, t: usize, c: usize) {
+        for (to, kind) in &mut self.deps[mark..] {
+            match *kind {
+                DepKind::Fwd => self.cells_forward.push((t, c)),
+                DepKind::Back => {}
+                DepKind::Same if *to != DepNode::Col(t, c) => {}
+                _ => continue,
+            }
+            *kind = DepKind::Fixed;
+        }
     }
 
     /// Lower an expression that produces one cell of sheet `t`.
@@ -2283,6 +3060,9 @@ impl<'a> Checker<'a> {
         for seed in seeds {
             let (node, s) = self.lower(seed, sc);
             ty = match (&ty, &s) {
+                // Seconds written as a quantity and a duration are both time.
+                (Ty::Scalar(S::Duration), Ty::Scalar(S::Quantity(_)))
+                | (Ty::Scalar(S::Quantity(_)), Ty::Scalar(S::Duration)) => Ty::Scalar(S::Duration),
                 (Ty::Scalar(x), Ty::Scalar(y)) => match x.join(*y) {
                     Some(j) => Ty::Scalar(j),
                     None => {
@@ -2302,8 +3082,14 @@ impl<'a> Checker<'a> {
         // Which way the sequence runs, for a numeric limit.
         let nums: Vec<Dec> = seeds.iter().filter_map(seed_num).collect();
         let times: Vec<i64> = seeds.iter().filter_map(seed_time).collect();
-        let descends =
-            (nums.len() > 1 && nums[1] < nums[0]) || (times.len() > 1 && times[1] < times[0]);
+        let quants: Vec<f64> = seeds
+            .iter()
+            .filter_map(seed_quantity)
+            .map(|(v, _, u)| v * u.factor())
+            .collect();
+        let descends = (nums.len() > 1 && nums[1] < nums[0])
+            || (times.len() > 1 && times[1] < times[0])
+            || (quants.len() > 1 && quants[1] < quants[0]);
         let body = match self.seq_limit(limit, rule_node, descends, span, sc) {
             Some(node) => node,
             None => return fail,
@@ -2375,6 +3161,9 @@ impl<'a> Checker<'a> {
             return None;
         }
         if let Some(rule) = rat_rule(seeds, span) {
+            return Some(rule);
+        }
+        if let Some(rule) = quantity_rule(seeds, span) {
             return Some(rule);
         }
         let nums: Option<Vec<Dec>> = seeds.iter().map(seed_num).collect();
@@ -2456,7 +3245,9 @@ impl<'a> Checker<'a> {
         let ordered = match stop_ty {
             Ty::Any => true,
             Ty::Scalar(s) => {
-                s.is_numeric() || matches!(s, S::Any | S::Date | S::Time | S::Datetime)
+                s.is_numeric()
+                    || s.is_quantity()
+                    || matches!(s, S::Any | S::Date | S::Time | S::Datetime | S::Duration)
             }
             _ => false,
         };
@@ -2533,41 +3324,61 @@ impl<'a> Checker<'a> {
         // when the value is stored (D233).
         let bare = found.is_numeric() && found != S::Complex && want.is_quantity();
         if !found.assignable_to(want) && !bare {
+            let an = |ty: &str| {
+                if ty.starts_with(['I', 'U', 'E', 'A', 'O']) {
+                    "an"
+                } else {
+                    "a"
+                }
+            };
+            let (wanted, given) = (want.to_string(), found.to_string());
+            // The conversion's name is the type's, without its places or unit.
+            let to = wanted.split('[').next().unwrap_or(&wanted);
             let help = match (found, want) {
-                (S::Int | S::Decimal(_) | S::Fraction | S::Percent, S::Float) => {
-                    "use `.Float` to convert to Float"
+                (S::Complex, S::Float) => "for the real part, write `re(...)`".to_string(),
+                _ if found.converts_to(want) => {
+                    let lost = if found == S::Scientific && want != S::Complex {
+                        " (drops the uncertainty)"
+                    } else {
+                        ""
+                    };
+                    format!("to convert the result, write `(...).{to}()`{lost}")
                 }
-                (S::Int | S::Decimal(_) | S::Fraction | S::Percent | S::Float, S::Scientific) => {
-                    "use `.Scientific` to convert to Scientific, or write `value ± uncertainty`"
-                }
-                (S::Scientific, S::Float) => {
-                    "use `.Float` for the value alone, without its uncertainty"
-                }
-                (S::Int | S::Decimal(_) | S::Fraction | S::Percent | S::Float, S::Complex) => {
-                    "use `.Complex` to convert to Complex"
-                }
-                (S::Complex, S::Float) => {
-                    "use `.Float` where the imaginary part is zero, or `re(...)` for the real part"
-                }
-                // A division by zero, `1/0`, is a `Float`, which no exact
-                // column holds.
-                (S::Float, S::Decimal(_) | S::Fraction | S::Percent) => {
-                    "declare the column `Float` or leave out its type, use `.Decimal`, or guard \
-                     a division by zero"
-                }
-                (S::Percent, S::Int) => "declare the column as `Percent`, or use `.Integer`",
-                (S::Percent, S::Decimal(_)) => "declare the column as `Percent`, or use `.Decimal`",
-                (S::Decimal(_), S::Int) => "declare the column as `Decimal`, or use `.Integer`",
-                (S::Fraction, S::Int) => "declare the column as `Fraction`, or use `.Integer`",
-                _ => "change the declared type or the formula",
+                _ => "change the declared type or the formula".to_string(),
             };
             self.err_help(
                 span,
-                format!("column `{column}` is declared `{want}` but this is `{found}`"),
+                format!(
+                    "column `{column}` is `{wanted}`, but this formula gives {} `{given}`",
+                    an(&given)
+                ),
                 help,
             );
         }
         want
+    }
+
+    /// A length of time of `v` in `unit`, with an uncertainty of `sigma`, as
+    /// a literal: whole microseconds, or where they cannot hold it, with an
+    /// uncertainty or a part finer than one, seconds.
+    fn time_literal(
+        &mut self,
+        span: Span,
+        v: f64,
+        sigma: f64,
+        unit: &siquant::Unit,
+    ) -> Option<Lit> {
+        if sigma != 0.0 || crate::duration::finer_than_micro(v * unit.factor() * 1e6) {
+            return siquant::Unit::parse("s", siquant::Scope::Any)
+                .ok()
+                .map(|sec| Lit::Quantity(v * unit.factor(), sigma * unit.factor(), sec));
+        }
+        let micros = (v * unit.factor() * 1e6).round();
+        if !micros.is_finite() || micros.abs() >= 9.0e18 {
+            self.err(span, "the duration is out of range");
+            return None;
+        }
+        Some(Lit::Duration(micros as i64))
     }
 
     /// A cell without a leading `=`: a literal, never an expression.
@@ -2577,11 +3388,20 @@ impl<'a> Checker<'a> {
         span: Span,
         declared: Option<S>,
         column: Option<&siquant::Unit>,
+        bare_scale: f64,
         symbols: Option<(char, char)>,
     ) -> Option<Lit> {
         // A cell of an `.omx` file may hold a quantity or a scale (D229).
         let parsed = parse_literal_with(text, true);
         let Some(want) = declared else {
+            // A quantity of time, `10s`, is a duration like `PT10S` and
+            // `+00:00:10`, so that a column of them is one.
+            if let Some(Lit::Quantity(v, sigma, unit)) = &parsed
+                && *sigma == 0.0
+                && unit.dims() == siquant::Dim::of(siquant::Base::Time)
+            {
+                return self.time_literal(span, *v, 0.0, unit);
+            }
             return Some(
                 parsed
                     .map(inferred)
@@ -2594,69 +3414,33 @@ impl<'a> Checker<'a> {
                 _ => Lit::String(text.to_string()),
             });
         }
+        let parsed_as = parsed.clone();
         let fitted = match (parsed, want) {
-            // A whole number takes the base of its column, whichever it
-            // was written in.
-            (Some(Lit::Int(n, _)), want)
-                if want.is_exact() && !matches!(want, S::Percent | S::Fraction) =>
-            {
-                Some(Lit::Int(n, Base::of(want)))
-            }
-            // Setting a type puts one format on every cell: any exact number
-            // in a `Fraction` column is a fraction, in a `Percent` column a
-            // percentage (`0.4` is `40%`), and in a `Decimal` column the
-            // number it stands for.
-            (Some(Lit::Int(n, _)), S::Fraction) => Some(Lit::Fraction(Arc::new(Rat::from_i64(n)))),
-            (Some(Lit::Decimal(r) | Lit::Percent(r)), S::Fraction) => {
-                Some(Lit::Fraction(Arc::new(Rat::from_dec(r))))
-            }
+            // A whole number is written in the base of its column.
+            (Some(l @ Lit::Int(_, base)), want) if want.is_int() && base.ty() == want => Some(l),
             (Some(l @ Lit::Fraction(_)), S::Fraction) => Some(l),
-            (Some(l @ Lit::Decimal(r)), S::Decimal(places)) => {
-                // A column that says how many places it keeps holds a cell
-                // of that many or fewer; more is refused, not rounded.
-                if let Err(said) = crate::convert::fits_scale(&r, places) {
-                    self.err(span, said);
+            (Some(l @ Lit::Decimal(r)), S::Decimal) => {
+                // A cell is held exactly or refused, not rounded.
+                if let Err((said, help)) = crate::convert::fits(&r, text) {
+                    self.err_help(span, said, help);
                     return None;
                 }
                 Some(l)
             }
-            (Some(l @ Lit::Fraction(_) | l @ Lit::Percent(_)), S::Decimal(_)) => {
-                crate::convert::convert(&l, S::DECIMAL).ok()
+            // A whole number past 64 bits says so.
+            (Some(Lit::Decimal(d)), want)
+                if want.is_int() && d.trimmed().scale() <= 0 && d.to_i64().is_none() =>
+            {
+                self.err_help(
+                    span,
+                    format!("`{text}` is too large for `{want}`, which holds 64 bits: up to about 9.2e18"),
+                    "use `Fraction`",
+                );
+                return None;
             }
             (Some(l @ Lit::Percent(_)), S::Percent) => Some(l),
-            (Some(Lit::Int(n, _)), S::Percent) => Some(Lit::Percent(Dec::from_i64(n))),
-            (Some(Lit::Decimal(r)), S::Percent) => Some(Lit::Percent(r)),
-            (Some(Lit::Fraction(r)), S::Percent) => r
-                .to_dec(crate::types::DEFAULT_SCALE as i32)
-                .map(Lit::Percent),
-            (Some(Lit::Int(n, _)), S::Float) => Some(Lit::Float(n as f64)),
-            (Some(Lit::Decimal(r) | Lit::Percent(r)), S::Float) => Some(Lit::Float(r.to_f64())),
-            (Some(Lit::Fraction(r)), S::Float) => Some(Lit::Float(r.to_f64())),
             (Some(l @ Lit::Float(_)), S::Float) => Some(l),
-            // A number with no uncertainty in a `Scientific` column has an
-            // uncertainty of zero.
-            (
-                Some(
-                    l @ (Lit::Int(..)
-                    | Lit::Decimal(_)
-                    | Lit::Fraction(_)
-                    | Lit::Percent(_)
-                    | Lit::Float(_)),
-                ),
-                S::Scientific,
-            ) => crate::convert::convert(&l, S::Scientific).ok(),
             (Some(l @ Lit::Scientific(..)), S::Scientific) => Some(l),
-            // A real number in a `Complex` column has no imaginary part.
-            (
-                Some(
-                    l @ (Lit::Int(..)
-                    | Lit::Decimal(_)
-                    | Lit::Fraction(_)
-                    | Lit::Percent(_)
-                    | Lit::Float(_)),
-                ),
-                S::Complex,
-            ) => crate::convert::convert(&l, S::Complex).ok(),
             (Some(l @ Lit::Complex(..)), S::Complex) => Some(l),
             // A quantity in a column of quantities: of the column's
             // dimension, if it names one. It is converted to the column's
@@ -2686,36 +3470,55 @@ impl<'a> Checker<'a> {
                     | Lit::Scientific(..)),
                 ),
                 S::Quantity(q),
-            ) => match crate::convert::convert(&l, S::Scientific) {
-                Ok(Lit::Scientific(v, s)) => match crate::units::dress(v, s, None, q, column) {
+            ) if column.is_some() => match crate::convert::convert(&l, S::Scientific) {
+                Ok(Lit::Scientific(v, s)) => match crate::units::dress(v * bare_scale, s * bare_scale, None, q, column) {
                     Ok(Some((v, s, u))) => Some(Lit::Quantity(v, s, u)),
                     _ => Some(l),
                 },
                 _ => Some(l),
             },
-            // A `Complex` is a real number when its imaginary part is zero
-            // (D203); the conversion says when it is not.
-            (
-                Some(l @ Lit::Complex(..)),
-                S::Float
-                | S::Int
-                | S::Hex
-                | S::Octal
-                | S::Binary
-                | S::Decimal(_)
-                | S::Fraction
-                | S::Percent,
-            ) => match crate::convert::convert(&l, want) {
-                Ok(l) => Some(l),
-                Err(msg) => {
-                    self.err(span, msg);
-                    return None;
-                }
-            },
+            // A constant with no dimension has no unit to write: in a column
+            // of quantities of any kind it is a `Scientific`.
+            (Some(l @ Lit::Scientific(..)), S::Quantity(q)) if q == QId::ANY => Some(l),
             (Some(l @ Lit::Date(_)), S::Date) => Some(l),
             (Some(l @ Lit::Time(_)), S::Time) => Some(l),
             (Some(l @ Lit::Datetime(_)), S::Datetime) => Some(l),
             (Some(l @ Lit::Duration(_)), S::Duration) => Some(l),
+            // A bare number is read in the column's unit.
+            (
+                Some(
+                    l @ (Lit::Int(..)
+                    | Lit::Decimal(_)
+                    | Lit::Fraction(_)
+                    | Lit::Float(_)
+                    | Lit::Scientific(..)),
+                ),
+                S::Duration,
+            ) if column.is_some() => {
+                let unit = column.clone()?;
+                let (v, sigma) = match l {
+                    Lit::Scientific(v, s) => (v, s),
+                    other => match crate::convert::convert(&other, S::Float) {
+                        Ok(Lit::Float(f)) => (f, 0.0),
+                        _ => return None,
+                    },
+                };
+                return self.time_literal(span, v, sigma, &unit);
+            }
+            // A quantity of time, `139s`, is a duration.
+            (Some(Lit::Quantity(v, sigma, unit)), S::Duration) => {
+                if unit.dims() != siquant::Dim::of(siquant::Base::Time) {
+                    self.err(
+                        span,
+                        format!(
+                            "a {} is not a length of time: only a quantity of time, as `139s`, can be one",
+                            crate::units::kind_of(unit.dims())
+                        ),
+                    );
+                    return None;
+                }
+                return self.time_literal(span, v, sigma, &unit);
+            }
             (Some(l @ Lit::Boolean(_)), S::Boolean) => Some(l),
             // A `Boolean` column also reads `1` and `0`, `x` and `o`, `X`
             // and `O`; no other column or undeclared cell does.
@@ -2748,6 +3551,33 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         if fitted.is_none() {
+            // A number of another type says which it is, and how the
+            // column's type writes it.
+            let number = |t: S| t.is_exact() || matches!(t, S::Float | S::Scientific | S::Complex);
+            if (number(want) || want.is_quantity())
+                && let Some(l) = &parsed_as
+                && number(crate::convert::lit_type(l))
+            {
+                let found = crate::convert::lit_type(l);
+                let written = match (l, want) {
+                    (Lit::Int(..), S::Decimal) => Some(format!("{text}.0")),
+                    (Lit::Int(..), S::Float) => Some(format!("{text}e0")),
+                    (Lit::Int(..), S::Fraction) => Some(format!("{text}/1")),
+                    (Lit::Decimal(_), S::Float) => Some(format!("{text}e0")),
+                    _ => None,
+                };
+                let a = |t: S| if matches!(t, S::Int | S::Octal) { "an" } else { "a" };
+                let help = match written {
+                    Some(w) => format!("write `{w}`, or use `{found}`"),
+                    None => format!("use `{found}`, or write a `{want}` literal"),
+                };
+                self.err_help(
+                    span,
+                    format!("`{text}` is {} `{found}` literal, not {} `{want}`", a(found), a(want)),
+                    help,
+                );
+                return None;
+            }
             let article = if matches!(want, S::Int | S::Octal | S::Email) {
                 "an"
             } else {
@@ -2761,10 +3591,10 @@ impl<'a> Checker<'a> {
                     S::Hex => "enter a whole number such as `0xff`, or start the cell with `=` for a formula",
                     S::Octal => "enter a whole number such as `0o17`, or start the cell with `=` for a formula",
                     S::Binary => "enter a whole number such as `0b101`, or start the cell with `=` for a formula",
-                    S::Decimal(_) => "enter a number such as `19.99`, `1/7` or `20%`, or start the cell with `=` for a formula",
-                    S::Fraction => "enter a number such as `1/7`, `2 3/4` or `19.99`, or start the cell with `=` for a formula",
+                    S::Decimal => "enter a number such as `19.99`, or start the cell with `=` for a formula",
+                    S::Fraction => "enter a fraction such as `1/7` or `2 3/4`, or start the cell with `=` for a formula",
                     S::Percent => "enter a percentage such as `20%`, or start the cell with `=` for a formula",
-                    S::Float => "enter a number such as `1.5` or `2e-3`, or start the cell with `=` for a formula",
+                    S::Float => "enter a number such as `1.5e0` or `2e-3`, or start the cell with `=` for a formula",
                     S::Scientific => "enter a number with its uncertainty such as `10.5(3)` or `10 ± 0.3`, or start the cell with `=` for a formula",
                     S::Complex => "enter a complex number such as `3+4i`, or start the cell with `=` for a formula",
                     S::Quantity(_) => "enter a number with an SI unit such as `5kg` or `9.81m.s^-2`, or start the cell with `=` for a formula",
@@ -2772,7 +3602,7 @@ impl<'a> Checker<'a> {
                     S::Date => "enter a date such as `2025-01-31`, or start the cell with `=` for a formula",
                     S::Time => "enter a time such as `09:30` or `09:30:15`, or start the cell with `=` for a formula",
                     S::Datetime => "enter a date-time such as `2025-01-31T09:30`, or start the cell with `=` for a formula",
-                    S::Duration => "enter a duration such as `PT1H30M` or `P2D`, or start the cell with `=` for a formula",
+                    S::Duration => "enter a duration such as `PT1H30M`, `139s` or `+11:30` (a time of day with no sign is a `Time`), or start the cell with `=` for a formula",
                     S::Url => "enter a web address such as `https://example.com`, or start the cell with `=` for a formula",
                     S::Email => "enter an email address such as `name@example.com`, or start the cell with `=` for a formula",
                     S::Uuid => "enter a UUID such as `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`, or start the cell with `=` for a formula",
@@ -2791,7 +3621,7 @@ impl<'a> Checker<'a> {
         match &e.kind {
             ExprKind::Lit(l) => {
                 let l = inferred(l.clone());
-                let ty = formula_lit_type(&l);
+                let ty = lit_type(&l);
                 (Node::new(Ir::Lit(l), span), Ty::Scalar(ty))
             }
             ExprKind::Name(name) => self.lower_name(name, span, sc),
@@ -3007,10 +3837,17 @@ impl<'a> Checker<'a> {
                         )
                     }
                     Ty::Any if matches!(b.kind, Ir::Error) => fail,
-                    // The name of a type converts to it: `x.Int`.
-                    other if S::from_name(name).is_some() => {
-                        let to = S::from_name(name).unwrap_or(S::Any);
-                        self.convert(name, to, b, other, base.span, span)
+                    // A function is always written with its parentheses:
+                    // `x.Integer()`, `n.month()`.
+                    _ if S::from_name(name).is_some()
+                        || ["day", "week", "month", "year"].contains(&name.as_str()) =>
+                    {
+                        self.err_help(
+                            *name_span,
+                            format!("`{name}` is a function"),
+                            format!("write `.{name}()`"),
+                        );
+                        fail
                     }
                     other => {
                         self.err(
@@ -3030,7 +3867,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `Int(x)`, `x.Int()` or `x.Int`: a value, or each value of a vector,
+    /// `Int(x)` or `x.Int()`: a value, or each value of a vector,
     /// as the type `to`.
     fn convert(
         &mut self,
@@ -3141,7 +3978,7 @@ impl<'a> Checker<'a> {
             return (Node::new(Ir::Sheet(t), span), ty);
         }
         if let Some(l) = prelude(name) {
-            let ty = Ty::Scalar(formula_lit_type(&l));
+            let ty = Ty::Scalar(lit_type(&l));
             return (Node::new(Ir::Lit(l), span), ty);
         }
 
@@ -3193,9 +4030,10 @@ impl<'a> Checker<'a> {
             BinOp::Range | BinOp::RangeEx | BinOp::RangeFrom | BinOp::RangeBoth => {
                 for (ty, e) in [(&lty, l), (&rty, r)] {
                     if !whole_enough(ty, e) {
-                        self.err(
+                        self.err_help(
                             e.span,
                             format!("the ends of a range must be Int, found {}", ty.describe()),
+                            "to step through quantities, decimals, dates or text, write a sequence in a computed column, such as `1m, 2m ... 10m` or `0s, 0.5s ... 12s`",
                         );
                         return fail;
                     }
@@ -3326,7 +4164,24 @@ impl<'a> Checker<'a> {
         // product or quotient measures.
         let quantity_and_span = matches!(op, BinOp::Mul | BinOp::Div)
             && ((a.is_quantity() && b == S::Duration) || (a == S::Duration && b.is_quantity()));
-        let elem = if op.is_arithmetic() && (timed(a) || timed(b)) && !quantity_and_span {
+        // A real number over a duration is a rate, a quantity per second.
+        let rate = op == BinOp::Div
+            && b == S::Duration
+            && a.is_numeric()
+            && !matches!(a, S::Any | S::Complex);
+        // Two durations multiplied, or one raised to a power, are a quantity
+        // of seconds to that power: worked out with the value, as a
+        // quantity's dimension is.
+        let duration_power = (op == BinOp::Mul && a == S::Duration && b == S::Duration)
+            || (op == BinOp::Pow && a == S::Duration && (b.is_int() || b == S::Any))
+            // What is not known yet, beside a duration, is worked out with the value.
+            || (matches!(op, BinOp::Mul | BinOp::Div)
+                && ((a == S::Any && b == S::Duration) || (a == S::Duration && b == S::Any)));
+        let elem = if duration_power {
+            S::Any
+        } else if rate {
+            S::Quantity(QId::from_name("Frequency").unwrap_or(QId::ANY))
+        } else if op.is_arithmetic() && (timed(a) || timed(b)) && !quantity_and_span {
             // A duration is scaled by a number: `PT1H * 3`, `P1D / 2`.
             let scaled = |d: S, n: S| d == S::Duration && n.is_numeric();
             let shifted = match op {
@@ -3334,6 +4189,8 @@ impl<'a> Checker<'a> {
                 BinOp::Sub => a.shift(true, b),
                 BinOp::Mul if scaled(a, b) || scaled(b, a) => Some(S::Duration),
                 BinOp::Div if scaled(a, b) => Some(S::Duration),
+                // Two durations over each other are a plain number.
+                BinOp::Div if a == S::Duration && b == S::Duration => Some(S::Float),
                 _ => None,
             };
             let Some(s) = shifted else {
@@ -3342,7 +4199,7 @@ impl<'a> Checker<'a> {
                     format!("cannot apply `{sym}` to {a} and {b}"),
                     "add or subtract a Duration, whole days with a Date, or whole seconds with a \
                      Time or Datetime; subtract two of the same kind; add a Date and a Time; \
-                     multiply or divide a Duration by a number",
+                     multiply or divide a Duration by a number, or divide a number by one",
                 );
                 return fail;
             };
@@ -3363,13 +4220,29 @@ impl<'a> Checker<'a> {
                         Some(if a == b { a } else { S::Quantity(QId::ANY) })
                     }
                     BinOp::Mul | BinOp::Div if quantity_and_span => Some(S::Any),
-                    BinOp::Mul if qa && qb => Some(S::Any),
+                    BinOp::Mul | BinOp::Div if qa && qb => Some(match (a, b) {
+                        (S::Quantity(x), S::Quantity(y)) => {
+                            crate::units::product_type(x, y, op == BinOp::Div)
+                                .map_or(S::Any, S::Quantity)
+                        }
+                        _ => S::Any,
+                    }),
                     BinOp::Mul if qa && plain(b) => Some(a),
                     BinOp::Mul if plain(a) && qb => Some(b),
-                    BinOp::Div if qa && qb => Some(S::Any),
                     BinOp::Div if qa && plain(b) => Some(a),
                     BinOp::Div if plain(a) && qb => Some(S::Quantity(QId::ANY)),
-                    BinOp::Pow if qa && plain(b) => Some(S::Any),
+                    BinOp::Pow if qa && plain(b) => match (a, const_power(r)) {
+                        (S::Quantity(x), Some((num, den))) if den <= 4 => {
+                            match crate::units::power_type(x, num, den) {
+                                Ok(t) => Some(t.map_or(S::Any, S::Quantity)),
+                                Err(m) => {
+                                    self.err(span, m);
+                                    return fail;
+                                }
+                            }
+                        }
+                        _ => Some(S::Any),
+                    },
                     BinOp::PlusMinus if qa && (qb || plain(b)) => Some(a),
                     _ => None,
                 }
@@ -3436,10 +4309,7 @@ impl<'a> Checker<'a> {
                     // A quotient or a power of decimals is a decimal, though
                     // it need not end.
                     (BinOp::Div | BinOp::Pow, w) if w.is_int() || w.is_decimal() => {
-                        S::Decimal(match w {
-                            S::Decimal(n) => n.max(DEFAULT_SCALE),
-                            _ => DEFAULT_SCALE,
-                        })
+                        S::Decimal
                     }
                     // Anything else is the wider of the two, so that two
                     // fractions give a fraction and two percentages a
@@ -3471,7 +4341,12 @@ impl<'a> Checker<'a> {
             }
         } else if op.is_comparison() {
             let equality = matches!(op, BinOp::Eq | BinOp::Ne | BinOp::Approx);
+            // A duration is a quantity of time beside one; the dimension is
+            // checked when the values are.
+            let timed =
+                (a == S::Duration && b.is_quantity()) || (a.is_quantity() && b == S::Duration);
             let ok = unknown
+                || timed
                 || match a.join(b) {
                     Some(S::Boolean | S::Complex) => equality,
                     Some(_) => true,
@@ -3505,12 +4380,12 @@ impl<'a> Checker<'a> {
         // A product, a quotient or a power of exact numbers is worked out
         // exactly and rounded once, to the scale its type has.
         let node = match elem {
-            S::Decimal(places)
+            S::Decimal
                 if matches!(op, BinOp::Mul | BinOp::Div | BinOp::Pow)
                     && a.is_exact()
                     && b.is_exact() =>
             {
-                Node::new(Ir::Call(Func::Settle(places), vec![node]), span)
+                Node::new(Ir::Call(Func::Settle(DEFAULT_SCALE), vec![node]), span)
             }
             _ => node,
         };
@@ -3715,7 +4590,7 @@ impl<'a> Checker<'a> {
             "rolling_mean" => (
                 numeric || s == S::Duration || s.is_quantity(),
                 if s.is_int() || s.is_decimal() {
-                    S::DECIMAL
+                    S::Decimal
                 } else {
                     s
                 },
@@ -3843,6 +4718,105 @@ impl<'a> Checker<'a> {
             Ty::Vector(out, len)
         };
         (Node::new(Ir::Call(Func::Window(spec), call), span), ty)
+    }
+
+    /// `x.fmt("'.2f")`: a value, or each of a column's, as text in a format.
+    fn lower_fmt(&mut self, args: &[Expr], span: Span, sc: &mut Scope) -> (Node, Ty) {
+        let fail = (Node::error(span), Ty::Any);
+        if args.len() != 2 {
+            self.err_help(
+                span,
+                format!(
+                    "`fmt` takes a value and a format, found {} arguments",
+                    args.len()
+                ),
+                "usage: `Sales.Price.fmt('.2f')`".to_string(),
+            );
+            return fail;
+        }
+        let (val, vty) = self.lower(&args[0], sc);
+        let (spec, sty) = self.lower(&args[1], sc);
+        if matches!(val.kind, Ir::Error) || matches!(spec.kind, Ir::Error) {
+            return fail;
+        }
+        if !matches!(&sty, Ty::Any) && !matches!(&sty, Ty::Scalar(s) if *s == S::Any || s.is_text())
+        {
+            self.err_help(
+                args[1].span,
+                format!(
+                    "`fmt` needs a format as text, but this is {}",
+                    sty.describe()
+                ),
+                "usage: `Sales.Price.fmt('.2f')`".to_string(),
+            );
+            return fail;
+        }
+        let ty = match &vty {
+            Ty::Any => Ty::Scalar(S::String),
+            Ty::Scalar(_) => Ty::Scalar(S::String),
+            Ty::Vector(_, n) => Ty::Vector(S::String, *n),
+            other => {
+                self.err(
+                    args[0].span,
+                    format!(
+                        "`fmt` needs a value or a column, but this is {}",
+                        other.describe()
+                    ),
+                );
+                return fail;
+            }
+        };
+        // A format written out is checked here, against what it formats.
+        if let ExprKind::Lit(Lit::String(text)) = &args[1].kind
+            && let Ty::Scalar(s) | Ty::Vector(s, _) = &vty
+            && *s != S::Any
+            && let Err(why) = Format::read_for(text, *s)
+        {
+            self.err(args[1].span, why);
+            return fail;
+        }
+        if let Ty::Scalar(s) | Ty::Vector(s, _) = &vty {
+            self.last_fmt = Some((span, *s));
+        }
+        (Node::new(Ir::Call(Func::Fmt, vec![val, spec]), span), ty)
+    }
+
+    /// A column formula that ends in `fmt` with a number's format written
+    /// out gives the column the number and that format, not text: the value,
+    /// its type and the format. `Err` gives back any other formula's node.
+    /// `node` is what `e` was just lowered to.
+    fn column_fmt(&mut self, e: &Expr, node: Node) -> Result<(Node, S, Format), Node> {
+        let ExprKind::Call(_, _, args) = &e.kind else {
+            return Err(node);
+        };
+        let Some(ExprKind::Lit(Lit::String(text))) = args.get(1).map(|a| &a.kind) else {
+            return Err(node);
+        };
+        let Some((span, s)) = self.last_fmt else {
+            return Err(node);
+        };
+        let numeric = s != S::Any && (s.is_numeric() || s.is_quantity() || s == S::Duration);
+        if span != e.span || !numeric {
+            return Err(node);
+        }
+        let Ok(format @ (Format::Number(_) | Format::Scientific(_) | Format::Quantity(_))) =
+            Format::read_for(text, s)
+        else {
+            return Err(node);
+        };
+        let value = |kind| match kind {
+            Ir::Call(Func::Fmt, mut args) => Ok(args.swap_remove(0)),
+            kind => Err(Node::new(kind, span)),
+        };
+        let span_of = node.span;
+        match node.kind {
+            // One value of a column, as a cell takes it.
+            Ir::Single(inner) => match value(inner.kind) {
+                Ok(v) => Ok((Node::new(Ir::Single(Box::new(v)), span_of), s, format)),
+                Err(back) => Err(Node::new(Ir::Single(Box::new(back)), span_of)),
+            },
+            kind => value(kind).map(|v| (v, s, format)),
+        }
     }
 
     fn lower_test(&mut self, name: &str, args: &[Expr], span: Span, sc: &mut Scope) -> (Node, Ty) {
@@ -4188,7 +5162,7 @@ impl<'a> Checker<'a> {
                                     "`{name}` needs a vector, but this is {}",
                                     other.describe()
                                 ),
-                                "select one column, for example `Sales.Revenue`",
+                                "select one column, for example `Sheet1.A`",
                             );
                             return fail;
                         }
@@ -4226,10 +5200,7 @@ impl<'a> Checker<'a> {
                         return fail;
                     }
                     Func::Mean | Func::Median if s.is_int() || s.is_decimal() => {
-                        S::Decimal(match s {
-                            S::Decimal(n) => n.max(DEFAULT_SCALE),
-                            _ => DEFAULT_SCALE,
-                        })
+                        S::Decimal
                     }
                     Func::Min | Func::Max if matches!(s, S::Boolean | S::Complex) => {
                         self.err(span, format!("{s} values have no order for `{name}`"));
@@ -4241,10 +5212,7 @@ impl<'a> Checker<'a> {
                 // A mean or a middle of exact numbers is a quotient, and is
                 // rounded once to the places its type has.
                 let call = match (func, out) {
-                    (Func::Mean | Func::Median, S::Decimal(places)) => {
-                        Node::new(Ir::Call(Func::Settle(places), vec![call]), span)
-                    }
-                    (Func::Mean | Func::Median, S::Percent) => {
+                    (Func::Mean | Func::Median, S::Decimal | S::Percent) => {
                         Node::new(Ir::Call(Func::Settle(DEFAULT_SCALE), vec![call]), span)
                     }
                     _ => call,
@@ -4322,6 +5290,72 @@ impl<'a> Checker<'a> {
             | "to_uppercase" | "starts_with" | "ends_with" | "contains" | "matches"
             | "contains_any" | "is_unique" | "is_duplicated" | "is_first_distinct"
             | "is_last_distinct" => self.lower_test(name, args, span, sc),
+            "fmt" => self.lower_fmt(args, span, sc),
+            "rand" => {
+                if !arity(self, 0, "rand()") {
+                    return fail;
+                }
+                (
+                    Node::new(Ir::Call(Func::Rand, Vec::new()), span),
+                    Ty::Scalar(S::Float),
+                )
+            }
+            "roll" | "pick" => {
+                if args.is_empty() || args.len() > 2 {
+                    self.err_help(
+                        span,
+                        format!("`{name}` takes a column and, if you want more than one, a count"),
+                        format!("usage: `Sales.Item.{name}()` or `Sales.Item.{name}(3)`"),
+                    );
+                    return fail;
+                }
+                let (arg, aty) = self.lower(&args[0], sc);
+                let s = match aty {
+                    Ty::Any => S::Any,
+                    Ty::Vector(s, _) => s,
+                    Ty::Range => S::Int,
+                    other => {
+                        if !matches!(arg.kind, Ir::Error) {
+                            self.err(
+                                args[0].span,
+                                format!(
+                                    "`{name}` takes from a column, but this is {}",
+                                    other.describe()
+                                ),
+                            );
+                        }
+                        return fail;
+                    }
+                };
+                let mut nodes = vec![arg];
+                if let Some(n) = args.get(1) {
+                    let (count, nty) = self.lower(n, sc);
+                    if !nty.is_whole() {
+                        if !matches!(count.kind, Ir::Error) {
+                            self.err(
+                                n.span,
+                                format!(
+                                    "`{name}` needs a whole number to take, but this is {}",
+                                    nty.describe()
+                                ),
+                            );
+                        }
+                        return fail;
+                    }
+                    nodes.push(count);
+                }
+                let ty = if nodes.len() == 2 {
+                    Ty::Vector(s, None)
+                } else {
+                    Ty::Scalar(s)
+                };
+                let func = if name == "roll" {
+                    Func::Roll
+                } else {
+                    Func::Pick
+                };
+                (Node::new(Ir::Call(func, nodes), span), ty)
+            }
             "cum_sum" | "cum_min" | "cum_max" | "cum_prod" | "cum_count" | "diff"
             | "pct_change" | "rank" | "forward_fill" | "backward_fill" | "rolling_sum"
             | "rolling_mean" | "rolling_min" | "rolling_max" | "rolling_std" => {
@@ -4464,7 +5498,7 @@ impl<'a> Checker<'a> {
                                 "`{name}` needs a vector of numbers, but this is {}",
                                 vty.describe()
                             ),
-                            "select one column, for example `Sales.Revenue`",
+                            "select one column, for example `Sheet1.A`",
                         );
                     }
                     return fail;
@@ -4504,7 +5538,7 @@ impl<'a> Checker<'a> {
                     self.err_help(
                         span,
                         format!("`{name}` of quantities is not supported"),
-                        "take the values of the quantities with `.Float` after converting them \
+                        "take the values of the quantities with `.Float()` after converting them \
                          to one unit, or use `min`, `max`, `mean` and `median`",
                     );
                     return fail;
@@ -4513,7 +5547,7 @@ impl<'a> Checker<'a> {
                     _ if s == S::Any => Ty::Any,
                     Func::Std => Ty::Scalar(S::Float),
                     Func::Var if s == S::Scientific => Ty::Scalar(S::Float),
-                    Func::Var if s.is_int() || s.is_decimal() => Ty::Scalar(S::DECIMAL),
+                    Func::Var if s.is_int() || s.is_decimal() => Ty::Scalar(S::Decimal),
                     _ => Ty::Scalar(s),
                 };
                 (Node::new(Ir::Call(func, nodes), span), ty)
@@ -4652,8 +5686,8 @@ impl<'a> Checker<'a> {
                 };
                 let (arg, aty) = self.lower(&args[0], sc);
                 let ty = match aty {
-                    Ty::Any | Ty::Scalar(S::Any | S::Duration) => Ty::Scalar(S::DECIMAL),
-                    Ty::Vector(S::Any | S::Duration, n) => Ty::Vector(S::DECIMAL, n),
+                    Ty::Any | Ty::Scalar(S::Any | S::Duration) => Ty::Scalar(S::Decimal),
+                    Ty::Vector(S::Any | S::Duration, n) => Ty::Vector(S::Decimal, n),
                     other => {
                         if !matches!(arg.kind, Ir::Error) {
                             self.err(
@@ -4715,23 +5749,27 @@ impl<'a> Checker<'a> {
                     return fail;
                 }
                 let (arg, aty) = self.lower(&args[0], sc);
-                let out = if name == "unit" {
-                    S::String
-                } else {
-                    S::Scientific
+                // `unit` is a quantity's alone. `value` takes a plain number
+                // too, which is its own value, and drops an uncertainty.
+                let unit = name == "unit";
+                let out = |s: S| match s {
+                    S::Quantity(_) if unit => Some(S::String),
+                    _ if unit => None,
+                    S::Quantity(_) | S::Scientific => Some(S::Float),
+                    S::Complex => None,
+                    s if s.is_numeric() => Some(s),
+                    _ => None,
                 };
                 let ty = match aty {
                     Ty::Any | Ty::Scalar(S::Any) => Ty::Any,
-                    Ty::Scalar(S::Quantity(_)) => Ty::Scalar(out),
-                    Ty::Vector(S::Quantity(_), n) => Ty::Vector(out, n),
+                    Ty::Scalar(s) if out(s).is_some() => Ty::Scalar(out(s).unwrap_or(s)),
+                    Ty::Vector(s, n) if out(s).is_some() => Ty::Vector(out(s).unwrap_or(s), n),
                     other => {
                         if !matches!(arg.kind, Ir::Error) {
+                            let needs = if unit { "a quantity" } else { "a number or a quantity" };
                             self.err_help(
                                 args[0].span,
-                                format!(
-                                    "`{name}` needs a quantity, but this is {}",
-                                    other.describe()
-                                ),
+                                format!("`{name}` needs {needs}, but this is {}", other.describe()),
                                 "a quantity is a number with an SI unit, `5kg`",
                             );
                         }
@@ -4860,7 +5898,7 @@ impl<'a> Checker<'a> {
                     self.err_help(
                         span,
                         "`select` needs a sheet and at least one column",
-                        "usage: `Sales |> select(Month, Revenue)`",
+                        "usage: `Readings |> select(Time, Value)`",
                     );
                     return fail;
                 }
@@ -4988,8 +6026,11 @@ impl<'a> Checker<'a> {
                     // Over a column the values are their own key, so a
                     // column name has nothing to name.
                     Ty::Vector(..) | Ty::Any if rest.is_empty() => sorted(Vec::new(), bty),
+                    // What a function's parameter is is not known where it
+                    // is defined; it is checked where it is called.
+                    Ty::Any => fail,
                     other => {
-                        if !rest.is_empty() && matches!(other, Ty::Vector(..) | Ty::Any) {
+                        if !rest.is_empty() && matches!(other, Ty::Vector(..)) {
                             self.err_help(
                                 rest[0].span,
                                 "`sort` over a column takes no column name",
@@ -5010,9 +6051,10 @@ impl<'a> Checker<'a> {
             }
             // `group_by`, `agg` and `join` make a sheet of new rows, so
             // they are the whole of a sheet's formula and are read there.
-            "group_by" | "agg" | "join" => {
+            "group_by" | "rollup" | "agg" | "apply" | "join" => {
                 let example = match name {
                     "join" => "sheet Both := Sales |> join(Targets, Month)",
+                    "apply" => "sheet ByRegion := Sales |> group_by(Region) |> apply(Worth)",
                     _ => "sheet ByRegion := Sales |> group_by(Region) |> agg(Revenue.sum())",
                 };
                 self.err_help(
@@ -5035,7 +6077,7 @@ impl<'a> Checker<'a> {
                                     | S::Hex
                                     | S::Octal
                                     | S::Binary
-                                    | S::Decimal(_)
+                                    | S::Decimal
                                     | S::Fraction
                                     | S::Percent
                                     | S::Float
@@ -5058,11 +6100,75 @@ impl<'a> Checker<'a> {
                     Ty::Scalar(S::Complex),
                 )
             }
-            _ if S::from_name(name).is_some() => {
-                if !arity(self, 1, &format!("{name}(x)")) {
+            // `type(x)`: the name of the type of a value, `'Length'`.
+            "type" => {
+                if !arity(self, 1, "x.type()") {
                     return fail;
                 }
+                let (arg, aty) = self.lower(&args[0], sc);
+                let named = |s: S| match s {
+                    // A quantity not declared as a kind has only its
+                    // dimension, which is read from the value, as is what
+                    // is not known until then.
+                    S::Any => None,
+                    S::Quantity(q) if q.named().is_none() => None,
+                    s => Some(s.to_string()),
+                };
+                match aty {
+                    Ty::Scalar(s) | Ty::Vector(s, _) => match named(s) {
+                        Some(n) => (
+                            Node::new(Ir::Lit(Lit::String(n)), span),
+                            Ty::Scalar(S::String),
+                        ),
+                        None => (
+                            Node::new(Ir::Call(Func::TypeOf, vec![arg]), span),
+                            Ty::Scalar(S::String),
+                        ),
+                    },
+                    Ty::Any => (
+                        Node::new(Ir::Call(Func::TypeOf, vec![arg]), span),
+                        Ty::Scalar(S::String),
+                    ),
+                    other => {
+                        self.err(
+                            args[0].span,
+                            format!("`type` needs a value, but this is {}", other.describe()),
+                        );
+                        fail
+                    }
+                }
+            }
+            // A quantity kind or `Duration` also takes a unit: `Length(x)`
+            // reads a number in the kind's own unit, `Length(x, 'km')` in the
+            // one given, and a quantity is converted to it.
+            _ if S::from_name(name).is_some() => {
                 let to = S::from_name(name).unwrap_or(S::Any);
+                let with_unit = matches!(to, S::Quantity(_) | S::Duration);
+                if with_unit && args.len() == 2 {
+                    let (unit, uty) = self.lower(&args[1], sc);
+                    if !matches!(uty, Ty::Scalar(S::String) | Ty::Any) {
+                        self.err_help(
+                            args[1].span,
+                            format!("the unit must be text, but this is {}", uty.describe()),
+                            format!("usage: `{name}(x, 'km')`"),
+                        );
+                        return fail;
+                    }
+                    let (arg, aty) = self.lower(&args[0], sc);
+                    let (mut node, ty) = self.convert(name, to, arg, aty, args[0].span, span);
+                    if let Ir::Call(_, a) = &mut node.kind {
+                        a.push(unit);
+                    }
+                    return (node, ty);
+                }
+                let usage = if with_unit {
+                    format!("{name}(x) or {name}(x, 'km')")
+                } else {
+                    format!("{name}(x)")
+                };
+                if !arity(self, 1, &usage) {
+                    return fail;
+                }
                 let (arg, aty) = self.lower(&args[0], sc);
                 self.convert(name, to, arg, aty, args[0].span, span)
             }
@@ -5452,6 +6558,34 @@ impl<'a> Checker<'a> {
             }
         }
 
+        // `block`: the rows under the row that heads a block, or above a
+        // summary row that closes one.
+        if let ExprKind::Name(name) = &e.kind
+            && name == "block"
+            && let Some(t) = sheet
+            && self.find_col(t, "block").is_none()
+        {
+            if !need_row(self, e) {
+                return RowPick::all(nrows);
+            }
+            self.aligns_with(sheet, sc);
+            let styles = self
+                .ast
+                .and_then(|ast| ast.sheets.get(self.sheets[t].decl))
+                .map(|d| d.row_styles.clone())
+                .unwrap_or_default();
+            let levels = styles.iter().map(|s| s.level).collect();
+            let summary = styles.iter().map(|s| s.summary).collect();
+            // A summary row reads the rows of its own column that it sums,
+            // which is a cycle only if one of those reads it: found when run.
+            return RowPick {
+                sel: RowSel::Block { levels, summary },
+                one: false,
+                len: None,
+                kind: DepKind::Fixed,
+            };
+        }
+
         if has_cursor(e) {
             self.err_help(
                 e.span,
@@ -5826,7 +6960,14 @@ impl<'a> Checker<'a> {
                             DepNode::Const(_) => None,
                         })
                         .collect(),
-                    reverse: scc.reverse,
+                    // Cells that read later rows are calculated last row
+                    // first, so that a long chain of them is not followed
+                    // from one end.
+                    reverse: scc.reverse
+                        || scc.nodes.iter().any(|&n| match nodes[n] {
+                            DepNode::Col(t, c) => self.cells_forward.contains(&(t, c)),
+                            DepNode::Const(_) => false,
+                        }),
                 }),
             }
         }
@@ -5850,7 +6991,14 @@ impl<'a> Checker<'a> {
                     .ast
                     .and_then(|ast| ast.sheets.get(info.decl))
                     .and_then(|decl| decl.schema.iter().find(|l| l.name == col.name));
-                let format = line.and_then(|l| l.format.clone());
+                let general = self
+                    .ast
+                    .and_then(|ast| ast.sheets.get(info.decl))
+                    .is_some_and(|decl| decl.general.iter().any(|g| g.0 == col.name));
+                let format = line
+                    .and_then(|l| l.format.clone())
+                    .or_else(|| general.then_some(crate::colfmt::Format::General))
+                    .or_else(|| self.fmt_formats.get(&(t, c)).cloned());
                 let zone = line
                     .filter(|l| l.ty == S::Datetime)
                     .and_then(|l| l.zone.clone());
@@ -5867,12 +7015,15 @@ impl<'a> Checker<'a> {
                     // the cells' own formulas read.
                     elementwise: matches!(kind, ColKind::Computed(_)) && self.elementwise[t][c],
                     framewise: matches!(kind, ColKind::Computed(_)) && self.framewise[t][c],
+                    duration_kinds: self.duration_kinds.get(&(t, c)).copied().unwrap_or(0),
                     kind,
                 });
             }
             let view = self.view_out[t].take();
             let group = self.group_out[t].take();
+            let rollup = self.rollup_out[t];
             let join = self.join_out[t].take();
+            let paired = self.paired_out[t];
             let view_of = match &self.view_state[t] {
                 St::Done(Ty::Sheet(shape)) | St::Busy(Ty::Sheet(shape)) => Some(shape.clone()),
                 _ => None,
@@ -5886,8 +7037,37 @@ impl<'a> Checker<'a> {
                 view,
                 view_of,
                 group,
+                rollup,
                 join,
+                paired,
             });
+        }
+        // A column of a calculated sheet that is another sheet's is shown as
+        // that one is, in the dollars of its format: passed down as far as
+        // sheets are calculated from sheets.
+        for _ in 0..sheets.len() {
+            let mut changed = false;
+            for t in 0..sheets.len() {
+                for c in 0..sheets[t].cols.len() {
+                    if sheets[t].cols[c].format.is_some() {
+                        continue;
+                    }
+                    let Some(&(from_t, from_c)) = self.origin.get(&(t, c)) else {
+                        continue;
+                    };
+                    let inherited = sheets
+                        .get(from_t)
+                        .and_then(|s| s.cols.get(from_c))
+                        .and_then(|col| col.format.clone());
+                    if inherited.is_some() {
+                        sheets[t].cols[c].format = inherited;
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
         }
         let mut consts = Vec::new();
         let lists: Vec<Option<Vec<String>>> = self
@@ -5926,6 +7106,7 @@ impl<'a> Checker<'a> {
             funcs: mem::take(&mut self.funcs),
             order,
             col_refs: mem::take(&mut self.col_refs),
+            plots: mem::take(&mut self.plots),
         }
     }
 }
@@ -5946,7 +7127,8 @@ fn quoted(cell: &str) -> bool {
 
 /// The constants every file has, which its own `const`, column or sheet of
 /// the same name shadows. The exact ones are as the 2019 SI defines them;
-/// `G` and `me` are CODATA 2022. `gn` and `planck` are not `g` and `h`, which
+/// `G` and `me` are CODATA 2022; `au` is as the IAU fixes it, and `ly` and
+/// `ld` are `c` times a Julian year and a day. `gn` and `planck` are not `g` and `h`, which
 /// are the gram and the hour.
 pub const PRELUDE: &[(&str, &str)] = &[
     ("pi", "circumference over diameter"),
@@ -5963,6 +7145,9 @@ pub const PRELUDE: &[(&str, &str)] = &[
     ("qe", "the elementary charge"),
     ("G", "the gravitational constant"),
     ("me", "the electron mass"),
+    ("au", "the astronomical unit"),
+    ("ly", "the light year"),
+    ("ld", "the light day"),
 ];
 
 pub fn prelude(name: &str) -> Option<Lit> {
@@ -5986,6 +7171,11 @@ pub fn prelude(name: &str) -> Option<Lit> {
         "qe" => q(1.602176634e-19, "C"),
         "G" => q(6.67430e-11, "m^3.kg^-1.s^-2"),
         "me" => q(9.1093837139e-31, "kg"),
+        // Exact: the IAU astronomical unit, and the distance light goes in a
+        // Julian year (365.25 days) and in a day.
+        "au" => q(149_597_870_700.0, "m"),
+        "ly" => q(9_460_730_472_580_800.0, "m"),
+        "ld" => q(25_902_068_371_200.0, "m"),
         _ => None,
     }
 }

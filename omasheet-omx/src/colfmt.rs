@@ -18,6 +18,120 @@ pub enum Format {
     Scientific(SciFormat),
     Quantity(QuantityFormat),
     Boolean(BoolFormat),
+    /// How a column of text that is wider than its column is shown.
+    Text(TextFlow),
+    /// How a `Duration` column shows its values other than as a number of a
+    /// unit, which is a [`Format::Quantity`]: `iso`, or hours, minutes and
+    /// seconds, as `%H:%M:%S` or `%M:%S`.
+    Duration(DurationStyle),
+    /// type-spike: `general`, for a column of any type, and the one format
+    /// an undeclared column takes, `Name : [general]`: numbers are shown
+    /// cut, rounded and in e notation where they are large or small.
+    General,
+}
+
+/// What `general` is written as.
+pub const GENERAL: &str = "general";
+
+/// What a column of text does where a cell is wider than the column. Not
+/// said, the text spills over the empty cells to its right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextFlow {
+    /// Cut off at the edge of the column.
+    Clip,
+    /// Carried on to more lines inside the column.
+    Wrap,
+}
+
+impl TextFlow {
+    fn parse(text: &str) -> Option<TextFlow> {
+        match text.trim() {
+            "clip" => Some(TextFlow::Clip),
+            "wrap" => Some(TextFlow::Wrap),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for TextFlow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            TextFlow::Clip => "clip",
+            TextFlow::Wrap => "wrap",
+        })
+    }
+}
+
+/// A `Duration` shown as a whole, rather than as a number in a unit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DurationStyle {
+    /// An ISO 8601 duration, `PT1H30M`.
+    Iso,
+    /// Signed hours, minutes and seconds, `+01:30:00`; the hours are not
+    /// capped at 24.
+    Clock,
+    /// Any other choice of `%H`, `%M` and `%S`, with the text between them:
+    /// `%H:%M`, `%Mm %Ss`. Signed as the clock is; see
+    /// [`crate::duration::format_pattern`].
+    Pattern(String),
+    /// A count of seconds with its unit, `30s`. Only ever inferred.
+    Seconds,
+    /// Left to the cells: a column that declares no format shows a duration
+    /// in the form its literals are written in, by the kinds of them it holds
+    /// (`KIND_*`). The signed clock form is the most favoured, then seconds,
+    /// and ISO the least.
+    Auto(u8),
+}
+
+/// A duration written as `+17:04:10`.
+pub const KIND_CLOCK: u8 = 1;
+/// A duration written as a quantity of time, `10s`.
+pub const KIND_SECONDS: u8 = 2;
+/// A duration written as ISO 8601, `PT17H4M`.
+pub const KIND_ISO: u8 = 4;
+
+impl DurationStyle {
+    /// The style that shows `micros`: itself, or for `Auto` the most
+    /// favoured of the forms the column's literals are written in. Seconds
+    /// beside ISO are shown as seconds only while under a minute, where a
+    /// count of seconds still reads; past that, as the clock.
+    pub fn resolve(&self, micros: i64) -> DurationStyle {
+        let &DurationStyle::Auto(kinds) = self else {
+            return self.clone();
+        };
+        if kinds & KIND_CLOCK != 0 {
+            DurationStyle::Clock
+        } else if kinds & KIND_SECONDS != 0 {
+            if kinds & KIND_ISO != 0 && micros.unsigned_abs() >= 60_000_000 {
+                DurationStyle::Clock
+            } else {
+                DurationStyle::Seconds
+            }
+        } else {
+            DurationStyle::Iso
+        }
+    }
+
+    fn parse(text: &str) -> Option<DurationStyle> {
+        match text.trim() {
+            "iso" => Some(DurationStyle::Iso),
+            "%H:%M:%S" => Some(DurationStyle::Clock),
+            t if crate::duration::is_pattern(t) => Some(DurationStyle::Pattern(t.to_string())),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for DurationStyle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            DurationStyle::Iso => "iso",
+            DurationStyle::Clock => "%H:%M:%S",
+            DurationStyle::Pattern(p) => p,
+            DurationStyle::Seconds => "s",
+            DurationStyle::Auto(_) => "auto",
+        })
+    }
 }
 
 /// How a column of booleans is shown: any two different characters, the one
@@ -98,14 +212,24 @@ impl QuantityFormat {
         let lead = |s: &str| s.chars().count() - s.trim_start().chars().count();
         let at = lead(unit_part);
         let unit_text = unit_part.trim();
+        // `*m`: the unit with whichever prefix suits each value.
+        let star = unit_text.starts_with('*');
+        let (at, unit_text) = if star {
+            (at + 1, unit_text[1..].trim_start())
+        } else {
+            (at, unit_text)
+        };
         let error = |at: usize, len: usize, message: String| FormatError {
             at,
             len: len.max(1),
             message,
         };
         // The unit may be left out when a number format follows the `;`.
-        if unit_text.is_empty() && number_part.is_none() {
+        if unit_text.is_empty() && number_part.is_none() && !star {
             return Err(error(0, 1, "needs a unit".to_string()));
+        }
+        if star && unit_text.is_empty() && id.named().is_none() {
+            return Err(error(0, 1, "`*` needs a unit: write `*m`".to_string()));
         }
         let len = unit_text.chars().count();
         let unit = if unit_text.is_empty() {
@@ -119,28 +243,130 @@ impl QuantityFormat {
                 return Err(error(
                     at,
                     len,
-                    format!("must be a unit of {}", crate::units::kind_of(t.dims())),
+                    format!("must be a unit of {}", crate::units::kinds_of(t.dims())),
+                ));
+            }
+            if star && !takes_si_prefixes(unit_text) {
+                return Err(error(
+                    at,
+                    len,
+                    "`*` is for a metric unit without its prefix, as `*g` for grams".to_string(),
                 ));
             }
             Some(unit)
         };
         let number = match number_part {
             None => None,
+            // `g; general`: the usual number format, which rounds.
+            Some(n) if n.trim() == GENERAL => Some(SciFormat::default()),
             Some(n) => {
                 let start = unit_part.chars().count() + 1 + lead(n);
-                Some(SciFormat::parse(n).map_err(|mut e| {
+                Some(SciFormat::parse_in(n, true).map_err(|mut e| {
                     e.at += start;
                     e
                 })?)
             }
         };
+        let number = if star {
+            let mut n = number.unwrap_or_default();
+            n.prefixed = true;
+            n.unit_down = true;
+            Some(n)
+        } else {
+            number
+        };
+        // A sign is for money: the kind `Currency`, or a `Quantity` of any.
+        if let Some(n) = number
+            && n.sign
+            && id.named().is_some_and(|t| t.name() != "Currency")
+        {
+            let start = unit_part.chars().count() + 1;
+            return Err(error(
+                start,
+                number_part.map_or(1, |s| s.chars().count()).max(1),
+                "`$` is for a currency".to_string(),
+            ));
+        }
+        // A named kind with no unit is shown in its preferred unit.
+        let lifts = unit.is_some() || id.named().is_some();
+        if let Some(n) = number {
+            if n.unit_down && !n.sign && !lifts {
+                return Err(error(
+                    0,
+                    unit_part.chars().count().max(1),
+                    "`v` needs a unit: with none, each value is shown in its own".to_string(),
+                ));
+            }
+            if n.gap && lifts && !n.unit_down {
+                let start = unit_part.chars().count() + 1;
+                return Err(error(
+                    start,
+                    number_part.map_or(1, |s| s.chars().count()).max(1),
+                    "`_` spaces the unit in each row, which is shown in the head: write `v_`"
+                        .to_string(),
+                ));
+            }
+        }
         Ok(QuantityFormat { unit, number })
     }
+
+    /// Whether the column shows its unit once, in its head, and its cells
+    /// as numbers: a column that has a unit, unless `v` puts it in each row.
+    /// `kind` is whether its type names a kind, which has a unit of its own.
+    pub fn lifts(&self, kind: bool) -> bool {
+        (self.unit.is_some() || kind) && !self.number.is_some_and(|n| n.unit_down)
+    }
+}
+
+/// A unit of money as a column of pence or cents shows it: `GBP.kWh^-1` is
+/// `p⋅kWh⁻¹` and `USD` is `¢`. `sub` is the `p` or `c` the format has.
+pub fn sub_unit_text(unit: &str, sub: char) -> String {
+    let (code, rest) = unit.split_once('.').map_or((unit, None), |(c, r)| (c, Some(r)));
+    let mark = match (sub, code) {
+        ('p', _) => "p",
+        (_, "USD") => "¢",
+        _ => "c",
+    };
+    match rest {
+        Some(rest) => format!("{mark}⋅{}", pretty_unit(rest)),
+        None => mark.to_string(),
+    }
+}
+
+/// Whether `symbol` is a metric unit as the registry has it, with no prefix
+/// of its own, and takes one: `g` and `m`, not `km` or `in`.
+fn takes_si_prefixes(symbol: &str) -> bool {
+    siquant::Registry::builtin().units().any(|u| {
+        u.symbol == symbol
+            && matches!(
+                u.prefixable,
+                siquant::Prefixable::Si | siquant::Prefixable::Both
+            )
+    })
 }
 
 impl fmt::Display for QuantityFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(n) = self.number.filter(|n| n.prefixed) {
+            let n = SciFormat {
+                prefixed: false,
+                unit_down: false,
+                ..n
+            };
+            f.write_str("*")?;
+            if let Some(u) = &self.unit {
+                write!(f, "{u}")?;
+            }
+            let rest = n.to_string();
+            return if rest.is_empty() {
+                Ok(())
+            } else {
+                write!(f, "; {rest}")
+            };
+        }
         match (&self.unit, &self.number) {
+            (Some(u), Some(n)) if *n == SciFormat::default() => write!(f, "{u}; {GENERAL}"),
+            (None, Some(n)) if *n == SciFormat::default() => write!(f, "; {GENERAL}"),
             (Some(u), Some(n)) => write!(f, "{u}; {n}"),
             (Some(u), None) => write!(f, "{u}"),
             (None, Some(n)) => write!(f, "; {n}"),
@@ -170,6 +396,27 @@ pub struct SciFormat {
     /// `_`: a quantity's unit set apart from its number by a space, so
     /// `6.022e+23 mol^-1`.
     pub gap: bool,
+    /// `v`: a quantity's unit shown down in each row, `10.5g`, rather than
+    /// once in the column's head. Only a quantity format takes it.
+    pub unit_down: bool,
+    /// `*` before a quantity's unit, `Length[*m]`: each value is shown with
+    /// the prefix that suits it (`2mm`, `1.5km`), in the unit's own row.
+    /// It puts the unit down, as `v` does; only a quantity format takes it.
+    pub prefixed: bool,
+    /// `^`: a quantity's unit written as the parser reads it, `m.s^-1`, where
+    /// it is otherwise shown as the SI recommends, `m⋅s⁻¹`.
+    pub ascii: bool,
+    /// `$`: money shown with its sign before the number in each row, `€4.55`,
+    /// and its code after where it has no sign, `4.55CHF`, rather than once
+    /// in the column's head. It puts the unit down, as `v` does, and a
+    /// currency format takes it.
+    pub sign: bool,
+    /// `$>`: as `$`, with the sign after the number, `144¥`; `_` then sets it
+    /// apart by a space, `144 ¥`.
+    pub sign_after: bool,
+    /// `$p` or `$c`: money in a hundredth of its unit, `24.5p` for pence and
+    /// `3.5¢` for cents: the letter after the `$`.
+    pub sub: Option<char>,
     /// `-`: on the left of its width, rather than the right.
     pub left: bool,
     /// `+`: a sign on every number, `+` on one that is not negative.
@@ -212,6 +459,11 @@ const MOST_PLACES: u32 = 17;
 
 impl SciFormat {
     pub fn parse(text: &str) -> Result<SciFormat, FormatError> {
+        SciFormat::parse_in(text, false)
+    }
+
+    /// As [`SciFormat::parse`], where `v` is read too if `quantity`.
+    fn parse_in(text: &str, quantity: bool) -> Result<SciFormat, FormatError> {
         let chars: Vec<char> = text.trim().chars().collect();
         let error = |at: usize, len: usize, message: &str| FormatError {
             at,
@@ -223,7 +475,7 @@ impl SciFormat {
         if chars.is_empty() {
             return Err(error(0, 0, "empty"));
         }
-        // `±`, `~` and `_` come first, each once, in that order.
+        // `±`, `~`, `v` and `_` come first, each once, in that order.
         if chars.first() == Some(&'±') {
             f.plus_minus = true;
             i += 1;
@@ -231,8 +483,30 @@ impl SciFormat {
             f.value_only = true;
             i += 1;
         }
+        if quantity && chars.get(i) == Some(&'v') {
+            f.unit_down = true;
+            i += 1;
+        } else if quantity && chars.get(i) == Some(&'$') {
+            f.unit_down = true;
+            f.sign = true;
+            i += 1;
+            if chars.get(i) == Some(&'>') {
+                f.sign_after = true;
+                i += 1;
+            }
+        }
+        // `p` or `c`: a hundredth of the money, pence or cents; with `$` in
+        // each row, and without it the unit is shown once in the head.
+        if quantity && let Some(&c) = chars.get(i).filter(|c| matches!(c, 'p' | 'c')) {
+            f.sub = Some(c);
+            i += 1;
+        }
         if chars.get(i) == Some(&'_') {
             f.gap = true;
+            i += 1;
+        }
+        if quantity && chars.get(i) == Some(&'^') {
+            f.ascii = true;
             i += 1;
         }
         let flags = i;
@@ -343,8 +617,22 @@ impl fmt::Display for SciFormat {
         if self.value_only {
             f.write_str("~")?;
         }
+        if self.sign {
+            f.write_str("$")?;
+            if self.sign_after {
+                f.write_str(">")?;
+            }
+        } else if self.unit_down {
+            f.write_str("v")?;
+        }
+        if let Some(c) = self.sub {
+            write!(f, "{c}")?;
+        }
         if self.gap {
             f.write_str("_")?;
+        }
+        if self.ascii {
+            f.write_str("^")?;
         }
         for (on, c) in [
             (self.left, '-'),
@@ -393,23 +681,76 @@ impl Format {
     /// Read a format for a column of type `ty`: a date and time format for a
     /// `Date`, `Time` or `Datetime`, and a number format for any other.
     pub fn parse(text: &str, ty: S) -> Result<Format, FormatError> {
+        if text.trim() == GENERAL {
+            return Ok(Format::General);
+        }
         match ty {
             S::Scientific => SciFormat::parse(text).map(Format::Scientific),
             S::Quantity(id) => QuantityFormat::parse(text, id).map(Format::Quantity),
+            S::Duration => match DurationStyle::parse(text) {
+                Some(style) => Ok(Format::Duration(style)),
+                None if text.contains('%') => Err(FormatError {
+                    at: 0,
+                    len: text.chars().count(),
+                    message: "a `Duration` takes `%H`, `%M` and `%S`, each once".to_string(),
+                }),
+                None => match QId::from_name("Duration") {
+                    Some(id) => QuantityFormat::parse(text, id).map(Format::Quantity),
+                    None => Err(FormatError {
+                        at: 0,
+                        len: 1,
+                        message: "a `Duration` format is a unit of time".to_string(),
+                    }),
+                },
+            },
             S::Date | S::Time | S::Datetime => DateFormat::parse(text).map(Format::Date),
             S::Boolean => BoolFormat::parse(text).map(Format::Boolean),
+            S::String | S::Email | S::Url => TextFlow::parse(text).map(Format::Text).ok_or(
+                FormatError {
+                    at: 0,
+                    len: text.len().max(1),
+                    message: "a text format is `clip` or `wrap`".to_string(),
+                },
+            ),
             _ => NumFormat::parse(text).map(Format::Number),
+        }
+    }
+
+    /// The format `text` for a value of type `ty`, or why there is none: it
+    /// does not read, or the type does not take it.
+    pub fn read_for(text: &str, ty: S) -> Result<Format, String> {
+        if text.trim() == GENERAL {
+            return Ok(Format::General);
+        }
+        let Some(takes) = Format::conversions_of(ty) else {
+            return Err(format!("{ty} does not take a format"));
+        };
+        let f =
+            Format::parse(text, ty).map_err(|e| format!("{} ({})", e.message, Format::help(ty)))?;
+        if f.takes(ty) {
+            Ok(f)
+        } else {
+            Err(format!(
+                "{ty} does not take the format `{f}`: it takes {takes}"
+            ))
         }
     }
 
     /// Whether a column of type `ty` takes this format.
     pub fn takes(&self, ty: S) -> bool {
         match self {
+            Format::General => true,
             Format::Number(f) => f.takes(ty),
             Format::Date(f) => f.takes(ty),
             Format::Scientific(_) => ty == S::Scientific,
             Format::Boolean(_) => ty == S::Boolean,
+            Format::Text(_) => matches!(ty, S::String | S::Email | S::Url),
+            Format::Duration(_) => ty == S::Duration,
             Format::Quantity(q) => match ty {
+                S::Duration => q
+                    .unit
+                    .as_ref()
+                    .is_none_or(|u| u.dims() == siquant::Dim::of(siquant::Base::Time)),
                 S::Quantity(id) => id
                     .named()
                     .is_none_or(|t| q.unit.as_ref().is_none_or(|u| t.admits(u))),
@@ -426,8 +767,12 @@ impl Format {
             S::Quantity(_) => Some(
                 "a unit of its dimension, as `g`, then `;` and a number format, or `;` and a number format alone",
             ),
+            S::Duration => Some(
+                "a unit of time, as `h`, then `;` and a number format; or `iso`; or any of `%H`, `%M` and `%S`, as `%H:%M`",
+            ),
             S::Date => Some("the conversions of a date, as `%d %b %Y`"),
             S::Boolean => Some("two different characters, as `10`, `xo` or `✓✗`"),
+            S::String | S::Email | S::Url => Some("`clip` or `wrap`"),
             S::Time => Some("the conversions of a time, as `%H:%M`"),
             S::Datetime => Some("the conversions of a date and a time, as `%d %b %Y %H:%M`"),
             _ => NumFormat::conversions_of(ty),
@@ -443,8 +788,14 @@ impl Format {
             S::Quantity(_) => {
                 "a quantity format is a unit, as `g`, which may be followed by `;` and a number format, as `g; ±.3e-3`"
             }
+            S::Duration => {
+                "a `Duration` format is a unit of time, as `h`, which may be followed by `;` and a number format, or `iso`, or any of `%H`, `%M` and `%S`, as `%H:%M:%S`"
+            }
             S::Boolean => {
                 "a `Boolean` format is two different characters: the symbol for true, then for false, as `xo` or `✓✗`"
+            }
+            S::String | S::Email | S::Url => {
+                "a text format is `clip`, to cut a long cell off at its column, or `wrap`, to carry it on to more lines; with neither it spills over the empty cells to its right"
             }
             S::Date | S::Time | S::Datetime => {
                 "a date or time format is a C `strftime` format, as `%d %b %Y`"
@@ -474,13 +825,59 @@ pub fn closing(text: &str) -> Option<usize> {
 impl fmt::Display for Format {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Format::General => f.write_str(GENERAL),
             Format::Number(n) => n.fmt(f),
             Format::Date(d) => d.fmt(f),
             Format::Scientific(s) => s.fmt(f),
+            Format::Duration(d) => d.fmt(f),
             Format::Quantity(q) => q.fmt(f),
             Format::Boolean(b) => b.fmt(f),
+            Format::Text(t) => t.fmt(f),
         }
     }
+}
+
+/// A unit as the SI recommends it be written, `m⋅s⁻¹`, from the notation the
+/// parser reads, `m.s^-1`: a dot operator between terms and exponents as
+/// superscripts. A scale's own dot, `k.`, stays.
+pub fn pretty_unit(unit: &str) -> String {
+    let mut out = String::with_capacity(unit.len());
+    let chars: Vec<char> = unit.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '.' if i > 0 && chars[i - 1] != '.' && chars.get(i + 1).is_some_and(|&n| n != '.') => {
+                out.push('⋅');
+            }
+            '^' if chars
+                .get(i + 1)
+                .is_some_and(|&n| n == '-' || n.is_ascii_digit()) =>
+            {
+                i += 1;
+                while let Some(&c) = chars.get(i) {
+                    out.push(match c {
+                        '-' => '⁻',
+                        '0' => '⁰',
+                        '1' => '¹',
+                        '2' => '²',
+                        '3' => '³',
+                        '4' => '⁴',
+                        '5' => '⁵',
+                        '6' => '⁶',
+                        '7' => '⁷',
+                        '8' => '⁸',
+                        '9' => '⁹',
+                        _ => break,
+                    });
+                    i += 1;
+                }
+                continue;
+            }
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -605,6 +1002,41 @@ mod tests {
     }
 
     #[test]
+    fn the_unit_is_in_the_head_unless_v_puts_it_in_the_rows() {
+        let mass = QId::from_name("Mass").unwrap();
+        // A unit, or a kind that has one, is lifted into the head.
+        assert!(QuantityFormat::parse("g", mass).unwrap().lifts(false));
+        assert!(QuantityFormat::parse("g; .1f", mass).unwrap().lifts(false));
+        assert!(QuantityFormat::parse("; .1f", mass).unwrap().lifts(true));
+        // `v` keeps it in each row, and is written back as read.
+        let down = QuantityFormat::parse("g; v.1f", mass).unwrap();
+        assert!(!down.lifts(false));
+        assert_eq!(down.to_string(), "g; v.1f");
+        assert_eq!(
+            QuantityFormat::parse("g; v_.1f", mass).unwrap().to_string(),
+            "g; v_.1f"
+        );
+        assert_eq!(
+            QuantityFormat::parse("g; ±v.1f", mass).unwrap().to_string(),
+            "g; ±v.1f"
+        );
+        // A quantity with no unit has one in each row already.
+        assert!(
+            !QuantityFormat::parse("; .9s", QId::ANY)
+                .unwrap()
+                .lifts(false)
+        );
+        let e = QuantityFormat::parse("; v.9s", QId::ANY).unwrap_err();
+        assert!(e.message.contains("needs a unit"), "{}", e.message);
+        // `_` spaces a unit in the row, so it needs `v` where there is one.
+        let e = QuantityFormat::parse("g; _.1f", mass).unwrap_err();
+        assert!(e.message.contains("v_"), "{}", e.message);
+        assert!(QuantityFormat::parse("; _.9s", QId::ANY).is_ok());
+        // Only a quantity takes it.
+        assert!(SciFormat::parse("v.1f").is_err());
+    }
+
+    #[test]
     fn reads_by_the_type() {
         assert!(matches!(Format::parse("%d", S::Date), Ok(Format::Date(_))));
         assert!(matches!(Format::parse("d", S::Int), Ok(Format::Number(_))));
@@ -639,5 +1071,78 @@ mod tests {
         // A number format's error is placed after the unit and the `;`.
         let e = Format::parse("g; x", ty).unwrap_err();
         assert_eq!(e.at, 3, "{e:?}");
+    }
+
+    #[test]
+    fn a_dollar_sign_may_show_pence_or_cents() {
+        let money = QId::from_name("Currency").unwrap();
+        let f = QuantityFormat::parse("GBP; $p", money).unwrap();
+        assert_eq!(f.number.unwrap().sub, Some('p'));
+        assert_eq!(f.to_string(), "GBP; $p");
+        let f = QuantityFormat::parse("USD; $c.1f", money).unwrap();
+        assert_eq!(f.number.unwrap().sub, Some('c'));
+        assert_eq!(f.to_string(), "USD; $c.1f");
+    }
+
+    #[test]
+    fn a_dollar_sign_shows_money_by_its_sign() {
+        let money = QId::from_name("Currency").unwrap();
+        let f = QuantityFormat::parse("EUR; $", money).unwrap();
+        assert!(f.number.unwrap().sign);
+        // The sign is in each row, so the head holds no unit.
+        assert!(!f.lifts(true));
+        assert_eq!(f.to_string(), "EUR; $");
+        let after = QuantityFormat::parse("JPY; $>_.0f", money).unwrap();
+        assert!(after.number.unwrap().sign_after);
+        assert_eq!(after.to_string(), "JPY; $>_.0f");
+        assert_eq!(
+            QuantityFormat::parse("USD; $'.2f", money)
+                .unwrap()
+                .to_string(),
+            "USD; $'.2f"
+        );
+        // With no unit, each value by its own sign.
+        assert!(QuantityFormat::parse("; $", QId::ANY).is_ok());
+        // Only money has one.
+        let mass = QId::from_name("Mass").unwrap();
+        let e = QuantityFormat::parse("g; $", mass).unwrap_err();
+        assert!(e.message.contains("currency"), "{}", e.message);
+    }
+
+    #[test]
+    fn units_are_set_as_the_si_writes_them_and_a_caret_asks_for_the_ascii() {
+        assert_eq!(pretty_unit("m.s^-1"), "m⋅s⁻¹");
+        assert_eq!(pretty_unit("kg.m^2.s^-2"), "kg⋅m²⋅s⁻²");
+        assert_eq!(pretty_unit("kg"), "kg");
+        assert_eq!(pretty_unit("k."), "k.");
+        let speed = QId::ANY;
+        let f = QuantityFormat::parse("m.s^-1; ^", speed).unwrap();
+        assert!(f.number.unwrap().ascii);
+        assert_eq!(f.to_string(), "m.s^-1; ^");
+        assert!(SciFormat::parse_in("v_^.1f", true).unwrap().ascii);
+        // Only a quantity's format takes it.
+        assert!(SciFormat::parse_in("^", false).is_err());
+    }
+
+    #[test]
+    fn a_star_shows_each_value_in_the_prefix_that_suits_it() {
+        let length = QId::from_name("Length").unwrap();
+        let f = QuantityFormat::parse("*m", length).unwrap();
+        assert!(f.number.unwrap().prefixed);
+        // The unit is in each row, so the head holds none.
+        assert!(!f.lifts(true));
+        assert_eq!(f.to_string(), "*m");
+        assert_eq!(
+            QuantityFormat::parse("*m; .2f", length)
+                .unwrap()
+                .to_string(),
+            "*m; .2f"
+        );
+        // A bare star of a kind is its preferred unit.
+        assert!(QuantityFormat::parse("*", length).is_ok());
+        assert!(QuantityFormat::parse("*", QId::ANY).is_err());
+        // Only a metric unit with no prefix of its own takes it.
+        assert!(QuantityFormat::parse("*km", length).is_err());
+        assert!(QuantityFormat::parse("*in", length).is_err());
     }
 }

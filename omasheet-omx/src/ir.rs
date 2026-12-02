@@ -48,6 +48,20 @@ pub enum Ir {
     /// A column of the sheet being grouped, over the rows of the group an
     /// aggregate of `agg` is being worked out for.
     GroupCol(usize),
+    /// The rows of the group `apply` is calling its function on, as a sheet.
+    GroupSheet,
+    /// `apply` of a function that gives rows of the sheet `base` is grouped
+    /// from: `body` is called on each group's rows, and `cols` are the
+    /// `keys` and then the columns the function gives.
+    GroupApply {
+        base: Box<Node>,
+        keys: Vec<usize>,
+        body: Box<Node>,
+        cols: Vec<usize>,
+        /// The sheet the function gives rows of, where that is not the one
+        /// grouped.
+        other: Option<usize>,
+    },
     /// The position of the row `depth` frames out, counting from zero.
     RowIndex {
         depth: usize,
@@ -115,6 +129,14 @@ pub enum RowSel {
         after: bool,
         exclusive: bool,
     },
+    /// `block`: the rows that the current row heads, the ones under it
+    /// with no heading level of their own, up to the end of its block.
+    /// `levels` are the sheet's rows' heading levels, 0 for none. Empty for
+    /// a row that heads no block.
+    Block {
+        levels: Vec<u8>,
+        summary: Vec<bool>,
+    },
     /// A range value, such as a constant bound to `2..100`.
     RangeVal(Box<Node>),
     /// A condition evaluated for each candidate row.
@@ -162,6 +184,9 @@ pub enum Func {
     Quantile,
     /// A value as another type: `Int(x)`, `Num(x)` and the rest.
     To(S),
+    /// `x.type()` of a value whose type is not known until it is read: the
+    /// kind of a quantity from its dimension.
+    TypeOf,
     /// `Complex(re, im)`: a complex number from its two parts.
     Complex,
     /// The next value after this one: a number plus one, or the next text
@@ -192,6 +217,14 @@ pub enum Func {
     LenChars,
     ToLowercase,
     ToUppercase,
+    /// A value as text, in the format its second argument gives.
+    Fmt,
+    /// A random `Float` from 0 up to, not including, 1: Raku's `rand`.
+    Rand,
+    /// Values taken at random from a vector, as Raku's `roll` does, each put
+    /// back after it is taken, and `pick`, which does not put it back.
+    Roll,
+    Pick,
     /// Whether a text starts with, ends with or holds another, literally.
     StartsWith,
     EndsWith,
@@ -240,8 +273,8 @@ pub enum Func {
     ToUnit,
     /// The unit of a quantity as text: `5kg.unit()` is `"kg"`.
     UnitOf,
-    /// The number of a quantity in its own unit, as a `Scientific` that
-    /// carries its uncertainty: `10.5(3)kg.value()` is `10.5(3)`.
+    /// The number of a quantity in its own unit, as a `Float` without its
+    /// uncertainty: `10.5(3)kg.value()` is `10.5`. A plain number is its own.
     ValueOf,
     /// An angle as text in degrees, minutes and seconds: `45.5°.dms()` is
     /// `45°30′0″`. An optional second argument is the places of the seconds.
@@ -257,13 +290,13 @@ pub enum Func {
     /// A function of one real number, such as `sqrt`.
     Math(MathFn),
     /// To a number of decimal places: `round(x, 2)`, as Polars rounds.
-    /// A half goes away from zero, and a number with fewer places than
-    /// that is itself.
+    /// A `Decimal` tie goes to the even digit, and a number with fewer
+    /// places than that is itself.
     RoundDigits,
     /// A function down a column that reads the rows around each one: a
     /// running total, a difference, a rank, a rolling mean. See [`Spec`].
     Window(Spec),
-    /// A `Decimal` result rounded to `s` places, half away from zero: the
+    /// A `Decimal` result rounded to `s` places, a tie to even: the
     /// single rounding of a product, a quotient or a power, which are worked
     /// out exactly first. Its argument is that operation, so that an engine
     /// can divide straight to the scale rather than round twice.

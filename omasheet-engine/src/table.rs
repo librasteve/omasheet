@@ -116,7 +116,7 @@ impl Held {
                 .with_slice(slice)
                 .finish()
                 .ok()?
-                .get_columns()
+                .columns()
                 .first()
                 .cloned(),
             Held::Absent => None,
@@ -252,7 +252,7 @@ fn scan(path: &Path) -> Result<LazyFrame, String> {
     // in the words `open` gives it, rather than in Polars'.
     open(path)?;
     LazyFrame::scan_parquet(
-        PlPath::from_str(&path.to_string_lossy()),
+        PlRefPath::new(path.to_string_lossy()),
         Default::default(),
     )
     .map_err(|e| e.to_string())
@@ -315,6 +315,7 @@ fn fill(
                 zone: None,
                 elementwise: false,
                 framewise: false,
+                duration_kinds: 0,
             });
         }
     }
@@ -396,7 +397,7 @@ fn fill(
             .and_then(|k| crate::dtype::quantity_kind(dtype, k))
             .or_else(|| type_of(dtype));
         match found {
-            Some(ty) if col.declared && !ty.assignable_to(col.ty) => diags.push(
+            Some(ty) if col.declared && !ty.reads_as(col.ty) => diags.push(
                 Diagnostic::new(
                     col.span,
                     format!(
@@ -994,7 +995,7 @@ pub fn copy_of(path: &Path) -> Option<PathBuf> {
 /// and then its copy, or as `copying` says where there is none yet.
 pub fn located(path: &Path, copying: Copying) -> Result<PathBuf, String> {
     if !is_converted(path) {
-        return Ok(path.to_path_buf());
+        return Ok(fitted(path));
     }
     if let Some(copy) = copy_of(path) {
         touch(&copy);
@@ -1003,6 +1004,103 @@ pub fn located(path: &Path, copying: Copying) -> Result<PathBuf, String> {
     match copying {
         Copying::Wait => convert(path),
         Copying::Sample => sample(path),
+    }
+}
+
+/// The most places a `Decimal` has, and the most digits before its point.
+const DECIMAL_PLACES: usize = 18;
+const DECIMAL_WHOLE: usize = 20;
+
+/// The Parquet file at `path`, or where it has a decimal column holding a
+/// value that is no `Decimal` (more than 18 places, or 20 digits before the
+/// point), a copy that holds that column as the text it prints as, so that
+/// no digit is lost. A column whose type cannot hold such a value is not
+/// looked at, and neither is a file that has none. Any trouble leaves the
+/// file as it is.
+fn fitted(path: &Path) -> PathBuf {
+    let Some(name) = copy_name(path) else {
+        return path.to_path_buf();
+    };
+    let copy = cache_dir().join(format!("{name}.parquet"));
+    if copy.is_file() {
+        touch(&copy);
+        return copy;
+    }
+    let fits = cache_dir().join(format!("{name}.fits"));
+    if fits.is_file() {
+        return path.to_path_buf();
+    }
+    let attempt = || -> Result<Option<PathBuf>, String> {
+        let frame = scan(path)?;
+        let schema = frame.clone().collect_schema().map_err(|e| e.to_string())?;
+        let wide: Vec<PlSmallStr> = schema
+            .iter()
+            .filter_map(|(n, d)| match d {
+                DataType::Decimal(p, s) if *s > DECIMAL_PLACES || p.saturating_sub(*s) > DECIMAL_WHOLE => {
+                    Some(n.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        if wide.is_empty() {
+            return Ok(None);
+        }
+        let text = |n: &PlSmallStr| col(n.clone()).cast(DataType::String);
+        let pattern = format!(r"\.\d{{{DECIMAL_PLACES}}}\d*[1-9]|^-?\d{{{}}}", DECIMAL_WHOLE + 1);
+        let tests: Vec<Expr> = wide
+            .iter()
+            .map(|n| {
+                text(n)
+                    .str()
+                    .contains(lit(pattern.clone()), true)
+                    .fill_null(lit(false))
+                    .any(true)
+                    .alias(n.clone())
+            })
+            .collect();
+        let found = frame
+            .clone()
+            .select(tests)
+            .collect()
+            .map_err(|e| e.to_string())?;
+        let misfit: Vec<PlSmallStr> = wide
+            .into_iter()
+            .filter(|n| {
+                found
+                    .column(n.as_str())
+                    .ok()
+                    .and_then(|c| c.bool().ok().and_then(|b| b.get(0)))
+                    .unwrap_or(false)
+            })
+            .collect();
+        if misfit.is_empty() {
+            return Ok(None);
+        }
+        // The file's own marks (percentages, kinds) go to the copy.
+        let marks = open(path).ok().and_then(|f| {
+            let mut reader = ParquetReader::new(f);
+            let meta = reader.get_metadata().ok()?;
+            let pairs: Vec<(String, String)> = meta
+                .key_value_metadata
+                .iter()
+                .flatten()
+                .filter(|kv| kv.key != "ARROW:schema")
+                .filter_map(|kv| Some((kv.key.clone(), kv.value.clone()?)))
+                .collect();
+            (!pairs.is_empty()).then(|| KeyValueMetadata::from_static(pairs))
+        });
+        let typed = frame.with_columns(misfit.iter().map(text).collect::<Vec<_>>());
+        sink_to(typed, &copy, marks)?;
+        Ok(Some(copy.clone()))
+    };
+    match attempt() {
+        Ok(Some(copy)) => copy,
+        Ok(None) => {
+            let _ = std::fs::create_dir_all(cache_dir());
+            let _ = std::fs::write(&fits, b"");
+            path.to_path_buf()
+        }
+        Err(_) => path.to_path_buf(),
     }
 }
 
@@ -1058,7 +1156,7 @@ fn csv_schema(head: &[u8]) -> Result<CsvTypes, String> {
     let duration = regex::Regex::new(DURATION).unwrap();
     let underscored = regex::Regex::new(UNDERSCORED).unwrap();
     let percent = regex::Regex::new(r"^-?\d+(\.(\d+))?%$").unwrap();
-    for column in frame.get_columns() {
+    for column in frame.columns() {
         if matches!(column.dtype(), DataType::Float64)
             && let Ok(words) = texts
                 .column(column.name().as_str())
@@ -1068,7 +1166,7 @@ fn csv_schema(head: &[u8]) -> Result<CsvTypes, String> {
             // point is the scale. Anything else (an exponent, `NaN`) is a
             // float, as it is to Polars.
             let (mut scale, mut all) = (0usize, true);
-            for word in words.into_iter().flatten() {
+            for word in words.iter().flatten() {
                 match plain.captures(word) {
                     Some(c) => scale = scale.max(c.get(2).map_or(0, |m| m.len())),
                     None => {
@@ -1080,6 +1178,10 @@ fn csv_schema(head: &[u8]) -> Result<CsvTypes, String> {
             if all && (1..=MOST_PLACES).contains(&scale) {
                 schema.with_column(column.name().clone(), DataType::String);
                 decimals.push((column.name().clone(), scale));
+            } else if all && scale > MOST_PLACES {
+                // More places than a `Decimal` holds: a float would drop
+                // digits, so the column is the text it is.
+                schema.with_column(column.name().clone(), DataType::String);
             }
             continue;
         }
@@ -1090,7 +1192,7 @@ fn csv_schema(head: &[u8]) -> Result<CsvTypes, String> {
                 .column(column.name().as_str())
                 .and_then(|c| c.str().cloned())
             && !words
-                .into_iter()
+                .iter()
                 .flatten()
                 .all(|w| w == "true" || w == "false")
         {
@@ -1104,7 +1206,7 @@ fn csv_schema(head: &[u8]) -> Result<CsvTypes, String> {
         // are (`0.075`), marked in the file so that it is shown as they are.
         if texts.null_count() < texts.len() {
             let mut places = Some(0usize);
-            for word in texts.into_iter().flatten() {
+            for word in texts.iter().flatten() {
                 match percent.captures(word) {
                     Some(c) => {
                         places = places.map(|p| p.max(c.get(2).map_or(0, |m| m.len())));
@@ -1124,12 +1226,12 @@ fn csv_schema(head: &[u8]) -> Result<CsvTypes, String> {
         }
         // A column of nothing but hexadecimal numbers is shown in lower
         // case, as an import shows them.
-        if texts.null_count() < texts.len() && texts.into_iter().flatten().all(is_hex) {
+        if texts.null_count() < texts.len() && texts.iter().flatten().all(is_hex) {
             hex.push(column.name().clone());
             continue;
         }
         let every = |re: &regex::Regex| {
-            texts.null_count() < texts.len() && texts.into_iter().flatten().all(|t| re.is_match(t))
+            texts.null_count() < texts.len() && texts.iter().flatten().all(|t| re.is_match(t))
         };
         for (re, literal) in [
             (&time, Literal::Time),
@@ -1139,7 +1241,7 @@ fn csv_schema(head: &[u8]) -> Result<CsvTypes, String> {
             // Some of an underscored column's values have none: a column
             // with no underscore at all was whole numbers to Polars.
             let has = |t: &str| !matches!(literal, Literal::Underscored) || t.contains('_');
-            if every(re) && texts.into_iter().flatten().any(has) {
+            if every(re) && texts.iter().flatten().any(has) {
                 literals.push((column.name().clone(), literal));
             }
         }
@@ -1363,9 +1465,9 @@ fn decimal_columns(frame: LazyFrame, types: &CsvTypes) -> LazyFrame {
                 .otherwise(lit("not a number"))
                 .str()
                 .to_decimal(*places)
-                .cast(DataType::Decimal(Some(38), Some(places + 4)))
-                / lit(100i64).cast(DataType::Decimal(Some(38), Some(0))))
-            .cast(DataType::Decimal(Some(38), Some(places + 2)))
+                .cast(DataType::Decimal(38, places + 4))
+                / lit(100i64).cast(DataType::Decimal(38, 0)))
+            .cast(DataType::Decimal(38, places + 2))
             .alias(name.clone())
         }))
         .chain(decimals.iter().map(|(name, scale)| {
@@ -1395,7 +1497,7 @@ fn decimal_columns(frame: LazyFrame, types: &CsvTypes) -> LazyFrame {
 fn csv_scan(path: &Path, schema: Option<SchemaRef>) -> Result<LazyFrame, String> {
     open(path)?;
     let reader =
-        LazyCsvReader::new(PlPath::from_str(&path.to_string_lossy())).with_has_header(true);
+        LazyCsvReader::new(PlRefPath::new(path.to_string_lossy())).with_has_header(true);
     match schema {
         Some(schema) => reader.with_schema(Some(schema)),
         None => reader
@@ -1413,14 +1515,15 @@ fn sink_to(frame: LazyFrame, target: &Path, marks: Option<KeyValueMetadata>) -> 
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let partial = target.with_extension(format!("partial-{}", std::process::id()));
     let written = frame
-        .sink_parquet(
-            SinkTarget::Path(PlPath::from_str(&partial.to_string_lossy())),
-            ParquetWriteOptions {
+        .sink(
+            SinkDestination::File {
+                target: SinkTarget::Path(PlRefPath::new(partial.to_string_lossy())),
+            },
+            FileWriteFormat::Parquet(std::sync::Arc::new(ParquetWriteOptions {
                 key_value_metadata: marks,
                 ..Default::default()
-            },
-            None,
-            SinkOptions::default(),
+            })),
+            UnifiedSinkArgs::default(),
         )
         .and_then(|f| f.collect_with_engine(Engine::Streaming));
     if let Err(e) = written {

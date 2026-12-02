@@ -1,0 +1,82 @@
+sheet Sales
+
+Region | Rep     | Units | Price
+-------|---------|-------|-------
+North  | Ada     |    12 | $9.50
+North  | Grace   |    30 | $8.00
+North  | Linus   |     7 | $12.00
+South  | Alan    |    25 | $9.00
+South  | Edsger  |    18 | $9.00
+East   | Barbara |    40 | $7.50
+East   | Donald  |     4 | $15.00
+East   | Ken     |    22 | $8.25
+East   | Dennis  |    22 | $8.00
+
+sheet Targets
+
+Region | Target
+-------|-------
+North  |    300
+North  |    500
+South  |    400
+
+sheet Takings
+
+Region | Takings
+-------|----------
+East   | 717.50USD
+North  | 438.00USD
+South  | 387.00USD
+
+sheet Wide
+
+Region | Range
+-------|------
+East   |    36
+North  |    23
+South  |     7
+
+sheet Top
+
+Region | Rep     | Units
+-------|---------|------
+East   | Barbara |    40
+East   | Ken     |    22
+North  | Grace   |    30
+North  | Ada     |    12
+South  | Alan    |    25
+South  | Edsger  |    18
+
+sheet Ranks
+
+Region | Rep     | Units
+-------|---------|------
+East   | Barbara |    40
+East   | Ken     |    22
+East   | Dennis  |    22
+East   | Donald  |     4
+North  | Grace   |    30
+North  | Ada     |    12
+North  | Linus   |     7
+South  | Alan    |    25
+South  | Edsger  |    18
+
+sheet Aims
+
+Region | Target
+-------|-------
+North  |    300
+North  |    500
+South  |    400
+
+sheet Leader
+
+Region | Takings
+-------|----------
+East   | 717.50USD
+
+sheet Star
+
+Region | Rep     | Units
+-------|---------|------
+East   | Barbara |    40

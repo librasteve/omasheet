@@ -4,7 +4,7 @@
 # container; `makepkg` here builds on this machine.
 
 pkgname=omasheet
-pkgver=0.1.12
+pkgver=0.1.13
 pkgrel=1
 pkgdesc='Text-native spreadsheet: plain-text .omx files, with a Qt Quick app'
 arch=('x86_64' 'aarch64')
@@ -31,6 +31,7 @@ depends=(
   'hicolor-icon-theme'
   "$(_at_least qt6-base)"
   "$(_at_least qt6-declarative)"
+  "$(_at_least qt6-svg)"
   'xdg-desktop-portal'
 )
 makedepends=(

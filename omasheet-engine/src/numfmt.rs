@@ -9,6 +9,7 @@
 //! a tie goes to the even digit, which is what C does with the value it has.
 
 use omasheet_omx::Dec;
+use omasheet_omx::rational::Rat;
 use omasheet_omx::date::Style;
 use omasheet_omx::numfmt::{Conv, NumFormat};
 
@@ -39,13 +40,27 @@ pub fn format_number(v: &Value, f: &NumFormat, style: &Style) -> Option<String> 
     }
     let (negative, size) = match v {
         Value::Int(n, _) => (*n < 0, Size::Exact(Dec::from_i64(*n).checked_abs()?)),
-        Value::Decimal(r) | Value::Percent(r) => {
+        // A percentage is shown as so many in a hundred, with a `%` after
+        // the number the format makes.
+        Value::Percent(r) => {
+            let r = r.guarded();
+            let hundred = r.checked_mul(Dec::from_i64(100))?;
+            let body = places(Size::Exact(hundred.checked_abs()?), f)?;
+            let shown = laid_out(f, sign(hundred.is_negative(), f), "", &body, style);
+            return Some(format!("{shown}%"));
+        }
+        Value::Decimal(r) => {
             let r = r.guarded();
             (r.is_negative(), Size::Exact(r.checked_abs()?))
         }
-        // A fraction as the nearest decimal of the default places, or the
-        // float where it needs more room than a decimal has.
-        Value::Fraction(r) => match r.to_dec(i32::from(omasheet_omx::types::DEFAULT_SCALE)) {
+        // A fraction as the widest decimal that holds it, where that is the
+        // fraction itself or has a double's digits; else, very large or very
+        // small, the float.
+        Value::Fraction(r) => match (0..=38)
+            .rev()
+            .find_map(|s| r.to_dec(s))
+            .filter(|d| d.precision() >= 17 || Rat::from_dec(*d) == **r)
+        {
             Some(d) => (d.is_negative(), Size::Exact(d.checked_abs()?)),
             None => (r.is_negative(), Size::Float(r.to_f64().abs())),
         },
@@ -55,8 +70,36 @@ pub fn format_number(v: &Value, f: &NumFormat, style: &Style) -> Option<String> 
         Value::Float(x) => (x.is_sign_negative(), Size::Float(x.abs())),
         _ => return None,
     };
+    // A scale shows the number as so many of it, `ppm` as millionths, and
+    // names it after the number.
+    let (size, word) = match f.scale {
+        Some(sc) => (in_scale(size, sc)?, sc.symbol.as_str()),
+        None => (size, ""),
+    };
     let body = places(size, f)?;
-    Some(laid_out(f, sign(negative, f), "", &body, style))
+    Some(format!(
+        "{}{word}",
+        laid_out(f, sign(negative, f), "", &body, style)
+    ))
+}
+
+/// `size` counted in `scale`: divided by its power of ten.
+fn in_scale(size: Size, scale: &siquant::Scale) -> Option<Size> {
+    let exp = i32::from(scale.exp);
+    let base = f64::from(scale.base);
+    Some(match size {
+        Size::Float(x) => Size::Float(x / base.powi(exp)),
+        Size::Exact(d) if scale.base == 10 => {
+            // One over the power: a hundred for `-2`, a hundredth for `2`.
+            let one = if exp <= 0 {
+                Dec::from_i64(10_i64.checked_pow((-exp).try_into().ok()?)?)
+            } else {
+                Dec::new(1, exp)?
+            };
+            Size::Exact(d.checked_mul(one)?)
+        }
+        Size::Exact(d) => Size::Float(d.to_f64() / base.powi(exp)),
+    })
 }
 
 /// The sign C writes before a number: `-`, and for one that is not negative
@@ -394,6 +437,16 @@ mod tests {
     }
 
     const FLAGS: [&str; 8] = ["", "+", " ", "-", "0", "#", "+0", "-+#"];
+
+    #[test]
+    fn a_scale_shows_so_many_of_it_and_its_word() {
+        let style = Style::default();
+        let shown = |d: Dec, text: &str| format_number(&Value::Decimal(d), &fmt(text), &style);
+        let five = Dec::new(5, 6).unwrap();
+        assert_eq!(shown(five, ".1f; ppm").as_deref(), Some("5.0ppm"));
+        assert_eq!(shown(Dec::new(-5, 6).unwrap(), ".0f; ppm").as_deref(), Some("-5ppm"));
+        assert_eq!(shown(five, ".1f").as_deref(), Some("0.0"));
+    }
 
     #[test]
     fn floats_are_shown_as_c_shows_them() {

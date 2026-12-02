@@ -20,6 +20,7 @@
 
 mod clip;
 mod file;
+mod icon;
 mod json;
 mod theme;
 mod winconsole;
@@ -49,14 +50,24 @@ fn app() -> ExitCode {
     if let Some(mut app) = app.as_mut() {
         app.as_mut()
             .set_application_name(&QString::from("omasheet"));
+        icon::set();
         app.as_mut().set_organization_name(&QString::from("Omacom"));
         app.as_mut()
             .set_organization_domain(&QString::from("omacom.io"));
     }
 
+    // One app to a user: a launch while it runs gives it the file and ends.
+    if icon::hand_over(&std::env::args().nth(1).unwrap_or_default()) {
+        return ExitCode::SUCCESS;
+    }
+
     let mut engine = QQmlApplicationEngine::new();
-    if let Some(engine) = engine.as_mut() {
-        engine.load(&QUrl::from("qrc:/qt/qml/io/omacom/omasheet/qml/App.qml"));
+    if let Some(mut engine) = engine.as_mut() {
+        engine
+            .as_mut()
+            .load(&QUrl::from("qrc:/qt/qml/io/omacom/omasheet/qml/App.qml"));
+        icon::forward_open(engine.as_mut());
+        icon::listen_for_launches(engine);
     }
     match app.as_mut() {
         Some(app) => std::process::exit(app.exec()),

@@ -141,7 +141,7 @@ fn frame(
                     .collect();
                 Series::new(name, v)
             }
-            S::Decimal(_) | S::Percent => {
+            S::Decimal | S::Percent => {
                 // One scale for the whole column, as a Parquet decimal has:
                 // the widest scale any value needs, but no wider than the
                 // narrowest any of them can be written at: one long value
@@ -192,7 +192,7 @@ fn frame(
                 // integer to a decimal scales it, which is not what these
                 // are.
                 let ca: Int128Chunked = v.into_iter().collect_ca(name);
-                ca.into_decimal_unchecked(Some(MAX_PRECISION as usize), scale as usize)
+                ca.into_decimal_unchecked(MAX_PRECISION as usize, scale as usize)
                     .into_series()
             }
             S::Float => {
@@ -243,6 +243,19 @@ fn frame(
             }
             // Numbers in the column's unit, or text where a cell has its
             // own; the kind goes in the metadata.
+            // A `Duration` is a Polars duration, but a cell with an
+            // uncertainty is not one: the column is then written as the
+            // numbers of its unit, with the `sigma`, as a kind of quantity.
+            S::Duration
+                if cells.iter().any(|v| matches!(v, Value::Quantity(_)))
+                    && omasheet_engine::omx::types::QId::from_name("Duration").is_some() =>
+            {
+                let id = omasheet_engine::omx::types::QId::from_name("Duration")
+                    .unwrap_or(omasheet_engine::omx::types::QId::ANY);
+                let (series, kind) = quantity_series(name, col, id, &cells)?;
+                kinds.push((col.name.clone(), kind));
+                series
+            }
             S::Quantity(id) => {
                 let (series, kind) = quantity_series(name, col, id, &cells)?;
                 kinds.push((col.name.clone(), kind));
@@ -396,7 +409,7 @@ fn frame(
         columns.push(series.into_column());
     }
 
-    let df = DataFrame::new(columns).map_err(|e| e.to_string())?;
+    let df = DataFrame::new_infer_height(columns).map_err(|e| e.to_string())?;
     Ok((df, kinds))
 }
 
@@ -436,6 +449,11 @@ fn quantity_series(
         .iter()
         .map(|v| match v {
             Value::Quantity(q) => q.convert(&unit).ok().map(|q| (q.value(), q.sigma())),
+            // A duration beside the uncertain ones is so many seconds.
+            Value::Duration(us) => match omasheet_engine::quantity::from_duration(*us) {
+                Value::Quantity(q) => q.convert(&unit).ok().map(|q| (q.value(), 0.0)),
+                _ => None,
+            },
             Value::Int(n, _) => Some((*n as f64, 0.0)),
             Value::Float(f) => Some((*f, 0.0)),
             Value::Scientific(x, s) => Some((*x, *s)),
@@ -653,17 +671,17 @@ fn cell(value: AnyValue<'_>, ty: S) -> Datum {
         AnyValue::UInt64(n) => Datum::Lit(
             n.to_string(),
             if n > i64::MAX as u64 {
-                S::DECIMAL
+                S::Decimal
             } else {
                 S::Int
             },
         ),
         AnyValue::Float32(f) => Datum::Lit(float_text(f as f64), S::Float),
         AnyValue::Float64(f) => Datum::Lit(float_text(f), S::Float),
-        AnyValue::Decimal(unscaled, scale) => match Dec::new(unscaled, scale as i32) {
+        AnyValue::Decimal(unscaled, _, scale) => match Dec::new(unscaled, scale as i32) {
             // The places the column keeps ride on the type, so that one with
             // many is declared and not read back as a fraction.
-            Some(d) => Datum::Lit(d.to_plain_string(), S::Decimal(scale.min(38) as u8)),
+            Some(d) => Datum::Lit(d.to_plain_string(), S::Decimal),
             None => Datum::Empty,
         },
         AnyValue::Date(days) => Datum::Lit(date::format(days), S::Date),
@@ -789,7 +807,10 @@ fn restored(kept: &str, df: &DataFrame) -> Result<Imported, String> {
                                 Err(_) => text,
                             }
                         }
-                        Datum::Lit(text, _) => text,
+                        Datum::Lit(text, from) => match declared {
+                            Some(to) => crate::literal_of(&text, from, to),
+                            None => text,
+                        },
                         Datum::Text(text) => text_cell(&text),
                         Datum::Formula(f) => format!("= {f}"),
                     }
@@ -869,7 +890,7 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<Imported, String> {
     // The schema says what each column is; the values are never consulted.
     let mut kept: Vec<(String, S)> = Vec::new();
     let mut nested = Vec::new();
-    for column in df.get_columns() {
+    for column in df.columns() {
         match type_of(column.dtype()) {
             Some(ty) => kept.push((column.name().to_string(), ty)),
             None if is_fraction(column.dtype()) => {

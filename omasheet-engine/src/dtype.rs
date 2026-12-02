@@ -28,7 +28,7 @@ pub fn type_of(dtype: &DataType) -> Option<S> {
         | DataType::UInt64 => S::Int,
         DataType::Float32 | DataType::Float64 => S::Float,
         // The scale of the dtype is the places the column keeps.
-        DataType::Decimal(_, scale) => S::Decimal(scale.unwrap_or(0).min(38) as u8),
+        DataType::Decimal(..) => S::Decimal,
         DataType::String => S::String,
         DataType::Date => S::Date,
         DataType::Time => S::Time,
@@ -58,7 +58,7 @@ pub fn cell_of(value: AnyValue<'_>, ty: S) -> Cell {
         _ => Cell::Lit(Lit::Decimal(d)),
     };
     let whole = |n: i64| match ty {
-        S::Decimal(_) | S::Fraction | S::Percent => exact(Dec::from_i64(n)),
+        S::Decimal | S::Fraction | S::Percent => exact(Dec::from_i64(n)),
         _ => Cell::Lit(Lit::Int(n, Base::of(ty))),
     };
     match value {
@@ -83,7 +83,7 @@ pub fn cell_of(value: AnyValue<'_>, ty: S) -> Cell {
         },
         AnyValue::Float32(f) => Cell::Lit(Lit::Float(f as f64)),
         AnyValue::Float64(f) => Cell::Lit(Lit::Float(f)),
-        AnyValue::Decimal(unscaled, scale) => {
+        AnyValue::Decimal(unscaled, _, scale) => {
             Dec::new(unscaled, scale as i32).map_or(Cell::Invalid, exact)
         }
         AnyValue::Date(days) => Cell::Lit(Lit::Date(days)),
@@ -221,7 +221,7 @@ pub fn dtype(ty: S, scale: u32) -> Option<DataType> {
         // A whole number in any base is the same `Int64`; the base is the
         // column's, from its type.
         S::Int | S::Hex | S::Octal | S::Binary => DataType::Int64,
-        S::Decimal(_) | S::Fraction | S::Percent => decimal(scale),
+        S::Decimal | S::Fraction | S::Percent => decimal(scale),
         S::Float => DataType::Float64,
         S::Complex => complex_dtype(),
         S::Scientific => uncertain_dtype(),
@@ -260,6 +260,49 @@ pub fn is_uncertain(dtype: &DataType) -> bool {
     *dtype == uncertain_dtype()
 }
 
+/// A `Scientific` column, or one of quantities in one unit, as a struct of
+/// `value` and `sigma`, which is what Parquet holds and what a lowered
+/// operation is read from (widen-polars-lowering D-W4, D-W5). An exact number
+/// among the cells has an uncertainty of nought, as the writer reads it;
+/// `None` for a value that is neither a number nor empty. The caller has
+/// checked that every quantity is in the column's unit.
+pub fn uncertain_column(name: &str, values: &[Value]) -> Option<PlColumn> {
+    let part = |pick: fn((f64, f64)) -> f64, field: &str| -> Option<Series> {
+        let parts: Option<Vec<Option<f64>>> = values
+            .iter()
+            .map(|v| match v {
+                Value::Scientific(x, s) => Some(Some(pick((*x, *s)))),
+                Value::Float(f) => Some(Some(pick((*f, 0.0)))),
+                Value::Quantity(q) => Some(Some(pick((q.value(), q.sigma())))),
+                Value::Null => Some(None),
+                Value::Int(n, _) => Some(Some(pick((*n as f64, 0.0)))),
+                Value::Decimal(d) => Some(Some(pick((d.to_f64(), 0.0)))),
+                _ => None,
+            })
+            .collect();
+        Some(Series::new(field.into(), parts?))
+    };
+    let (value, sigma) = (part(|p| p.0, "value")?, part(|p| p.1, "sigma")?);
+    let name: PlSmallStr = name.into();
+    Some(
+        StructChunked::from_series(name, values.len(), [value, sigma].iter())
+            .ok()?
+            .into_series()
+            .into_column(),
+    )
+}
+
+/// The dtype of a quantity inside a plan: the two fields of a `Scientific`
+/// and a third, so that nothing that does not know about units takes it for
+/// one. Only `lower` makes or reads it; the unit is the `Out`'s.
+pub fn quantity_dtype() -> DataType {
+    DataType::Struct(vec![
+        Field::new("value".into(), DataType::Float64),
+        Field::new("sigma".into(), DataType::Float64),
+        Field::new("quantity".into(), DataType::Boolean),
+    ])
+}
+
 /// The two parts of one value of a [`complex_dtype`] column (`re` and `im`)
 /// or of an [`uncertain_dtype`] one (`value` and `sigma`), each `None`
 /// where it is null. `None` if the value is not such a struct.
@@ -288,7 +331,7 @@ pub fn is_complex(dtype: &DataType) -> bool {
 /// one. The precision is always the full 38, which is what a Parquet write
 /// and the schema in the text agree on (D72a).
 pub fn decimal(scale: u32) -> DataType {
-    DataType::Decimal(Some(MAX_PRECISION as usize), Some(scale as usize))
+    DataType::Decimal(MAX_PRECISION as usize, scale as usize)
 }
 
 /// A column's calculated values as the Polars column its type names, or
@@ -318,7 +361,7 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
     // written at that scale is not written at all, so the column is
     // declined.
     let decimals =
-        |name: PlSmallStr, floor: i32, pick: &dyn Fn(&Value) -> Option<Dec>| -> Option<Series> {
+        |name: PlSmallStr, pick: &dyn Fn(&Value) -> Option<Dec>| -> Option<Series> {
             // A Polars decimal names a scale of `0..=38` and no other, so a
             // value whose point sits outside that is one this column cannot
             // hold: the scale is clamped, and the rescale below then declines.
@@ -328,9 +371,6 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
                 .map(|d| d.scale())
                 .max()
                 .unwrap_or(0)
-                // A column of the type `Decimal(s)` is held at `s` places at
-                // least, whatever its values need.
-                .max(floor)
                 .clamp(0, MAX_PRECISION as i32);
             let digits: Vec<Option<i128>> = values
                 .iter()
@@ -353,7 +393,7 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
             // decimal scales it, which is not what these are.
             let ca: Int128Chunked = digits.into_iter().collect_ca(name);
             Some(
-                ca.into_decimal_unchecked(Some(MAX_PRECISION as usize), scale as usize)
+                ca.into_decimal_unchecked(MAX_PRECISION as usize, scale as usize)
                     .into_series(),
             )
         };
@@ -366,7 +406,12 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
                 _ => None,
             })?,
         ),
-        S::Decimal(places) => decimals(name.clone(), i32::from(places), &exact)?,
+        // A column of a percentage and a bare number is a `Decimal`
+        // (`S::wider`), so a percentage is read as the plain number it holds.
+        S::Decimal => decimals(name.clone(), &|v| match v {
+            Value::Percent(d) => Some(*d),
+            other => exact(other),
+        })?,
         // A percentage and a fraction are an exact number in a dress, and
         // the dress is display (D69): `cell_of` puts it back on from the
         // column's own type, which is what a table's column declared as one
@@ -374,7 +419,7 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
         // `Decimal(38, s)` its values already are. Only the matching dress
         // is read — a bare number among them would come back wearing one,
         // which is not what the sheet of text says.
-        S::Percent => decimals(name.clone(), 0, &|v| match v {
+        S::Percent => decimals(name.clone(), &|v| match v {
             Value::Percent(d) => Some(*d),
             _ => None,
         })?,

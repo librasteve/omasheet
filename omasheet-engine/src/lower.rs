@@ -16,22 +16,32 @@
 //!
 //! What it does not handle, on purpose rather than for want of writing:
 //!
-//! - **Division and the mean of exact numbers** (D72). A Polars quotient has
-//!   `max(x, y) + 4` digits after the point and cannot be given more than
-//!   21, where `Dec` is only equal to itself down to 30; and a Polars mean
-//!   over a decimal column comes back `f64`. Over floating-point numbers
-//!   both are lowered — a quotient by `arith` and a mean by its `sum` and
-//!   its `count` (D72b).
-//! - **A percentage or a fraction**, which are an exact number in a dress
-//!   rather than a dtype (D69). The dress is a column's, re-applied when a
-//!   value is read back out of one, and what omasheet makes of a percentage
-//!   met in the middle of a sum is its own rule rather than arithmetic.
+//! - **A column of no one type** (widen-polars-lowering D-W1, D-W2). A plan
+//!   is over columns whose type the checker knows, declared or inferred from
+//!   all of their cells, which `plan_column` reads in. A `Fraction` is
+//!   arbitrary precision and not a `Decimal(38, s)`, and anything typed `Any`
+//!   (a column of mixed types) has no type to choose a lowering by, so a
+//!   plan over either is the engine's. So is a value that is a vector, a
+//!   sheet or a row.
+//! - **A quotient past 21 places, and a mean that Polars gives as `f64`**
+//!   (D72). A Polars quotient has `max(x, y) + 4` digits after the point and
+//!   cannot be given more than 21, where `Dec` is only equal to itself down to
+//!   30; and a Polars mean over a decimal column comes back `f64`. Within
+//!   that a quotient is lowered by `settle`, and over floating-point numbers
+//!   a quotient by `arith` and a mean by its `sum` and its `count` (D72b).
+//! - **A percentage literal or a fraction literal**, which are an exact
+//!   number in a dress rather than a dtype (D69). A `Percent` column is
+//!   lowered as the `Decimal` it holds (D69a), and so is a column of a
+//!   percentage and a bare number, which is a `Decimal`; what is declined is
+//!   a `Lit::Percent` or percent constant met in the expression itself, which
+//!   `widen-polars-lowering` takes up (D-W3).
+//! - **A quantity or an uncertain value in arithmetic.** The unit and the
+//!   propagated uncertainty are the engine's own; `widen-polars-lowering`
+//!   takes these up (D-W4, D-W5).
 //! - **Dates and times in arithmetic.** A whole number beside one counts
 //!   days, or seconds, which is a scaling per type rather than an addition.
 //!   The two are compared, though, both sides being whole numbers of the
 //!   same unit.
-//! - **A value with no dtype to be held as**: anything the checker typed
-//!   `Any`, and a vector, a sheet or a row.
 //! - **Most calls.** [`call`] says which are here and why the rest are not;
 //!   the short of it is that a conversion, a rounding and a zone are
 //!   omasheet's own rules rather than Polars', and that `abs`, `sign`,
@@ -39,13 +49,14 @@
 //!   are Polars' but behind a feature this build does not enable.
 
 use crate::Value;
-use crate::dtype::{decimal, type_of};
+use crate::dtype::{decimal, is_uncertain, quantity_dtype, type_of, uncertain_dtype};
 use omasheet_omx::ast::{BinOp, Lit, UnOp};
 use omasheet_omx::decimal::MAX_PRECISION;
 use omasheet_omx::ir::{Func, Ir, Node, Spec, Ties, Win};
 use omasheet_omx::types::S;
 use polars::prelude::Column as PlColumn;
 use polars::prelude::*;
+use siquant::Unit;
 use std::cell::RefCell;
 
 /// A lowered expression and the dtype it gives, which is what decides
@@ -54,6 +65,9 @@ use std::cell::RefCell;
 pub struct Out {
     pub expr: Expr,
     pub dtype: DataType,
+    /// The unit of a quantity, whose dtype is then [`quantity_dtype`]: the
+    /// value and the sigma are numbers of that unit (D-W4).
+    pub unit: Option<Unit>,
 }
 
 impl Out {
@@ -63,7 +77,11 @@ impl Out {
     /// the plan would be read back as a wall clock. An operation that would
     /// give one is not lowered.
     fn new(expr: Expr, dtype: DataType) -> Option<Out> {
-        (!zoned(&dtype)).then_some(Out { expr, dtype })
+        (!zoned(&dtype)).then_some(Out {
+            expr,
+            dtype,
+            unit: None,
+        })
     }
 
     /// The omasheet type this gives, or `None` for a dtype no omasheet type
@@ -83,6 +101,8 @@ impl Out {
 pub struct Cx<'a> {
     column: &'a dyn Fn(usize) -> Option<PlColumn>,
     constant: &'a dyn Fn(usize) -> Option<Value>,
+    /// The unit a column of quantities holds its values in.
+    unit: &'a dyn Fn(usize) -> Option<Unit>,
     taken: RefCell<Vec<PlColumn>>,
     /// For each `+`, `-` and `*` of exact numbers, a test that is true where
     /// the result might need more digits than a decimal holds.
@@ -98,10 +118,12 @@ impl<'a> Cx<'a> {
     pub fn new(
         column: &'a dyn Fn(usize) -> Option<PlColumn>,
         constant: &'a dyn Fn(usize) -> Option<Value>,
+        unit: &'a dyn Fn(usize) -> Option<Unit>,
     ) -> Cx<'a> {
         Cx {
             column,
             constant,
+            unit,
             taken: RefCell::new(Vec::new()),
             risks: RefCell::new(Vec::new()),
             windowed: std::cell::Cell::new(false),
@@ -135,11 +157,30 @@ impl<'a> Cx<'a> {
     fn read(&self, c: usize) -> Option<Out> {
         let column = (self.column)(c)?;
         let (name, dtype) = (column.name().clone(), column.dtype().clone());
+        // A column of quantities is a `value` and a `sigma` in the column's
+        // unit, which is the plan's to know and Polars' not.
+        let unit = (self.unit)(c);
         let mut taken = self.taken.borrow_mut();
         if !taken.iter().any(|held| held.name() == &name) {
             taken.push(column);
         }
         drop(taken);
+        if let Some(unit) = unit {
+            // The file's own column is the numbers alone, or a struct of the
+            // numbers and their uncertainties.
+            let expr = match &dtype {
+                d if is_uncertain(d) => col(name),
+                DataType::Float64 => {
+                    as_struct(vec![col(name).alias("value"), lit(0.0).alias("sigma")])
+                }
+                _ => return None,
+            };
+            return Some(Out {
+                expr,
+                dtype: quantity_dtype(),
+                unit: Some(unit),
+            });
+        }
         // A date-time in a zone is held as an instant. It is read in
         // microseconds only, and compared with a column of the same zone
         // only (see `pair`): against a wall clock it would be compared by
@@ -148,6 +189,7 @@ impl<'a> Cx<'a> {
             return zoned(&dtype).then(|| Out {
                 expr: col(name),
                 dtype,
+                unit: None,
             });
         }
         // A Parquet date-time in nanoseconds or milliseconds is read as the
@@ -189,6 +231,9 @@ fn inner(node: &Node, cx: &Cx) -> Option<Out> {
         // first gate has already refused, and one reaching a row of an
         // enclosing sheet is a frame this expression is not over.
         Ir::RowCol { depth: 0, col } => cx.read(*col),
+        // A column of the rows of a group, which `run_group` has over the
+        // whole sheet and groups after: one value of it per row.
+        Ir::GroupCol(col) => cx.read(*col),
         Ir::Call(func, args) => call(*func, args, cx),
         Ir::Binary(BinOp::In, l, r) => within(inner(l, cx)?, r, cx),
         Ir::Unary(op, operand) => unary(*op, inner(operand, cx)?),
@@ -207,21 +252,27 @@ fn inner(node: &Node, cx: &Cx) -> Option<Out> {
 }
 
 /// A product or a quotient of exact numbers, worked out exactly by Polars
-/// and rounded once to `places`, half away from zero, as the engine rounds
-/// it.
+/// and rounded once to `places`, a tie to even, as the engine rounds it.
 ///
-/// Polars multiplies exactly, at the sum of the two scales, and divides
-/// truncated at the larger scale plus four, and a cast to a smaller scale
-/// truncates too (measured: `decimal-and-fraction` design). So the rounding
-/// is written out: half a unit of the last place is added, away from zero,
-/// and the cast then cuts it. For a quotient that is exact as well, since the
-/// digit that decides the rounding is one the truncation has kept.
+/// Polars multiplies at the larger of the two scales, so the sides are cast to
+/// their sum first (`arith`) and the product is exact, to be rounded by the
+/// cast to `places`.
 fn settle(places: u32, node: &Node, cx: &Cx) -> Option<Out> {
     let Ir::Binary(op, l, r) = &node.kind else {
         return None;
     };
     let exact = match op {
-        BinOp::Mul => inner(node, cx)?,
+        BinOp::Mul => {
+            let (a, b) = (inner(l, cx)?, inner(r, cx)?);
+            match (exact_scale(&a.dtype), exact_scale(&b.dtype)) {
+                // More places between them than are kept, and neither side
+                // has more: Polars multiplies and rounds in one step.
+                (Some(x), Some(y)) if x.max(y) <= places && x + y > places => {
+                    return rounded_product(a, b, places, cx);
+                }
+                _ => arith(BinOp::Mul, a, b, cx)?,
+            }
+        }
         // A small whole power is the base multiplied by itself, exactly:
         // each step holds the scale of the steps so far, and `arith` refuses
         // one that passes 38 digits or may not fit (T19). The one rounding
@@ -241,23 +292,10 @@ fn settle(places: u32, node: &Node, cx: &Cx) -> Option<Out> {
             }
             power
         }
-        BinOp::Div => {
-            // The quotient has the larger scale plus four after its point,
-            // and Polars offers at most 21.
-            if places + 4 > 21 {
-                return None;
-            }
-            let (l, r) = (inner(l, cx)?, inner(r, cx)?);
-            let (x, y) = (exact_scale(&l.dtype)?, exact_scale(&r.dtype)?);
-            if x > places || y > places {
-                return None;
-            }
-            // Both sides at the scale the quotient is wanted to, which is
-            // no loss: it is the larger of theirs or more.
-            let at = decimal(places);
-            let quotient = l.expr.strict_cast(at.clone()) / r.expr.strict_cast(at);
-            Out::new(quotient, decimal(places + 4))?
-        }
+        // Polars 0.55 rounds a decimal quotient to nearest at the larger scale
+        // of its sides, where 0.51 truncated at that scale plus four. Rounded
+        // there and again here, a quotient can differ from the engine's single
+        // rounding in its last place, so a quotient is the engine's.
         _ => return None,
     };
     let held = exact_scale(&exact.dtype)?;
@@ -265,16 +303,32 @@ fn settle(places: u32, node: &Node, cx: &Cx) -> Option<Out> {
     if held <= places {
         return Out::new(exact.expr.strict_cast(target.clone()), target);
     }
-    // Half a unit of the place to keep, at the scale it is held at.
-    let half = AnyValue::Decimal(5 * 10i128.pow(held - places - 1), held as usize);
-    let at = decimal(held);
-    let half = lit(Scalar::new(at.clone(), half));
-    let zero = lit(Scalar::new(at.clone(), AnyValue::Decimal(0, held as usize)));
-    let x = exact.expr;
-    let rounded = when(x.clone().gt_eq(zero))
-        .then(x.clone() + half.clone())
-        .otherwise(x - half);
-    Out::new(rounded.cast(target.clone()), target)
+    // A cast to a smaller scale rounds to the nearest, a tie to the even
+    // one (Polars 0.55), as the engine does.
+    Out::new(exact.expr.cast(target.clone()), target)
+}
+
+/// A product rounded once to `places`, a tie to even: both sides at that
+/// scale, where Polars multiplies in 256 bits and rounds the product back to
+/// it. Casting to the sum of the scales instead, as [`arith`] does to keep a
+/// product exact, would leave two sides of eighteen places room for no more
+/// than 99. Neither side may have more than `places`, or the cast would
+/// round it before the product did.
+fn rounded_product(l: Out, r: Out, places: u32, cx: &Cx) -> Option<Out> {
+    let (lf, rf) = (
+        l.expr.clone().cast(DataType::Float64),
+        r.expr.clone().cast(DataType::Float64),
+    );
+    // As in `arith`: a row near what 38 digits hold is not one the plan is
+    // believed for.
+    let limit = 9.9e37 / 10f64.powi(places as i32);
+    for size in [lf.clone(), rf.clone(), lf * rf] {
+        let beyond = size.clone().gt_eq(lit(limit)).or(size.lt_eq(lit(-limit)));
+        cx.risks.borrow_mut().push(beyond);
+    }
+    let target = decimal(places);
+    let product = l.expr.strict_cast(target.clone()) * r.expr.strict_cast(target.clone());
+    Out::new(product, target)
 }
 
 /// A window function (`cum_sum`, `diff`, `rank`, `rolling_min`...) down a
@@ -304,6 +358,7 @@ fn window(spec: Spec, args: &[Node], cx: &Cx) -> Option<Out> {
             | DataType::UInt32 => Out {
                 expr: out.expr.cast(DataType::Int64),
                 dtype: DataType::Int64,
+                unit: None,
             },
             _ => out,
         }),
@@ -343,7 +398,7 @@ fn window(spec: Spec, args: &[Node], cx: &Cx) -> Option<Out> {
     // ranks and fills it, but has no rolling window, no cumulative product
     // and no ratio of one that is the engine's.
     let places = match value.dtype {
-        DataType::Decimal(_, Some(s)) => Some(s as i32),
+        DataType::Decimal(_, s) => Some(s as i32),
         _ => None,
     };
     let decimal = places.is_some();
@@ -550,7 +605,10 @@ pub fn float(dtype: &DataType) -> bool {
 fn literal(l: &Lit) -> Option<Out> {
     match l {
         Lit::Int(n, _) => Out::new(lit(*n), DataType::Int64),
-        Lit::Decimal(d) => {
+        // A percentage holds the plain number (`20%` is `0.2`), and the dress
+        // is display (D69): the number is a `Decimal`, and the result's own
+        // dress is the checker's, from `S::wider` (widen-polars-lowering D-W3).
+        Lit::Decimal(d) | Lit::Percent(d) => {
             // Polars names a scale of `0..=38`: a number held past that, as
             // `1e80` is, has no decimal to be and keeps its calculation on
             // the engine.
@@ -558,7 +616,7 @@ fn literal(l: &Lit) -> Option<Out> {
                 .ok()
                 .filter(|s| *s <= MAX_PRECISION)?;
             let dtype = decimal(scale);
-            let value = AnyValue::Decimal(d.unscaled(), scale as usize);
+            let value = AnyValue::Decimal(d.unscaled(), 38, scale as usize);
             Out::new(lit(Scalar::new(dtype.clone(), value)), dtype)
         }
         Lit::Float(f) => Out::new(lit(*f), DataType::Float64),
@@ -589,8 +647,8 @@ fn literal(l: &Lit) -> Option<Out> {
             let value = AnyValue::Duration(*us, TimeUnit::Microseconds);
             Out::new(lit(Scalar::new(dtype.clone(), value)), dtype)
         }
-        // A percentage is display, not a dtype (D69).
-        Lit::Percent(_) | Lit::Fraction(_) => None,
+        // A fraction is arbitrary precision, not a `Decimal(38, s)` (D-W2).
+        Lit::Fraction(_) => None,
     }
 }
 
@@ -603,6 +661,7 @@ fn lit_of(v: Value) -> Option<Lit> {
     Some(match v {
         Value::Int(n, b) => Lit::Int(n, b),
         Value::Decimal(d) => Lit::Decimal(d),
+        Value::Percent(d) => Lit::Percent(d),
         Value::Float(f) => Lit::Float(f),
         Value::String(s, _) => Lit::String(s.to_string()),
         Value::Boolean(b) => Lit::Boolean(b),
@@ -686,7 +745,7 @@ fn call(func: Func, args: &[Node], cx: &Cx) -> Option<Out> {
         if text.dtype != DataType::String {
             return None;
         }
-        let parts = lit(Series::new(PlSmallStr::EMPTY, parts)).implode();
+        let parts = lit(Series::new(PlSmallStr::EMPTY, parts)).implode(true);
         return Out::new(
             text.expr.str().contains_any(parts, false),
             DataType::Boolean,
@@ -832,7 +891,7 @@ fn within(needle: Out, hay: &Node, cx: &Cx) -> Option<Out> {
                 Series::from_any_values_and_dtype(PlSmallStr::EMPTY, &values, &needle.dtype, true)
                     .ok()?;
             Out::new(
-                needle.expr.is_in(lit(list).implode(), false),
+                needle.expr.is_in(lit(list).implode(true), false),
                 DataType::Boolean,
             )
         }
@@ -889,7 +948,193 @@ fn element(l: &Lit, dtype: &DataType) -> Option<AnyValue<'static>> {
     })
 }
 
+/// The value and the uncertainty of an operand of a `Scientific` operation:
+/// the two fields of one, or a whole number, a decimal or a `Float` with an
+/// uncertainty of nought. A decimal is the `Float` the engine makes of it,
+/// `unscaled / 10^scale`, which the tests check is the same to the bit.
+fn uncertain_parts(o: &Out) -> Option<(Expr, Expr)> {
+    match &o.dtype {
+        d if is_uncertain(d) => Some((
+            o.expr.clone().struct_().field_by_name("value"),
+            o.expr.clone().struct_().field_by_name("sigma"),
+        )),
+        DataType::Int64 | DataType::Decimal(..) => {
+            Some((o.expr.clone().cast(DataType::Float64), lit(0.0)))
+        }
+        DataType::Float64 => Some((o.expr.clone(), lit(0.0))),
+        _ => None,
+    }
+}
+
+/// `+ - * /` of values that carry an uncertainty, to first order and with the
+/// two independent, as `value::uncertain_arith` does: a value expression and
+/// a sigma expression, both `Float64`, over the `value` and `sigma` fields.
+/// The sigma is `sqrt(a² + b²)` where the engine has `hypot`, so it may differ
+/// in the last place; the value is the same to the bit.
+fn scientific(op: BinOp, l: Out, r: Out, cx: &Cx) -> Option<Out> {
+    let ((x, sx), (y, sy)) = (uncertain_parts(&l)?, uncertain_parts(&r)?);
+    // A term that is zero because its uncertainty is, whatever the slope.
+    let term = |slope: Expr, s: Expr| {
+        when(s.clone().eq(lit(0.0)))
+            .then(lit(0.0))
+            .otherwise(slope * s)
+    };
+    let hypot = |a: Expr, b: Expr| (a.clone() * a + b.clone() * b).sqrt();
+    let (value, sigma) = match op {
+        BinOp::Add => (x + y, hypot(sx, sy)),
+        BinOp::Sub => (x - y, hypot(sx, sy)),
+        BinOp::Mul => (x.clone() * y.clone(), hypot(term(y, sx), term(x, sy))),
+        BinOp::Div => {
+            // A zero divisor is the engine's to answer.
+            cx.risks.borrow_mut().push(y.clone().eq(lit(0.0)));
+            (
+                x.clone() / y.clone(),
+                hypot(
+                    term(lit(1.0) / y.clone(), sx),
+                    term(-x.clone() / (y.clone() * y), sy),
+                ),
+            )
+        }
+        _ => return None,
+    };
+    let dtype = uncertain_dtype();
+    Out::new(
+        as_struct(vec![value.alias("value"), sigma.alias("sigma")]),
+        dtype,
+    )
+}
+
+/// The value, the uncertainty and the unit of an operand of a quantity
+/// operation: a quantity, or a number, which has no dimension.
+fn quantity_parts(o: &Out, other: &Unit) -> Option<(Expr, Expr, Unit)> {
+    match &o.unit {
+        Some(unit) => Some((
+            o.expr.clone().struct_().field_by_name("value"),
+            o.expr.clone().struct_().field_by_name("sigma"),
+            unit.clone(),
+        )),
+        None => {
+            let (x, s) = uncertain_parts(o)?;
+            Some((x, s, Unit::one(other.registry())))
+        }
+    }
+}
+
+/// `+ - * /` of quantities, and of a quantity and a number, as
+/// `siquant::Quantity` does them, in `f64` and in the same order: the units
+/// are worked out here, once, by siquant itself, and what is left for Polars
+/// is the numbers. A unit with an offset (`°C`) or a scale (`k.`), a sum of
+/// two dimensions, and a result with no dimension are the engine's.
+fn quantity(op: BinOp, l: Out, r: Out, cx: &Cx) -> Option<Out> {
+    let unit_of = |o: &Out| o.unit.clone();
+    let reference = unit_of(&l).or_else(|| unit_of(&r))?;
+    let (x, sx, ux) = quantity_parts(&l, &reference)?;
+    let (y, sy, uy) = quantity_parts(&r, &reference)?;
+    let plain = |u: &Unit| !u.is_affine() && !u.is_scale();
+    if !plain(&ux) || !plain(&uy) {
+        return None;
+    }
+    let hypot = |a: Expr, b: Expr| (a.clone() * a + b.clone() * b).sqrt();
+    let convert = |value: Expr, from: &Unit, to: &Unit| {
+        // `Unit::convert_value`: the same unit is the same number, with no
+        // arithmetic on it.
+        if from == to {
+            value
+        } else {
+            (value + lit(from.offset())) * lit(from.factor()) / lit(to.factor()) - lit(to.offset())
+        }
+    };
+    let (value, sigma, unit) = match op {
+        BinOp::Add | BinOp::Sub => {
+            // A number has no dimension to add to one.
+            if l.unit.is_none() || r.unit.is_none() || ux.dims() != uy.dims() {
+                return None;
+            }
+            let sign = if op == BinOp::Add { 1.0 } else { -1.0 };
+            let ratio = uy.spread_ratio(&ux).ok()?;
+            let (value, sigma) = (convert(y, &uy, &ux), sy * lit(ratio));
+            (x + lit(sign) * value, hypot(sx, sigma), ux)
+        }
+        BinOp::Mul => (
+            x.clone() * y.clone(),
+            hypot(y * sx, x * sy),
+            ux.mul(&uy).ok()?,
+        ),
+        BinOp::Div => {
+            // A zero divisor is the engine's to answer.
+            cx.risks.borrow_mut().push(y.clone().eq(lit(0.0)));
+            (
+                x.clone() / y.clone(),
+                hypot(sx / y.clone(), x * sy / (y.clone() * y)),
+                ux.div(&uy).ok()?,
+            )
+        }
+        _ => return None,
+    };
+    // A result with no dimension is a number, a `Float` or a `Scientific` by
+    // its uncertainty, which is not known until the row is.
+    if unit.is_dimensionless() {
+        return None;
+    }
+    // One over a hertz is in seconds, as the engine has it.
+    let (value, sigma, unit) = match crate::quantity::seconds_for(&unit) {
+        Some(s) => {
+            let ratio = unit.spread_ratio(&s).ok()?;
+            (convert(value, &unit, &s), sigma * lit(ratio), s)
+        }
+        None => (value, sigma, unit),
+    };
+    Some(Out {
+        expr: as_struct(vec![
+            value.alias("value"),
+            sigma.alias("sigma"),
+            lit(true).alias("quantity"),
+        ]),
+        dtype: quantity_dtype(),
+        unit: Some(unit),
+    })
+}
+
+/// A quantity result as the number it is in the unit of the column it is for:
+/// `Quantity::convert`, which is what a column that declares a quantity type
+/// holds its values as (`quantity::dress`). A result that is not a quantity
+/// is as it was; a quantity for a column with no unit to hold it in, or of
+/// another dimension, is the engine's, which says why.
+pub fn in_unit(out: Out, target: Option<&Unit>) -> Option<Out> {
+    let Some(unit) = &out.unit else {
+        return Some(out);
+    };
+    let target = target?;
+    if unit.dims() != target.dims() {
+        return None;
+    }
+    let value = out.expr.clone().struct_().field_by_name("value");
+    let sigma = out.expr.struct_().field_by_name("sigma");
+    let (value, sigma) = if unit == target {
+        (value, sigma)
+    } else {
+        let ratio = unit.spread_ratio(target).ok()?;
+        (
+            (value + lit(unit.offset())) * lit(unit.factor()) / lit(target.factor())
+                - lit(target.offset()),
+            sigma * lit(ratio),
+        )
+    };
+    Out::new(
+        as_struct(vec![value.alias("value"), sigma.alias("sigma")]),
+        uncertain_dtype(),
+    )
+}
+
 fn binary(op: BinOp, l: Out, r: Out, cx: &Cx) -> Option<Out> {
+    // A value with an uncertainty is two numbers, each with a formula
+    // (widen-polars-lowering D-W5).
+    if l.unit.is_some() || r.unit.is_some() {
+        return quantity(op, l, r, cx);
+    }
+    if is_uncertain(&l.dtype) || is_uncertain(&r.dtype) {
+        return scientific(op, l, r, cx);
+    }
     match op {
         BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => arith(op, l, r, cx),
         BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge => compare(op, l, r),
@@ -982,10 +1227,10 @@ fn arith(op: BinOp, l: Out, r: Out, cx: &Cx) -> Option<Out> {
             // holds 38 digits where an `i64` holds 19, so a column of whole
             // numbers that overflows Polars' own addition still has an
             // answer on the engine.
-            let (ld, rd) = match op {
-                BinOp::Mul => (decimal(x), decimal(y)),
-                _ => (decimal(scale), decimal(scale)),
-            };
+            // A product is cast so as well: Polars 0.55 multiplies at the larger
+            // of the two scales and rounds there, so both sides are brought to
+            // the scale the product is wanted at, `x + y`, and it is exact.
+            let (ld, rd) = (decimal(scale), decimal(scale));
             // Polars holds a decimal at 38 digits and wraps, or answers an
             // error, where it needs a 39th; the engine moves its point. So
             // the size of what Polars has to hold is estimated in floating
@@ -994,26 +1239,24 @@ fn arith(op: BinOp, l: Out, r: Out, cx: &Cx) -> Option<Out> {
             // 10^16, so that is margin enough, and a wider one would give up
             // a `Fraction` column at scale 38 whose sum plainly fits.
             //
-            // For `+` and `-` that is the result, at the scale both sides
-            // were cast to. For `*` it is not the result: Polars brings the
-            // two sides to the larger of their scales and multiplies those
-            // numbers before it scales the answer back, so what must fit is
-            // the product at *twice* the larger scale, however small the
-            // answer is. Found by the grid at the ends of the ranges
-            // (`kernel.rs`): `1335897.6 * 244800296630449` in a column of
-            // scale 10 holds a 33-digit answer, and wraps.
+            // What must fit, at the scale both sides were cast to, is each
+            // side, and for `*` the product as well, which Polars multiplies
+            // in 256 bits and rounds back to that scale.
             let (lf, rf) = (
                 l.expr.clone().cast(DataType::Float64),
                 r.expr.clone().cast(DataType::Float64),
             );
-            let (size, held_at) = match op {
-                BinOp::Mul => (lf * rf, 2 * x.max(y)),
-                BinOp::Add => (lf + rf, scale),
-                _ => (lf - rf, scale),
-            };
-            let limit = 9.9e37 / 10f64.powi(held_at as i32);
-            let beyond = size.clone().gt_eq(lit(limit)).or(size.lt_eq(lit(-limit)));
-            cx.risks.borrow_mut().push(beyond);
+            let limit = 9.9e37 / 10f64.powi(scale as i32);
+            let beyond = |size: Expr| size.clone().gt_eq(lit(limit)).or(size.lt_eq(lit(-limit)));
+            match op {
+                BinOp::Mul => {
+                    cx.risks.borrow_mut().push(beyond(lf.clone()));
+                    cx.risks.borrow_mut().push(beyond(rf.clone()));
+                    cx.risks.borrow_mut().push(beyond(lf * rf));
+                }
+                BinOp::Add => cx.risks.borrow_mut().push(beyond(lf + rf)),
+                _ => cx.risks.borrow_mut().push(beyond(lf - rf)),
+            }
             let expr = apply(l.expr.strict_cast(ld), r.expr.strict_cast(rd));
             Out::new(expr, decimal(scale))
         }
@@ -1060,6 +1303,10 @@ fn compare(op: BinOp, l: Out, r: Out) -> Option<Out> {
 /// be the same: the pair of them and the dtype they met at, or `None` where
 /// they have no common dtype the engine would agree about.
 fn pair(l: Out, r: Out) -> Option<(Expr, Expr, DataType)> {
+    // Two quantities may be in two units, which a `when` would not keep.
+    if l.unit.is_some() || r.unit.is_some() {
+        return None;
+    }
     let dtype = match (exact_scale(&l.dtype), exact_scale(&r.dtype)) {
         (Some(x), Some(y)) => decimal(x.max(y)),
         // For the reason `arith` gives: a decimal with a fractional part is
@@ -1096,7 +1343,7 @@ pub fn exact_scale(dtype: &DataType) -> Option<u32> {
         | DataType::UInt16
         | DataType::UInt32
         | DataType::UInt64 => Some(0),
-        DataType::Decimal(_, scale) => Some(scale.unwrap_or(0) as u32),
+        DataType::Decimal(_, scale) => Some(*scale as u32),
         _ => None,
     }
 }

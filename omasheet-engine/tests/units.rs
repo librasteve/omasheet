@@ -92,7 +92,7 @@ fn with_an_uncertainty() {
 
 #[test]
 fn what_is_not_a_unit_is_an_error() {
-    for bad in ["5 kg", "5km/s", "5m2", "5ft", "5lb", "5min", "5kgx"] {
+    for bad in ["5 kg", "5km/s", "5m2", "5xyz", "5pounds", "5kgx"] {
         let out = eval(None, "<expression>", bad);
         assert!(!out.ok(), "`{bad}` should fail, gave {}", out.output);
     }
@@ -246,6 +246,42 @@ fn quantities_are_equal_within_their_uncertainties() {
 // ---- conversion -------------------------------------------------------------
 
 #[test]
+fn a_kind_makes_a_quantity_of_a_number_text_or_quantity() {
+    assert_eq!(full("Length(2.5)"), "2.5m");
+    assert_eq!(full("Length(2.5, 'km')"), "2.5km");
+    assert_eq!(full("2.5.Length('km')"), "2.5km");
+    assert_eq!(full("Length('5km')"), "5km");
+    assert_eq!(full("5km.Length()"), "5km");
+    assert_eq!(full("(5km).Length('m')"), "5000m");
+    assert_eq!(full("Quantity(2.5, 'kg')"), "2.5kg");
+    fails("Mass(5km)");
+    fails("Length(2.5, 'kg')");
+    fails("Quantity(2.5)");
+}
+
+#[test]
+fn a_duration_is_made_of_a_number_or_a_quantity_of_time() {
+    assert_eq!(full("Duration(2.5, 'ms')"), "PT0.0025S");
+    assert_eq!(full("Duration(5)"), "PT5S");
+    assert_eq!(full("(90min).Duration()"), "PT1H30M");
+    fails("Duration(2.5, 'm')");
+}
+
+#[test]
+fn type_names_the_type_of_a_value() {
+    assert_eq!(full("5.type()"), "Integer");
+    assert_eq!(full("Length(3).type()"), "Length");
+    assert_eq!(full("(5J).type()"), "Energy/Torque");
+}
+
+#[test]
+fn a_leading_dot_names_a_column_of_this_sheet() {
+    let file = "sheet T\n\nA : Integer\nB : Decimal\n\n| A | B |\n| - | - |\n| 1 | * |\n| 3 | * |\n\nB := (A + .A.sum()).Decimal()\n";
+    let out = view("test.omx", file);
+    assert!(out.ok(), "{:?}", out.errors);
+}
+
+#[test]
 fn to_another_unit() {
     assert_eq!(full("5kg.to('g')"), "5000g");
     assert_eq!(full("to(5kg, 'g')"), "5000g");
@@ -273,8 +309,8 @@ fn a_conversion_to_the_wrong_dimension_is_an_error() {
 #[test]
 fn a_quantity_as_text_and_number() {
     assert_eq!(full("String(5kg) == '5kg'"), "true");
-    assert_eq!(full("(6kg / 3kg).Float"), "2");
-    assert!(fails("5kg.Float").contains("not a number"));
+    assert_eq!(full("(6kg / 3kg).Float()"), "2");
+    assert!(fails("5kg.Float()").contains("not a number"));
 }
 
 #[test]
@@ -318,8 +354,9 @@ fn errors(file: &str) -> Vec<String> {
 fn a_cell_is_held_in_the_columns_unit() {
     let out = view("test.omx", PANTRY);
     assert!(out.ok(), "{:?}", out.errors);
-    // 300g is 0.3kg, and a bare 5 is 5kg.
-    for shown in ["5kg", "0.3kg", "7.50(20)e-3kg"] {
+    // 300g is 0.3kg, and a bare 5 is 5kg: the cells are numbers, and the
+    // head says the unit once.
+    for shown in ["Weight [kg]", "3e-1", "7.50(20)e-3"] {
         assert!(out.output.contains(shown), "{shown} in\n{}", out.output);
     }
     assert!(!out.output.contains("300g"), "{}", out.output);
@@ -349,7 +386,8 @@ fn a_cell_of_another_dimension_is_an_error() {
         "sheet S\n\nWeight : Mass\n\n| Weight |\n| --- |\n| = 2 + 3 |\n",
     );
     assert!(out.ok(), "{:?}", out.errors);
-    assert!(out.output.contains("5kg"), "{}", out.output);
+    assert!(out.output.contains("Weight [kg]"), "{}", out.output);
+    assert!(!out.output.contains("5kg"), "{}", out.output);
 }
 
 #[test]
@@ -408,8 +446,9 @@ Area := Width * Height
 ";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
-    assert!(out.output.contains("0.06m^2"), "{}", out.output);
-    assert!(out.output.contains("3m^2"), "{}", out.output);
+    assert!(out.output.contains("Area [m²]"), "{}", out.output);
+    assert!(out.output.contains("6e-2"), "{}", out.output);
+    assert!(!out.output.contains("6e-2m"), "{}", out.output);
 }
 
 #[test]
@@ -427,7 +466,7 @@ Reading : Quantity
 ";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
-    for shown in ["5kg", "300cm", "9.81m.s^-2"] {
+    for shown in ["5e0kg", "3e2cm", "9.81e0m.s^-2"] {
         assert!(out.output.contains(shown), "{shown} in\n{}", out.output);
     }
 }
@@ -444,7 +483,7 @@ sheet S
 ";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
-    assert!(out.output.contains("300g"), "{}", out.output);
+    assert!(out.output.contains("3e2g"), "{}", out.output);
 }
 
 #[test]
@@ -485,7 +524,15 @@ Metres : Length[cm]
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     // Converted on entry, and a bare number is read in the column's unit.
-    for shown in ["5000g", "300g", "5g", "200cm", "150cm", "350(20)cm"] {
+    for shown in [
+        "Grams [g]",
+        "Metres [cm]",
+        "5e3",
+        "3e2",
+        "2e2",
+        "1.5e2",
+        "3.50(20)e2",
+    ] {
         assert!(out.output.contains(shown), "{shown} in\n{}", out.output);
     }
 }
@@ -522,8 +569,16 @@ Weight : Mass[g; .1f]
 ";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
+    assert!(out.output.contains("Weight [g]"), "{}", out.output);
+    assert!(out.output.contains("5000.0"), "{}", out.output);
+    assert!(out.output.contains("7.5(2)"), "{}", out.output);
+    // `v` puts the unit back in each row.
+    let down = file.replace("[g; .1f]", "[g; v.1f]");
+    let out = view("test.omx", &down);
+    assert!(out.ok(), "{:?}", out.errors);
     assert!(out.output.contains("5000.0g"), "{}", out.output);
     assert!(out.output.contains("7.5(2)g"), "{}", out.output);
+    assert!(!out.output.contains("[g]"), "{}", out.output);
 }
 
 #[test]
@@ -539,20 +594,21 @@ Weight : Mass[g]
 ";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
-    assert!(out.output.contains("2500g"), "{}", out.output);
+    assert!(out.output.contains("Weight [g]"), "{}", out.output);
+    assert!(out.output.contains("2.5e3"), "{}", out.output);
 }
 
 #[test]
 fn data_units_take_the_binary_and_si_prefixes() {
-    assert_eq!(shown("4GiB + 512MiB"), "4.5GiB");
-    assert_eq!(shown("1kB + 1KiB"), "2.024kB");
-    assert_eq!(shown("1KiB.to('B')"), "1024B");
-    assert_eq!(shown("1kB.to('b')"), "8000b");
+    assert_eq!(shown("4GiB + 512MiB"), "4.5e0GiB");
+    assert_eq!(shown("1kB + 1KiB"), "2.024e0kB");
+    assert_eq!(shown("1KiB.to('B')"), "1.024e3B");
+    assert_eq!(shown("1kB.to('b')"), "8e3b");
     assert_eq!(shown("8b == 1B"), "true");
     assert_eq!(shown("1kB < 1KiB"), "true");
     // A rate over a time.
-    assert_eq!(shown("10MB.s^-1 * 3s"), "30MB");
-    assert_eq!(shown("1GiB.to('MiB') / 50MiB.s^-1"), "20.48s");
+    assert_eq!(shown("10MB.s^-1 * 3s"), "3e1MB");
+    assert_eq!(shown("1GiB.to('MiB') / 50MiB.s^-1"), "2.048e1s");
     assert!(fails("5B + 3m").contains("Data"));
 }
 
@@ -571,8 +627,8 @@ fn a_binary_scale_is_a_power_of_two() {
 fn a_byte_or_a_bit_does_not_clash_with_a_base_prefix() {
     // `0b101` is a binary number; `0B` is no bytes; `5b` is five bits.
     assert_eq!(shown("0b101"), "0b101");
-    assert_eq!(shown("0B"), "0B");
-    assert_eq!(shown("5b"), "5b");
+    assert_eq!(shown("0B"), "0e0B");
+    assert_eq!(shown("5b"), "5e0b");
     assert_eq!(shown("0xB"), "0xb");
 }
 
@@ -581,7 +637,7 @@ fn a_column_of_data_is_held_in_its_unit() {
     let src = "sheet D\n\nSize : Data[GiB]\n\n| Size |\n| ---- |\n| 2TiB |\n| 512MiB |\n| 4 |\n";
     let out = view("test.omx", src);
     assert!(out.ok(), "{:?}", out.errors);
-    for shown in ["2048GiB", "0.5GiB", "4GiB"] {
+    for shown in ["Size [GiB]", "2.048e3", "5e-1"] {
         assert!(out.output.contains(shown), "{shown} in\n{}", out.output);
     }
 }
@@ -607,58 +663,101 @@ fn a_quantity_of_time_is_a_duration_beside_a_date_or_a_time() {
 
 #[test]
 fn a_distance_over_a_duration_is_a_speed() {
-    assert_eq!(shown("(7200km / PT2H).to('m.s^-1')"), "1000m.s^-1");
-    assert_eq!(shown("36km / PT1H"), "0.01km.s^-1");
+    assert_eq!(shown("(7200km / PT2H).to('m.s^-1')"), "1e3m.s^-1");
+    assert_eq!(shown("36km / PT1H"), "1e-2km.s^-1");
 }
 
 #[test]
-fn a_duration_and_a_quantity_of_time_convert_either_way() {
-    assert_eq!(shown("PT10S.Quantity"), "10s");
-    assert_eq!(shown("PT90M.Quantity"), "5400s");
-    assert_eq!(shown("PT90M.Quantity + 5s"), "5405s");
-    assert_eq!(shown("PT10S.Quantity.to('ms')"), "10000ms");
-    assert_eq!(shown("5400s.Duration"), "PT1H30M");
-    assert_eq!(shown("PT1H.Quantity.Duration"), "PT1H");
-    assert_eq!(shown("1ks.Duration"), "PT16M40S");
-    assert!(fails("5kg.Duration").contains("not a length of time"));
-    assert!(fails("2025-01-31.Quantity").contains("cannot be applied"));
-    // In a column.
-    let file = "sheet S\n\nAir : Duration\nSecs : Quantity\n\n| Air | Secs |\n| --- | ---- |\n| PT1H | * |\n| PT90S | * |\n\nSecs := Air.Quantity\n";
+fn a_duration_is_a_quantity_of_time_with_nothing_to_convert() {
+    // A duration is not made a `Quantity`, but `Duration(x)` takes a
+    // quantity of time, and a number in the unit given.
+    assert!(fails("PT90M.Quantity()").contains("cannot be applied"));
+    assert_eq!(shown("5400s.Duration()"), "PT1H30M");
+    // A quantity of time beside a duration is a duration.
+    assert_eq!(shown("PT1H + 30min"), "PT1H30M");
+    assert_eq!(shown("PT90M - 1h"), "PT30M");
+    // Two durations over each other are a number.
+    assert_eq!(shown("PT1H / PT30M"), "2e0");
+    // The signed colon form, and a second sign after an operand.
+    assert_eq!(shown("+11:30"), "PT11H30M");
+    assert_eq!(shown("-0:00:30.5"), "-PT30.5S");
+    assert_eq!(shown("+128:04:15"), "P5DT8H4M15S");
+    assert_eq!(shown("09:00 + +01:30"), "10:30");
+    assert_eq!(shown("2025-03-01 - 2024-03-01"), "P365D");
+    assert!(fails("+11:75").contains("below 60"));
+}
+
+#[test]
+fn a_duration_may_have_an_uncertainty() {
+    let file = "sheet S\n\nT : Duration[s; ±.1f]\nU : Duration[s; ±.1f]\n\n| T | U |\n| - | - |\n| 10.5(3)s | * |\n| PT1M | * |\n\nU := T + PT10S\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(
-        out.output.contains("3600s") && out.output.contains("90s"),
+        out.output.contains("10.5 ± 0.3") && out.output.contains("20.5 ± 0.3"),
         "{}",
         out.output
     );
+    // An exact duration stays a whole number of microseconds.
+    assert_eq!(shown("PT1M * 2"), "PT2M");
+    assert!(fails("09:00 + 10.5(3)s").contains("uncertainty"));
+    assert!(
+        fails("PT1H + 5kg").contains("not a length of time")
+            || fails("PT1H + 5kg").contains("cannot")
+    );
+}
+
+#[test]
+fn a_bare_number_in_a_duration_column_is_in_its_unit() {
+    let file = "sheet S\n\nM : Duration[min]\nH : Duration[h]\nU : Duration[min; ±.1f]\n\n| M | H | U |\n| - | - | - |\n| 90 | 1.5 | 2(1) |\n";
+    let out = view("test.omx", file);
+    assert!(out.ok(), "{:?}", out.errors);
+    // `1.5` hours is 90 minutes, and `2(1)` is 2 minutes, plus or minus 1.
+    assert!(
+        out.output.contains("9e1") && out.output.contains("1.5e0"),
+        "{}",
+        out.output
+    );
+}
+
+#[test]
+fn a_duration_column_shows_its_unit_in_the_head() {
+    let file = "sheet S\n\nA : Duration\nB : Duration[h; .2f]\nC : Duration[%H:%M:%S]\nD : Duration[iso]\nE : Duration[min; v.1f]\n\n| A | B | C | D | E |\n| - | - | - | - | - |\n| PT1H30M | 5400s | +128:04:15 | -PT30M | 139s |\n";
+    let out = view("test.omx", file);
+    assert!(out.ok(), "{:?}", out.errors);
+    let o = &out.output;
+    assert!(o.contains("A [s]") && o.contains("5.4e3"), "{o}");
+    assert!(o.contains("B [h]") && o.contains("1.50"), "{o}");
+    assert!(o.contains("+128:04:15") && o.contains("-PT30M"), "{o}");
+    // `v` puts the unit in each row.
+    assert!(o.contains("2.3min"), "{o}");
 }
 
 // ---- angles (add-angles) ----
 
 #[test]
 fn an_angle_is_written_in_degrees_minutes_and_seconds() {
-    assert_eq!(shown("45°30′30″.to('″')"), "163830″");
+    assert_eq!(shown("45°30′30″.to('″')"), "1.6383e5″");
     assert_eq!(shown("45°30′ == 45.5°"), "true");
     assert_eq!(shown("45º30'30\" == 45°30′30″"), "true");
-    assert_eq!(shown("-12°30′ + 12.5°"), "0°");
-    assert_eq!(shown("90° + 1°"), "91°");
+    assert_eq!(shown("-12°30′ + 12.5°"), "0e0°");
+    assert_eq!(shown("90° + 1°"), "9.1e1°");
     assert_eq!(shown("1000mrad == 1rad"), "true");
 }
 
 #[test]
 fn a_degree_is_not_degrees_celsius() {
-    assert_eq!(shown("20°C"), "20°C");
-    assert_eq!(shown("20°"), "20°");
+    assert_eq!(shown("20°C"), "2e1°C");
+    assert_eq!(shown("20°"), "2e1°");
     assert!(fails("20° + 20°C").contains("cannot add"));
 }
 
 #[test]
 fn trigonometry_takes_an_angle() {
-    assert_eq!(shown("sin(90°)"), "1");
-    assert_eq!(shown("cos(180°)"), "-1");
+    assert_eq!(shown("sin(90°)"), "1e0");
+    assert_eq!(shown("cos(180°)"), "-1e0");
     assert_eq!(shown("sin(30°30′) > 0.5"), "true");
     // The uncertainty goes through the slope.
-    assert!(shown("cos(3.0(1)rad)").contains("-0.990(14)"));
+    assert!(shown("cos(3.0(1)rad)").contains("-9.90(14)e-1"));
     assert!(fails("sin(5m)").contains("takes an angle"));
 }
 
@@ -677,19 +776,20 @@ fn a_column_of_angles_keeps_its_unit() {
     let file = "sheet Sights\n\nBearing : Angle[°]\nRadians : Angle\n\n| Bearing | Radians |\n| ------- | ------- |\n| 90° | * |\n| 45°30′ | * |\n| 0.5rad | * |\n\nRadians := Bearing.to('rad')\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
-    assert!(out.output.contains("45.5°"), "{}", out.output);
-    assert!(out.output.contains("28.648°·"), "{}", out.output);
+    assert!(out.output.contains("Bearing [°]"), "{}", out.output);
+    assert!(out.output.contains("4.55e1"), "{}", out.output);
+    assert!(out.output.contains("2.864788975654116e1"), "{}", out.output);
 }
 
 #[test]
 fn approximately_equal_has_a_tolerance_and_equal_has_none() {
-    assert_eq!(shown("0.1.Float + 0.2.Float == 0.3.Float"), "false");
+    assert_eq!(shown("0.1.Float() + 0.2.Float() == 0.3.Float()"), "false");
     assert_eq!(shown("pi * 1rad =~= 180°"), "true");
     assert_eq!(shown("sin(pi) == 0"), "false");
     assert_eq!(shown("sin(pi) =~= 0"), "true");
     assert_eq!(shown("5kg =~= 5000g"), "true");
     assert_eq!(shown("5kg =~= 5001g"), "false");
-    assert_eq!(shown("0.1.Float + 0.2.Float =~= 0.3.Float"), "true");
+    assert_eq!(shown("0.1.Float() + 0.2.Float() =~= 0.3.Float()"), "true");
     assert_eq!(shown("1 =~= 1.0000001"), "false");
     assert_eq!(shown("(1+2i) =~= (1+2i)"), "true");
     assert!(fails("'a' =~= 'b'").contains("needs numbers"));
@@ -698,15 +798,15 @@ fn approximately_equal_has_a_tolerance_and_equal_has_none() {
 
 #[test]
 fn the_inverse_trig_functions_give_an_angle() {
-    assert_eq!(shown("arcsin(0.5)"), "0.524rad·");
-    assert_eq!(shown("arcsin(0.5).to('°')"), "30°");
+    assert_eq!(shown("arcsin(0.5)"), "5.235987755982988e-1rad");
+    assert_eq!(shown("arcsin(0.5).to('°')"), "2.9999999999999996e1°");
     assert_eq!(shown("arccos(0.5) =~= 60°"), "true");
     assert_eq!(shown("arctan(1) =~= pi / 4 * 1rad"), "true");
     assert_eq!(shown("sin(arcsin(0.5)) =~= 0.5"), "true");
-    assert_eq!(shown("degrees(arctan(1))"), "45");
-    assert_eq!(shown("arcsin(0.5 ± 0.01)"), "0.524(12)rad");
+    assert_eq!(shown("degrees(arctan(1))"), "4.5e1");
+    assert_eq!(shown("arcsin(0.5 ± 0.01)"), "5.24(12)e-1rad");
     // Beyond its real domain it is a complex number, which has no unit.
-    assert_eq!(shown("arcsin(2)"), "1.571+1.317i·");
+    assert_eq!(shown("arcsin(2)"), "1.5707963267948966e0+1.3169578969248166e0i");
     assert!(fails("arcsin(0.5rad)").contains("no unit"));
 }
 
@@ -714,35 +814,39 @@ fn the_inverse_trig_functions_give_an_angle() {
 fn a_quantity_gives_its_unit_and_its_value() {
     assert_eq!(shown("5kg.unit()"), "kg");
     assert_eq!(shown("unit(9.81m.s^-2)"), "m.s^-2");
-    assert_eq!(shown("5kg.value()"), "5");
-    assert_eq!(shown("(5kg).to('g').value()"), "5000");
-    // The uncertainty goes with the number.
-    assert_eq!(full("(10.5(3)kg).value()"), "10.5 ± 0.3");
+    assert_eq!(shown("5kg.value()"), "5e0");
+    assert_eq!(shown("(5kg).to('g').value()"), "5e3");
+    // The uncertainty is left behind.
+    assert_eq!(full("(10.5(3)kg).value()"), "10.5");
+    assert_eq!(full("(10.5(3)).value()"), "10.5");
+    // A plain number is its own value.
+    assert_eq!(shown("3.value()"), "3");
+    assert_eq!(shown("(1/3).value() * 3"), "1/1");
     // And the number is one to calculate with.
-    assert_eq!(shown("(5kg).value() * 2"), "10");
+    assert_eq!(shown("(5kg).value() * 2"), "1e1");
     assert!(fails("3.unit()").contains("needs a quantity"));
-    assert!(fails("'kg'.value()").contains("needs a quantity"));
+    assert!(fails("'kg'.value()").contains("needs a number or a quantity"));
 }
 
 #[test]
 fn the_metric_non_si_units_are_exact_multiples() {
-    assert_eq!(shown("(5l).to('m^3')"), "0.005m^3");
-    assert_eq!(shown("5L"), "5l");
-    assert_eq!(shown("(1L).to('ml')"), "1000ml");
-    assert_eq!(shown("(2t).to('kg')"), "2000kg");
-    assert_eq!(shown("(1ha).to('m^2')"), "10000m^2");
-    assert_eq!(shown("(1bar).to('Pa')"), "100000Pa");
-    assert_eq!(shown("(1kcal).to('J')"), "4184J");
-    assert_eq!(shown("(1kWh).to('MJ')"), "3.6MJ");
-    assert_eq!(shown("(1keV).to('eV')"), "1000eV");
+    assert_eq!(shown("(5l).to('m^3')"), "5e-3m^3");
+    assert_eq!(shown("5L"), "5e0l");
+    assert_eq!(shown("(1L).to('ml')"), "1.0000000000000001e3ml");
+    assert_eq!(shown("(2t).to('kg')"), "2e3kg");
+    assert_eq!(shown("(1ha).to('m^2')"), "1e4m^2");
+    assert_eq!(shown("(1bar).to('Pa')"), "1e5Pa");
+    assert_eq!(shown("(1kcal).to('J')"), "4.184e3J");
+    assert_eq!(shown("(1kWh).to('MJ')"), "3.6e0MJ");
+    assert_eq!(shown("(1keV).to('eV')"), "1e3eV");
     // The electronvolt and the dalton are tiny: check them by ratio.
-    assert_eq!(shown("1eV / 1.602176634e-19J"), "1");
-    assert_eq!(shown("(1Da / 1.66053906892e-27kg).Float"), "1");
+    assert_eq!(shown("1eV / 1.602176634e-19J"), "1e0");
+    assert_eq!(shown("(1Da / 1.66053906892e-27kg).Float()"), "1.0000000000000002e0");
     // `u` is the micro prefix, and shown as `μ`.
-    assert_eq!(shown("5um"), "5μm");
+    assert_eq!(shown("5um"), "5e0μm");
     assert_eq!(shown("5um == 5µm"), "true");
-    // Still no imperial units, and `u` is no unit of its own.
-    assert!(fails("5ft").contains("not a number"));
+    // `u` is no unit of its own.
+    assert!(fails("5xyz").contains("not a number"));
     assert!(fails("5u").contains("not a number"));
 }
 
@@ -762,4 +866,112 @@ fn a_unit_after_a_constant_multiplies_it() {
     }
     // A function call is not a unit, and a constant of the file wins.
     assert!(!eval(None, "<expression>", "pi min(1, 2)").ok());
+}
+
+#[test]
+fn units_of_time_are_units() {
+    assert_eq!(shown("90s + 1min"), "1.5e2s");
+    assert_eq!(shown("(2h).to('min')"), "1.2e2min");
+    assert_eq!(shown("1d.to('h')"), "2.4e1h");
+    assert_eq!(shown("1wk.to('d')"), "7e0d");
+    // `h` and `d` are still the prefixes before another unit.
+    assert_eq!(shown("1hPa.to('Pa')"), "1e2Pa");
+    assert_eq!(shown("1dm.to('cm')"), "1e1cm");
+    // A call with brackets is a call, not a unit.
+    assert_eq!(shown("[1min, 2min].min()"), "1e0min");
+}
+
+#[test]
+fn a_result_is_the_inferred_type_and_a_column_may_declare_another() {
+    // Force times Length is Energy, which a Torque column or a Quantity
+    // column takes as well; the unit is the operands', or the column's.
+    let file = "sheet W\n\nF : Force[N]\nD : Length[m]\nT : Torque[N.m]\nE : Energy[kWh]\n\n\
+                | F | D | T | E |\n| - | - | - | - |\n| 10N | 3m | * | * |\n\nT := F * D\nE := F * D\n";
+    let out = view("test.omx", file);
+    assert!(out.ok(), "{:?}", out.errors);
+    assert!(out.output.contains("3e1"), "{}", out.output);
+    // A dimension no type has is a plain quantity, and still calculates.
+    assert_eq!(shown("2kg * 3m^5"), "6e0kg.m^5");
+    // The error names the one inferred type, not every type of the dimension.
+    assert!(
+        fails("5J + 3kg").contains("Energy and Mass"),
+        "{}",
+        fails("5J + 3kg")
+    );
+}
+
+#[test]
+fn a_quantity_takes_a_power_to_four_and_a_root_to_four() {
+    // Powers and roots keep the unit, whole, and the uncertainty goes through.
+    assert_eq!(shown("3m ** 2"), "9e0m^2");
+    assert_eq!(shown("2m ** 4"), "1.6e1m^4");
+    assert_eq!(shown("9m^2 ** (1/2)"), "3e0m");
+    assert_eq!(shown("8m^3 ** (1/3)"), "2e0m");
+    assert_eq!(shown("16m^4 ** (1/4)"), "2e0m");
+    assert_eq!(shown("sqrt(9m^2)"), "3e0m");
+    let (v, s, u) = parts("4(2)m^2 ** (1/2)");
+    assert_eq!((v, u.as_str()), (2.0, "m"));
+    assert!((s - 0.5).abs() < 1e-9, "{s}");
+    // A root the unit does not divide, or one beyond four, is refused.
+    assert!(
+        fails("5m ** (1/2)").contains("not divisible"),
+        "{}",
+        fails("5m ** (1/2)")
+    );
+    assert!(fails("32m^5 ** (1/5)").contains("whole power or a root"));
+    // A column of a kind takes the typed result, and the checker refuses
+    // a root of a kind that has none before any value is known.
+    let file = "sheet G\n\nA : Area[m^2]\nL : Length[m]\nV : Volume[m^3]\nR : Length[m]\nS : Area[m^2]\n\n\
+                | A | L | V | R | S |\n| - | - | - | - | - |\n| 9m^2 | 4m | 8m^3 | * | * |\n\nR := A ** (1/2)\nS := L ** 2\n";
+    let out = view("test.omx", file);
+    assert!(out.ok(), "{:?}", out.errors);
+    assert!(
+        out.output.contains("3e0") && out.output.contains("1.6e1"),
+        "{}",
+        out.output
+    );
+    let bad = view(
+        "test.omx",
+        "sheet G\n\nL : Length[m]\nR : Length[m]\n\n| L | R |\n| - | - |\n| 4m | * |\n\nR := L ** (1/2)\n",
+    );
+    assert!(
+        bad.errors.join("\n").contains("no root of 2"),
+        "{:?}",
+        bad.errors
+    );
+}
+
+#[test]
+fn a_duration_compares_with_a_quantity_of_time() {
+    assert_eq!(shown("PT90M > 1h"), "true");
+    assert_eq!(shown("90min > PT1H"), "true");
+    assert_eq!(shown("PT90M == 5400s"), "true");
+    assert_eq!(shown("PT90M =~= 1.5h"), "true");
+    assert!(fails("PT90M > 5kg").contains("they measure Duration and Mass"));
+    // As a column test, which is what a filter is.
+    let file = "sheet L\n\nTook : Duration[h; .2f]\nSlow : Boolean\n\n| Took | Slow |\n| - | - |\n| PT30M | * |\n| PT90M | * |\n| 2h | * |\n\nSlow := Took > 1h\n";
+    let out = view("test.omx", file);
+    assert!(out.ok(), "{:?}", out.errors);
+    assert_eq!(out.output.matches("true").count(), 2, "{}", out.output);
+}
+
+#[test]
+fn durations_total_and_run() {
+    assert_eq!(shown("PT1H30M.total_minutes()"), "90.0");
+    assert_eq!(shown("PT36H.total_days()"), "1.5");
+    assert_eq!(shown("PT90S.total_seconds()"), "90.0");
+    assert_eq!(
+        shown("[PT1H, PT30M, PT10M].cum_sum()"),
+        "[PT1H, PT1H30M, PT1H40M]"
+    );
+    assert_eq!(shown("[PT1H, PT30M].sum()"), "PT1H30M");
+    // A running total of a column in another unit shows in the column's.
+    let file = "sheet L\n\nTook : Duration[min]\nSoFar : Duration[min]\n\n| Took | SoFar |\n| - | - |\n| 30min | * |\n| PT45M | * |\n\nSoFar := Took.cum_sum()\n";
+    let out = view("test.omx", file);
+    assert!(out.ok(), "{:?}", out.errors);
+    assert!(
+        out.output.contains("3e1") && out.output.contains("7.5e1"),
+        "{}",
+        out.output
+    );
 }

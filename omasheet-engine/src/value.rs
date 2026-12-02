@@ -17,7 +17,7 @@ use omasheet_omx::decimal::{Dec, MAX_DENOMINATOR, SHOWN_PRECISION};
 use omasheet_omx::duration;
 use omasheet_omx::funcs::MathFn;
 use omasheet_omx::rational::Rat;
-use omasheet_omx::types::{Base, DEFAULT_SCALE, QId, S};
+use omasheet_omx::types::{Base, DEFAULT_SCALE, S};
 use std::cmp::Ordering;
 use std::rc::Rc;
 
@@ -119,13 +119,10 @@ impl Value {
         Value::String(Rc::from(s), false)
     }
 
-    /// An exact number: an `Int` when it is whole and fits one, and
-    /// otherwise a `Decimal`.
+    /// An exact number that came of a decimal: a `Decimal`, whole or not,
+    /// as the more infectious of the types it was made from.
     pub fn exact(r: Dec) -> Value {
-        match r.to_i64() {
-            Some(n) => Value::int(n),
-            None => Value::Decimal(r),
-        }
+        Value::Decimal(r)
     }
 
     /// An exact number as a fraction, `2.75` as `11/4`; anything else as it
@@ -143,7 +140,7 @@ impl Value {
         match self {
             Value::Int(n, _) => Value::Percent(Dec::from_i64(n)),
             Value::Decimal(r) => Value::Percent(r),
-            // A percentage keeps ten places, as a quotient does.
+            // A percentage keeps eighteen places, as a quotient does.
             Value::Fraction(r) => match r.to_dec(i32::from(DEFAULT_SCALE)) {
                 Some(d) => Value::Percent(d),
                 None => Value::Fraction(r),
@@ -265,10 +262,8 @@ impl Value {
         let fits = match (self, to) {
             (Value::Null, _) | (_, S::Any) => true,
             (Value::Datetime(_, Some(_)), S::Datetime) | (Value::String(..), S::String) => true,
-            // A whole `Decimal` is held as an `Int`.
             (Value::Int(_, b), to) if to.is_int() => *b == Base::of(to),
-            (Value::Int(_, Base::Dec), S::Decimal(_)) => true,
-            (Value::Decimal(_), S::Decimal(_)) => true,
+            (Value::Decimal(_), S::Decimal) => true,
             (Value::Fraction(_), S::Fraction) => true,
             (Value::Percent(_), S::Percent) => true,
             (Value::Quantity(q), S::Quantity(id)) => crate::quantity::admitted(q, id),
@@ -277,18 +272,19 @@ impl Value {
         if fits {
             return Ok(self.clone());
         }
-        // A `Duration` is a quantity of seconds, `PT90M.Quantity` is `5400s`,
-        // and a quantity of time is a `Duration`, `5400s.Duration` is `PT1H30M`.
-        match (self, to) {
-            (Value::Duration(us), S::Quantity(id)) => {
-                return if id == QId::ANY {
-                    Ok(crate::quantity::from_duration(*us))
-                } else {
-                    Err(format!("a duration is not a `{}`", id.name()))
-                };
+        if let (Value::Int(n, _), S::Decimal) = (self, to) {
+            return Ok(Value::Decimal(Dec::from_i64(*n)));
+        }
+        // A number or text as a quantity kind, a quantity of time as a
+        // `Duration`, and a text `Duration` such as `PT90M`.
+        if matches!(to, S::Quantity(_) | S::Duration) && !matches!(self, Value::Duration(_)) {
+            let iso = matches!((self, to), (Value::String(..), S::Duration))
+                .then(|| self.to_lit().and_then(|l| convert::convert(&l, to).ok()))
+                .flatten();
+            if let Some(l) = iso {
+                return Ok(Value::from_lit(&l));
             }
-            (Value::Quantity(q), S::Duration) => return crate::quantity::as_duration(q),
-            _ => {}
+            return crate::quantity::kind(self, to, None);
         }
         // A quantity with no dimension is a number; one with a unit is not.
         if let (Value::Quantity(q), S::Float | S::Scientific) = (self, to) {
@@ -321,7 +317,13 @@ impl Value {
                 Value::Float(f) => Rat::from_f64(*f)
                     .map(|r| Value::Fraction(Rc::new(r)))
                     .ok_or_else(|| "a NaN or an infinity is not a fraction".to_string()),
-                other => other.converted(S::DECIMAL).map(Value::fraction),
+                // Text that is a fraction, `1/3`, is that fraction exactly:
+                // a `Decimal` on the way would round it.
+                Value::String(s, _) => match convert::parse_literal(s.trim()) {
+                    Some(l @ Lit::Fraction(_)) => Ok(Value::from_lit(&l)),
+                    _ => self.converted(S::Decimal).map(Value::fraction),
+                },
+                other => other.converted(S::Decimal).map(Value::fraction),
             };
         }
         // There is no uncertain complex number: it is the value alone.
@@ -335,7 +337,10 @@ impl Value {
         if to == S::String {
             return Ok(Value::text(&format_exact(self, false, &Style::ISO)));
         }
-        convert::convert(&lit, to).map(|l| Value::from_lit(&l))
+        convert::convert(&lit, to).map(|l| match (Value::from_lit(&l), to) {
+            (Value::Int(n, _), S::Decimal) => Value::Decimal(Dec::from_i64(n)),
+            (v, _) => v,
+        })
     }
 
     pub fn as_i64(&self) -> Option<i64> {
@@ -548,6 +553,48 @@ pub fn arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
         Some(Err(e)) => return Err(e.clone()),
         None => (a, b),
     };
+    // Two durations multiplied, or one raised to a whole power, are a
+    // quantity of seconds to that power: a synthetic type, as `5s * 5s` is.
+    // A root of it is a quantity of time. A number over a duration is a rate,
+    // so much per second, as `10 / 2s` is.
+    let to_the_power = matches!(op, BinOp::Pow)
+        && matches!(a, Value::Duration(_))
+        && matches!(b, Value::Int(..));
+    let product = op == BinOp::Mul && matches!((a, b), (Value::Duration(_), Value::Duration(_)));
+    let rate = op == BinOp::Div
+        && matches!(b, Value::Duration(_))
+        && matches!(
+            a,
+            Value::Int(..)
+                | Value::Decimal(_)
+                | Value::Fraction(_)
+                | Value::Percent(_)
+                | Value::Float(_)
+                | Value::Scientific(..)
+        );
+    if to_the_power || product || rate {
+        let lift = |v: &Value| match v {
+            Value::Duration(us) => crate::quantity::from_duration(*us),
+            other => other.clone(),
+        };
+        return crate::quantity::arith(op, &lift(a), &lift(b))
+            .unwrap_or(Err("cannot multiply or divide durations".to_string()));
+    }
+    // A duration scaled by a number with an uncertainty is a quantity of
+    // seconds, as the number is a quantity with no dimension.
+    let scaled_by_uncertain = matches!(op, BinOp::Mul | BinOp::Div)
+        && matches!(
+            (a, b),
+            (Value::Duration(_), Value::Scientific(_, s)) | (Value::Scientific(_, s), Value::Duration(_)) if *s != 0.0
+        );
+    if scaled_by_uncertain {
+        let lift = |v: &Value| match v {
+            Value::Duration(us) => crate::quantity::from_duration(*us),
+            other => other.clone(),
+        };
+        return crate::quantity::arith(op, &lift(a), &lift(b))
+            .unwrap_or(Err("cannot scale a duration".to_string()));
+    }
     if let Some(done) = crate::quantity::arith(op, a, b) {
         return done;
     }
@@ -625,10 +672,12 @@ pub fn arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
         }
         (N::Exact(x), N::Exact(y)) if !floating => exact_arith(op, x, y).map(|v| match (a, b) {
             (Value::Percent(_), Value::Percent(_)) => v.percent(),
-            _ => match v {
-                Value::Int(n, _) => Value::Int(n, base),
+            // Two whole numbers give a whole number where one holds it.
+            (Value::Int(..), Value::Int(..)) => match v {
+                Value::Decimal(d) => d.to_i64().map_or(v, |n| Value::Int(n, base)),
                 v => v,
             },
+            _ => v,
         }),
         (N::Scientific(..), _) | (_, N::Scientific(..)) => match (with_sigma(&x), with_sigma(&y)) {
             (Some(p), Some(q)) => Ok(uncertain_arith(op, p, q)),
@@ -815,6 +864,14 @@ fn shift(op: BinOp, a: &Value, b: &Value) -> Option<Result<Value, String>> {
 /// `*` and `/` of a `Duration` by a number, to the nearest microsecond.
 /// `None` if neither side is a duration, or the other is not a number.
 fn scale(op: BinOp, a: &Value, b: &Value) -> Option<Result<Value, String>> {
+    // How many times one duration is another.
+    if let (BinOp::Div, Value::Duration(x), Value::Duration(y)) = (op, a, b) {
+        return Some(if *y == 0 {
+            Err("cannot divide a duration by zero".to_string())
+        } else {
+            Ok(Value::Float(*x as f64 / *y as f64))
+        });
+    }
     let (us, n) = match (op, a, b) {
         (BinOp::Mul | BinOp::Div, Value::Duration(us), n) => (*us, number(n)?),
         (BinOp::Mul, n, Value::Duration(us)) => (*us, number(n)?),
@@ -965,7 +1022,7 @@ fn shown_rational(r: &Rat, style: &Style) -> String {
 /// (decimal-and-fraction). Nothing is given up and nothing is an error for
 /// being large: a column that declares a `Decimal` refuses a `Fraction`, and
 /// one that declares nothing is a `Fraction`. A quotient is the one result
-/// that is rounded, to ten places or the finer scale of its two sides.
+/// that is rounded, to eighteen places or the finer scale of its two sides.
 fn exact_arith(op: BinOp, x: &Dec, y: &Dec) -> Result<Value, String> {
     let (x, y) = (*x, *y);
     let fits = |d: &Dec| d.precision() <= 38;
@@ -1003,7 +1060,7 @@ fn exact_arith(op: BinOp, x: &Dec, y: &Dec) -> Result<Value, String> {
         _ => {
             if !y.is_integer() {
                 return Err(
-                    "`**` with a fractional exponent is not exact; use `.Float` on an operand"
+                    "`**` with a fractional exponent is not exact; use `.Float()` on an operand"
                         .into(),
                 );
             }
@@ -1271,8 +1328,8 @@ fn complex_math(m: MathFn, re: f64, im: f64) -> Result<Value, String> {
 /// The nearest multiple of `scale`, which is what `round(x, 0.01)` means:
 /// `round(x / scale) * scale`.
 ///
-/// A number to `places` decimal places, as Polars rounds it: a half away
-/// from zero, and a number already shown in fewer places left as it is,
+/// A number to `places` decimal places, as Polars rounds a decimal: a tie to
+/// the even digit, and a number already shown in fewer places left as it is,
 /// since a `Decimal` carries its scale and widening it would only add
 /// zeros. An `Int` is whole already, so it is itself.
 pub fn round_digits(x: &Value, places: i64) -> Result<Value, String> {
@@ -1452,26 +1509,37 @@ pub const WIDTH: usize = 23;
 pub const MORE: char = '·';
 
 /// How many digits after the point a `Decimal`, a `Float` or the parts of a
-/// `Complex` are shown to: `0.333·`. A number with fewer has them all, and one
-/// below a thousandth keeps the digits it has, so as not to show as nought.
+/// `Complex` are shown to: `0.333·`. A number with fewer has them all. One
+/// below 1 is shown to as many places as give it this many significant
+/// digits, `0.00314·`, so as not to show as nought or as one digit (down to a
+/// billionth, below which a number is in e notation).
 pub const SHOWN_DIGITS: usize = 3;
 
-/// A plain positive number rounded to [`SHOWN_DIGITS`] places after its point and
-/// marked with [`MORE`]; `None` where it has no more than that, or is too small
-/// for them to say anything.
+/// A plain positive number rounded to [`SHOWN_DIGITS`] places after its point,
+/// or to that many significant digits where it is below 1, and marked with
+/// [`MORE`]; `None` where it has no more than that.
 fn cut_places(plain: &str) -> Option<String> {
     let (whole, fraction) = plain.split_once('.')?;
-    let small = whole == "0" && fraction.chars().take(SHOWN_DIGITS).all(|c| c == '0');
-    if fraction.len() <= SHOWN_DIGITS || small {
+    // Below 1 the places start at the first digit that is not nought.
+    let places = if whole == "0" {
+        match fraction.bytes().position(|b| b != b'0') {
+            Some(zeros) => zeros + SHOWN_DIGITS,
+            None => return None,
+        }
+    } else {
+        SHOWN_DIGITS
+    };
+    if fraction.len() <= places {
         return None;
     }
-    // Rounded to the nearest, a half upwards, on the digits themselves: a
-    // trip that comes back as 0.9999999999999999 reads as `1.000·`.
-    let mut digits: Vec<u8> = whole
-        .bytes()
-        .chain(fraction.bytes().take(SHOWN_DIGITS))
-        .collect();
-    if fraction.as_bytes()[SHOWN_DIGITS] >= b'5' {
+    // Rounded to the nearest, a tie to the even digit, on the digits
+    // themselves: 0.9999999999999999 reads as `1.000·`.
+    let mut digits: Vec<u8> = whole.bytes().chain(fraction.bytes().take(places)).collect();
+    let (next, after) = (fraction.as_bytes()[places], &fraction[places + 1..]);
+    // An ASCII digit is odd where its byte is.
+    let odd = digits.last().is_some_and(|d| d % 2 != 0);
+    let tie = next == b'5' && after.bytes().all(|b| b == b'0');
+    if next > b'5' || (next == b'5' && (!tie || odd)) {
         let mut k = digits.len();
         loop {
             if k == 0 {
@@ -1487,20 +1555,27 @@ fn cut_places(plain: &str) -> Option<String> {
             }
         }
     }
-    let point = digits.len() - SHOWN_DIGITS;
-    // A carry into a sixteenth digit is a number for e notation, not for this.
-    if point > 15 {
-        return None;
+    let point = digits.len() - places;
+    // Below 1, a carry can move the first digit up a place, `0.00009999` to
+    // `0.0001000`: the last nought is then one digit too many.
+    let mut places = places;
+    if whole == "0" && digits[0] == b'0' {
+        let zeros = fraction.bytes().position(|b| b != b'0').unwrap_or(0);
+        if digits[point..].iter().position(|&b| b != b'0') < Some(zeros) {
+            digits.pop();
+            places -= 1;
+        }
     }
+    debug_assert_eq!(point + places, digits.len());
     let text = String::from_utf8(digits).ok()?;
     Some(format!("{}.{}{MORE}", &text[..point], &text[point..]))
 }
 
 /// A number below this, other than zero, is small, and is shown in e notation.
-const SMALL: f64 = 1e-15;
+const SMALL: f64 = 1e-9;
 
 /// A number of this or more is large, and is shown in e notation.
-const LARGE: f64 = 1e15;
+const LARGE: f64 = 1e10;
 
 /// How many digits after the point a `Percent` is rounded to.
 pub const PERCENT_DIGITS: usize = 2;
@@ -1538,25 +1613,40 @@ pub fn format_mixed(r: &Dec) -> Option<String> {
     })
 }
 
-/// The exponent of e notation: `e+15`, `e-05`.
+/// The exponent of e notation, as a literal writes it: `e15`, `e-5`.
 fn exponent(e: i64) -> String {
-    format!("e{}{:02}", if e < 0 { '-' } else { '+' }, e.abs())
+    format!("e{e}")
 }
 
-/// A positive exact number in e notation, with every significant digit; cut
-/// to [`WIDTH`] and marked with [`MORE`] where that is too wide.
+/// A positive exact number in e notation, its mantissa cut as any other
+/// number is, to [`SHOWN_DIGITS`] places, `2.028e+17·`.
 fn scientific(r: &Dec) -> String {
     let (digits, e) = r.digits_and_exponent();
     let mantissa = match digits.split_at(1) {
         (first, "") => first.to_string(),
         (first, rest) => format!("{first}.{rest}"),
     };
-    let exp = exponent(e);
-    if mantissa.len() + exp.len() <= WIDTH {
-        return format!("{mantissa}{exp}");
+    e_notation(&mantissa, e, true)
+}
+
+/// A positive mantissa and its exponent, the mantissa cut to
+/// [`SHOWN_DIGITS`] places where `cut`; where rounding carries it to ten it
+/// is one of the next power.
+fn e_notation(mantissa: &str, mut e: i64, cut: bool) -> String {
+    let mut mantissa = match cut.then(|| cut_places(mantissa)).flatten() {
+        Some(short) if short.starts_with("10.") => {
+            e += 1;
+            format!("1.{}{MORE}", "0".repeat(SHOWN_DIGITS))
+        }
+        Some(short) => short,
+        None => mantissa.to_string(),
+    };
+    // The mark goes last, after the exponent: it is the number that is cut.
+    let mut more = String::new();
+    if mantissa.ends_with(MORE) {
+        more.extend(mantissa.pop());
     }
-    let keep = WIDTH - exp.len() - 1;
-    format!("{}{exp}{MORE}", &mantissa[..keep])
+    format!("{mantissa}{}{more}", exponent(e))
 }
 
 /// How many characters `text` is.
@@ -1587,31 +1677,34 @@ fn grouped(plain: String, sep: Option<char>) -> String {
     out + rest
 }
 
-/// A positive exact number, plain if it is neither small nor large and fits,
-/// and otherwise in e notation or cut and marked.
+/// A literal with the digits before its point grouped as `style` groups
+/// them; the point stays a literal's own.
+fn grouped_literal(text: String, style: &Style) -> String {
+    // The point here is always `.`, so a locale that groups with one has
+    // its digits left ungrouped.
+    let Some(sep) = style.group.filter(|sep| *sep != '.') else {
+        return text;
+    };
+    let (negative, size) = match text.strip_prefix('-') {
+        Some(size) => (true, size.to_string()),
+        None => (false, text),
+    };
+    signed(negative, grouped(size, Some(sep)))
+}
+
+/// A positive exact number, rounded to its places and marked if it is
+/// neither small nor large, and otherwise in e notation.
 fn shown_decimal(r: &Dec, sep: Option<char>) -> String {
     let r = &r.guarded();
     if r.is_zero() {
         return "0".into();
     }
-    let e = r.magnitude();
-    let medium = (-15..15).contains(&e);
+    if !(-9..10).contains(&r.magnitude()) {
+        return scientific(r);
+    }
     let full = r.to_plain_string();
-    if medium && let Some(cut) = cut_places(&full) {
-        return grouped(cut, sep);
-    }
-    let plain = grouped(full, sep);
-    if medium && width(&plain) <= WIDTH {
-        return plain;
-    }
-    // A number of ordinary size that will not fit reads better cut and
-    // marked, `0.33333333333333333333·`, than in e notation. Only the
-    // genuinely small or large go to e notation.
-    if medium {
-        let digits: String = plain.chars().take(WIDTH - 1).collect();
-        return format!("{digits}{MORE}");
-    }
-    scientific(r)
+    let shown = cut_places(&full).unwrap_or(full);
+    grouped(shown, sep)
 }
 
 /// How many digits after the point a long `Decimal` is given to, in full.
@@ -1626,8 +1719,8 @@ pub fn long_decimal(v: &Value) -> Option<String> {
     };
     let r = r.guarded();
     let plain = r.to_plain_string();
-    let medium = (-15..15).contains(&r.magnitude());
-    (medium && (width(&plain) > WIDTH || cut_places(&plain).is_some())).then_some(plain)
+    let medium = (-9..10).contains(&r.magnitude());
+    (medium && cut_places(&plain).is_some()).then_some(plain)
 }
 
 /// A rounded decimal without the zeros, or the point, it ends with.
@@ -1686,8 +1779,9 @@ fn shown_percent(r: &Dec, exact: bool, sep: Option<char>) -> String {
 /// A `Num` as Raku writes one, with the fewest digits that give the same
 /// `Num` back: a whole number as `100`, one with a fraction as `1.5`, and a
 /// very large or very small one with an exponent, `1e+21` or `1.5e-07`.
-/// Shown, it is plain from `1e-15` to `1e15` where that fits in [`WIDTH`],
-/// and so never needs [`MORE`]; in full, as when `exact`, only from `1e-4`.
+/// Shown, it is plain from `1e-9` up to, not including, `1e10`, cut to
+/// [`SHOWN_DIGITS`] and
+/// marked [`MORE`]; in full, as when `exact`, from `1e-4` to `1e15`.
 pub fn format_float(f: f64, exact: bool) -> String {
     shown_float(f, exact, None)
 }
@@ -1706,7 +1800,7 @@ fn float_to(f: f64, exact: bool, sep: Option<char>, cut: bool) -> String {
         return if f > 0.0 { "Inf" } else { "-Inf" }.into();
     }
     let size = f.abs();
-    if exact && (size == 0.0 || (1e-4..LARGE).contains(&size)) {
+    if exact && (size == 0.0 || (1e-4..1e15).contains(&size)) {
         return format!("{f}");
     }
     let full = format!("{size}");
@@ -1714,32 +1808,17 @@ fn float_to(f: f64, exact: bool, sep: Option<char>, cut: bool) -> String {
         Some(short) => grouped(short, sep),
         None => grouped(full, sep),
     };
-    if !exact && (size == 0.0 || ((SMALL..LARGE).contains(&size) && width(&plain) <= WIDTH)) {
+    if !exact && (size == 0.0 || (SMALL..LARGE).contains(&size)) {
         return signed(f < 0.0, plain);
     }
     let scientific = format!("{f:e}");
     let (mantissa, e) = scientific.split_once('e').unwrap_or((&scientific, "0"));
-    let mut e: i64 = e.parse().unwrap_or(0);
+    let e: i64 = e.parse().unwrap_or(0);
     let (sign, size) = match mantissa.strip_prefix('-') {
         Some(size) => ("-", size),
         None => ("", mantissa),
     };
-    // The mantissa is cut like any other number, to three places; where
-    // rounding carries it to ten it is one of the next power.
-    let mantissa = match (cut && !exact).then(|| cut_places(size)).flatten() {
-        Some(short) if short.starts_with("10.") => {
-            e += 1;
-            format!("1.{}{MORE}", "0".repeat(SHOWN_DIGITS))
-        }
-        Some(short) => short,
-        None => size.to_string(),
-    };
-    // The mark goes last, after the exponent: it is the number that is cut.
-    let (mantissa, more) = match mantissa.strip_suffix(MORE) {
-        Some(m) => (m.to_string(), MORE.to_string()),
-        None => (mantissa, String::new()),
-    };
-    format!("{sign}{mantissa}{}{more}", exponent(e))
+    format!("{sign}{}", e_notation(size, e, cut && !exact))
 }
 
 /// Shortened to `room` characters and marked with [`MORE`]: a number in e
@@ -1976,8 +2055,42 @@ fn grouped_whole(text: &str, sep: char) -> String {
     out + rest
 }
 
+/// A value and its uncertainty in the concise form, `6.6743(15)e-11`, as a
+/// file writes it: the number of digits the uncertainty gives it.
+pub fn format_uncertain_plain(v: f64, s: f64) -> String {
+    format_uncertain(v, s, &SciFormat::default(), None)
+}
+
+/// What a copy puts on the clipboard for a value that has an uncertainty:
+/// the concise form, `6.6743(15)e-11kg`, which reads back, in place of the
+/// `±` form a file shows in full. `None` for any other value.
+pub fn copied_uncertain(v: &Value) -> Option<String> {
+    match v {
+        Value::Scientific(x, s) if *s != 0.0 => Some(format_uncertain_plain(*x, *s)),
+        Value::Quantity(q) if q.sigma() != 0.0 => Some(format!(
+            "{}{}",
+            format_uncertain_plain(q.value(), q.sigma()),
+            if q.unit().is_dimensionless() {
+                String::new()
+            } else {
+                q.unit().to_string()
+            }
+        )),
+        _ => None,
+    }
+}
+
 /// A scientific value as `style` shows a number: its point the style's own.
 pub fn format_scientific(v: f64, s: f64, f: &SciFormat, style: &Style) -> String {
+    // With no uncertainty and no format of its own it is an inexact number,
+    // shown as a `Float` is: without the noise, and cut.
+    let plain = f.places.is_none()
+        && f.exponent.is_none()
+        && matches!(f.conv, SciConv::Auto | SciConv::General);
+    if s == 0.0 && plain && v.is_finite() {
+        let text = shown_cleaned(v, style);
+        return localised(padded_to(f, String::new(), text, String::new()), style);
+    }
     localised(format_uncertain(v, s, f, group(style)), style)
 }
 
@@ -1998,35 +2111,42 @@ pub fn format_exact(v: &Value, quoted: bool, style: &Style) -> String {
     format_value(v, quoted, style, true)
 }
 
-/// A `Float` rounded to the places `style` shows it to, so that noise past
-/// them is gone: `6.1e-17` is `0` at fifteen. Also whether that changed it by
-/// more than the last place of a float, in which case it is shown marked with
-/// [`MORE`], as a number with more digits than are shown is. A number with
-/// fewer digits than that before its point has no more than a float holds,
-/// and is left as it is.
-fn to_places(f: f64, style: &Style) -> (f64, bool) {
+/// A `Float` as `general` shows it: without the noise, and cut. One that is
+/// not zero but rounds to it is marked, `0·`, as there is more to see.
+fn shown_cleaned(f: f64, style: &Style) -> String {
+    let rounded = to_places(f, style);
+    if rounded == 0.0 && f != 0.0 {
+        return format!("0{MORE}");
+    }
+    shown_float(rounded, false, group(style))
+}
+
+/// A `Float` rounded to the places `style` shows it to, so that the noise of
+/// its arithmetic is gone: `6.1e-17` is `0` at fifteen, and `110.00000000000001`
+/// is `110`. The digits lost are past what a float holds, so only a number
+/// rounded away to nought is marked (see [`shown_cleaned`]). A number with fewer digits than
+/// that before its point has no more than a float holds, and is left as it is.
+fn to_places(f: f64, style: &Style) -> f64 {
     let Some(places) = style.float_places else {
-        return (f, false);
+        return f;
     };
     // Past 1e15 a float has no digits left to round off.
     if !f.is_finite() || f.abs() >= 1e15 {
-        return (f, false);
+        return f;
     }
+    // A float holds fifteen significant digits, so a larger number keeps
+    // fewer places.
+    let places = if f == 0.0 {
+        places
+    } else {
+        let magnitude = f.abs().log10().floor() as i64;
+        places.min((14 - magnitude).max(0) as u32)
+    };
     // Rounded as a decimal, which is exact, rather than by arithmetic, whose
     // own rounding would change numbers such as 4.4.
     let rounded: f64 = format!("{f:.*}", places as usize).parse().unwrap_or(f);
     // A zero keeps no sign: `-1e-17` is shown as `0`.
-    let rounded = if rounded == 0.0 { 0.0 } else { rounded };
-    (rounded, rounded != f)
-}
-
-/// A shown number with [`MORE`] after it, unless it has one already.
-fn marked(text: String, more: bool) -> String {
-    if more && !text.ends_with(MORE) {
-        format!("{text}{MORE}")
-    } else {
-        text
-    }
+    if rounded == 0.0 { 0.0 } else { rounded }
 }
 
 /// What a number shown in `style` groups its digits by, until it is shown.
@@ -2062,6 +2182,61 @@ fn signed(negative: bool, text: String) -> String {
     if negative { format!("-{text}") } else { text }
 }
 
+/// type-spike: a `Float` as it is shown with no format, `9.999e3`.
+pub(crate) fn float_literal(f: f64) -> String {
+    if f.is_finite() {
+        format!("{f:e}")
+    } else {
+        format_float(f, true)
+    }
+}
+
+/// type-spike: a `Complex` as its two parts, each a `Float`: `3e0+4e0i`.
+fn complex_literal(re: f64, im: f64) -> String {
+    let im_text = float_literal(im);
+    let plus = if im_text.starts_with('-') { "" } else { "+" };
+    // As Raku does, to keep the `i` apart from `Inf` and `NaN`.
+    let i = if im.is_finite() { "i" } else { "\\i" };
+    format!("{}{plus}{im_text}{i}", float_literal(re))
+}
+
+/// type-spike: a `Scientific` as it is shown with no format: a `Float` in e
+/// notation, with two digits of its uncertainty in brackets, `1.1000(82)e1`.
+pub(crate) fn scientific_literal(v: f64, s: f64) -> String {
+    if s == 0.0 {
+        return float_literal(v);
+    }
+    let f = SciFormat {
+        conv: SciConv::Exp,
+        ..SciFormat::default()
+    };
+    format_uncertain(v, s, &f, None)
+}
+
+/// type-spike: a value as the `general` format shows it, by the rules for
+/// breaking and rounding numbers; any other value as with no format.
+pub fn format_general(v: &Value, quoted: bool, style: &Style) -> String {
+    let size = |r: Dec| {
+        signed(r.is_negative(), {
+            shown_decimal(&r.checked_abs().unwrap_or(r), group(style))
+        })
+    };
+    match v {
+        Value::Int(n, Base::Dec) => localised(size(Dec::from_i64(*n)), style),
+        Value::Int(n, b) => b.show(*n),
+        Value::Decimal(r) => localised(size(*r), style),
+        Value::Fraction(r) => shown_rational(r, style),
+        Value::Float(f) => localised(shown_cleaned(*f, style), style),
+        Value::Scientific(v, s) => format_scientific(*v, *s, &SciFormat::default(), style),
+        Value::Quantity(q) => crate::quantity::format(q, &SciFormat::default(), style, false),
+        Value::Complex(re, im) => {
+            let (re, im) = (to_places(*re, style), to_places(*im, style));
+            localised(format_complex(re, im, false, group(style)), style)
+        }
+        other => format_value(other, quoted, style, false),
+    }
+}
+
 pub(crate) fn format_value(v: &Value, quoted: bool, style: &Style, exact: bool) -> String {
     match v {
         Value::Null => String::new(),
@@ -2074,48 +2249,42 @@ pub(crate) fn format_value(v: &Value, quoted: bool, style: &Style, exact: bool) 
         // A `Fraction` in full is the fraction itself, which is the only way
         // to write one that does not end and read it back.
         Value::Fraction(r) if exact => r.fraction_text(),
-        // Shown, in at most `WIDTH` characters and a sign: plain from
-        // `1e-15` to `1e15`, and otherwise in e notation, `1e+60`.
-        // Shown in the app, a plain number of five digits or more is grouped
-        // in threes, `12,345`, and its point is the locale's.
-        Value::Int(n, _) => localised(
-            signed(
-                n.is_negative(),
-                shown_decimal(&Dec::from_i64(n.abs()), group(style)),
-            ),
-            style,
-        ),
-        Value::Decimal(r) => localised(
-            signed(
-                r.is_negative(),
-                shown_decimal(&r.checked_abs().unwrap_or(*r), group(style)),
-            ),
-            style,
-        ),
-        // A fraction where there is one to be had, `2 3/4`, and the decimal
-        // otherwise.
-        Value::Fraction(r) => shown_rational(r, style),
+        // type-spike: shown as its own type's literal, in full, with no
+        // cutting or e notation but a `Float`'s: `1`, `1/1`, `1.0`, `1e0`.
+        // An `Int` and a `Decimal` have their digits grouped, in the app.
+        Value::Int(n, _) => grouped_literal(n.to_string(), style),
+        Value::Decimal(r) => {
+            let text = format_rat(r);
+            let text = if text.contains(['.', 'e']) {
+                text
+            } else {
+                format!("{text}.0")
+            };
+            grouped_literal(text, style)
+        }
+        Value::Fraction(r) => {
+            let text = r.fraction_text();
+            if text.contains('/') {
+                text
+            } else {
+                format!("{text}/1")
+            }
+        }
         Value::Percent(r) if exact => format_percent(r, true),
         Value::Percent(r) => localised(shown_percent(r, false, group(style)), style),
         Value::Float(f) if exact => format_float(*f, true),
-        Value::Float(f) => {
-            let (f, more) = to_places(*f, style);
-            marked(localised(shown_float(f, false, group(style)), style), more)
-        }
-        // In full, a file writes both parts: `10.5 ± 0.3`.
+        Value::Float(f) => float_literal(*f),
+        // type-spike: these too are shown in full, as `Float`s are:
+        // `1.1000(82)e1`, `9.81e0m.s^-2`, `3e0+4e0i`. A file writes both parts of
+        // an uncertain number, `10.5 ± 0.3`.
         Value::Scientific(v, s) if exact => {
             format!("{} ± {}", format_float(*v, true), format_float(*s, true))
         }
-        Value::Scientific(v, s) => format_scientific(*v, *s, &SciFormat::default(), style),
-        Value::Quantity(q) => crate::quantity::format(q, &SciFormat::default(), style, exact),
+        Value::Scientific(v, s) => scientific_literal(*v, *s),
+        Value::Quantity(q) if !exact => crate::quantity::literal(q, true),
+        Value::Quantity(q) => crate::quantity::format(q, &SciFormat::default(), style, true),
         Value::Complex(re, im) if exact => format_complex(*re, *im, true, None),
-        Value::Complex(re, im) => {
-            let ((re, more_re), (im, more_im)) = (to_places(*re, style), to_places(*im, style));
-            marked(
-                localised(format_complex(re, im, false, group(style)), style),
-                more_re || more_im,
-            )
-        }
+        Value::Complex(re, im) => complex_literal(*re, *im),
         Value::String(s, _) if quoted => omasheet_omx::lexer::quoted(s),
         Value::String(s, _) => s.to_string(),
         Value::Boolean(b) => b.to_string(),
@@ -2270,17 +2439,17 @@ mod tests {
             Value::Fraction(Rc::new(Rat::new(i128::from(n), i128::from(d)).unwrap()))
         };
         let shown = |n: i64, d: i64| format_scalar(&frac(n, d), false);
-        assert_eq!(shown(22, 7), "3 1/7");
-        assert_eq!(shown(11, 4), "2 3/4");
-        assert_eq!(shown(-11, 4), "-2 3/4");
+        assert_eq!(shown(22, 7), "22/7");
+        assert_eq!(shown(11, 4), "11/4");
+        assert_eq!(shown(-11, 4), "-11/4");
         assert_eq!(shown(3, 4), "3/4");
         assert_eq!(shown(-1, 3), "-1/3");
-        assert_eq!(shown(1000, 3), "333 1/3");
+        assert_eq!(shown(1000, 3), "1000/3");
         assert_eq!(shown(1, 8), "1/8");
         // In full it is the fraction itself, which is how a file writes one.
         assert_eq!(format_exact(&frac(-11, 4), false, &Style::ISO), "-11/4");
         // One with no fraction of a small enough denominator is a decimal.
-        assert_eq!(shown(1, 10_001), "0.00009999000099990000·");
+        assert_eq!(shown(1, 10_001), "1/10001");
         // Two fractions give a fraction; a fraction with a decimal, a decimal.
         let sum = arith(BinOp::Add, &frac(1, 3), &frac(1, 6)).expect("adds");
         assert_eq!(format_scalar(&sum, false), "1/2");
@@ -2294,26 +2463,61 @@ mod tests {
         let int = |n: i64| Value::int(n);
         let dec = |s: &str| Value::Decimal(Dec::parse(s).expect("parses"));
         assert_eq!(shown(int(999_999_999_999_999)), "999999999999999");
-        assert_eq!(shown(int(1_000_000_000_000_000)), "1e+15");
+        assert_eq!(shown(int(1_000_000_000_000_000)), "1000000000000000");
         assert_eq!(
             shown(int(123_456_789_012_345_678)),
-            "1.23456789012345678e+17"
+            "123456789012345678"
         );
         // Past an `i64` a whole number is still exact, as a decimal.
         assert_eq!(
             shown(dec("18446744073709551616")),
-            "1.8446744073709551e+19·"
+            "18446744073709551616.0"
         );
         assert_eq!(
             shown(dec("-18446744073709551616")),
-            "-1.8446744073709551e+19·"
+            "-18446744073709551616.0"
         );
         assert_eq!(shown(dec("0.125")), "0.125");
         assert_eq!(shown(dec("0.000000000000001")), "0.000000000000001");
         // The widest and the narrowest a 38-digit decimal reaches.
-        assert_eq!(shown(dec("1e-38")), "1e-38");
-        assert_eq!(shown(dec(&"9".repeat(38))), "9.9999999999999999e+37·");
-        assert_eq!(shown(dec("0.12345678901234567890123")), "0.123·");
+        assert_eq!(shown(dec("1e-38")), "0.00000000000000000000000000000000000001");
+        assert_eq!(shown(dec(&"9".repeat(38))), "99999999999999999999999999999999999999.0");
+        assert_eq!(shown(dec("0.12345678901234567890123")), "0.12345678901234567890123");
+    }
+
+    #[test]
+    fn general_marks_a_float_rounded_to_nought() {
+        let shown = |f| format_general(&Value::Float(f), false, &Style::ISO);
+        assert_eq!(shown(4e-16), "0·");
+        assert_eq!(shown(-1.602176634e-19), "0·");
+        assert_eq!(shown(0.0), "0");
+        assert_eq!(shown(110.00000000000001), "110");
+    }
+
+    #[test]
+    fn text_makes_the_fraction_it_says() {
+        for (text, fraction) in [("1/3", "1/3"), (" -2/7 ", "-2/7"), ("0.5", "1/2")] {
+            let made = Value::text(text).converted(S::Fraction).unwrap();
+            assert_eq!(format_exact(&made, false, &Style::ISO), fraction);
+        }
+    }
+
+    #[test]
+    fn general_breaks_at_nine_places() {
+        let shown = |s: &str| {
+            let v = Value::Decimal(Dec::parse(s).expect("parses"));
+            format_general(&v, false, &Style::ISO)
+        };
+        assert_eq!(shown("9999999999"), "9999999999");
+        assert_eq!(shown("10000000000"), "1e10");
+        assert_eq!(shown("9999999999.123"), "9999999999.123");
+        assert_eq!(shown("0.000000001"), "0.000000001");
+        assert_eq!(shown("0.000000000999"), "9.99e-10");
+        assert_eq!(shown("0.0000000012345"), "0.00000000123·");
+        assert_eq!(shown("0.00009999000099990001"), "0.000100·");
+        assert_eq!(shown("0.099999"), "0.100·");
+        assert_eq!(shown("0.0012345"), "0.00123·");
+        assert_eq!(shown("0.99999"), "1.000·");
     }
 
     #[test]
@@ -2325,24 +2529,24 @@ mod tests {
         assert_eq!(shown(int(12345)), "12,345");
         assert_eq!(shown(int(-1234567)), "-1,234,567");
         assert_eq!(shown(int(999_999_999_999_999)), "999,999,999,999,999");
-        assert_eq!(shown(int(1_000_000_000_000_000)), "1e+15");
+        assert_eq!(shown(int(1_000_000_000_000_000)), "1,000,000,000,000,000");
         assert_eq!(
             shown(Value::Decimal(rat(123_456_789, 10_000))),
-            "12,345.679·"
+            "12,345.6789"
         );
         assert_eq!(
             shown(Value::Decimal(
                 Dec::parse("999999999999999.9999999").expect("parses")
             )),
-            "999,999,999,999,999.99·"
+            "999,999,999,999,999.9999999"
         );
         assert_eq!(
             shown(Value::Percent(rat(12_345_678, 100_000))),
             "12,345.68%"
         );
-        assert_eq!(shown(Value::Complex(12345.0, -1.0)), "12,345-1i");
-        assert_eq!(shown(Value::Float(1_234_567.5)), "1,234,567.5");
-        assert_eq!(shown(Value::Float(-0.000123)), "-0.000123");
+        assert_eq!(shown(Value::Complex(12345.0, -1.0)), "1.2345e4-1e0i");
+        assert_eq!(shown(Value::Float(1_234_567.5)), "1.2345675e6");
+        assert_eq!(shown(Value::Float(-0.000123)), "-1.23e-4");
         // Only the app groups them: a file, and `print`, do not.
         assert_eq!(format_scalar(&int(12345), false), "12345");
         assert_eq!(format_exact(&int(12345), false, &app), "12345");
@@ -2352,11 +2556,11 @@ mod tests {
     fn shows_numbers_as_the_locale_does() {
         let de = Style::ISO.numbers(',', '.');
         let shown = |v: Value| format_styled(&v, false, &de);
-        assert_eq!(shown(Value::Decimal(rat(123_455, 10))), "12.345,5");
-        assert_eq!(shown(Value::Decimal(rat(1, 8))), "0,125");
-        assert_eq!(shown(Value::Float(1.5e-20)), "0·");
+        assert_eq!(shown(Value::Decimal(rat(123_455, 10))), "12345.5");
+        assert_eq!(shown(Value::Decimal(rat(1, 8))), "0.125");
+        assert_eq!(shown(Value::Float(1.5e-20)), "1.5e-20");
         let full = |v: Value| format_styled(&v, false, &de.with_float_places(None));
-        assert_eq!(full(Value::Float(1.5e-20)), "1,5e-20");
+        assert_eq!(full(Value::Float(1.5e-20)), "1.5e-20");
         assert_eq!(shown(Value::Percent(rat(5, 12))), "41,67%");
         assert_eq!(delocalised("12.345,5", &de), "12345.5");
         // In full, as a file writes it, whatever the locale.
@@ -2380,9 +2584,10 @@ mod tests {
         assert_eq!(shown(rat(1, 5)), "20%");
         assert_eq!(shown(rat(1, 100_000_000)), "0%");
         assert_eq!(shown(rat(-1, 100_000_000)), "0%");
-        assert_eq!(shown(rat(1, 20_000)), "0.01%");
-        assert_eq!(shown(rat(10_000_000_000_000, 1)), "1e+15%");
-        assert_eq!(shown(rat(1_000_000_000_000_000_000, 7)), "1.43e+19%");
+        assert_eq!(shown(rat(1, 20_000)), "0%");
+        assert_eq!(shown(rat(3, 20_000)), "0.02%");
+        assert_eq!(shown(rat(10_000_000_000_000, 1)), "1e15%");
+        assert_eq!(shown(rat(1_000_000_000_000_000_000, 7)), "1.43e19%");
         assert_eq!(
             format_percent(&rat(5, 12), true),
             "41.6666666666666666666666666666666667%"
@@ -2421,12 +2626,12 @@ mod tests {
                 "0.30000000000000004",
                 "0.3333333333333333",
                 "100000000000000",
-                "1e+15",
-                "1.2345678901234568e+17",
+                "1e15",
+                "1.2345678901234568e17",
                 "0.0001",
-                "1e-05",
-                "1.5e-07",
-                "1e+100",
+                "1e-5",
+                "1.5e-7",
+                "1e100",
                 "-0",
                 "Inf",
                 "-Inf",
@@ -2434,45 +2639,49 @@ mod tests {
             ]
         );
         let complex = |re, im| format_scalar(&Value::Complex(re, im), false);
-        assert_eq!(complex(3.0, 4.0), "3+4i");
-        assert_eq!(complex(1.5, -2.0), "1.5-2i");
-        assert_eq!(complex(1e20, 1e-7), "1e+20+0.0000001i");
+        assert_eq!(complex(3.0, 4.0), "3e0+4e0i");
+        assert_eq!(complex(1.5, -2.0), "1.5e0-2e0i");
+        assert_eq!(complex(1e20, 1e-7), "1e20+1e-7i");
         // Past the places a Float is shown to, a part is nought.
-        assert_eq!(complex(1e20, 1e-20), "1e+20+0i·");
+        assert_eq!(complex(1e20, 1e-20), "1e20+1e-20i");
         assert_eq!(
             format_styled(
                 &Value::Complex(1e20, 1e-20),
                 false,
                 &Style::ISO.with_float_places(None)
             ),
-            "1e+20+1e-20i"
+            "1e20+1e-20i"
         );
-        // ... and marked, as a number with digits not shown is.
-        assert_eq!(format_scalar(&Value::Float(6.1e-17), false), "0·");
-        assert_eq!(format_scalar(&Value::Float(-6.1e-17), false), "0·");
-        assert_eq!(format_scalar(&Value::Float(0.0), false), "0");
-        assert_eq!(format_scalar(&Value::Float(4.4), false), "4.4");
-        assert_eq!(format_scalar(&Value::Float(0.1 + 0.2), false), "0.3·");
-        assert_eq!(format_scalar(&Value::Float(0.3), false), "0.3");
-        assert_eq!(complex(0.0, f64::INFINITY), "0+Inf\\i");
-        assert_eq!(complex(1.0 / 3.0, 1.0), "0.333+1i·");
-        assert_eq!(complex(1.0 / 3.0, -1.0 / 3.0), "0.333-0.333i·");
+        // ... and not marked: it is noise, not digits that were there.
+        assert_eq!(format_scalar(&Value::Float(6.1e-17), false), "6.1e-17");
+        assert_eq!(format_scalar(&Value::Float(-6.1e-17), false), "-6.1e-17");
+        assert_eq!(
+            format_scalar(&Value::Float(110.00000000000001), false),
+            "1.1000000000000001e2"
+        );
+        assert_eq!(format_scalar(&Value::Float(0.0), false), "0e0");
+        assert_eq!(format_scalar(&Value::Float(4.4), false), "4.4e0");
+        assert_eq!(format_scalar(&Value::Float(0.1 + 0.2), false), "3.0000000000000004e-1");
+        assert_eq!(format_scalar(&Value::Float(0.3), false), "3e-1");
+        assert_eq!(complex(0.0, f64::INFINITY), "0e0+Inf\\i");
+        assert_eq!(complex(1.0 / 3.0, 1.0), "3.333333333333333e-1+1e0i");
+        assert_eq!(complex(1.0 / 3.0, -1.0 / 3.0), "3.333333333333333e-1-3.333333333333333e-1i");
         assert_eq!(
             complex(1.7976931348623157e308, 1.7976931348623157e308),
-            "1.79e+308+1.79e+308i·"
+            "1.7976931348623157e308+1.7976931348623157e308i"
         );
         // Shown, a `Num` is cut to three places and marked: plain from `1e-15` to `1e15`
-        // where that fits in 23 characters, and in e notation otherwise.
+        // and in e notation otherwise.
         let shown = |f| format_float(f, false);
         // In e notation the mantissa is cut to three places too, and a carry
         // to ten is one of the next power.
         assert_eq!(shown(1.2246467991473532e-16), "1.225e-16·");
         assert_eq!(shown(-9.9996e-20), "-1.000e-19·");
-        assert_eq!(shown(1.5e30), "1.5e+30");
+        assert_eq!(shown(1.5e30), "1.5e30");
         // A part nearer zero than the places a Float is shown to is nought.
         assert_eq!(
             format_scalar(&Value::Complex(1.2246467991473532e-16, 2.0), false),
-            "0+2i·"
+            "1.2246467991473532e-16+2e0i"
         );
         assert_eq!(
             format_styled(
@@ -2480,17 +2689,17 @@ mod tests {
                 false,
                 &Style::ISO.with_float_places(None)
             ),
-            "1.225e-16+2i·"
+            "1.2246467991473532e-16+2e0i"
         );
         assert_eq!(shown(1.5), "1.5");
         assert_eq!(shown(0.1 + 0.2), "0.300·");
         assert_eq!(shown(-2.0 / 3.0), "-0.667·");
-        assert_eq!(shown(1e-15), "0.000000000000001");
+        assert_eq!(shown(1e-15), "1e-15");
         assert_eq!(shown(9.999999999999999e-16), "1.000e-15·");
         assert_eq!(shown(1.2345678e-15), "1.235e-15·");
-        assert_eq!(shown(999_999_999_999_999.9), "999999999999999.9");
-        assert_eq!(shown(1e15), "1e+15");
-        assert_eq!(shown(f64::MAX), "1.798e+308·");
+        assert_eq!(shown(999_999_999_999_999.9), "1.000e15·");
+        assert_eq!(shown(1e15), "1e15");
+        assert_eq!(shown(f64::MAX), "1.798e308·");
     }
 
     #[test]
@@ -2502,8 +2711,8 @@ mod tests {
             shown(third.converted(S::String)),
             "'-2.3333333333333333333333333333333333333'"
         );
-        assert_eq!(shown(Value::Float(0.1).converted(S::DECIMAL)), "0.1");
-        assert_eq!(shown(Value::text("1/8").converted(S::DECIMAL)), "0.125");
+        assert_eq!(shown(Value::Float(0.1).converted(S::Decimal)), "0.1");
+        assert_eq!(shown(Value::text("1/8").converted(S::Decimal)), "0.125");
         assert_eq!(
             shown(Value::Date(1).converted(S::Datetime)),
             "1970-01-02T00:00"
@@ -2535,7 +2744,7 @@ mod tests {
         let third = arith(BinOp::Div, &one, &Value::int(3)).unwrap();
         assert!(matches!(third, Value::Decimal(_)));
         let back = arith(BinOp::Mul, &third, &Value::int(3)).unwrap();
-        assert_eq!(format_exact(&back, false, &Style::ISO), "0.9999999999");
+        assert_eq!(format_exact(&back, false, &Style::ISO), "0.999999999999999999");
         // One that ends comes back exactly.
         let eighth = arith(BinOp::Div, &Value::int(1), &Value::int(8)).unwrap();
         let one = arith(BinOp::Mul, &eighth, &Value::int(8)).unwrap();

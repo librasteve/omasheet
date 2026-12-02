@@ -30,9 +30,29 @@ const ROWS: &str = "\
 
 fn sheet(types: &str, formula: &str) -> String {
     let mut text = format!("sheet W\n\nD : Date\nK : String\n{types}\n\n| D | K | I | F | R |\n");
+    // Each number is written as a literal of its column's type.
+    let of = |name: &str| {
+        types
+            .lines()
+            .find_map(|l| l.strip_prefix(name)?.trim_start().strip_prefix(": "))
+            .unwrap_or("")
+    };
+    let spelled = |cell: &str, ty: &str| match ty {
+        _ if cell.is_empty() || cell == "NaN" => cell.to_string(),
+        "Float" => format!("{cell}e0"),
+        "Percent" => format!("{cell}%"),
+        t if t.starts_with("Decimal") && !cell.contains('.') => format!("{cell}.0"),
+        _ => cell.to_string(),
+    };
     for line in ROWS.lines() {
-        text.push_str(line);
-        text.push_str(" * |\n");
+        let c: Vec<&str> = line.split('|').map(str::trim).collect();
+        text.push_str(&format!(
+            "| {} | {} | {} | {} | * |\n",
+            c[1],
+            c[2],
+            spelled(c[3], of("I")),
+            spelled(c[4], of("F"))
+        ));
     }
     text.push_str(&format!("\nR := {formula}\n"));
     text
@@ -198,19 +218,19 @@ fn a_partition_alone_and_other_dtypes() {
 fn a_nan_and_an_overflow_are_left_to_the_engine() {
     // A `NaN` is ordered differently by the two, and a total that passes an
     // `i64` is moved to a wider number by the engine and wrapped by Polars.
-    let nan = sheet(WHOLE, "F.cum_max(D)").replace("| 1.5  | * |", "| NaN  | * |");
+    let nan = sheet(WHOLE, "F.cum_max(D)").replace("| 1.5e0 | * |", "| NaN | * |");
     let (engine, _) = run(&nan, Lowering::Never);
     let (polars, attempts) = run(&nan, Lowering::Always);
     assert_eq!(polars, engine);
     assert_ne!(attempts.first(), Some(&Attempt::Lowered), "{attempts:?}");
-    let big = sheet(WHOLE, "I.cum_sum(D)").replace("| 20   |", "| 9000000000000000000 |");
+    let big = sheet(WHOLE, "I.cum_sum(D)").replace("| 20 |", "| 9000000000000000000 |");
     let (engine, _) = run(&big, Lowering::Never);
     let (polars, attempts) = run(&big, Lowering::Always);
     assert_eq!(polars, engine);
     assert_ne!(attempts.first(), Some(&Attempt::Lowered), "{attempts:?}");
 }
 
-const DECIMALS: &str = "I : Integer\nF : Decimal(2)";
+const DECIMALS: &str = "I : Integer\nF : Decimal";
 
 #[test]
 fn a_decimal_column_is_lowered_where_polars_has_the_window() {
@@ -242,10 +262,8 @@ fn what_polars_has_no_decimal_window_for_stays_on_the_engine() {
 fn a_small_whole_power_of_a_decimal_is_lowered_and_rounded_once() {
     // `x ** n` is the base multiplied by itself, exactly, and rounded once
     // (decimal-and-fraction T19): the engine's answer to the digit.
-    agree("I : Integer\nF : Decimal(2)", "F ** 2", true);
-    agree("I : Integer\nF : Decimal(2)", "F ** 3", true);
-    agree("I : Integer\nF : Decimal(10)", "F ** 2", true);
+    agree("I : Integer\nF : Decimal", "F ** 2", true);
+    agree("I : Integer\nF : Decimal", "F ** 3", true);
     // Past 38 digits, or a negative or large exponent, is the engine's.
-    agree("I : Integer\nF : Decimal(10)", "F ** 4", false);
-    agree("I : Integer\nF : Decimal(2)", "F ** 40", false);
+    agree("I : Integer\nF : Decimal", "F ** 40", false);
 }

@@ -59,6 +59,21 @@ fn accepts_typographic_alternates() {
 }
 
 #[test]
+fn accepts_the_si_recommended_form_and_prints_the_one_notation() {
+    // `m⋅s⁻¹`: the dot operator between terms and superscript exponents.
+    assert_eq!(
+        live("m\u{22c5}s\u{207b}\u{b9}").unwrap(),
+        live("m.s^-1").unwrap()
+    );
+    assert_eq!(live("m\u{b2}").unwrap(), live("m^2").unwrap());
+    assert_eq!(
+        live("kg\u{22c5}m\u{b2}\u{22c5}s\u{207b}\u{b2}").unwrap(),
+        live("kg.m^2.s^-2").unwrap()
+    );
+    assert_eq!(live("m\u{b2}").unwrap().to_string(), "m^2");
+}
+
+#[test]
 fn rejects_everything_else() {
     let cases: &[(&str, &str)] = &[
         ("", "empty"),
@@ -92,11 +107,8 @@ fn rejects_everything_else() {
         ("x.", "not a prefix"),
         ("m*s", "star"),
         ("m\u{b7}s", "middle dot"),
-        ("m\u{22c5}s", "dot operator"),
         ("(m)", "brackets"),
-        ("m\u{b2}", "superscript"),
-        ("ft", "non-SI, unknown"),
-        ("min", "minute"),
+        ("furlongs", "a name"),
         ("kilogram", "a name"),
         ("metres", "a plural"),
         ("Kg", "wrong case"),
@@ -111,6 +123,28 @@ fn rejects_everything_else() {
     for (text, why) in cases {
         assert!(live(text).is_err(), "should reject `{text}` ({why})");
     }
+}
+
+#[test]
+fn units_of_time_and_the_prefixes_beside_them() {
+    for (text, seconds) in [
+        ("s", 1.0),
+        ("min", 60.0),
+        ("h", 3600.0),
+        ("d", 86400.0),
+        ("wk", 604800.0),
+        ("ms", 1e-3),
+    ] {
+        let u = live(text).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        assert!((u.factor() - seconds).abs() < 1e-9 * seconds, "{text}");
+    }
+    // `h` and `d` are prefixes too, before another unit, and alone with a dot.
+    assert!((live("hPa").unwrap().factor() - 1e2).abs() < 1e-9);
+    assert!((live("dm").unwrap().factor() - 0.1).abs() < 1e-12);
+    assert!(live("h.").is_ok() && live("d.").is_ok());
+    // A time unit takes no prefix.
+    assert!(live("kmin").is_err());
+    assert!(live("dd").is_err());
 }
 
 #[test]

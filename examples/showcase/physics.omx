@@ -1,0 +1,111 @@
+sheet Planets
+
+Value    : Fraction[general]
+
+| Item                         | Value                                 | Units |
+| ---------------------------- | ------------------------------------- | ----- |
+| Planets on our galaxy        | 3_200_000_000_000/1                   |       |
+| Count duration (one per sec) | =([*; *-1].Duration() / 1yr).Fraction() | years |
+| Total galaxies               | 2_000_000_000_000/1                   |       |
+| Total planets                | =[*; *-3]*[*; *-1]                    |       |
+| Total count duration         | =[*; *-3]*[*; *-2]                    | years |
+|                              |                                       |       |
+| Total Humans                 | =8.33e9.Fraction()                    |       |
+| Planets per human (galaxy)   | =([*; *-7]/[*; *-1]).round().Fraction() |     |
+| Planets per human            | =([*; *-5]/[*; *-2]).round().Fraction() |     |
+
+sheet Caesium
+
+Meeting_Length : Duration[%H:%M]
+Frequency      : Frequency[*Hz; .2f]
+Period         : Duration[*s]
+
+| Item               | Meeting_Length       | Hyperfine_transition_emission_periods | Frequency                | Period      |
+| ------------------ | -------------------- | ------------------------------------- | ------------------------ | ----------- |
+| Caesium properties |                      |                                       | =([*-1; *+2]/[*-2; *+2]) | =1/[*-1; *] |
+|                    |                      |                                       |                          |             |
+| Plenary session    | 60min                | 66_186_948_744_000                    |                          |             |
+| Lunch break        | =[*+1; *]/[*+2; *-3] | 49_640_211_558_000                    |                          | =1/[*-1; *] |
+
+sheet NumberFormats
+
+B_001 : Integer
+E_001 : Fraction
+C_001 : Decimal
+D_001 : Float
+
+| A                                                                                             | A_001   | B                             | B_001   | E                                                                                                                | E_001                   | C                                | C_001              | D                                                           | D_001                | F   | G   | H   |
+| --------------------------------------------------------------------------------------------- | ------- | ----------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------- | -------------------------------- | ------------------ | ----------------------------------------------------------- | -------------------- | --- | --- | --- |
+| Rule                                                                                          |         | Integer                       |         | Fraction                                                                                                         |                         | Decimal                          |                    | Float                                                       |                      |     |     |     |
+| Ordinary size                                                                                 | 1234567 | all digits: 1234567           | 1234567 | denominator ≤ 10000: 2 3/4; otherwise as Decimal                                                                 | =[*-2; *].Fraction()    | up to 3 places: 0.667·           | =[*-6; *].Decimal()| up to 3 places: 0.333·                                      | =[*-8; *].Float()    |     |     |     |
+| Below 1                                                                                       | 1/3     | n/a                           |         | 1/3; otherwise as Decimal                                                                                        | 1/3                     | 3 significant digits: 0.0000333· | 0.3333333333333333 | same as Decimal                                             | 0.3333333333333333e0 |     |     |     |
+| Very small                                                                                    | 2.5e-16 | n/a                           |         | small denominator stays n/d; otherwise as Decimal                                                                | 1/4_000_000_000_000_000 | below 1e-15, e notation: 1e-17   | 0.0000000000000003 | "rounded to a fixed number of places, \nso 2.5e-16 shows 0" | 2.5e-16              |     |     |     |
+| Large (≥ 1e15)                                                                                | 1e+30   | e notation: 1e+30, 1.235e+17· |         | whole or large denominator: same; small denominator stays mixed: 3333333333333333 1/3                            |                         | same                             |                    | same: 1.235e+20·                                            |                      |     |     |     |
+| Cut marker ·                                                                                  |         | when digits are dropped       |         | on decimal form only                                                                                             |                         | same                             |                    | same                                                        |                      |     |     |     |
+| Digit grouping (app)                                                                          |         | 5+ digits: 12,345             |         | decimal form and whole numbers only, not n/d                                                                     |                         | same, before the point           |                    | same                                                        |                      |     |     |     |
+| Footer, when cut                                                                              |         | full value                    |         | exact n/d                                                                                                        |                         | full value                       |                    | full value                                                  |                      |     |     |     |
+|                                                                                               |         |                               |         |                                                                                                                  |                         |                                  |                    |                                                             |                      |     |     |     |
+|                                                                                               |         |                               |         |                                                                                                                  |                         |                                  |                    |                                                             |                      |     |     |     |
+|                                                                                               |         |                               |         |                                                                                                                  |                         |                                  |                    |                                                             |                      |     |     |     |
+|                                                                                               |         |                               |         |                                                                                                                  |                         |                                  |                    |                                                             |                      |     |     |     |
+| Issues                                                                                        |         |                               |         |                                                                                                                  |                         |                                  |                    |                                                             |                      |     |     |     |
+| confusion between undeclared and :Integer - need to decide is 1e30 id ok literal for :Integer |         |                               |         | a declared col holds only literals of its type, so 1e+30 is an error in :Integer                                 |                         |                                  |                    |                                                             |                      |     |     |     |
+|                                                                                               |         |                               |         |                                                                                                                  |                         |                                  |                    |                                                             |                      |     |     |     |
+
+sheet NumberFormatsP
+
+Integer : Integer
+Fraction : Fraction
+Decimal : Decimal
+Float : Float
+
+| Item       | InputStr  | Undeclared | UInteger | Integer | UFraction | Fraction           | UDecimal | Decimal            | UFloat  | Float                | K   | L   | M   | N   | O   | P   | Q   | R   |
+| ---------- | --------- | ---------- | -------- | ------- | --------- | --------           | -------- | -------            | ------- | -------              | --- | --- | --- | --- | --- | --- | --- | --- |
+|      | "123456" |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
+| Ordinary   | "1234567" | 1234567    | 1234567  | 1234567 |           | 1234567/1          |          | 1234567.0          |         | 1234567e0            |     |     |     |     |     |     |     |     |
+|            |           |            |          |         |           |                    |          |                    |         |                      |     |     |     |     |     |     |     |     |
+| Small (<1) | "1/3"     | 1/3        |          |         | 1/3       | 1/3                |          | 0.3333333333333333 |         | 0.3333333333333333e0 |     |     |     |     |     |     |     |     |
+|            |           |            |          |         |           |                    |          |                    |         |                      |     |     |     |     |     |     |     |     |
+| Very small | "2.5e-15" | 2.5e-15    |          |         | 2.5e-16   | 1/4000000000000000 | 2.5e-16  |                    | 2.5e-16 | 2.5e-16              |     |     |     |     |     |     |     |     |
+| Very small | "2.5e-16" | 2.5e-16    |          |         | 2.5e-16   | 1/4000000000000000 | 2.5e-16  |                    | 2.5e-16 | 2.5e-16              |     |     |     |     |     |     |     |     |
+|            |           |            |          |         |           |                    |          |                    |         |                      |     |     |     |     |     |     |     |     |
+
+sheet Constants
+
+Value : Quantity[; _.10s]
+
+| Name                                       | Symbol  | Value                          | Kind     |
+| ------------------------------------------ | ------- | ------------------------------ | -------- |
+| speed of light in vacuum                   | c       | 299_792_458m.s^-1              | exact    |
+| Planck constant                            | h       | 6.626_070_15e-34J.s            | exact    |
+| elementary charge                          | e       | 1.602_176_634e-19C             | exact    |
+| Boltzmann constant                         | k       | 1.380_649e-23J.K^-1            | exact    |
+| Avogadro constant                          | NA      | 6.022_140_76e23mol^-1          | exact    |
+| Newtonian constant of gravitation          | G       | 6.674_30(15)e-11m^3.kg^-1.s^-2 | measured |
+| vacuum magnetic permeability               | mu0     | 1.256_637_061_27(20)e-6N.A^-2  | measured |
+| vacuum electric permittivity               | eps0    | 8.854_187_8188(14)e-12F.m^-1   | measured |
+| Bohr magneton                              | muB     | 9.274_010_0657(29)e-24J.T^-1   | measured |
+| nuclear magneton                           | muN     | 5.050_783_7393(16)e-27J.T^-1   | measured |
+| Rydberg constant                           | Rinf    | 10_973_731.568_157(12)m^-1     | measured |
+| Bohr radius                                | a0      | 5.291_772_105_44(82)e-11m      | measured |
+| Hartree energy                             | Eh      | 4.359_744_722_2060(48)e-18J    | measured |
+| electron mass                              | me      | 9.109_383_7139(28)e-31kg       | measured |
+| proton mass                                | mp      | 1.672_621_925_95(52)e-27kg     | measured |
+| neutron mass                               | mn      | 1.674_927_500_56(85)e-27kg     | measured |
+| atomic mass constant                       | mu      | 1.660_539_068_92(52)e-27kg     | measured |
+| classical electron radius                  | re      | 2.817_940_3205(13)e-15m        | measured |
+| Compton wavelength                         | lamC    | 2.426_310_235_38(76)e-12m      | measured |
+| Thomson cross section                      | sigmae  | 6.652_458_7051(62)e-29m^2      | measured |
+| electron magnetic moment                   | mue     | -9.284_764_6917(29)e-24J.T^-1  | measured |
+| proton magnetic moment                     | mup     | 1.410_606_795_45(60)e-26J.T^-1 | measured |
+| proton gyromagnetic ratio                  | gammap  | 2.675_221_8708(11)e8s^-1.T^-1  | measured |
+| fine-structure constant                    | alpha   | 7.297_352_5643(11)e-3          | measured |
+| inverse fine-structure constant            | alpha⁻¹ | 137.035_999_177(21)            | measured |
+| proton-electron mass ratio                 | mp/me   | 1836.152_673_426(32)           | measured |
+| muon-electron mass ratio                   | mmu/me  | 206.768_2827(46)               | measured |
+| neutron-proton mass ratio                  | mn/mp   | 1.001_378_419_46(40)           | measured |
+| deuteron-proton mass ratio                 | md/mp   | 1.999_007_501_2699(84)         | measured |
+| electron g-factor                          | ge      | -2.002_319_304_360_92(36)      | measured |
+| electron magnetic moment anomaly           | ae      | 1.159_652_180_46(18)e-3        | measured |
+| muon magnetic moment anomaly               | amu     | 1.165_920_62(41)e-3            | measured |
+| proton magnetic moment to nuclear magneton | mup/muN | 2.792_847_344_63(82)           | measured |

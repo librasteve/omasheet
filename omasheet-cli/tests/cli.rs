@@ -52,8 +52,11 @@ fn program() -> PathBuf {
 }
 
 fn omasheet(args: &[&str]) -> Output {
+    // No cache of rates: an example's money is worked out at the rates
+    // bundled in the program, which are the same on every machine.
     Command::new(program())
         .args(args)
+        .env("XDG_CACHE_HOME", root().join("target/no-rates-cache"))
         .current_dir(root())
         .output()
         .unwrap()
@@ -90,6 +93,8 @@ fn examples_match_their_expected_output() {
             .args(["print", path.to_str().unwrap()])
             .current_dir(root())
             .env("LC_ALL", "C")
+            // And the rates bundled in the program, not a cache of later ones.
+            .env("XDG_CACHE_HOME", root().join("target/no-rates-cache"))
             .output()
             .unwrap();
         assert!(out.status.success(), "{}: {}", path.display(), stderr(&out));
@@ -106,7 +111,7 @@ fn examples_match_their_expected_output() {
 fn eval_pure_arithmetic() {
     let out = omasheet(&["eval", "1.0/3 + 1.0/3"]);
     assert!(out.status.success());
-    assert_eq!(stdout(&out), "0.667·\n");
+    assert_eq!(stdout(&out), "0.666666666666666666\n");
     let out = omasheet(&["eval", "1/3 + 1/3"]);
     assert_eq!(stdout(&out), "2/3\n");
     let out = omasheet(&["eval", "0.1 + 0.2"]);
@@ -114,9 +119,9 @@ fn eval_pure_arithmetic() {
     // A Num is cut to three places and marked; a large Integer is shown in e
     // notation, unless it is asked for in full.
     let out = omasheet(&["eval", "sqrt(2)"]);
-    assert_eq!(stdout(&out), "1.414·\n");
+    assert_eq!(stdout(&out), "1.4142135623730951e0\n");
     let out = omasheet(&["eval", "2 ** 64"]);
-    assert_eq!(stdout(&out), "1.8446744073709551e+19·\n");
+    assert_eq!(stdout(&out), "18446744073709551616/1\n");
     let out = omasheet(&["eval", "--exact", "2 ** 64"]);
     assert_eq!(stdout(&out), "18446744073709551616\n");
 }
@@ -126,8 +131,8 @@ fn eval_against_a_file() {
     let expr = "Orders[Total; Region == 'US'].sum()";
     let flag = omasheet(&["eval", "--file", "examples/orders.omx", expr]);
     let positional = omasheet(&["eval", "examples/orders.omx", expr]);
-    assert_eq!(stdout(&flag), "74.47\n");
-    assert_eq!(stdout(&positional), "74.47\n");
+    assert_eq!(stdout(&flag), "74.47USD\n");
+    assert_eq!(stdout(&positional), "74.47USD\n");
 }
 
 #[test]
@@ -146,7 +151,7 @@ fn eval_from_standard_input() {
         .write_all(b"Sales.Revenue.mean()\n")
         .unwrap();
     let out = child.wait_with_output().unwrap();
-    assert_eq!(stdout(&out), "11733.333·\n");
+    assert_eq!(stdout(&out), "11733.33USD\n");
 }
 
 #[test]
@@ -260,16 +265,18 @@ fn path(dir: &std::path::Path, file: &str) -> String {
 fn export_writes_beside_the_file_and_leaves_it_alone() {
     let dir = scratch("export");
     let file = path(&dir, "budget.omx");
-    std::fs::copy(root().join("examples/budget.omx"), &file).unwrap();
+    // A budget of plain numbers: a workbook has no type for money, which it
+    // holds as text.
+    std::fs::copy(root().join("omasheet-cli/tests/fixtures/budget.omx"), &file).unwrap();
     let before = std::fs::read(&file).unwrap();
 
     let out = omasheet(&["export", &file, "--xlsx"]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(dir.join("budget.xlsx").exists());
-    // A margin is a quotient rounded to ten places now, which a workbook
-    // holds as it is: there is no note of rationals written as doubles.
+    // A margin is a quotient to eighteen places, more than a workbook's
+    // double holds, and the note says so.
     assert!(
-        !stderr(&out).contains("exact rationals"),
+        stderr(&out).contains("exact rationals"),
         "{}",
         stderr(&out)
     );
@@ -300,7 +307,7 @@ fn export_writes_beside_the_file_and_leaves_it_alone() {
     let out = omasheet(&["import", &path(&dir, "budget.json")]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(
-        stdout(&out).starts_with("sheet Sales\n\nClosed : Datetime\n"),
+        stdout(&out).starts_with("sheet Sales\n\nClosed  : Datetime\nRevenue : Integer[general]\n"),
         "{}",
         stdout(&out)
     );
@@ -347,7 +354,9 @@ fn export_needs_a_format_and_a_file_that_compiles() {
 fn import_reads_what_export_wrote() {
     let dir = scratch("import");
     let file = path(&dir, "budget.omx");
-    std::fs::copy(root().join("examples/budget.omx"), &file).unwrap();
+    // A budget of plain numbers: a workbook has no type for money, which it
+    // holds as text.
+    std::fs::copy(root().join("omasheet-cli/tests/fixtures/budget.omx"), &file).unwrap();
     assert!(omasheet(&["export", &file, "--xlsx"]).status.success());
 
     let back = path(&dir, "back.omx");
@@ -356,7 +365,7 @@ fn import_reads_what_export_wrote() {
     assert_eq!(stdout(&out), "");
     assert!(omasheet(&["lint", &back]).status.success());
     let total = omasheet(&["eval", &back, "Sales.Profit.sum()"]);
-    assert_eq!(stdout(&total), "14700\n");
+    assert_eq!(stdout(&total), "14700.0\n");
 
     let csv = path(&dir, "sales.csv");
     std::fs::write(&csv, "Month,Unit Price\nJan,19.99\n").unwrap();
@@ -364,7 +373,7 @@ fn import_reads_what_export_wrote() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(
         stdout(&out),
-        "sheet sales\n\n| Month | UnitPrice |\n| ----- | --------- |\n| Jan   | 19.99     |\n"
+        "sheet sales\n\nUnitPrice : Decimal[general]\n\n| Month | UnitPrice |\n| ----- | --------- |\n| Jan   | 19.99     |\n"
     );
     assert_eq!(stderr(&out), "note: `Unit Price` was renamed `UnitPrice`\n");
 }
@@ -521,6 +530,30 @@ fn import_of_a_big_workbook_of_values_prints_a_table_for_each_sheet() {
 }
 
 #[test]
+fn a_csv_view_keeps_every_digit_of_a_long_decimal() {
+    let dir = scratch("view-long-decimal");
+    let csv = path(&dir, "t.csv");
+    std::fs::write(&csv, "A,B\n19.99,1.5\n0.12345678901234567890123,2.5\n").unwrap();
+    let file = path(&dir, "v.omx");
+    std::fs::write(&file, format!("view T := dataframe['{csv}']\n")).unwrap();
+    let run = |expr: &str| {
+        let out = Command::new(program())
+            .args(["eval", "--file", &file, expr])
+            .env("OMASHEET_CACHE", dir.join("cache"))
+            .current_dir(root())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+        stdout(&out).trim().to_string()
+    };
+    // More than 18 places is text, which drops nothing; a float would.
+    assert_eq!(run("T[A; 1]"), "0.12345678901234567890123");
+    assert_eq!(run("T[A; 1].type()"), "String");
+    // The column that fits is a `Decimal`.
+    assert_eq!(run("T[B; 0].type()"), "Decimal");
+}
+
+#[test]
 fn import_of_a_big_csv_prints_the_table_that_reads_it_instead() {
     let dir = scratch("import-big");
     let mut csv = String::from("N,Name\n");
@@ -607,9 +640,11 @@ fn render_writes_html() {
     assert_eq!(stdout(&out), "");
     let html = std::fs::read_to_string(&page).unwrap();
     assert!(html.contains("<title>First quarter</title>"), "{html}");
-    assert!(html.contains("Revenue for the quarter was 35200"), "{html}");
+    assert!(html.contains("Revenue for the quarter was $35200.00"), "{html}");
+    // Money keeps its format, in the text and in each row of a table: its sign,
+    // to two places.
     assert!(
-        html.contains("<td style=\"text-align: right\">5700</td>"),
+        html.contains("<td style=\"text-align: right\">$5700.00</td>"),
         "{html}"
     );
 }
@@ -710,4 +745,13 @@ fn render_reports_where_in_the_document() {
         "{}",
         stderr(&out)
     );
+}
+
+#[test]
+fn render_matches_the_expected_plots() {
+    let out = omasheet(&["render", "examples/plots-report.md"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let expected = std::fs::read_to_string(root().join("examples/plots-report.expected")).unwrap();
+    assert_eq!(stdout(&out), expected);
+    assert_eq!(expected.matches("<svg").count(), 17);
 }

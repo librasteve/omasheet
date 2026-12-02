@@ -1,0 +1,249 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Halden Systems · Development workstation</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 16px/1.6 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+sheet { border-collapse: collapse; margin: 1rem 0; font-variant-numeric: tabular-nums; }
+th, td { padding: 0.25rem 0.75rem; border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+th { border-bottom-width: 2px; }
+th.cend, td.cend { border-right: 2px solid color-mix(in srgb, currentColor 40%, transparent); }
+tr.rend td { border-bottom: 2px solid color-mix(in srgb, currentColor 40%, transparent); }
+code, pre { font-family: ui-monospace, monospace; font-size: 0.9em; }
+pre { overflow-x: auto; padding: 0.75rem; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+</style>
+</head>
+<body>
+<link rel="stylesheet" href="proposal.css">
+<header><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><path d="M17 1 31 9v16l-14 8L3 25V9z" fill="#13827e"/><path d="M11 10v14M23 10v14M11 17h12" stroke="#fff" stroke-width="3" fill="none"/></svg><b>HALDEN SYSTEMS</b><span>Capital purchase proposal<br>HS-IT-0042 · 27 November 2026</span></header>
+<h1>Development workstation</h1>
+<h2>Request</h2>
+<p>Approval to spend <strong>$3127.46 plus sales tax</strong> on one desktop workstation. Moving 40% of our paid AI coding work onto it would repay that in <strong>26.3 months</strong>.</p>
+<h2>1. Demand</h2>
+<p>One developer's coding agent uses about this many tokens in a week. These are estimates, not measurements.</p>
+<table><thead><tr><th style="text-align: left">Task</th><th style="text-align: right">Fresh [Mtok]</th><th style="text-align: right">Cached [Mtok]</th><th style="text-align: right">Output [Mtok]</th><th style="text-align: right">Total [Mtok]</th></tr></thead><tbody>
+<tr><td style="text-align: left">Agentic feature work</td><td style="text-align: right">4</td><td style="text-align: right">80</td><td style="text-align: right">0.45</td><td style="text-align: right">84.45</td></tr>
+<tr><td style="text-align: left">Debugging and tests</td><td style="text-align: right">2.2</td><td style="text-align: right">38</td><td style="text-align: right">0.22</td><td style="text-align: right">40.42</td></tr>
+<tr><td style="text-align: left">Code review</td><td style="text-align: right">1.2</td><td style="text-align: right">16</td><td style="text-align: right">0.12</td><td style="text-align: right">17.32</td></tr>
+<tr><td style="text-align: left">Questions and docs</td><td style="text-align: right">0.6</td><td style="text-align: right">6</td><td style="text-align: right">0.11</td><td style="text-align: right">6.71</td></tr>
+</tbody></table>
+<p>Spread over a 40h working week, the output averages 6.3tok⋅s⁻¹.</p>
+<h2>2. Options considered</h2>
+<h3>Paid models</h3>
+<table><thead><tr><th style="text-align: left">Model</th><th style="text-align: right">Weekly</th></tr></thead><tbody>
+<tr><td style="text-align: left">Claude Opus 5.5</td><td style="text-align: right">$78.00</td></tr>
+<tr><td style="text-align: left">Claude Sonnet 5.5</td><td style="text-align: right">$39.00</td></tr>
+<tr><td style="text-align: left">GPT-6.1 Sol</td><td style="text-align: right">$39.00</td></tr>
+<tr><td style="text-align: left">Gemini 4 Argon (from December)</td><td style="text-align: right">$106.00</td></tr>
+<tr><td style="text-align: left">DeepSeek V4 Pro (peak)</td><td style="text-align: right">$32.60</td></tr>
+<tr><td style="text-align: left">qwen3-coder-flash</td><td style="text-align: right">$7.95</td></tr>
+</tbody></table>
+<svg width="960" height="360" viewBox="0 0 960 360" xmlns="http://www.w3.org/2000/svg">
+<g font-family="sans-serif" font-size="12" fill="currentColor">
+<line x1="209.0" y1="32.0" x2="209.0" y2="322.0" stroke="currentColor" stroke-opacity="0.15"/>
+<text x="209.0" y="338.0" text-anchor="middle" opacity="0.75">0</text>
+<line x1="336.8" y1="32.0" x2="336.8" y2="322.0" stroke="currentColor" stroke-opacity="0.15"/>
+<text x="336.8" y="338.0" text-anchor="middle" opacity="0.75">20</text>
+<line x1="464.7" y1="32.0" x2="464.7" y2="322.0" stroke="currentColor" stroke-opacity="0.15"/>
+<text x="464.7" y="338.0" text-anchor="middle" opacity="0.75">40</text>
+<line x1="592.5" y1="32.0" x2="592.5" y2="322.0" stroke="currentColor" stroke-opacity="0.15"/>
+<text x="592.5" y="338.0" text-anchor="middle" opacity="0.75">60</text>
+<line x1="720.3" y1="32.0" x2="720.3" y2="322.0" stroke="currentColor" stroke-opacity="0.15"/>
+<text x="720.3" y="338.0" text-anchor="middle" opacity="0.75">80</text>
+<line x1="848.2" y1="32.0" x2="848.2" y2="322.0" stroke="currentColor" stroke-opacity="0.15"/>
+<text x="848.2" y="338.0" text-anchor="middle" opacity="0.75">100</text>
+<text x="203.0" y="60.2" text-anchor="end">Gemini 4 Argon (from December)</text>
+<rect x="209.0" y="36.8" width="677.5" height="38.7" fill="#4e79a7"/>
+<text x="890.5" y="59.7" text-anchor="start" font-size="11">$106.00</text>
+<text x="203.0" y="108.5" text-anchor="end">Claude Opus 5.5</text>
+<rect x="209.0" y="85.2" width="498.5" height="38.7" fill="#4e79a7"/>
+<text x="711.5" y="108.0" text-anchor="start" font-size="11">$78.00</text>
+<text x="203.0" y="156.8" text-anchor="end">Claude Sonnet 5.5</text>
+<rect x="209.0" y="133.5" width="249.3" height="38.7" fill="#4e79a7"/>
+<text x="462.3" y="156.3" text-anchor="start" font-size="11">$39.00</text>
+<text x="203.0" y="205.2" text-anchor="end">GPT-6.1 Sol</text>
+<rect x="209.0" y="181.8" width="249.3" height="38.7" fill="#4e79a7"/>
+<text x="462.3" y="204.7" text-anchor="start" font-size="11">$39.00</text>
+<text x="203.0" y="253.5" text-anchor="end">DeepSeek V4 Pro (peak)</text>
+<rect x="209.0" y="230.2" width="208.4" height="38.7" fill="#4e79a7"/>
+<text x="421.4" y="253.0" text-anchor="start" font-size="11">$32.60</text>
+<text x="203.0" y="301.8" text-anchor="end">qwen3-coder-flash</text>
+<rect x="209.0" y="278.5" width="50.8" height="38.7" fill="#4e79a7"/>
+<text x="263.8" y="301.3" text-anchor="start" font-size="11">$7.95</text>
+<line x1="209.0" y1="32.0" x2="209.0" y2="322.0" stroke="currentColor" stroke-opacity="0.5"/>
+<text x="547.8" y="354.0" text-anchor="middle" opacity="0.75">$</text>
+<text x="480" y="20" text-anchor="middle" font-size="15" font-weight="600">API cost of one developer's week</text>
+</g>
+</svg>
+<h3>Local models</h3>
+<p>These are free to use on Omarchy, on the proposed graphics card. The time is for a whole week's work.</p>
+<table><thead><tr><th style="text-align: left">Model</th><th style="text-align: right">OutputRate [tok⋅s⁻¹]</th><th style="text-align: right">WeekTime [h]</th></tr></thead><tbody>
+<tr><td style="text-align: left">gpt-oss-20b, long context</td><td style="text-align: right">71</td><td style="text-align: right">5.7</td></tr>
+<tr><td style="text-align: left">gpt-oss-20b, short context</td><td style="text-align: right">149</td><td style="text-align: right">2.1</td></tr>
+<tr><td style="text-align: left">Laguna XS.2 33B</td><td style="text-align: right">55</td><td style="text-align: right">6.3</td></tr>
+<tr><td style="text-align: left">Qwen3.6 35B</td><td style="text-align: right">39</td><td style="text-align: right">7.8</td></tr>
+<tr><td style="text-align: left">Qwen3.8 27B</td><td style="text-align: right">31</td><td style="text-align: right">9.8</td></tr>
+<tr><td style="text-align: left">Qwen3-Coder-Next</td><td style="text-align: right">25</td><td style="text-align: right">13.1</td></tr>
+</tbody></table>
+<p>Local models are weaker than the paid ones, so only part of the work would move to them.</p>
+<h3>Hardware</h3>
+<table><thead><tr><th style="text-align: left">Build</th><th style="text-align: right">Tower</th><th style="text-align: right">ScreenCost</th><th style="text-align: right">Total</th></tr></thead><tbody>
+<tr><td style="text-align: left">Budget</td><td style="text-align: right">$2518.00</td><td style="text-align: right">$209.99</td><td style="text-align: right">$2727.99</td></tr>
+<tr><td style="text-align: left">Recommended</td><td style="text-align: right">$2857.47</td><td style="text-align: right">$269.99</td><td style="text-align: right">$3127.46</td></tr>
+<tr><td style="text-align: left">High</td><td style="text-align: right">$3607.17</td><td style="text-align: right">$799.00</td><td style="text-align: right">$4406.17</td></tr>
+</tbody></table>
+<ul>
+<li><strong>Graphics card.</strong> Of the cards that average at least 90Hz at 1440p, the RX 9070 XT gives the most graphics performance for its price, and has 16GiB of memory.</li>
+<li><strong>Processor.</strong> The Ryzen 7 7800X3D is strong in games but weaker on heavily parallel work: it scores 4386 in the multi-core benchmark, against 10063 for the Core Ultra 7 270K Plus, which needs a different motherboard, not priced.</li>
+</ul>
+<h2>3. Recommendation</h2>
+<p>Buy the <strong>Recommended</strong> build and move 40% of the work from Claude Opus 5.5 to gpt-oss-20b, long context.</p>
+<table><thead><tr><th style="text-align: left">Part</th><th style="text-align: left">Item</th><th style="text-align: right">Cost</th></tr></thead><tbody>
+<tr><td style="text-align: left">Processor</td><td style="text-align: left">Ryzen 7 7800X3D</td><td style="text-align: right">$389.00</td></tr>
+<tr><td style="text-align: left">Graphics card</td><td style="text-align: left">RX 9070 XT</td><td style="text-align: right">$999.00</td></tr>
+<tr><td style="text-align: left">Motherboard</td><td style="text-align: left">MSI B850 Gaming Plus WiFi</td><td style="text-align: right">$282.04</td></tr>
+<tr><td style="text-align: left">Cooler</td><td style="text-align: left">Thermalright Phantom Spirit 120 SE</td><td style="text-align: right">$54.99</td></tr>
+<tr><td style="text-align: left">Power supply</td><td style="text-align: left">Corsair RM850e, 850W</td><td style="text-align: right">$94.99</td></tr>
+<tr><td style="text-align: left">Case</td><td style="text-align: left">Lian Li Lancool 216</td><td style="text-align: right">$99.99</td></tr>
+<tr><td style="text-align: left">Memory</td><td style="text-align: left">DDR5-6000, 2x16GiB</td><td style="text-align: right">$439.00</td></tr>
+<tr><td style="text-align: left">Storage</td><td style="text-align: left">WD Black SN7100 2TB</td><td style="text-align: right">$299.46</td></tr>
+<tr><td style="text-align: left">Display</td><td style="text-align: left">Acer Predator X27U W1 QD-OLED</td><td style="text-align: right">$269.99</td></tr>
+<tr><td style="text-align: left">Keyboard</td><td style="text-align: left">Keychron Q1 HE</td><td style="text-align: right">$199.00</td></tr>
+<tr><td style="text-align: left">Operating system</td><td style="text-align: left">Omarchy (free, Arch-based)</td><td style="text-align: right">$0.00</td></tr>
+<tr><td style="text-align: left"><strong>Total before tax</strong></td><td style="text-align: left"></td><td style="text-align: right"><strong>$3127.46</strong></td></tr>
+</tbody></table>
+<h3>Savings</h3>
+<table><thead><tr><th>Measure</th><th>Value</th></tr></thead><tbody>
+<tr><td>Share of work moved local</td><td>40%</td></tr>
+<tr><td>Paid model cost a week</td><td>$78.00</td></tr>
+<tr><td>Saved a week</td><td>$31.20</td></tr>
+<tr><td>Power a week</td><td>$0.16</td></tr>
+<tr><td>Net saving a year</td><td>$1427.73</td></tr>
+<tr><td>Break-even date</td><td>2029-02-04</td></tr>
+<tr><td>Return after inflation, 3 years</td><td>13.3% a year</td></tr>
+</tbody></table>
+<svg width="960" height="360" viewBox="0 0 960 360" xmlns="http://www.w3.org/2000/svg">
+<polyline fill="none" opacity="0.12" stroke="currentColor" stroke-width="1" points="50,266 943,266 "/>
+<polyline fill="none" opacity="0.12" stroke="currentColor" stroke-width="1" points="50,176 943,176 "/>
+<polyline fill="none" opacity="0.12" stroke="currentColor" stroke-width="1" points="50,86 943,86 "/>
+<polyline fill="none" opacity="0.55" stroke="currentColor" stroke-width="1" points="50,176 943,176 "/>
+<polyline fill="none" opacity="0.08" stroke="currentColor" stroke-width="1" points="50,329 50,46 "/>
+<polyline fill="none" opacity="0.08" stroke="currentColor" stroke-width="1" points="143,329 143,46 "/>
+<polyline fill="none" opacity="0.08" stroke="currentColor" stroke-width="1" points="236,329 236,46 "/>
+<polyline fill="none" opacity="0.08" stroke="currentColor" stroke-width="1" points="329,329 329,46 "/>
+<polyline fill="none" opacity="0.08" stroke="currentColor" stroke-width="1" points="422,329 422,46 "/>
+<polyline fill="none" opacity="0.08" stroke="currentColor" stroke-width="1" points="515,329 515,46 "/>
+<polyline fill="none" opacity="0.08" stroke="currentColor" stroke-width="1" points="608,329 608,46 "/>
+<polyline fill="none" opacity="0.08" stroke="currentColor" stroke-width="1" points="701,329 701,46 "/>
+<polyline fill="none" opacity="0.08" stroke="currentColor" stroke-width="1" points="794,329 794,46 "/>
+<polyline fill="none" opacity="0.08" stroke="currentColor" stroke-width="1" points="887,329 887,46 "/>
+<polyline fill="none" opacity="1" stroke="#4E79A7" stroke-width="2" points="50,317 68,311 87,306 105,301 124,295 143,290 161,284 180,279 198,274 217,268 236,263 254,258 273,252 291,247 310,242 329,236 347,231 366,226 384,220 403,215 422,209 440,204 459,199 477,193 496,188 515,183 533,177 552,172 570,167 589,161 608,156 626,150 645,145 663,140 682,134 701,129 719,124 738,118 756,113 775,108 794,102 812,97 831,92 849,86 868,81 887,75 905,70 924,65 943,59 "/>
+<circle cx="50" cy="317" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="68" cy="311" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="87" cy="306" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="105" cy="301" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="124" cy="295" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="143" cy="290" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="161" cy="284" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="180" cy="279" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="198" cy="274" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="217" cy="268" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="236" cy="263" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="254" cy="258" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="273" cy="252" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="291" cy="247" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="310" cy="242" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="329" cy="236" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="347" cy="231" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="366" cy="226" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="384" cy="220" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="403" cy="215" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="422" cy="209" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="440" cy="204" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="459" cy="199" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="477" cy="193" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="496" cy="188" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="515" cy="183" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="533" cy="177" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="552" cy="172" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="570" cy="167" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="589" cy="161" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="608" cy="156" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="626" cy="150" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="645" cy="145" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="663" cy="140" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="682" cy="134" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="701" cy="129" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="719" cy="124" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="738" cy="118" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="756" cy="113" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="775" cy="108" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="794" cy="102" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="812" cy="97" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="831" cy="92" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="849" cy="86" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="868" cy="81" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="887" cy="75" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="905" cy="70" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="924" cy="65" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<circle cx="943" cy="59" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
+<g font-family="sans-serif" font-size="12" fill="currentColor">
+<text x="44.5" y="270.0" text-anchor="end" opacity="0.75">-2000</text>
+<line x1="46.5" x2="50.5" y1="266.0" y2="266.0" stroke="currentColor" opacity="0.55"/>
+<text x="44.5" y="180.0" text-anchor="end" opacity="0.75">0</text>
+<line x1="46.5" x2="50.5" y1="176.0" y2="176.0" stroke="currentColor" opacity="0.55"/>
+<text x="44.5" y="90.0" text-anchor="end" opacity="0.75">2000</text>
+<line x1="46.5" x2="50.5" y1="86.0" y2="86.0" stroke="currentColor" opacity="0.55"/>
+<path d="M50.5 46.0V330.0" fill="none" stroke="currentColor" opacity="0.55"/>
+<path d="M50.5 330.0H944.0" fill="none" stroke="currentColor" opacity="0.55"/>
+<text x="44.5" y="40.0" text-anchor="end" opacity="0.75" font-style="italic">$</text>
+<text x="50.0" y="346.0" text-anchor="middle" opacity="0.75">0</text>
+<line x1="50.0" x2="50.0" y1="330.0" y2="334.0" stroke="currentColor" opacity="0.55"/>
+<text x="143.0" y="346.0" text-anchor="middle" opacity="0.75">5</text>
+<line x1="143.0" x2="143.0" y1="330.0" y2="334.0" stroke="currentColor" opacity="0.55"/>
+<text x="236.0" y="346.0" text-anchor="middle" opacity="0.75">10</text>
+<line x1="236.0" x2="236.0" y1="330.0" y2="334.0" stroke="currentColor" opacity="0.55"/>
+<text x="329.0" y="346.0" text-anchor="middle" opacity="0.75">15</text>
+<line x1="329.0" x2="329.0" y1="330.0" y2="334.0" stroke="currentColor" opacity="0.55"/>
+<text x="422.0" y="346.0" text-anchor="middle" opacity="0.75">20</text>
+<line x1="422.0" x2="422.0" y1="330.0" y2="334.0" stroke="currentColor" opacity="0.55"/>
+<text x="515.0" y="346.0" text-anchor="middle" opacity="0.75">25</text>
+<line x1="515.0" x2="515.0" y1="330.0" y2="334.0" stroke="currentColor" opacity="0.55"/>
+<text x="608.0" y="346.0" text-anchor="middle" opacity="0.75">30</text>
+<line x1="608.0" x2="608.0" y1="330.0" y2="334.0" stroke="currentColor" opacity="0.55"/>
+<text x="701.0" y="346.0" text-anchor="middle" opacity="0.75">35</text>
+<line x1="701.0" x2="701.0" y1="330.0" y2="334.0" stroke="currentColor" opacity="0.55"/>
+<text x="794.0" y="346.0" text-anchor="middle" opacity="0.75">40</text>
+<line x1="794.0" x2="794.0" y1="330.0" y2="334.0" stroke="currentColor" opacity="0.55"/>
+<text x="887.0" y="346.0" text-anchor="middle" opacity="0.75">45</text>
+<line x1="887.0" x2="887.0" y1="330.0" y2="334.0" stroke="currentColor" opacity="0.55"/>
+<text x="480" y="20" text-anchor="middle" font-size="15" font-weight="600">Time to break even, recommended case (months)</text>
+</g>
+</svg>
+<h3>How the share moved local changes the case</h3>
+<p>Months to break even, and the yearly return after inflation over three years:</p>
+<table><thead><tr><th style="text-align: right">Moved</th><th style="text-align: right">OpusMonths</th><th style="text-align: right">OpusReturn</th><th style="text-align: right">SonnetMonths</th><th style="text-align: right">SonnetReturn</th></tr></thead><tbody>
+<tr><td style="text-align: right">20%</td><td style="text-align: right">52.6</td><td style="text-align: right">-19.8%</td><td style="text-align: right">105.7</td><td style="text-align: right">-41.4%</td></tr>
+<tr><td style="text-align: right">40%</td><td style="text-align: right">26.3</td><td style="text-align: right">13.3%</td><td style="text-align: right">52.8</td><td style="text-align: right">-20.0%</td></tr>
+<tr><td style="text-align: right">60%</td><td style="text-align: right">17.5</td><td style="text-align: right">41.6%</td><td style="text-align: right">35.2</td><td style="text-align: right">-2.5%</td></tr>
+<tr><td style="text-align: right">80%</td><td style="text-align: right">13.1</td><td style="text-align: right">67.8%</td><td style="text-align: right">26.4</td><td style="text-align: right">13.0%</td></tr>
+</tbody></table>
+<p>The case depends on the share: against the cheaper Claude Sonnet 5.5 it is much weaker.</p>
+<h2>Points for approval</h2>
+<ul>
+<li><strong>Assumptions:</strong> the workload and the share moved local are estimates. We should measure both in the first month.</li>
+<li><strong>Returns:</strong> they count the whole machine against model savings, with no resale value after three years.</li>
+<li><strong>Not included:</strong> sales tax, delivery, a mouse and assembly time.</li>
+<li><strong>Prices:</strong> several are Black Friday offers, and all come from published listings and trackers, to be confirmed before ordering. Sources are listed in the workbook.</li>
+<li><strong>Technical check:</strong> compatibility of the parts is still to be confirmed.</li>
+</ul>
+<table><thead><tr><th>Approval</th><th>Name</th><th>Signature</th><th>Date</th></tr></thead><tbody>
+<tr><td>Line manager</td><td></td><td></td><td></td></tr>
+<tr><td>Accounts</td><td></td><td></td><td></td></tr>
+</tbody></table>
+<footer>Halden Systems · Internal · Software Development</footer>
+</body>
+</html>

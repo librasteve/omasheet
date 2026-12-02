@@ -161,7 +161,7 @@ fn kind_of(s: S) -> Kind {
         | S::Hex
         | S::Octal
         | S::Binary
-        | S::Decimal(_)
+        | S::Decimal
         | S::Fraction
         | S::Percent
         | S::Float
@@ -352,7 +352,7 @@ impl Writer<'_> {
                 )
             }
             Some(RowSel::Pred(node)) => Rows::Where(node),
-            Some(RowSel::RangeVal(_) | RowSel::Mask(_)) => return Err(SELECTION),
+            Some(RowSel::RangeVal(_) | RowSel::Mask(_) | RowSel::Block { .. }) => return Err(SELECTION),
             // The row before within a partition is a different number of
             // rows back on each row, which a reference copied down is not.
             Some(RowSel::CursorBy { .. }) => return Err(PARTITION),
@@ -636,6 +636,7 @@ impl Writer<'_> {
         match func {
             Func::Today => return named("TODAY", Kind::Date),
             Func::Now => return named("NOW", Kind::Datetime),
+            Func::Rand => return named("RAND", Kind::Number),
             _ => {}
         }
         // `round(x, n)` is Excel's own `ROUND(x,n)`.
@@ -680,8 +681,8 @@ impl Writer<'_> {
                 ..x.clone()
             },
             Func::To(S::Int | S::Hex | S::Octal | S::Binary) if number => of("TRUNC", Kind::Number),
-            Func::To(S::Decimal(_) | S::Percent | S::Float) if number => x.clone(),
-            Func::To(S::Int | S::Decimal(_) | S::Float) if x.kind == Kind::Bool => {
+            Func::To(S::Decimal | S::Percent | S::Float) if number => x.clone(),
+            Func::To(S::Int | S::Decimal | S::Float) if x.kind == Kind::Bool => {
                 Expr::atom(format!("IF({},1,0)", x.text), Kind::Number)
             }
             Func::To(S::Boolean) if number => {
@@ -761,7 +762,7 @@ impl Writer<'_> {
             Ir::RowIndex { .. } | Ir::Empty => Err(SEQUENCE),
             // Only an aggregate of `agg` reads a group, and one is never
             // written as a formula.
-            Ir::GroupCol(_) => Err(OTHER_SHEET),
+            Ir::GroupCol(_) | Ir::GroupSheet | Ir::GroupApply { .. } => Err(OTHER_SHEET),
             Ir::Const(i) => {
                 let apart = Cx {
                     depth: 0,

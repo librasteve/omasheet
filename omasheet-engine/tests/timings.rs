@@ -611,7 +611,7 @@ fn a_filter_on_a_big_table() {
             ]);
         }
         if let Some(c) = pick(&["Datetime"]) {
-            cases.extend([(c, "*.day == 15"), (c, "* >= 2019-03-15T00:00")]);
+            cases.extend([(c, "*.day() == 15"), (c, "* >= 2019-03-15T00:00")]);
         }
         for (c, expr) in cases {
             let name = sheet.columns[c].name.clone();
@@ -1267,10 +1267,10 @@ fn decimal_table(dir: &std::path::Path, rows: usize) {
     let rate: Int128Chunked = (0..rows)
         .map(|r| Some((r % 97) as i128 * one / 100 + one / 100))
         .collect_ca("Rate".into());
-    let amount = amount.into_decimal_unchecked(Some(38), scale).into_series();
-    let rate = rate.into_decimal_unchecked(Some(38), scale).into_series();
+    let amount = amount.into_decimal_unchecked(38, scale).into_series();
+    let rate = rate.into_decimal_unchecked(38, scale).into_series();
     let mut frame =
-        DataFrame::new(vec![amount.into_column(), rate.into_column()]).expect("a frame");
+        DataFrame::new_infer_height(vec![amount.into_column(), rate.into_column()]).expect("a frame");
     let mut file = std::fs::File::create(dir.join("decimals.parquet")).expect("a writable file");
     ParquetWriter::new(&mut file)
         .finish(&mut frame)
@@ -1335,7 +1335,7 @@ fn decimal_cost(
     // The computed columns are what lowering reaches: the work is `run`, and
     // the expression then reads the column back.
     let text = "view T := dataframe['decimals.parquet']\n\n\
-                Amount : Decimal(10)\nRate : Decimal(10)\n\n\
+                Amount : Decimal\nRate : Decimal\n\n\
                 Plus := Amount + Rate\nTimes := Amount * Rate\nOver := Amount / Rate\n";
     let (mut program, mut diags) = compile(text, 0);
     assert!(diags.is_empty(), "{diags:?}");
