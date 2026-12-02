@@ -8,7 +8,7 @@
 sheet Oscillator
 
 Time : Duration[s; .1f]
-Amplitude : Length[mm]
+Amplitude : Length[mm; general]
 
 | Time | Amplitude |
 | ---- | --------- |
@@ -492,6 +492,10 @@ type: line
 data: Oscillator
 
 sheet Spiral
+
+Z  : [general]
+Re : [general]
+Im : [general]
 
 | N  | Z   | Re | Im |
 | -- | --- | -- | -- |
