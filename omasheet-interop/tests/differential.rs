@@ -35,7 +35,7 @@ fn shown_rows(doc: &Document, sheet: usize) -> Vec<Vec<String>> {
 }
 
 /// The view `view` as the app first declares it: each column it reads, with
-/// `General` on its numbers, as an import has them.
+/// `general` on its numbers, as an import has them.
 fn declared_as_first_read(view: &str, table: &omasheet_engine::Document, dir: &str) -> omasheet_engine::Document {
     let lines: String = table.snapshot().sheets[0]
         .columns

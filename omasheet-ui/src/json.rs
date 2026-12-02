@@ -138,12 +138,23 @@ fn cell_rows(out: &mut String, rows: &[Vec<CellSnap>]) {
                     .replace("</em>", "</i>");
                 field(out, "h", &html);
             }
+            // What a number is, said in the footer once the cell has one.
+            if cell.numeric {
+                out.push(',');
+                let kind = match &cell.value {
+                    omasheet_engine::value::Value::Quantity(q) => {
+                        omasheet_engine::quantity::type_name(q)
+                    }
+                    other => other.kind().to_string(),
+                };
+                field(out, "t", &kind);
+            }
             out.push_str(&format!(",\"n\":{},\"f\":{}}}", cell.numeric, cell.formula));
         });
     });
 }
 
-/// Cells are `{d: display, s: source, n: numeric, f: formula, e: error,
+/// Cells are `{d: display, s: source, t: the type of a number, n: numeric, f: formula, e: error,
 /// w: a warning, where the value is not quite what was asked for, x: the value in full when the display is shortened, h: text that is
 /// Markdown as HTML}`.
 pub fn snapshot(snap: &Snapshot) -> String {
@@ -374,7 +385,7 @@ mod big_table_tests {
         let mut doc = Document::on_screen(&source, Style::ISO, Names::default());
         omasheet_engine::table::convert(&csv).unwrap();
         assert!(doc.converted(&csv));
-        doc.insert_computed(0, 2, "Twice", "b * 2e0").unwrap();
+        doc.insert_computed(0, 2, "Twice", "b * 10.0 ** 40").unwrap();
         assert!(doc.set_column_types(0, &[2], Some("Decimal")));
         let problems = &doc.snapshot().problems;
         assert_eq!(problems.len(), 201, "{}", problems.len());

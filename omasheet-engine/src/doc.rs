@@ -578,7 +578,7 @@ fn cell_snap(
         _ => exact_text(&value, false, &display, style),
     };
     let unit = unit_shown(&value, format, &display);
-    // `General` marks what it cuts, so that is shown in full too.
+    // `general` marks what it cuts, so that is shown in full too.
     let general = match format {
         Some(Format::General) => true,
         Some(Format::Quantity(f)) => f.number == Some(Default::default()),
@@ -667,8 +667,8 @@ pub fn entry_hint(style: &Style, ty: &str) -> String {
             (!line.starts_with('#') && name.trim() == key).then(|| hint.trim().to_string())
         })
     };
-    // A decimal's places are in brackets after its name, `Decimal[2]`, and
-    // are not part of what is typed.
+    // A format is in brackets after the name, `Decimal[.2f]`, and is not
+    // part of what is typed.
     let base = ty.split_once('[').map_or(ty, |(name, _)| name);
     let (key, unit) = match S::from_name(ty) {
         // Money has a hint of its own: it is written by a sign or a code.
@@ -2047,11 +2047,11 @@ fn copy_base(name: &str) -> &str {
 /// `from` the file's name where that is not the identifier. `None` if a
 /// column has no type or no usable name, or two take the same one.
 /// A column's type as an import first declares it: an `Integer`, a `Decimal`
-/// or a `Float` is shown in `General`, which can be cleared afterwards. Any
+/// or a `Float` is shown in `general`, which can be cleared afterwards. Any
 /// other type, and one that already says a format, is as it is.
 pub fn general_type(ty: &str) -> String {
     match ty {
-        "Integer" | "Decimal" | "Float" => format!("{ty}[General]"),
+        "Integer" | "Decimal" | "Float" => format!("{ty}[general]"),
         _ => ty.to_string(),
     }
 }
@@ -2364,7 +2364,7 @@ fn reformatted(text: &str, l: &SchemaLine, format: Option<&Format>) -> String {
 }
 
 /// Where the type written at `at` ends: its name
-/// and the brackets of a format or of `Decimal[2; .4f]`.
+/// and the brackets of a format, `Decimal[.4f]`.
 fn type_run_end(text: &str, at: usize) -> usize {
     let mut end = at + ident_len(&text[at..]);
     if text[end..].starts_with('[')
@@ -2384,11 +2384,11 @@ fn type_text(ty: S, format: Option<&Format>) -> String {
     }
 }
 
-/// What an undeclared column says to any format but `General`.
-const ONLY_GENERAL: &str = "an undeclared column takes only General";
+/// What an undeclared column says to any format but `general`.
+const ONLY_GENERAL: &str = "an undeclared column takes only general";
 
-/// `text` with the line `name : [General]` written for an undeclared column,
-/// where `format` is `General`, or taken away, where it is none.
+/// `text` with the line `name : [general]` written for an undeclared column,
+/// where `format` is `general`, or taken away, where it is none.
 fn general_set(text: &str, decl: &SheetDecl, name: &str, general: bool) -> String {
     let found = decl.general.iter().find(|g| g.0 == name);
     match (found, general) {
@@ -2421,14 +2421,14 @@ fn general_set(text: &str, decl: &SheetDecl, name: &str, general: bool) -> Strin
                 return text.to_string();
             };
             let mut out = typed.clone();
-            out.replace_range(at..at + "String".len(), "[General]");
+            out.replace_range(at..at + "String".len(), "[general]");
             out
         }
         _ => text.to_string(),
     }
 }
 
-/// Whether a column of type `ty` is offered `General`, which rounds numbers:
+/// Whether a column of type `ty` is offered `general`, which rounds numbers:
 /// `Any` or a numeric type, quantities and durations included.
 fn takes_general(ty: S) -> bool {
     ty.is_numeric() || ty.is_quantity() || ty == S::Duration
@@ -2441,7 +2441,7 @@ fn read_column_format(name: &str, ty: S, format: Option<&str>) -> Result<Option<
         return if takes_general(ty) {
             Ok(Some(Format::General))
         } else {
-            Err(format!("{ty} does not take General"))
+            Err(format!("{ty} does not take general"))
         };
     }
     // No format is no fault, whatever the type.
@@ -2450,7 +2450,7 @@ fn read_column_format(name: &str, ty: S, format: Option<&str>) -> Result<Option<
     };
     let Some(takes) = Format::conversions_of(ty) else {
         return Err(if takes_general(ty) {
-            format!("{name} takes only General")
+            format!("{name} takes only general")
         } else {
             format!("{name} takes no format")
         });
@@ -2478,14 +2478,6 @@ pub fn type_spec(spec: &str) -> Result<(S, Option<Option<Format>>), String> {
         },
         None => (spec, None),
     };
-    // What a `Decimal` kept used to be written in its brackets.
-    if name.trim() == "Decimal"
-        && unit.is_some_and(|u| u.split(';').next().is_some_and(|h| {
-            !h.trim().is_empty() && h.trim().bytes().all(|b| b.is_ascii_digit())
-        }))
-    {
-        return Err("a `Decimal` takes no number of places; a format is `Decimal[.2f]`".into());
-    }
     let ty = S::from_name(name.trim()).ok_or_else(|| format!("`{name}` is not a type"))?;
     let Some(unit) = unit else {
         return Ok((ty, None));
@@ -2546,7 +2538,7 @@ fn retyped(text: &str, decl: &SheetDecl, name: &str, ty: Option<S>) -> String {
     let existing = decl.schema.iter().find(|l| l.name == name);
     let mut out = text.to_string();
 
-    // A `[General]` line takes the type before its format.
+    // A `[general]` line takes the type before its format.
     if existing.is_none()
         && let Some(ty) = ty
         && let Some((_, span)) = decl.general.iter().find(|g| g.0 == name)
@@ -7013,7 +7005,7 @@ mod tests {
         ] {
             let mut doc = Document::from_text(&format!("sheet T\n\n| A |\n| - |\n| {cells} |\n"));
             assert!(!doc.snapshot().sheets[0].columns[0].declared);
-            // Undeclared, only `General`.
+            // Undeclared, only `general`.
             assert!(doc.check_column_format(0, &[0], Some(format)).is_err(), "{ty}");
             assert!(doc.set_column_types(0, &[0], Some(ty)), "{ty}");
             assert_eq!(doc.check_column_format(0, &[0], Some(format)), Ok(()), "{ty}");
@@ -9221,11 +9213,11 @@ mod tests {
             let offered = format_suggestions(ty, unit);
             assert!(offered.len() >= at_least, "{ty}: only {offered:?}");
         }
-        assert!(format_suggestions("Complex", "").iter().all(|f| f.0 == "General"));
+        assert!(format_suggestions("Complex", "").iter().all(|f| f.0 == "general"));
         assert!(!format_suggestions("Quantity", "").is_empty());
         for ty in ["String", "Boolean", "Date"] {
             let offered = format_suggestions(ty, "");
-            assert!(offered.iter().all(|f| f.0 != "General"), "{ty}");
+            assert!(offered.iter().all(|f| f.0 != "general"), "{ty}");
         }
         // And Apply takes every one of them.
         let src = "sheet S\n\nDue : Date\n\n| Due |\n| --- |\n| 2025-01-31 |\n";
@@ -9393,7 +9385,7 @@ mod tests {
             Err("a text format is `clip` or `wrap`".to_string())
         );
         assert_eq!(doc.text(), SALES);
-        // An undeclared column takes only `General`: it is declared first.
+        // An undeclared column takes only `general`: it is declared first.
         assert!(doc.set_column_format(0, &[1], Some("05d")).is_err());
         assert!(doc.set_column_types(0, &[1, 2], Some("Integer")));
         assert!(doc.set_column_format(0, &[1, 2], Some("05d")).is_ok());
@@ -11146,7 +11138,7 @@ mod declare_view_columns_tests {
         let mut doc = Document::from_text("sheet S\n\n| A |\n| - |\n|   |\n");
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../demo_data"));
         doc.set_text("view Syn := dataframe['synthetic-10mb.csv']\n\nsheet Small := Syn |> filter(id < 20000) |> head(3)\n");
-        assert!(doc.text().contains("\nid : Integer[General]\n"), "{}", doc.text());
+        assert!(doc.text().contains("\nid : Integer[general]\n"), "{}", doc.text());
         assert!(doc.snapshot().problems.is_empty(), "{:?}", doc.snapshot().problems);
         // Once written they are not written again.
         assert!(!doc.declare_view_columns());

@@ -455,7 +455,7 @@ fn fractions() {
     assert_eq!(show("<1/3> + <1/6>"), "1/2");
     assert_eq!(calc("<1/7> * 7 == 1"), "true");
     assert_eq!(calc("<1/3> + <1/3> + <1/3> == 1"), "true");
-    // A quotient of decimals is rounded to its ten places, and a fraction
+    // A quotient of decimals is rounded to its eighteen places, and a fraction
     // made of one is the fraction of what it came to.
     assert_eq!(calc("(1.0/7).Fraction()"), "142857142857142857/1000000000000000000");
     assert_eq!(calc("(1/7).Fraction()"), "1/7");
@@ -2467,7 +2467,7 @@ fn a_row_recursive_column_stays_on_the_engine() {
 #[test]
 fn a_quotient_stays_on_the_engine_and_is_rounded_to_its_scale() {
     // Polars 0.55 rounds a decimal quotient at the larger scale of its sides,
-    // so the engine gives it, to the ten places the type gives the quotient.
+    // so the engine gives it, to the eighteen places the type gives the quotient.
     assert_eq!(attempt(GATES, "Share"), Some(Attempt::Refused));
     assert_eq!(
         ask(GATES, "Sales.Share"),

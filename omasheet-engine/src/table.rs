@@ -995,7 +995,7 @@ pub fn copy_of(path: &Path) -> Option<PathBuf> {
 /// and then its copy, or as `copying` says where there is none yet.
 pub fn located(path: &Path, copying: Copying) -> Result<PathBuf, String> {
     if !is_converted(path) {
-        return Ok(path.to_path_buf());
+        return Ok(fitted(path));
     }
     if let Some(copy) = copy_of(path) {
         touch(&copy);
@@ -1004,6 +1004,103 @@ pub fn located(path: &Path, copying: Copying) -> Result<PathBuf, String> {
     match copying {
         Copying::Wait => convert(path),
         Copying::Sample => sample(path),
+    }
+}
+
+/// The most places a `Decimal` has, and the most digits before its point.
+const DECIMAL_PLACES: usize = 18;
+const DECIMAL_WHOLE: usize = 20;
+
+/// The Parquet file at `path`, or where it has a decimal column holding a
+/// value that is no `Decimal` (more than 18 places, or 20 digits before the
+/// point), a copy that holds that column as the text it prints as, so that
+/// no digit is lost. A column whose type cannot hold such a value is not
+/// looked at, and neither is a file that has none. Any trouble leaves the
+/// file as it is.
+fn fitted(path: &Path) -> PathBuf {
+    let Some(name) = copy_name(path) else {
+        return path.to_path_buf();
+    };
+    let copy = cache_dir().join(format!("{name}.parquet"));
+    if copy.is_file() {
+        touch(&copy);
+        return copy;
+    }
+    let fits = cache_dir().join(format!("{name}.fits"));
+    if fits.is_file() {
+        return path.to_path_buf();
+    }
+    let attempt = || -> Result<Option<PathBuf>, String> {
+        let frame = scan(path)?;
+        let schema = frame.clone().collect_schema().map_err(|e| e.to_string())?;
+        let wide: Vec<PlSmallStr> = schema
+            .iter()
+            .filter_map(|(n, d)| match d {
+                DataType::Decimal(p, s) if *s > DECIMAL_PLACES || p.saturating_sub(*s) > DECIMAL_WHOLE => {
+                    Some(n.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        if wide.is_empty() {
+            return Ok(None);
+        }
+        let text = |n: &PlSmallStr| col(n.clone()).cast(DataType::String);
+        let pattern = format!(r"\.\d{{{DECIMAL_PLACES}}}\d*[1-9]|^-?\d{{{}}}", DECIMAL_WHOLE + 1);
+        let tests: Vec<Expr> = wide
+            .iter()
+            .map(|n| {
+                text(n)
+                    .str()
+                    .contains(lit(pattern.clone()), true)
+                    .fill_null(lit(false))
+                    .any(true)
+                    .alias(n.clone())
+            })
+            .collect();
+        let found = frame
+            .clone()
+            .select(tests)
+            .collect()
+            .map_err(|e| e.to_string())?;
+        let misfit: Vec<PlSmallStr> = wide
+            .into_iter()
+            .filter(|n| {
+                found
+                    .column(n.as_str())
+                    .ok()
+                    .and_then(|c| c.bool().ok().and_then(|b| b.get(0)))
+                    .unwrap_or(false)
+            })
+            .collect();
+        if misfit.is_empty() {
+            return Ok(None);
+        }
+        // The file's own marks (percentages, kinds) go to the copy.
+        let marks = open(path).ok().and_then(|f| {
+            let mut reader = ParquetReader::new(f);
+            let meta = reader.get_metadata().ok()?;
+            let pairs: Vec<(String, String)> = meta
+                .key_value_metadata
+                .iter()
+                .flatten()
+                .filter(|kv| kv.key != "ARROW:schema")
+                .filter_map(|kv| Some((kv.key.clone(), kv.value.clone()?)))
+                .collect();
+            (!pairs.is_empty()).then(|| KeyValueMetadata::from_static(pairs))
+        });
+        let typed = frame.with_columns(misfit.iter().map(text).collect::<Vec<_>>());
+        sink_to(typed, &copy, marks)?;
+        Ok(Some(copy.clone()))
+    };
+    match attempt() {
+        Ok(Some(copy)) => copy,
+        Ok(None) => {
+            let _ = std::fs::create_dir_all(cache_dir());
+            let _ = std::fs::write(&fits, b"");
+            path.to_path_buf()
+        }
+        Err(_) => path.to_path_buf(),
     }
 }
 
@@ -1081,6 +1178,10 @@ fn csv_schema(head: &[u8]) -> Result<CsvTypes, String> {
             if all && (1..=MOST_PLACES).contains(&scale) {
                 schema.with_column(column.name().clone(), DataType::String);
                 decimals.push((column.name().clone(), scale));
+            } else if all && scale > MOST_PLACES {
+                // More places than a `Decimal` holds: a float would drop
+                // digits, so the column is the text it is.
+                schema.with_column(column.name().clone(), DataType::String);
             }
             continue;
         }

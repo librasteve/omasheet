@@ -1,6 +1,6 @@
 # Number display
 
-[The laws of type display](numeric-display-laws.md) set the rules: a number with no format is shown in full, in the literal form of its type. This page gives the detail: what each type shows with no format, what `General` does, and what a typed column says to a literal it cannot hold.
+[The laws of type](https://omasheet.org/type-laws/) set the rules: a number with no format is shown in full, in the literal form of its type. This page gives the detail: what each type shows with no format, what `general` does, and what a typed column says to a literal it cannot hold.
 
 ## With no format
 
@@ -20,9 +20,9 @@
 - The app groups the whole part of an `Integer` and a `Decimal` by your locale's separator from five digits, `12,345`. A file does not.
 - Where a shown value is not the whole of it, the app gives it in full in the bottom bar, and `omasheet eval --exact` does on the command line.
 
-## General
+## general
 
-`General` rounds numbers for reading. It is set on a column as [the file format](format.md#the-general-format) describes, and the range it shows without e notation is given in [Law 6](numeric-display-laws.md#law-6-the-general-format-option). An import declares its `Integer`, `Decimal` and `Float` columns with it, and it can be cleared afterwards.
+`general` rounds numbers for reading. It is set on a column as [the file format](format.md#the-general-format) describes, and the range it shows without e notation is given in [the `general` lemma](https://omasheet.org/type-laws/#lemma-the-general-format-option). An import declares its `Integer`, `Decimal` and `Float` columns with it, and it can be cleared afterwards.
 
 | Value | Shown as |
 |---|---|
@@ -50,7 +50,6 @@ A typed column takes only [its own type's literal](format.md#types). The error s
 | `1.5e-3` | `Integer` | `1.5e-3` is a `Float` literal, not an `Integer` | use `Float`, or write a `Integer` literal |
 | `0.0000000000000000001` | `Decimal` | has more places than `Decimal` keeps, which is 18 | use `Fraction` |
 | `100000000000000000000.0` | `Decimal` | is too large for `Decimal`, which holds 20 digits before the point | use `Fraction` |
-| `Decimal[2]` | | a `Decimal` takes no number of places | write `Decimal[.2f]` to show 2 places |
 | `10000000000000000000` | `Integer` | is too large for `Integer`, which holds 64 bits: up to about 9.2e18 | use `Fraction` |
 
 A formula of the wrong type is an error too: `column I is Decimal, but this formula gives a Fraction`, with the help `to convert the result, write (...).Decimal()`.

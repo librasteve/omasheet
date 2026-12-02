@@ -140,7 +140,7 @@ impl Value {
         match self {
             Value::Int(n, _) => Value::Percent(Dec::from_i64(n)),
             Value::Decimal(r) => Value::Percent(r),
-            // A percentage keeps ten places, as a quotient does.
+            // A percentage keeps eighteen places, as a quotient does.
             Value::Fraction(r) => match r.to_dec(i32::from(DEFAULT_SCALE)) {
                 Some(d) => Value::Percent(d),
                 None => Value::Fraction(r),
@@ -1022,7 +1022,7 @@ fn shown_rational(r: &Rat, style: &Style) -> String {
 /// (decimal-and-fraction). Nothing is given up and nothing is an error for
 /// being large: a column that declares a `Decimal` refuses a `Fraction`, and
 /// one that declares nothing is a `Fraction`. A quotient is the one result
-/// that is rounded, to ten places or the finer scale of its two sides.
+/// that is rounded, to eighteen places or the finer scale of its two sides.
 fn exact_arith(op: BinOp, x: &Dec, y: &Dec) -> Result<Value, String> {
     let (x, y) = (*x, *y);
     let fits = |d: &Dec| d.precision() <= 38;
@@ -2111,7 +2111,7 @@ pub fn format_exact(v: &Value, quoted: bool, style: &Style) -> String {
     format_value(v, quoted, style, true)
 }
 
-/// A `Float` as `General` shows it: without the noise, and cut. One that is
+/// A `Float` as `general` shows it: without the noise, and cut. One that is
 /// not zero but rounds to it is marked, `0·`, as there is more to see.
 fn shown_cleaned(f: f64, style: &Style) -> String {
     let rounded = to_places(f, style);
@@ -2213,7 +2213,7 @@ pub(crate) fn scientific_literal(v: f64, s: f64) -> String {
     format_uncertain(v, s, &f, None)
 }
 
-/// type-spike: a value as the `General` format shows it, by the rules for
+/// type-spike: a value as the `general` format shows it, by the rules for
 /// breaking and rounding numbers; any other value as with no format.
 pub fn format_general(v: &Value, quoted: bool, style: &Style) -> String {
     let size = |r: Dec| {

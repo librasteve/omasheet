@@ -24,14 +24,14 @@ pub enum Format {
     /// unit, which is a [`Format::Quantity`]: `iso`, or hours, minutes and
     /// seconds, as `%H:%M:%S` or `%M:%S`.
     Duration(DurationStyle),
-    /// type-spike: `General`, for a column of any type, and the one format
-    /// an undeclared column takes, `Name : [General]`: numbers are shown
+    /// type-spike: `general`, for a column of any type, and the one format
+    /// an undeclared column takes, `Name : [general]`: numbers are shown
     /// cut, rounded and in e notation where they are large or small.
     General,
 }
 
-/// What `General` is written as.
-pub const GENERAL: &str = "General";
+/// What `general` is written as.
+pub const GENERAL: &str = "general";
 
 /// What a column of text does where a cell is wider than the column. Not
 /// said, the text spills over the empty cells to its right.
@@ -257,7 +257,7 @@ impl QuantityFormat {
         };
         let number = match number_part {
             None => None,
-            // `g; General`: the usual number format, which rounds.
+            // `g; general`: the usual number format, which rounds.
             Some(n) if n.trim() == GENERAL => Some(SciFormat::default()),
             Some(n) => {
                 let start = unit_part.chars().count() + 1 + lead(n);

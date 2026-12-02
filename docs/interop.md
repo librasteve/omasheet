@@ -164,7 +164,7 @@ row become a cell. Each formula is written for the row it is on:
 
 | | XLSX | CSV |
 |---|---|---|
-| `Integer`, `Decimal` | the nearest floating-point number | in full, to the places it keeps: `1/3` is `0.3333333333` |
+| `Integer`, `Decimal` | the nearest floating-point number | in full, to its 18 places: `1.0/3` is `0.333333333333333333` |
 | `Fraction` | the nearest floating-point number | its text, `1/7`: exact, and read back as a fraction here |
 | `Percent` | that number, formatted as a percentage | `40%`; `33.33333333%` for a third |
 | `Date`, `Time`, `Datetime` | a date or time cell | `2025-01-31`, `09:30`, `2025-01-31T09:30` |

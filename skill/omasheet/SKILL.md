@@ -102,7 +102,7 @@ sheet Summary
   its types are inferred from the first 10,000 rows: a column of plain
   numbers with a point (`19.99`) is `Decimal`, read exactly, and one of
   whole numbers `Integer`; only a column with an exponent (`1.5e3`),
-  `NaN` or `Inf`, or more than 18 places is `Float`. Declare what was found.
+  `NaN` or `Inf` is `Float`, and one with more than 18 places is `String`, which keeps every digit. Declare what was found.
   A Parquet `Float` column (a price) is read as exact decimals by declaring
   it `Decimal`: `Price : Decimal`.
   Write the `Column : Type` lines it expects and no rows; its columns are
@@ -200,9 +200,9 @@ form: `1234567`, `7/3`, `0.333333333333333333`, `1.4142135623730951e0`,
 `5.3e0kg`. Only a `Percent` and money are shown to a few places. A long number
 is correct, not a fault: do not "fix" it with `.Float()` or `round`. To make
 it readable, give the column a format, which changes the display alone:
-`Decimal[.2f]`, or `General`, which rounds to three places, uses e notation for
+`Decimal[.2f]`, or `general`, which rounds to three places, uses e notation for
 very large and small numbers and marks what it cuts with `·`. It is written
-`Price : Decimal[General]`, `Load : Mass[g; General]`, or `Total : [General]`
+`Price : Decimal[general]`, `Load : Mass[g; general]`, or `Total : [general]`
 for an untyped column, which takes no other format. Use `round(x, n)` only when
 the user wants the value itself rounded. `omasheet eval --exact` gives a shown
 value in full.
@@ -318,7 +318,7 @@ omasheet render report.md --html -o report.html
   is checked against the value the workbook held; one that cannot be
   translated, or does not agree, comes in as its value, and a `note:` says
   which cells and why. CSV has no formulas.
-- An import declares its number columns with `General`; clear it to see
+- An import declares its number columns with `general`; clear it to see
   them in full.
 - Import and export print `note:` lines for what was renamed, rounded or left
   behind. Pass them on to the user; they are the lossy parts.

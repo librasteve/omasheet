@@ -1,6 +1,6 @@
 sheet Planets
 
-Value    : Fraction[General]
+Value    : Fraction[general]
 
 | Item                         | Value                                 | Units |
 | ---------------------------- | ------------------------------------- | ----- |

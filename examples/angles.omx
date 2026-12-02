@@ -10,7 +10,7 @@
 
 sheet Literals
 
-Value : [General]
+Value : [general]
 
 | Name          | Value             |
 | ------------- | ----------------- |
@@ -28,7 +28,7 @@ Value : [General]
 
 sheet Arithmetic
 
-Value : [General]
+Value : [general]
 
 | Name             | Value                     |
 | ---------------- | ------------------------- |
@@ -53,7 +53,7 @@ Value : [General]
 sheet Trigonometry
 
 
-Value : [General]
+Value : [general]
 
 | Name                           | Value                                 |
 | ------------------------------ | ------------------------------------- |

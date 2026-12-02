@@ -4928,7 +4928,7 @@ impl<'p> Engine<'p> {
                     Ok(var)
                 } else {
                     // The root is taken of the variance at thirty places, not
-                    // of the ten it is given as an answer, so that the
+                    // of the eighteen it is given as an answer, so that the
                     // deviation is as good as a float can say it.
                     let wide = match &squares {
                         Value::Int(q, _) => Some(Dec::from_i64(*q)),
@@ -5525,7 +5525,7 @@ impl<'p> Engine<'p> {
             Some(Format::Quantity(f)) => match v {
                 Value::Quantity(q) => Some(crate::quantity::show_in(q, f, &style)),
                 Value::Duration(us) => crate::quantity::show_duration_in(*us, f, &style),
-                // `General` on a column of quantities rounds its other
+                // `general` on a column of quantities rounds its other
                 // values too, such as a `Complex` beside them.
                 other if f.number == Some(Default::default()) => Some(
                     crate::value::format_general(other, quoted, &self.options.style),
@@ -5764,7 +5764,7 @@ fn ordered(keys: &[Vec<Value>], desc: bool, span: Span) -> R<Vec<usize>> {
 }
 
 /// A total shared among `n`: an average, which for whole numbers is the
-/// decimal it comes to, ten places or fewer, and not the fraction a quotient
+/// decimal it comes to, eighteen places or fewer, and not the fraction a quotient
 /// of whole numbers is.
 pub(crate) fn average(total: &Value, n: i64) -> Result<Value, String> {
     let mean = arith(BinOp::Div, total, &Value::int(n))?;

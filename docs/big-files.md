@@ -34,9 +34,9 @@ The quoted name is the file's, and the name on the left is what formulas use. Fo
 
 ## A CSV
 
-A CSV is named the same way, `dataframe['data/sales.csv']`, and is read through a Parquet copy kept in the cache. Its column types are not written in the file, so they are worked out from its first 10,000 rows, and a schema line must say what was found. A column of plain numbers with a point, `1.5`, `2.25` and `4`, is `Decimal`, read exactly, with as many places as the most any value has (up to 18). A column of whole numbers is `Integer`. A column with an exponent (`1.5e3`), a `NaN` or `Inf`, or more than 18 places is `Float`.
+A CSV is named the same way, `dataframe['data/sales.csv']`, and is read through a Parquet copy kept in the cache. Its column types are not written in the file, so they are worked out from its first 10,000 rows, and a schema line must say what was found. A column of plain numbers with a point, `1.5`, `2.25` and `4`, is `Decimal`, read exactly, with as many places as the most any value has (up to 18). A column of whole numbers is `Integer`. A column with an exponent (`1.5e3`), a `NaN` or `Inf` is `Float`. A column with more than 18 places is `String`, keeping every digit; `.Decimal()` reads it.
 
-Parquet carries its types and is read as they are. A Parquet column stored as `Float`, a price say, can be read as exact decimals all the same: give its schema line `Decimal`, as in `Price : Decimal`, and it is converted as it is read.
+Parquet carries its types and is read as they are, except that a `decimal` column holding a value of more than 18 places, or 20 digits before the point, is `String`, which keeps every digit. A Parquet column stored as `Float`, a price say, can be read as exact decimals all the same: give its schema line `Decimal`, as in `Price : Decimal`, and it is converted as it is read.
 
 ## What a view cannot do
 

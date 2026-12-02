@@ -13,8 +13,8 @@ Survived              : Integer
 Pclass                : Integer
 Name                  : String
 Sex                   : String
-Age                   : Float[General]
-Fare                  : Float[General]
+Age                   : Float[general]
+Fare                  : Float[general]
 SiblingsSpousesAboard : Integer from 'Siblings/Spouses Aboard'
 ParentsChildrenAboard : Integer from 'Parents/Children Aboard'
 
@@ -52,8 +52,8 @@ sheet ByClass
 Women     : Percent
 Men       : Percent
 All       : Percent
-MedianAge : [General]
-MeanFare : [General]
+MedianAge : [general]
+MeanFare : [general]
 
 | Class | Aboard | Women | Men | All | MeanFare | MedianAge |
 | ----- | ------ | ----- | --- | --- | -------- | --------- |

@@ -3,7 +3,7 @@
 // An empty cell is a value its column's type cannot hold.
 sheet TypeSpike
 
-General      : [General]
+General      : [general]
 IntegerDecl  : Integer
 FractionDecl : Fraction
 DecimalDecl  : Decimal

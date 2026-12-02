@@ -26,10 +26,10 @@
 sheet Parts
 
 Z     : Complex
-Angle : [General]
-Root  : [General]
-Exp   : [General]
-Ln    : [General]
+Angle : [general]
+Root  : [general]
+Exp   : [general]
+Ln    : [general]
 
 | Z       | Re  | Im  | Abs | Angle | Conj | Root | Exp | Ln  |
 | ------- | --- | --- | --- | ----- | ---- | ---- | --- | --- |
@@ -86,14 +86,14 @@ AsInteger := re(Z).Integer()
 
 sheet Beyond
 
-Sqrt    : [General]
-Ln      : [General]
-Log10   : [General]
-Arcsin  : [General]
-Arccos  : [General]
-Arccosh : [General]
-Arctanh : [General]
-Power   : [General]
+Sqrt    : [general]
+Ln      : [general]
+Log10   : [general]
+Arcsin  : [general]
+Arccos  : [general]
+Arccosh : [general]
+Arctanh : [general]
+Power   : [general]
 
 | X    | Sqrt | Ln | Log10 | Arcsin | Arccos | Arccosh | Arctanh | Power |
 | ---- | ---- | -- | ----- | ------ | ------ | ------- | ------- | ----- |
@@ -118,9 +118,9 @@ Power   := X ** 0.5
 sheet LogExp
 
 Z    : Complex
-Exp  : [General]
-Ln   : [General]
-Root : [General]
+Exp  : [general]
+Ln   : [general]
+Root : [general]
 
 | Z     | Exp | LnExp | Ln | ExpLn | Root | Squared | Match |
 | ----- | --- | ----- | -- | ----- | ---- | ------- | ----- |
@@ -142,9 +142,9 @@ Match   := abs(LnExp - Z) < 1e-12 and abs(ExpLn - Z) < 1e-12 and abs(Squared - Z
 sheet Trig
 
 Z   : Complex
-Sin : [General]
-Cos : [General]
-Tan : [General]
+Sin : [general]
+Cos : [general]
+Tan : [general]
 
 | Z        | Sin | ArcSin | Cos | ArcCos | Tan | ArcTan | Match |
 | -------- | --- | ------ | --- | ------ | --- | ------ | ----- |
@@ -166,9 +166,9 @@ Match  := abs(ArcSin - Z) < 1e-12 and abs(ArcCos - Z) < 1e-12 and abs(ArcTan - Z
 sheet Hyper
 
 Z    : Complex
-Sinh : [General]
-Cosh : [General]
-Tanh : [General]
+Sinh : [general]
+Cosh : [general]
+Tanh : [general]
 
 | Z        | Sinh | ArcSinh | Cosh | ArcCosh | Tanh | ArcTanh | Match |
 | -------- | ---- | ------- | ---- | ------- | ---- | ------- | ----- |

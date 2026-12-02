@@ -307,7 +307,7 @@ fn export_writes_beside_the_file_and_leaves_it_alone() {
     let out = omasheet(&["import", &path(&dir, "budget.json")]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(
-        stdout(&out).starts_with("sheet Sales\n\nClosed  : Datetime\nRevenue : Integer[General]\n"),
+        stdout(&out).starts_with("sheet Sales\n\nClosed  : Datetime\nRevenue : Integer[general]\n"),
         "{}",
         stdout(&out)
     );
@@ -373,7 +373,7 @@ fn import_reads_what_export_wrote() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(
         stdout(&out),
-        "sheet sales\n\nUnitPrice : Decimal[General]\n\n| Month | UnitPrice |\n| ----- | --------- |\n| Jan   | 19.99     |\n"
+        "sheet sales\n\nUnitPrice : Decimal[general]\n\n| Month | UnitPrice |\n| ----- | --------- |\n| Jan   | 19.99     |\n"
     );
     assert_eq!(stderr(&out), "note: `Unit Price` was renamed `UnitPrice`\n");
 }
@@ -527,6 +527,30 @@ fn import_of_a_big_workbook_of_values_prints_a_table_for_each_sheet() {
     // tested there (`table_source_names_each_sheet_of_a_workbook...`). It is
     // not done here, where importing a workbook over the size takes a minute
     // in a build with no optimisation.
+}
+
+#[test]
+fn a_csv_view_keeps_every_digit_of_a_long_decimal() {
+    let dir = scratch("view-long-decimal");
+    let csv = path(&dir, "t.csv");
+    std::fs::write(&csv, "A,B\n19.99,1.5\n0.12345678901234567890123,2.5\n").unwrap();
+    let file = path(&dir, "v.omx");
+    std::fs::write(&file, format!("view T := dataframe['{csv}']\n")).unwrap();
+    let run = |expr: &str| {
+        let out = Command::new(program())
+            .args(["eval", "--file", &file, expr])
+            .env("OMASHEET_CACHE", dir.join("cache"))
+            .current_dir(root())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+        stdout(&out).trim().to_string()
+    };
+    // More than 18 places is text, which drops nothing; a float would.
+    assert_eq!(run("T[A; 1]"), "0.12345678901234567890123");
+    assert_eq!(run("T[A; 1].type()"), "String");
+    // The column that fits is a `Decimal`.
+    assert_eq!(run("T[B; 0].type()"), "Decimal");
 }
 
 #[test]

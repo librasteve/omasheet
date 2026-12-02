@@ -110,7 +110,7 @@ Length : Scientific
 sheet Formats
 
 Concise      : Scientific
-General  : Scientific[General]
+General  : Scientific[general]
 PlusMinus    : Scientific[±]
 SameExponent : Scientific[e-3]
 Aligned      : Scientific[.4f]

@@ -2937,8 +2937,14 @@ ApplicationWindow {
     }
     // What the column of the cursor accepts, in the locale's way of writing
     // it, said in the footer when nothing else is: nothing for a formula
-    // column, whose cells are not typed in.
+    // column, whose cells are not typed in. Once a cell holds a number, its
+    // type instead.
     readonly property string entryHint: {
+        // A cell that has a number says what type it is, a literal or a
+        // result; what to type is for the cell with nothing in it.
+        var held = hasCursor ? cellAt(curRow, curCol) : null;
+        if (held && held.t && !held.e && !sheet.isConsts)
+            return held.t;
         var column = hasCursor ? sheet.columns[curCol]
             : selKind === "column" && selLeft === selRight ? sheet.columns[selLeft] : undefined;
         return column && column.type && !column.computed && !sheet.isConsts ? file.entryHint(column.type) : "";
@@ -4083,12 +4089,12 @@ ApplicationWindow {
         for (var c = selLeft; c <= selRight; c++) {
             var column = sheet.columns[c];
             // A type the column was declared, or has from its cells; one that
-            // is not declared takes only `General`, where it is Any or
+            // is not declared takes only `general`, where it is Any or
             // numeric. A format it has already can still be cleared.
             if (!column || (column.declared && !column.type))
                 return false;
             if (!column.declared && !column.format
-                    && file.checkColumnFormat(tab, c, 1, "General").length > 0)
+                    && file.checkColumnFormat(tab, c, 1, "general").length > 0)
                 return false;
             // Any type is shown the Formats pane: a format that does not read
             // for it is refused there.
@@ -10989,18 +10995,18 @@ ApplicationWindow {
                 if (f.length >= 2 && f[0] !== "")
                     list.push({format: f[0], shows: f[1]});
             }
-            // A column that declares no type takes only `General`.
+            // A column that declares no type takes only `general`.
             var undeclared = false;
             for (var s = win.selLeft; !win.sheet.isConsts && s <= win.selRight; s++)
                 undeclared = undeclared || !!(win.sheet.columns[s] && !win.sheet.columns[s].declared);
-            var general = undeclared && win.checkFormatOf("General").length === 0;
+            var general = undeclared && win.checkFormatOf("general").length === 0;
             if (undeclared)
-                list = general ? [{format: "General", shows: "rounded, mixed (e,f) notation"}] : [];
+                list = general ? [{format: "general", shows: "rounded, mixed (e,f) notation"}] : [];
             choices = list;
             applied = now();
             // What is in force, or the first of those the type takes, never
-            // `General`.
-            var seed = list.find(function(f) { return f.format !== "General"; });
+            // `general`.
+            var seed = list.find(function(f) { return f.format !== "general"; });
             field.text = applied.length > 0 ? applied
                 : undeclared ? ""
                 : seed ? seed.format : "";

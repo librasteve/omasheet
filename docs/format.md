@@ -177,8 +177,8 @@ from its first 10,000 rows: a schema line must say what was found. A column
 of plain numbers with a point, `1.5`, `2.25` and `4`, is `Decimal`, read
 exactly, with as many places as the most any value has (up to 18); a column
 of whole numbers is `Integer`. A column with an exponent (`1.5e3`), a `NaN`
-or `Inf`, or more than 18 places is `Float`. Parquet carries its types, and
-is read as they are. A Parquet column stored as `Float` (a price, say) can
+or `Inf` is `Float`, and one with more than 18 places is `String`, which keeps every digit. Parquet carries its types, and
+is read as they are, except that a `decimal` column holding a value of more than 18 places, or 20 digits before the point, is `String`, which keeps every digit. A Parquet column stored as `Float` (a price, say) can
 be read as exact decimals all the same: give its schema line `Decimal`, as
 in `Price : Decimal`, and it is converted as it is read.
 
@@ -295,7 +295,7 @@ sheet's rows were derived.
 `Float`, `String`, `Boolean`, `Date`, `Time`, `Datetime`, `Duration`, `Url`,
 `Email`, `Uuid`.
 A column with no `Name : Type` line takes its type from its cells.
-A `Name : Type` line makes the column strict: a cell written in it, an imported value and a formula's result must be of that type ([Law 4](numeric-display-laws.md#law-4-typed-columns-are-strict)). Nothing is converted for you: `1` is not a `Decimal`, which is written `1.0`, and a formula that gives another type needs the conversion written, `(Profit / Revenue).Percent()`. Setting a type in the app writes the line and leaves the cells as they are, so one that does not fit is an error to put right. A column with no type line takes the narrowest type that holds all its cells, each shown as its own contents give it ([Law 5](numeric-display-laws.md#law-5-undeclared-columns-mix-types)). The file keeps each cell as it was entered.
+A `Name : Type` line makes the column strict: a cell written in it, an imported value and a formula's result must be of that type ([Law 4](https://omasheet.org/type-laws/#law-4-typed-columns-are-strict)). Nothing is converted for you: `1` is not a `Decimal`, which is written `1.0`, and a formula that gives another type needs the conversion written, `(Profit / Revenue).Percent()`. Setting a type in the app writes the line and leaves the cells as they are, so one that does not fit is an error to put right. A column with no type line takes the narrowest type that holds all its cells, each shown as its own contents give it ([Law 4](https://omasheet.org/type-laws/#law-4-typed-columns-are-strict)). The file keeps each cell as it was entered.
 `Integer` was called `Int` before, and a column declared that way is still
 read as one; `Integer` is what is written.
 
@@ -305,7 +305,7 @@ read as one; `Integer` is what is written.
 | `Hex` | `0xff`, `0xFF_FF` — an `Integer` shown in base 16 |
 | `Octal` | `0o17` — an `Integer` shown in base 8 |
 | `Binary` | `0b101` — an `Integer` shown in base 2 |
-| `Decimal` | `19.99`, `1.0`, always with a point — exact to [eighteen places](numeric-display-laws.md#lemma-decimal-scale), with 20 digits before the point; more is a `Fraction`. A format says how many are shown, `Decimal[.2f]`, and changes only that |
+| `Decimal` | `19.99`, `1.0`, always with a point — exact to [eighteen places](https://omasheet.org/type-laws/#lemma-decimal-scale), with 20 digits before the point; more is a `Fraction`. A format says how many are shown, `Decimal[.2f]`, and changes only that |
 | `Fraction` | `1/7`, `2 3/4`, `3/1` — the exact rational, of integers of any size. It is never rounded and never lowered. It takes a number format as a `Decimal` does, `Fraction[.3e]`, which shows its values as decimals |
 | `Percent` | `20%`, `12.5%` — exact, shown as a percentage, to two places unless it has a format: a `Decimal`'s, as `Percent[.1f]`, which shows `41.7%` for `41.667%` |
 | `Float` | `1.5e3`, `Inf`, `-Inf`, `NaN` — floating point |
@@ -391,22 +391,22 @@ form, `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`, in either case. None of them
 may hold a space. Only `.omx` keeps which one a column is: through CSV, an
 XLSX Workbook, JSON or Parquet the text goes out and comes back as text.
 
-A few columns read more than their own literal. A column of a [kind of quantity](numeric-display-laws.md#lemma-quantity-units) reads a bare number in its unit, as a `Duration` or a `Currency` column does, and a `Boolean` column reads the symbols described below. A column of numbers and text is of any type, and each cell is as it was written. What a file keeps of a cell is the text that was entered: a number as it was written, or the text of a formula.
+A few columns read more than their own literal. A column of a [kind of quantity](https://omasheet.org/type-laws/#lemma-quantity-units) reads a bare number in its unit, as a `Duration` or a `Currency` column does, and a `Boolean` column reads the symbols described below. A column of numbers and text is of any type, and each cell is as it was written. What a file keeps of a cell is the text that was entered: a number as it was written, or the text of a formula.
 
 How the number types relate, and what a mix of them gives, is in [Choosing a number type](number-types.md#when-types-meet).
 
 In a cell, `1/7` and `22/7` are fractions, and so is `2 3/4` for `11/4`. Neither part need be the smaller: `11/3` and `5 7/3` are fine. In a formula `1/10` is a quotient of whole numbers, which is the same `Fraction`; one may also be written in angle brackets, `<1/10>`, `<-3/4>` or `<2 3/4>`. A space goes before an angle-bracket fraction that follows a `+`, since `+<` is a shift.
 
-Without a format, a number is shown at full precision, in the literal form of its type: see [Number display](number-display.md). What is stored is never changed by how it is shown. A column format, below, or the `General` format replaces this for its column.
+Without a format, a number is shown at full precision, in the literal form of its type: see [Number display](number-display.md). What is stored is never changed by how it is shown. A column format, below, or the `general` format replaces this for its column.
 
-### The General format
+### The general format
 
-`General` rounds numbers for reading; [Number display](number-display.md#general) says how. It is a format for an `Any` or numeric column, quantities and durations included, and the only format an undeclared column takes, written with no type:
+`general` rounds numbers for reading; [Number display](number-display.md#general) says how. It is a format for an `Any` or numeric column, quantities and durations included, and the only format an undeclared column takes, written with no type:
 
 ```omx
-Price : Decimal[General]
-Mass  : Mass[g; General]
-Total : [General]
+Price : Decimal[general]
+Mass  : Mass[g; general]
+Total : [general]
 ```
 
 ### Column formats

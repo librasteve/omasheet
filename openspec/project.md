@@ -28,13 +28,11 @@ that conversation).
    ranges, `*` is the cursor, an empty slot is "all". Scalars, vectors, sheets
    and N-d arrays all use it.
 3. **Exact numerics.** An omasheet type is a name for a Polars dtype, so
-   `Int` is a 64-bit integer and `Decimal(s)` a `Decimal(38, s)`, the places
-   `s` the column's own (ten by default): a product or a quotient is rounded
-   once to them, and everything but a `Fraction` is lowered. What does not fit,
-   or must not be rounded, is a `Fraction`: the exact rational, of integers of
-   any size, the engine's alone. Floating point (`Float`) only on request.
-   (`decimal-and-fraction` reverses `add-polars-dtypes` D15, D17 and D25;
-   `add-polars-dtypes` D14-D16 had dropped the rational.)
+   `Integer` is a 64-bit integer and `Decimal` a `Decimal(38, 18)`: a product
+   or a quotient is rounded once to eighteen places, and everything but a
+   `Fraction` is lowered. What does not fit, or must not be rounded, is a
+   `Fraction`: the exact rational, of integers of any size, the engine's
+   alone. Floating point (`Float`) only on request.
 4. **Meaning lives in types.** Units, currencies, percentages and uncertainty
    are part of a value's type, declared per column, checked before execution.
    (Base types in Phase 1; units in Phase 4; uncertainty in Phase 5.)

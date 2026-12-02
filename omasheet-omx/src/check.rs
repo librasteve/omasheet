@@ -147,7 +147,7 @@ impl Column {
     pub fn shown_format(&self) -> Option<std::borrow::Cow<'_, crate::colfmt::Format>> {
         use crate::colfmt::{Format, QuantityFormat};
         use std::borrow::Cow;
-        // `General` on a quantity or duration keeps the unit it has with no
+        // `general` on a quantity or duration keeps the unit it has with no
         // format, and asks for a number format, the usual one, so that the
         // number is rounded rather than shown in full.
         if matches!(self.format, Some(Format::General))

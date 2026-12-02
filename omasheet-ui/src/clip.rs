@@ -1291,7 +1291,7 @@ mod tests {
     #[test]
     fn a_grouped_number_is_copied_without_its_grouping() {
         let style = omasheet_engine::omx::date::Style::ISO.numbers('.', ',');
-        let src = "sheet T\n\nB : Fraction\n\n| A       | B         |\n| ------- | --------- |\n| 1234567 | 1_234_567 |\n";
+        let src = "sheet T\n\nB : Integer\n\n| A       | B         |\n| ------- | --------- |\n| 1234567 | 1_234_567 |\n";
         let doc = Document::with_style(src, style);
         let mut clip = Clip::default();
         let written = clip.copy(&doc, 0, (0, 0), (0, 1));
@@ -1503,7 +1503,7 @@ mod tests {
         .unwrap();
         assert!(
             doc.text()
-                .contains("SiblingsSpousesAboard : Integer from 'Siblings/Spouses Aboard'"),
+                .contains("SiblingsSpousesAboard : Integer[general] from 'Siblings/Spouses Aboard'"),
             "{}",
             doc.text()
         );

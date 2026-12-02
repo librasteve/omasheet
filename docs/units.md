@@ -6,7 +6,7 @@ A number followed at once by an SI unit is a quantity: `5kg`, `300cm`, `9.81m.s^
 
 The unit follows the number with no space. A unit of more than one term is joined with `.`, each term with an optional `^` and a whole exponent, and a negative exponent stands where a `/` would: `kg.m^2.s^-2`, `m.s^-1`. All the SI prefixes from `q` to `Q` work on every unit that takes one, and the metric non-SI units (`l`, `t`, `ha`, `bar`, `eV`, `cal`, `Wh`, `min`, `h`, `d` and more) are there too.
 
-With no format a result is [shown](number-display.md#with-no-format) as a `Float` with the unit as it is written here. A column's head, a format and `General` show the unit in the SI style, with a raised dot and superscripts: `m⋅s⁻¹`, `kg⋅m²`. Either form is read.
+With no format a result is [shown](number-display.md#with-no-format) as a `Float` with the unit as it is written here. A column's head, a format and `general` show the unit in the SI style, with a raised dot and superscripts: `m⋅s⁻¹`, `kg⋅m²`. Either form is read.
 
 ## Sums convert, products combine
 

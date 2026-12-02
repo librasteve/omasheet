@@ -210,7 +210,7 @@ fn csv_imports_a_sheet_named_after_the_file() {
     let out = csv::import("sales", b"Month,Revenue,Cost\nJan,100,60.5\nFeb,120,\n").unwrap();
     assert_eq!(
         out.source,
-        "sheet sales\n\nRevenue : Integer[General]\nCost    : Decimal[General]\n\n| Month | Revenue | Cost |\n| ----- | ------- | ---- |\n| Jan   | 100     | 60.5 |\n| Feb   | 120     |      |\n"
+        "sheet sales\n\nRevenue : Integer[general]\nCost    : Decimal[general]\n\n| Month | Revenue | Cost |\n| ----- | ------- | ---- |\n| Jan   | 100     | 60.5 |\n| Feb   | 120     |      |\n"
     );
     assert!(out.notices.is_empty(), "{:?}", out.notices);
     lints(&out.source);
@@ -587,7 +587,7 @@ fn xlsx_imports_a_sheet_for_each_worksheet() {
     let out = xlsx::import(&workbook(), options()).unwrap();
     assert_eq!(
         out.source,
-        "sheet Sales\n\nRevenue  : Decimal[General]\nUnitCost : Integer[General]\nClosed   : Datetime\n\n| Month | Revenue | UnitCost | Closed           | Total                |\n| ----- | ------- | -------- | ---------------- | -------------------- |\n| Jan   | 19.99   | 6000     | 2025-01-31T00:00 | = Revenue + UnitCost |\n| Feb   | 0.1     |          | 2025-02-01T12:00 | 0.1                  |\n\nsheet Customers\n\nColumn2 : Boolean\n\n| Name | Column2 |\n| ---- | ------- |\n| \"42\" | true    |\n"
+        "sheet Sales\n\nRevenue  : Decimal[general]\nUnitCost : Integer[general]\nClosed   : Datetime\n\n| Month | Revenue | UnitCost | Closed           | Total                |\n| ----- | ------- | -------- | ---------------- | -------------------- |\n| Jan   | 19.99   | 6000     | 2025-01-31T00:00 | = Revenue + UnitCost |\n| Feb   | 0.1     |          | 2025-02-01T12:00 | 0.1                  |\n\nsheet Customers\n\nColumn2 : Boolean\n\n| Name | Column2 |\n| ---- | ------- |\n| \"42\" | true    |\n"
     );
     assert_eq!(
         out.notices,
@@ -715,7 +715,7 @@ fn xlsx_imports_formulas() {
     let out = xlsx::import(&ledger(), options()).unwrap();
     assert_eq!(
         out.source,
-        "sheet Sales\n\nRevenue : Integer[General]\nCost    : Integer[General]\n\n| Month | Revenue | Cost | Profit | Running | Margin | Note |\n| ----- | ------- | ---- | ------ | ------- | ------ | ---- |\n| Jan   | 10000   | 6000 | *      | *       | *      | Jan! |\n| Feb   | 12000   | 7000 | *      | *       | *      | Feb! |\n| Mar   | 13200   | 7500 | *      | *       | *      | Mar! |\n\nProfit  := Revenue - Cost\nRunning := [Profit; 0..*].sum()\nMargin  := round(Profit / Revenue, 4)\n\nsheet YearEnd\n\n| Item      | Value                                          |\n| --------- | ---------------------------------------------- |\n| Revenue   | = Sales.Revenue.sum()                          |\n| Profit    | = Sales.Profit.sum()                           |\n| Best      | = Sales.Profit.max()                           |\n| First two | = Sales[Profit; 0] + Sales[Profit; 1]          |\n| Share     | = [Value; *-3] / [Value; *-4]                  |\n| Good      | = if [Value; *-4] > 10000 then 'yes' else 'no' |\n| Looked up | 5000                                           |\n| Wrong     | 1                                              |\n"
+        "sheet Sales\n\nRevenue : Integer[general]\nCost    : Integer[general]\n\n| Month | Revenue | Cost | Profit | Running | Margin | Note |\n| ----- | ------- | ---- | ------ | ------- | ------ | ---- |\n| Jan   | 10000   | 6000 | *      | *       | *      | Jan! |\n| Feb   | 12000   | 7000 | *      | *       | *      | Feb! |\n| Mar   | 13200   | 7500 | *      | *       | *      | Mar! |\n\nProfit  := Revenue - Cost\nRunning := [Profit; 0..*].sum()\nMargin  := round(Profit / Revenue, 4)\n\nsheet YearEnd\n\n| Item      | Value                                          |\n| --------- | ---------------------------------------------- |\n| Revenue   | = Sales.Revenue.sum()                          |\n| Profit    | = Sales.Profit.sum()                           |\n| Best      | = Sales.Profit.max()                           |\n| First two | = Sales[Profit; 0] + Sales[Profit; 1]          |\n| Share     | = [Value; *-3] / [Value; *-4]                  |\n| Good      | = if [Value; *-4] > 10000 then 'yes' else 'no' |\n| Looked up | 5000                                           |\n| Wrong     | 1                                              |\n"
     );
     assert_eq!(
         out.notices,
@@ -1140,8 +1140,8 @@ fn parquet_keeps_a_decimal_exact() {
     lints(&back.source);
     assert_eq!(eval(&back.source, "t[A; 0]"), "19.99");
     assert_eq!(eval(&back.source, "t[A; 1]"), "0.0009765625");
-    // A `Decimal` column has its scale, ten places, and a Parquet decimal
-    // is written at it: a third is `0.3333333333`, every digit of it.
+    // A `Decimal` column has its scale, eighteen places, and a Parquet decimal
+    // is written at it: a third is `0.333333333333333333`, every digit of it.
     assert!(back.source.contains("0.3333333333"), "{}", back.source);
     assert_eq!(eval(&back.source, "t[A; 2]"), "0.333333333333333333");
 }
@@ -1969,7 +1969,7 @@ fn shown_rows(doc: &omasheet_engine::Document, sheet: usize) -> Vec<Vec<String>>
 }
 
 /// The view `view` as the app first declares it: each column it reads, with
-/// `General` on its numbers, as an import has them.
+/// `general` on its numbers, as an import has them.
 fn declared_as_first_read(view: &str, table: &omasheet_engine::Document, dir: &str) -> omasheet_engine::Document {
     let lines: String = table.snapshot().sheets[0]
         .columns
@@ -2300,8 +2300,8 @@ fn a_workbook_whose_formulas_are_filled_down_its_columns_is_tables_with_calculat
         format!(
             "view Sales := dataframe['{}#Sales']\n\n\
              Month   : String\n\
-             Revenue : Integer[General]\n\
-             Cost    : Integer[General]\n\
+             Revenue : Integer[general]\n\
+             Cost    : Integer[general]\n\
              Profit  := Revenue - Cost\n\
              Double  := Profit * 2\n",
             full.display()
@@ -2382,7 +2382,7 @@ fn a_workbook_with_a_formula_that_is_not_filled_down_a_column_is_imported_not_re
     });
     assert!(e.contains("no translation"), "{e}");
     // (A quotient used to be the formula Polars would not calculate whole;
-    // it is lowered now, rounded to ten places, and so is held to the workbook.)
+    // it is lowered now, rounded to eighteen places, and so is held to the workbook.)
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

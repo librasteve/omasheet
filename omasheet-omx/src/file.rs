@@ -40,14 +40,15 @@ pub struct FileAst {
 }
 
 /// The controls a `plot` takes.
-pub const PLOT_KEYS: &str =
-    "type, data, x, y, title, width, height, k, bins, labels, ticks, units, origin, logx, logy, fit, legend, palette";
+pub const PLOT_KEYS: &str = "type, data, x, y, title, width, height, k, bins, labels, ticks, units, origin, logx, logy, fit, legend, palette";
 
 /// The controls of a plot that are `true` or `false`.
 pub const PLOT_FLAGS: [&str; 3] = ["logx", "logy", "legend"];
 
 /// The palettes of a plot, the first being the default.
-pub const PLOT_PALETTES: [&str; 7] = ["classic", "vivid", "pastel", "earth", "cool", "warm", "mono"];
+pub const PLOT_PALETTES: [&str; 7] = [
+    "classic", "vivid", "pastel", "earth", "cool", "warm", "mono",
+];
 
 /// What `fit` may be: a kind of curve fitted to the values, or `true` for
 /// the first, or `false` for none.
@@ -152,7 +153,7 @@ pub struct SheetDecl {
     /// table, whose rows are read from a file (D90).
     pub formula: Option<SourceDecl>,
     pub schema: Vec<SchemaLine>,
-    /// The columns a `Name : [General]` line names: the format alone, with
+    /// The columns a `Name : [general]` line names: the format alone, with
     /// no type declared; each with where its name is.
     pub general: Vec<(String, Span)>,
     pub header: Vec<(String, Span)>,
@@ -815,18 +816,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                 match inner.find(')') {
                     Some(close) => {
                         let text = inner[..close].trim();
-                        if &body[..k] == "Decimal" {
-                            // The places are written in square brackets.
-                            diags.push(
-                                Diagnostic::new(
-                                    Span::new(src, open - 1, open + close + 1),
-                                    "a `Decimal` takes no number of places"
-                                        .to_string(),
-                                )
-                                .with_help(format!("write `Decimal[.{text}f]` to show {text} places")),
-                            );
-                            after_ty = &after_ty[close + 2..];
-                        } else {
+                        {
                             let name = text
                                 .strip_prefix('"')
                                 .and_then(|t| t.strip_suffix('"'))
@@ -860,7 +850,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     }
                 }
             }
-            if body.trim() == "[General]" {
+            if body.trim() == "[general]" {
                 t.general
                     .push((trimmed[..n].to_string(), Span::new(src, at, at + n)));
                 i += 1;
@@ -871,32 +861,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                 match closing(&after_ty[1..]) {
                     Some(close) => {
                         let inner = &after_ty[1..close + 1];
-                        // `Decimal[2]` and `Decimal[2; .4f]` were how many
-                        // places a column kept. Every `Decimal` keeps the
-                        // same, and what is in the brackets is a format.
-                        let (head, rest) = match inner.split_once(';') {
-                            Some((h, r)) => (h.trim(), Some(r.trim())),
-                            None => (inner.trim(), None),
-                        };
-                        let places = !head.is_empty() && head.bytes().all(|b| b.is_ascii_digit());
-                        if &body[..k] == "Decimal" && (places || (head.is_empty() && rest.is_some()))
-                        {
-                            let help = match rest.filter(|r| !r.is_empty()) {
-                                Some(format) => format!("write `Decimal[{format}]`"),
-                                None => {
-                                    format!("write `Decimal[.{head}f]` to show {head} places")
-                                }
-                            };
-                            diags.push(
-                                Diagnostic::new(
-                                    Span::new(src, open, open + inner.len()),
-                                    "a `Decimal` takes no number of places".to_string(),
-                                )
-                                .with_help(help),
-                            );
-                        } else {
-                            format_text = Some((inner, open));
-                        }
+                        format_text = Some((inner, open));
                         after_ty = &after_ty[close + 2..];
                     }
                     None => {
@@ -1205,11 +1170,6 @@ mod tests {
             assert_eq!(e.len(), 1, "{line}: {e:?}");
             e[0].clone()
         };
-        let (at, message) = one("A : Decimal[2]");
-        assert_eq!(at, "2");
-        assert!(message.contains("no number of places"), "{message}");
-        let (at, _) = one("A : Decimal[2; .4f]");
-        assert_eq!(at, "2; .4f");
         let (at, message) = one("A : Decimal[012.2q]");
         assert_eq!(at, "q");
         assert!(message.contains("`q`"), "{message}");

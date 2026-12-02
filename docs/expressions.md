@@ -23,7 +23,7 @@ empty cell is a missing value rather than a `NaN`, so `is_nan` of one is
 empty and `is_null` is what answers for it.
 
 A `Decimal` is a Polars `Decimal(38, 18)`: 38 digits, 18 of them after the
-point, whatever its column ([Decimal scale](numeric-display-laws.md#lemma-decimal-scale)).
+point, whatever its column ([Decimal scale](https://omasheet.org/type-laws/#lemma-decimal-scale)).
 A sum is exact, and a product, a quotient or a mean is rounded once to
 eighteen places, a tie to even. So `1.0/3 * 3` is `0.999999999999999999`, and
 `2.0/7 + 3.0/7` is not `5/7`; for those, use a `Fraction`, which is what a
@@ -435,7 +435,7 @@ A formula column over a table big enough to be worth it is calculated by Polars,
 
 What is calculated in Polars:
 
-- whole numbers, floats and decimals: `+ - *` (a `Decimal` product is shown below), a quotient to as many places as Polars has (21), and a small whole power;
+- whole numbers, floats and decimals: `+ - *` (a `Decimal` product is shown below), a quotient, rounded once to 18 places, and a small whole power;
 - a percentage in the formula, `Revenue * 5%` or `Profit * TaxRate` with `const TaxRate = 20%`, and a `Percent` column, as the `Decimal` each is. The result is a percentage where both sides are, and the plain number for any other mix;
 - a quantity, in a column that declares a named kind (`Length`, `Mass`, `Area`, ...) or in a file's own column of one: `+ - * /` with another quantity or a number. A sum converts its right side to the left's unit, a product or a quotient is in the product or quotient of the units, and the answer is held in the unit of the column it is written into, so `Area := Width * Height` is in `m^2` whichever units the lengths were written in;
 - a `Scientific`, and a quantity with an uncertainty: `+ - * /` with a number or another, the uncertainty carried to first order as the engine does. It is worked out as `sqrt(a² + b²)` where the engine has `hypot`, so it may differ from the engine's in the last place.

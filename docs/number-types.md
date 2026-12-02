@@ -6,7 +6,7 @@ Omasheet has several kinds of number, and which one a value is decides how exact
 |---|---|---|---|---|
 | `Integer` | ℤ | `i64` | `1` | `0xff`, `0o17`, `0b101` |
 | `Fraction` | ℚ | numerator and denominator of any size | `1/7`, `2 3/4`; `<1/7>` in a formula | - |
-| `Decimal` | ℚ | up to 38 digits at a [fixed scale](numeric-display-laws.md#lemma-decimal-scales) | `1.0` | `14.29%` |
+| `Decimal` | ℚ | up to 38 digits at a [fixed scale](https://omasheet.org/type-laws/#lemma-decimal-scale) | `1.0` | `14.29%` |
 | `Float` | ℝ | `f64` | `1e0` | - |
 | `Scientific` | ℝ | two `f64`s | `1.01(01)e0`, `1 ± 0.01` | - |
 | `Complex` | ℂ | two `f64`s | `3+4i` | - |
@@ -26,7 +26,7 @@ Other types are not numbers in this sense but sit beside them: `Quantity` and it
 
 ## When types meet
 
-An operation gives the least number system that holds both of its operands, and the more [*infectious*](numeric-display-laws.md#notes) type wins. Reading the types in the table from the top, each is more infectious than the one above it:
+An operation gives the least number system that holds both of its operands, and the more [*infectious*](https://omasheet.org/type-laws/#notes) type wins. Reading the types in the table from the top, each is more infectious than the one above it:
 
 ```text
 > 1 + 1/2
@@ -49,7 +49,7 @@ An operation gives the least number system that holds both of its operands, and 
 | `3+4i` | `Complex` | `Complex` | `Complex` | `Complex` | `Complex` | `Complex` | any |
 | text | any | any | any | any | any | any | `String` |
 
-The same joins give an [undeclared column](numeric-display-laws.md#law-5-undeclared-columns-mix-types) its type from its cells.
+The same joins give an [undeclared column](https://omasheet.org/type-laws/#law-4-typed-columns-are-strict) its type from its cells.
 
 - `Integer`, `Fraction` and `Decimal` are the exact types. Once a `Float`, a `Scientific` or a `Complex` is in the calculation, the answer is that type, however exact the rest was.
 - A quotient of two `Integer`s is a `Fraction`, or an `Integer` where it divides exactly.
@@ -61,4 +61,4 @@ Representations join like this: two values shown the same way keep it, so `Hex` 
 
 ## Converting
 
-A conversion is a method named for the type you want: `x.Integer()`, `x.Decimal()`, `x.Fraction()`, `x.Float()`, `x.Complex()`, `x.Percent()`. `(1/8).Decimal()` is `0.125`. A typed column [does not convert for you](numeric-display-laws.md#law-4-typed-columns-are-strict), so this is how a result gets the type its column declares. A conversion that loses exactness, such as `x.Float()`, is the one place a value leaves the exact types on purpose, so it is the call to look for when a result is not as exact as it should be. [Expressions](expressions.md#converting) has the table.
+A conversion is a method named for the type you want: `x.Integer()`, `x.Decimal()`, `x.Fraction()`, `x.Float()`, `x.Complex()`, `x.Percent()`. `(1/8).Decimal()` is `0.125`. A typed column [does not convert for you](https://omasheet.org/type-laws/#law-4-typed-columns-are-strict), so this is how a result gets the type its column declares. A conversion that loses exactness, such as `x.Float()`, is the one place a value leaves the exact types on purpose, so it is the call to look for when a result is not as exact as it should be. [Expressions](expressions.md#converting) has the table.
