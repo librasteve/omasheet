@@ -798,18 +798,19 @@ fn approximately_equal_has_a_tolerance_and_equal_has_none() {
 
 #[test]
 fn the_inverse_trig_functions_give_an_angle() {
-    assert_eq!(shown("arcsin(0.5)"), "5.235987755982988e-1rad");
-    assert_eq!(shown("arcsin(0.5).to('°')"), "2.9999999999999996e1°");
+    // The last digit of a `Float` is the platform's maths library's, so the
+    // values are compared to a tolerance and the unit as it is.
+    assert_eq!(shown("arcsin(0.5).unit()"), "rad");
+    assert_eq!(shown("arcsin(0.5) =~= pi / 6 * 1rad"), "true");
+    assert_eq!(shown("arcsin(0.5).to('°') =~= 30°"), "true");
     assert_eq!(shown("arccos(0.5) =~= 60°"), "true");
     assert_eq!(shown("arctan(1) =~= pi / 4 * 1rad"), "true");
     assert_eq!(shown("sin(arcsin(0.5)) =~= 0.5"), "true");
     assert_eq!(shown("degrees(arctan(1))"), "4.5e1");
     assert_eq!(shown("arcsin(0.5 ± 0.01)"), "5.24(12)e-1rad");
     // Beyond its real domain it is a complex number, which has no unit.
-    assert_eq!(
-        shown("arcsin(2)"),
-        "1.5707963267948966e0+1.3169578969248166e0i"
-    );
+    assert_eq!(shown("re(arcsin(2)) =~= pi / 2"), "true");
+    assert_eq!(shown("im(arcsin(2)) =~= 1.3169578969248166e0"), "true");
     assert!(fails("arcsin(0.5rad)").contains("no unit"));
 }
 
