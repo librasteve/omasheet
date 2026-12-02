@@ -11300,6 +11300,15 @@ mod declare_view_columns_tests {
 
     #[test]
     fn a_view_typed_by_hand_gets_its_column_lines() {
+        // The file is made by `demo_data/generate.sh` and is not in Git.
+        let csv = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../demo_data/synthetic-10mb.csv"
+        );
+        if !std::path::Path::new(csv).exists() {
+            eprintln!("{csv} is not there; demo_data/generate.sh makes it");
+            return;
+        }
         let mut doc = Document::from_text("sheet S\n\n| A |\n| - |\n|   |\n");
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../demo_data"));
         doc.set_text("view Syn := dataframe['synthetic-10mb.csv']\n\nsheet Small := Syn |> filter(id < 20000) |> head(3)\n");
