@@ -19,9 +19,7 @@ pub struct Scale {
 /// Every scale, in the order of the file.
 pub fn scales() -> &'static [Scale] {
     static ALL: OnceLock<Vec<Scale>> = OnceLock::new();
-    ALL.get_or_init(|| {
-        serde_yaml_ng::from_str(SCALES_YAML).expect("the embedded scales are valid")
-    })
+    ALL.get_or_init(|| serde_yaml_ng::from_str(SCALES_YAML).expect("the embedded scales are valid"))
 }
 
 /// The scale written `symbol`, if there is one.
