@@ -406,7 +406,9 @@ fn a_block_shows_its_sheet_and_its_plot() {
     assert!(md.contains("| Jan"), "{md}");
     assert!(md.contains("<rect"), "{md}");
     assert!(md.find("| Jan").unwrap() < md.find("<svg").unwrap());
-    let page = page_of("```omx\nsheet Sales\n\nMonth | Revenue\nJan   | 100\n\nplot Rev\ntype: bar\ndata: Sales\n```\n\nAfter.\n");
+    let page = page_of(
+        "```omx\nsheet Sales\n\nMonth | Revenue\nJan   | 100\n\nplot Rev\ntype: bar\ndata: Sales\n```\n\nAfter.\n",
+    );
     assert!(page.contains("<table") && page.contains("<svg"), "{page}");
 }
 
@@ -431,11 +433,17 @@ fn a_plot_takes_what_a_pipeline_gives() {
 #[test]
 fn a_plot_with_a_mistake_is_reported_where_it_is() {
     let e = errors(&PLOTS.replace("type: line", "type: radar"));
-    assert!(e.contains("`radar` is not a kind of plot") && e.contains("report.md:9"), "{e}");
+    assert!(
+        e.contains("`radar` is not a kind of plot") && e.contains("report.md:9"),
+        "{e}"
+    );
     let e = errors(&PLOTS.replace("title: Revenue", "colour: red"));
     assert!(e.contains("`colour` is not a control"), "{e}");
     let e = errors(&PLOTS.replace("data: Sales", "data: Sales\ny: Cost"));
-    assert!(e.contains("no column `Cost`") && e.contains("Month, Revenue"), "{e}");
+    assert!(
+        e.contains("no column `Cost`") && e.contains("Month, Revenue"),
+        "{e}"
+    );
     let e = errors(&PLOTS.replace("data: Sales", "data: Sales\ny: Month"));
     assert!(e.contains("cannot be plotted"), "{e}");
 }

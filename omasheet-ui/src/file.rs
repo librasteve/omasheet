@@ -70,7 +70,14 @@ pub mod qobject {
         /// The cell the mark of plot `name` at pixel (`x`, `y`) stands for, as
         /// JSON `{"sheet", "row", "col"}`, or empty where there is no mark.
         #[qinvokable]
-        fn plot_cell_at(self: &File, name: &QString, width: i32, height: i32, x: f64, y: f64) -> QString;
+        fn plot_cell_at(
+            self: &File,
+            name: &QString,
+            width: i32,
+            height: i32,
+            x: f64,
+            y: f64,
+        ) -> QString;
         /// What the pane shows of plot `name`, as JSON: its `controls` as
         /// written, and the `columns` of its data.
         #[qinvokable]
@@ -78,11 +85,21 @@ pub mod qobject {
         /// Put a plot of the sheet `data` gives at the end of the file. The
         /// problem, or empty.
         #[qinvokable]
-        fn add_plot(self: Pin<&mut File>, name: &QString, kind: &QString, data: &QString) -> QString;
+        fn add_plot(
+            self: Pin<&mut File>,
+            name: &QString,
+            kind: &QString,
+            data: &QString,
+        ) -> QString;
         /// Set control `key` of plot `name`; an empty `value` takes the
         /// control out. The problem, or empty.
         #[qinvokable]
-        fn set_plot_control(self: Pin<&mut File>, name: &QString, key: &QString, value: &QString) -> QString;
+        fn set_plot_control(
+            self: Pin<&mut File>,
+            name: &QString,
+            key: &QString,
+            value: &QString,
+        ) -> QString;
         /// Give plot `name` the name `renamed`. The problem, or empty.
         #[qinvokable]
         fn rename_plot(self: Pin<&mut File>, name: &QString, renamed: &QString) -> QString;
@@ -94,7 +111,13 @@ pub mod qobject {
         /// where it cannot be drawn, the reason, which does not start with
         /// `<svg`.
         #[qinvokable]
-        fn plot_svg(self: &File, name: &QString, width: i32, height: i32, family: &QString) -> QString;
+        fn plot_svg(
+            self: &File,
+            name: &QString,
+            width: i32,
+            height: i32,
+            family: &QString,
+        ) -> QString;
         /// `count` rows of sheet `sheet` from row `from`, as JSON in the
         /// shape of a sheet's `rows`: how the grid reads a paged sheet,
         /// whose rows the snapshot does not hold.
@@ -845,7 +868,10 @@ impl qobject::File {
     }
 
     fn plot_cell_at(&self, name: &QString, width: i32, height: i32, x: f64, y: f64) -> QString {
-        let size = (width.clamp(100, 4000) as u32, height.clamp(100, 4000) as u32);
+        let size = (
+            width.clamp(100, 4000) as u32,
+            height.clamp(100, 4000) as u32,
+        );
         match self.rust().doc.plot_cell_at(&name.to_string(), size, x, y) {
             Some((sheet, row, col)) => {
                 let mut out = String::from("{\"sheet\":");
@@ -881,7 +907,12 @@ impl qobject::File {
         self.try_edit(|doc| doc.add_plot(&name, &kind, &data))
     }
 
-    fn set_plot_control(self: Pin<&mut Self>, name: &QString, key: &QString, value: &QString) -> QString {
+    fn set_plot_control(
+        self: Pin<&mut Self>,
+        name: &QString,
+        key: &QString,
+        value: &QString,
+    ) -> QString {
         let (name, key, value) = (name.to_string(), key.to_string(), value.to_string());
         self.try_edit(|doc| doc.set_plot_control(&name, &key, Some(&value)))
     }
@@ -897,7 +928,10 @@ impl qobject::File {
     }
 
     fn plot_svg(&self, name: &QString, width: i32, height: i32, family: &QString) -> QString {
-        let size = (width.clamp(100, 4000) as u32, height.clamp(100, 4000) as u32);
+        let size = (
+            width.clamp(100, 4000) as u32,
+            height.clamp(100, 4000) as u32,
+        );
         let shown = match self.rust().doc.plot_svg(&name.to_string(), size) {
             // The ink follows the theme: Qt's `Image` does not resolve
             // `currentColor`.
@@ -912,13 +946,18 @@ impl qobject::File {
                     .collect();
                 // The note under the title is said in the bar, as the `desc` of the drawing.
                 let svg = match svg.find("<text class=\"note\"").and_then(|at| {
-                    svg[at..].find("</text>").map(|end| (at, at + end + "</text>".len()))
+                    svg[at..]
+                        .find("</text>")
+                        .map(|end| (at, at + end + "</text>".len()))
                 }) {
                     Some((at, end)) => format!("{}{}", &svg[..at], &svg[end..]),
                     None => svg,
                 };
                 svg.replace("currentColor", &self.theme_foreground().to_string())
-                    .replace("font-family=\"sans-serif\"", &format!("font-family=\"{family}\""))
+                    .replace(
+                        "font-family=\"sans-serif\"",
+                        &format!("font-family=\"{family}\""),
+                    )
             }
             Err(why) => why,
         };
@@ -1453,7 +1492,10 @@ impl qobject::File {
             "r" => Align::Right,
             _ => Align::Auto,
         };
-        let style = CellStyle { align, ..style_of(bits) };
+        let style = CellStyle {
+            align,
+            ..style_of(bits)
+        };
         self.edit_sheet(sheet, |doc| {
             doc.set_column_style(index(sheet), index(col), style)
         });
@@ -1461,7 +1503,12 @@ impl qobject::File {
 
     fn set_columns_width(self: Pin<&mut Self>, sheet: i32, first: i32, count: i32, width: i32) {
         self.edit_sheet(sheet, |doc| {
-            doc.set_columns_width(index(sheet), index(first), index(count), width.clamp(0, 999) as u16)
+            doc.set_columns_width(
+                index(sheet),
+                index(first),
+                index(count),
+                width.clamp(0, 999) as u16,
+            )
         });
     }
 
@@ -1629,7 +1676,11 @@ impl qobject::File {
     /// Every row but the ones the reader hid: -1 where none is.
     fn all_rows(&self, sheet: i32) -> i32 {
         let rust = self.rust();
-        let hidden = rust.reader_hidden.borrow().get(&sheet).map_or(0, |h| h.len());
+        let hidden = rust
+            .reader_hidden
+            .borrow()
+            .get(&sheet)
+            .map_or(0, |h| h.len());
         if hidden == 0 {
             *rust.shown.borrow_mut() = None;
             return -1;
@@ -1641,7 +1692,11 @@ impl qobject::File {
     /// The rows the reader hid in sheet `sheet`, numbers with commas
     /// between; the next filter or fold leaves them out.
     fn hide_rows(&self, sheet: i32, rows: &QString) {
-        let rows: Vec<usize> = rows.to_string().split(',').filter_map(|r| r.trim().parse().ok()).collect();
+        let rows: Vec<usize> = rows
+            .to_string()
+            .split(',')
+            .filter_map(|r| r.trim().parse().ok())
+            .collect();
         self.rust().reader_hidden.borrow_mut().insert(sheet, rows);
     }
 
@@ -1671,7 +1726,12 @@ impl qobject::File {
             .collect();
         let rust = self.rust();
         let n = rust.doc.row_count(index(sheet));
-        let away: Vec<usize> = rust.reader_hidden.borrow().get(&sheet).cloned().unwrap_or_default();
+        let away: Vec<usize> = rust
+            .reader_hidden
+            .borrow()
+            .get(&sheet)
+            .cloned()
+            .unwrap_or_default();
         let rows = rust.doc.unfolded_rows_without(index(sheet), &heads, &away);
         if rows.len() == n {
             return self.all_rows(sheet);
@@ -1871,14 +1931,22 @@ impl qobject::File {
     }
 
     fn sheet_text(&self, sheet: i32) -> QString {
-        QString::from(&self.rust().doc.sheet_block(index(sheet)).unwrap_or_default())
+        QString::from(
+            &self
+                .rust()
+                .doc
+                .sheet_block(index(sheet))
+                .unwrap_or_default(),
+        )
     }
 
     fn is_sheet_text(&self, text: &QString) -> bool {
         let text = text.to_string();
         let mut diags = Vec::new();
         let ast = omasheet_engine::omx::file::parse_file(&text, 0, &mut diags);
-        ast.sheets.len() == 1 && ast.consts.is_empty() && ast.funcs.is_empty()
+        ast.sheets.len() == 1
+            && ast.consts.is_empty()
+            && ast.funcs.is_empty()
             && !text.trim_start().starts_with('|')
     }
 
@@ -2018,7 +2086,10 @@ impl qobject::File {
     }
 
     fn save_plot_settings_below(&self, below: bool) {
-        crate::theme::write_config("plot-settings-place", if below { "below" } else { "beside" });
+        crate::theme::write_config(
+            "plot-settings-place",
+            if below { "below" } else { "beside" },
+        );
     }
 
     fn last_file(&self) -> QString {

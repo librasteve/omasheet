@@ -400,10 +400,7 @@ mod tests {
 
     #[test]
     fn a_scale_word_is_a_scale_with_no_dot() {
-        assert_eq!(
-            tail("ppm", 0),
-            Some((Tail::Scale { base: 10, exp: -6 }, 3))
-        );
+        assert_eq!(tail("ppm", 0), Some((Tail::Scale { base: 10, exp: -6 }, 3)));
         assert!(!matches!(tail("ppmx", 0), Some((Tail::Scale { .. }, _))));
     }
 

@@ -755,9 +755,7 @@ impl<'p> Engine<'p> {
         // is what a Parquet write and the schema in the text agree on
         // (D72a).
         match column.dtype() {
-            DataType::Decimal(_, scale) => {
-                column.cast(&crate::dtype::decimal(*scale as u32)).ok()
-            }
+            DataType::Decimal(_, scale) => column.cast(&crate::dtype::decimal(*scale as u32)).ok(),
             _ => Some(column),
         }
     }
@@ -1582,7 +1580,10 @@ impl<'p> Engine<'p> {
                 }
             }
         }
-        let (Ok(lframe), Ok(rframe)) = (DataFrame::new_infer_height(lcols), DataFrame::new_infer_height(rcols)) else {
+        let (Ok(lframe), Ok(rframe)) = (
+            DataFrame::new_infer_height(lcols),
+            DataFrame::new_infer_height(rcols),
+        ) else {
             return refused(self);
         };
         let how = if join.left {
@@ -2398,7 +2399,9 @@ impl<'p> Engine<'p> {
             },
             // An aggregate is worked out over the rows of its group, which
             // the names of the grouped sheet's columns read.
-            (None, ColKind::Agg(_)) if self.view(t).is_ok() && self.roll_kind(t, r) == Some(RollKind::Head) => {
+            (None, ColKind::Agg(_))
+                if self.view(t).is_ok() && self.roll_kind(t, r) == Some(RollKind::Head) =>
+            {
                 Ok(Value::Null)
             }
             (None, ColKind::Agg(node)) => match self.group(t, r) {
@@ -2769,7 +2772,9 @@ impl<'p> Engine<'p> {
         // A column that declares the places it keeps holds a formula's result
         // to them, a tie to even.
         let v = match col.ty {
-            S::Decimal if col.declared => self.settled(v, omasheet_omx::types::DEFAULT_SCALE, span)?,
+            S::Decimal if col.declared => {
+                self.settled(v, omasheet_omx::types::DEFAULT_SCALE, span)?
+            }
             _ => v,
         };
         // A column declared as a quantity type holds its values in that
@@ -3072,7 +3077,10 @@ impl<'p> Engine<'p> {
                      groups: &mut Groups,
                      firsts: &mut Vec<usize>,
                      roll: &mut Roll| {
-            let rows: Vec<usize> = leaves[from..to].iter().flat_map(|g| g.iter().copied()).collect();
+            let rows: Vec<usize> = leaves[from..to]
+                .iter()
+                .flat_map(|g| g.iter().copied())
+                .collect();
             firsts.push(rows[0]);
             groups.push(Rc::new(rows));
             roll.depth.push(p + 1);
@@ -3083,7 +3091,9 @@ impl<'p> Engine<'p> {
             let changed = if i == 0 {
                 0
             } else {
-                (0..n).find(|&p| !same(&key_of[i][p], &key_of[i - 1][p])).unwrap_or(n)
+                (0..n)
+                    .find(|&p| !same(&key_of[i][p], &key_of[i - 1][p]))
+                    .unwrap_or(n)
             };
             if i > 0 {
                 for p in (changed..n.saturating_sub(1)).rev() {
@@ -3104,7 +3114,14 @@ impl<'p> Engine<'p> {
         }
         if !leaves.is_empty() {
             for p in (0..n.saturating_sub(1)).rev() {
-                close(p, open[p], leaves.len(), &mut groups, &mut firsts, &mut roll);
+                close(
+                    p,
+                    open[p],
+                    leaves.len(),
+                    &mut groups,
+                    &mut firsts,
+                    &mut roll,
+                );
             }
         }
         let firsts = crate::value::View {
@@ -3130,7 +3147,11 @@ impl<'p> Engine<'p> {
             .iter()
             .zip(&roll.depth)
             .map(|(kind, &depth)| omasheet_omx::style::Style {
-                level: if *kind == RollKind::Leaf { 0 } else { depth.min(6) as u8 },
+                level: if *kind == RollKind::Leaf {
+                    0
+                } else {
+                    depth.min(6) as u8
+                },
                 summary: *kind == RollKind::Summary,
                 ..Default::default()
             })
@@ -3907,7 +3928,11 @@ impl<'p> Engine<'p> {
         let items = match &args[0].kind {
             Ir::Binary(op @ (BinOp::Range | BinOp::RangeEx), lo, hi) => {
                 let (lo, hi) = (self.int(lo, fr)?, self.int(hi, fr)?);
-                let end = if *op == BinOp::Range { hi.saturating_add(1) } else { hi };
+                let end = if *op == BinOp::Range {
+                    hi.saturating_add(1)
+                } else {
+                    hi
+                };
                 if end.saturating_sub(lo) > 10_000_000 {
                     return fail(args[0].span, "this range is too long to take from");
                 }
@@ -4542,7 +4567,9 @@ impl<'p> Engine<'p> {
             | Func::Matches
             | Func::ContainsAny => self.test(func, args, fr),
             Func::Fmt => self.fmt(args, fr),
-            Func::Rand => Ok(Value::Float((self.draw() >> 11) as f64 / (1u64 << 53) as f64)),
+            Func::Rand => Ok(Value::Float(
+                (self.draw() >> 11) as f64 / (1u64 << 53) as f64,
+            )),
             Func::Roll | Func::Pick => self.choose(func, args, span, fr),
             Func::IsUnique | Func::IsDuplicated | Func::IsFirstDistinct | Func::IsLastDistinct => {
                 self.among(func, args, fr)
@@ -5340,9 +5367,11 @@ impl<'p> Engine<'p> {
                 let at = cursor(fr)?.max(0) as usize;
                 let out = omasheet_omx::style::outline(levels, summary);
                 // A head, or the summary row that closes a block.
-                let Some(b) = out.blocks.iter().find(|b| {
-                    b.head == at || out.owner.get(at).copied().flatten() == Some(b.head)
-                }) else {
+                let Some(b) = out
+                    .blocks
+                    .iter()
+                    .find(|b| b.head == at || out.owner.get(at).copied().flatten() == Some(b.head))
+                else {
                     return Ok(Rows::Many(Vec::new()));
                 };
                 let leaf = |r: usize| {

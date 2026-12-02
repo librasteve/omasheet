@@ -557,9 +557,8 @@ pub fn arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
     // quantity of seconds to that power: a synthetic type, as `5s * 5s` is.
     // A root of it is a quantity of time. A number over a duration is a rate,
     // so much per second, as `10 / 2s` is.
-    let to_the_power = matches!(op, BinOp::Pow)
-        && matches!(a, Value::Duration(_))
-        && matches!(b, Value::Int(..));
+    let to_the_power =
+        matches!(op, BinOp::Pow) && matches!(a, Value::Duration(_)) && matches!(b, Value::Int(..));
     let product = op == BinOp::Mul && matches!((a, b), (Value::Duration(_), Value::Duration(_)));
     let rate = op == BinOp::Div
         && matches!(b, Value::Duration(_))
@@ -2464,15 +2463,9 @@ mod tests {
         let dec = |s: &str| Value::Decimal(Dec::parse(s).expect("parses"));
         assert_eq!(shown(int(999_999_999_999_999)), "999999999999999");
         assert_eq!(shown(int(1_000_000_000_000_000)), "1000000000000000");
-        assert_eq!(
-            shown(int(123_456_789_012_345_678)),
-            "123456789012345678"
-        );
+        assert_eq!(shown(int(123_456_789_012_345_678)), "123456789012345678");
         // Past an `i64` a whole number is still exact, as a decimal.
-        assert_eq!(
-            shown(dec("18446744073709551616")),
-            "18446744073709551616.0"
-        );
+        assert_eq!(shown(dec("18446744073709551616")), "18446744073709551616.0");
         assert_eq!(
             shown(dec("-18446744073709551616")),
             "-18446744073709551616.0"
@@ -2480,9 +2473,18 @@ mod tests {
         assert_eq!(shown(dec("0.125")), "0.125");
         assert_eq!(shown(dec("0.000000000000001")), "0.000000000000001");
         // The widest and the narrowest a 38-digit decimal reaches.
-        assert_eq!(shown(dec("1e-38")), "0.00000000000000000000000000000000000001");
-        assert_eq!(shown(dec(&"9".repeat(38))), "99999999999999999999999999999999999999.0");
-        assert_eq!(shown(dec("0.12345678901234567890123")), "0.12345678901234567890123");
+        assert_eq!(
+            shown(dec("1e-38")),
+            "0.00000000000000000000000000000000000001"
+        );
+        assert_eq!(
+            shown(dec(&"9".repeat(38))),
+            "99999999999999999999999999999999999999.0"
+        );
+        assert_eq!(
+            shown(dec("0.12345678901234567890123")),
+            "0.12345678901234567890123"
+        );
     }
 
     #[test]
@@ -2661,11 +2663,17 @@ mod tests {
         );
         assert_eq!(format_scalar(&Value::Float(0.0), false), "0e0");
         assert_eq!(format_scalar(&Value::Float(4.4), false), "4.4e0");
-        assert_eq!(format_scalar(&Value::Float(0.1 + 0.2), false), "3.0000000000000004e-1");
+        assert_eq!(
+            format_scalar(&Value::Float(0.1 + 0.2), false),
+            "3.0000000000000004e-1"
+        );
         assert_eq!(format_scalar(&Value::Float(0.3), false), "3e-1");
         assert_eq!(complex(0.0, f64::INFINITY), "0e0+Inf\\i");
         assert_eq!(complex(1.0 / 3.0, 1.0), "3.333333333333333e-1+1e0i");
-        assert_eq!(complex(1.0 / 3.0, -1.0 / 3.0), "3.333333333333333e-1-3.333333333333333e-1i");
+        assert_eq!(
+            complex(1.0 / 3.0, -1.0 / 3.0),
+            "3.333333333333333e-1-3.333333333333333e-1i"
+        );
         assert_eq!(
             complex(1.7976931348623157e308, 1.7976931348623157e308),
             "1.7976931348623157e308+1.7976931348623157e308i"
@@ -2744,7 +2752,10 @@ mod tests {
         let third = arith(BinOp::Div, &one, &Value::int(3)).unwrap();
         assert!(matches!(third, Value::Decimal(_)));
         let back = arith(BinOp::Mul, &third, &Value::int(3)).unwrap();
-        assert_eq!(format_exact(&back, false, &Style::ISO), "0.999999999999999999");
+        assert_eq!(
+            format_exact(&back, false, &Style::ISO),
+            "0.999999999999999999"
+        );
         // One that ends comes back exactly.
         let eighth = arith(BinOp::Div, &Value::int(1), &Value::int(8)).unwrap();
         let one = arith(BinOp::Mul, &eighth, &Value::int(8)).unwrap();

@@ -808,11 +808,10 @@ fn as_filter(e: &mut Expr, name: &str) -> Result<(), Diagnostic> {
             Err(Diagnostic::new(*at, format!("a filter cannot call `{f}`")).with_help(calls))
         }
         // A function is always written with its parentheses.
-        ExprKind::Field(_, f, at) if FILTER_CALLS.contains(&f.as_str()) => Err(Diagnostic::new(
-            *at,
-            format!("`{f}` is a function"),
-        )
-        .with_help(format!("write `*.{f}()`"))),
+        ExprKind::Field(_, f, at) if FILTER_CALLS.contains(&f.as_str()) => {
+            Err(Diagnostic::new(*at, format!("`{f}` is a function"))
+                .with_help(format!("write `*.{f}()`")))
+        }
         _ => Err(
             Diagnostic::new(span, "a filter compares `*`, the cell, with values")
                 .with_help("as `* > 10`, `0 < * <= 5` or `*.starts_with('A')`"),
@@ -1024,7 +1023,10 @@ fn quantity_rule(seeds: &[Expr], span: Span) -> Option<Rule> {
     }
     if base[0] != 0.0 {
         let ratio = base[1] / base[0];
-        if base.windows(2).all(|w| w[0] != 0.0 && close(w[1] / w[0], ratio)) {
+        if base
+            .windows(2)
+            .all(|w| w[0] != 0.0 && close(w[1] / w[0], ratio))
+        {
             return Some(by(BinOp::Mul, ratio, &unit));
         }
     }
@@ -1818,7 +1820,10 @@ impl<'a> Checker<'a> {
                         let lead = part.len() - part.trim_start().len();
                         let name = part.trim();
                         let a = at + (from + lead) as u32;
-                        y.push((name.to_string(), Span::new(c.value_span.src, a as usize, a as usize + name.len())));
+                        y.push((
+                            name.to_string(),
+                            Span::new(c.value_span.src, a as usize, a as usize + name.len()),
+                        ));
                         from += part.len() + 1;
                     }
                 }
@@ -1856,15 +1861,14 @@ impl<'a> Checker<'a> {
                 },
                 "fit" => match crate::file::fit_kind(&c.value) {
                     Some(kind) => fit = kind,
-                    None => self.err(
-                        c.value_span,
-                        format!("`fit` is {}", crate::file::PLOT_FITS),
-                    ),
+                    None => self.err(c.value_span, format!("`fit` is {}", crate::file::PLOT_FITS)),
                 },
                 key if crate::file::PLOT_AXIS_FLAGS.contains(&key) => {
                     match crate::file::axis_flag(&c.value) {
                         Some(on) => {
-                            if let Some(at) = crate::file::PLOT_AXIS_FLAGS.iter().position(|f| *f == key) {
+                            if let Some(at) =
+                                crate::file::PLOT_AXIS_FLAGS.iter().position(|f| *f == key)
+                            {
                                 axis_flags[at] = on;
                             }
                         }
@@ -3471,10 +3475,12 @@ impl<'a> Checker<'a> {
                 ),
                 S::Quantity(q),
             ) if column.is_some() => match crate::convert::convert(&l, S::Scientific) {
-                Ok(Lit::Scientific(v, s)) => match crate::units::dress(v * bare_scale, s * bare_scale, None, q, column) {
-                    Ok(Some((v, s, u))) => Some(Lit::Quantity(v, s, u)),
-                    _ => Some(l),
-                },
+                Ok(Lit::Scientific(v, s)) => {
+                    match crate::units::dress(v * bare_scale, s * bare_scale, None, q, column) {
+                        Ok(Some((v, s, u))) => Some(Lit::Quantity(v, s, u)),
+                        _ => Some(l),
+                    }
+                }
                 _ => Some(l),
             },
             // A constant with no dimension has no unit to write: in a column
@@ -3566,14 +3572,24 @@ impl<'a> Checker<'a> {
                     (Lit::Decimal(_), S::Float) => Some(format!("{text}e0")),
                     _ => None,
                 };
-                let a = |t: S| if matches!(t, S::Int | S::Octal) { "an" } else { "a" };
+                let a = |t: S| {
+                    if matches!(t, S::Int | S::Octal) {
+                        "an"
+                    } else {
+                        "a"
+                    }
+                };
                 let help = match written {
                     Some(w) => format!("write `{w}`, or use `{found}`"),
                     None => format!("use `{found}`, or write a `{want}` literal"),
                 };
                 self.err_help(
                     span,
-                    format!("`{text}` is {} `{found}` literal, not {} `{want}`", a(found), a(want)),
+                    format!(
+                        "`{text}` is {} `{found}` literal, not {} `{want}`",
+                        a(found),
+                        a(want)
+                    ),
                     help,
                 );
                 return None;
@@ -4308,9 +4324,7 @@ impl<'a> Checker<'a> {
                     (BinOp::Pow, w) if w.is_int() => S::Fraction,
                     // A quotient or a power of decimals is a decimal, though
                     // it need not end.
-                    (BinOp::Div | BinOp::Pow, w) if w.is_int() || w.is_decimal() => {
-                        S::Decimal
-                    }
+                    (BinOp::Div | BinOp::Pow, w) if w.is_int() || w.is_decimal() => S::Decimal,
                     // Anything else is the wider of the two, so that two
                     // fractions give a fraction and two percentages a
                     // percentage.
@@ -5199,9 +5213,7 @@ impl<'a> Checker<'a> {
                         self.err(span, format!("cannot take the `{name}` of {s} values"));
                         return fail;
                     }
-                    Func::Mean | Func::Median if s.is_int() || s.is_decimal() => {
-                        S::Decimal
-                    }
+                    Func::Mean | Func::Median if s.is_int() || s.is_decimal() => S::Decimal,
                     Func::Min | Func::Max if matches!(s, S::Boolean | S::Complex) => {
                         self.err(span, format!("{s} values have no order for `{name}`"));
                         return fail;
@@ -5766,7 +5778,11 @@ impl<'a> Checker<'a> {
                     Ty::Vector(s, n) if out(s).is_some() => Ty::Vector(out(s).unwrap_or(s), n),
                     other => {
                         if !matches!(arg.kind, Ir::Error) {
-                            let needs = if unit { "a quantity" } else { "a number or a quantity" };
+                            let needs = if unit {
+                                "a quantity"
+                            } else {
+                                "a number or a quantity"
+                            };
                             self.err_help(
                                 args[0].span,
                                 format!("`{name}` needs {needs}, but this is {}", other.describe()),

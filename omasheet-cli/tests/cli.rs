@@ -275,11 +275,7 @@ fn export_writes_beside_the_file_and_leaves_it_alone() {
     assert!(dir.join("budget.xlsx").exists());
     // A margin is a quotient to eighteen places, more than a workbook's
     // double holds, and the note says so.
-    assert!(
-        stderr(&out).contains("exact rationals"),
-        "{}",
-        stderr(&out)
-    );
+    assert!(stderr(&out).contains("exact rationals"), "{}", stderr(&out));
 
     let out = omasheet(&["export", &file, "--csv"]);
     assert!(out.status.success(), "{}", stderr(&out));
@@ -640,7 +636,10 @@ fn render_writes_html() {
     assert_eq!(stdout(&out), "");
     let html = std::fs::read_to_string(&page).unwrap();
     assert!(html.contains("<title>First quarter</title>"), "{html}");
-    assert!(html.contains("Revenue for the quarter was $35200.00"), "{html}");
+    assert!(
+        html.contains("Revenue for the quarter was $35200.00"),
+        "{html}"
+    );
     // Money keeps its format, in the text and in each row of a table: its sign,
     // to two places.
     assert!(

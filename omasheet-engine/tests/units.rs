@@ -806,7 +806,10 @@ fn the_inverse_trig_functions_give_an_angle() {
     assert_eq!(shown("degrees(arctan(1))"), "4.5e1");
     assert_eq!(shown("arcsin(0.5 ± 0.01)"), "5.24(12)e-1rad");
     // Beyond its real domain it is a complex number, which has no unit.
-    assert_eq!(shown("arcsin(2)"), "1.5707963267948966e0+1.3169578969248166e0i");
+    assert_eq!(
+        shown("arcsin(2)"),
+        "1.5707963267948966e0+1.3169578969248166e0i"
+    );
     assert!(fails("arcsin(0.5rad)").contains("no unit"));
 }
 
@@ -841,7 +844,10 @@ fn the_metric_non_si_units_are_exact_multiples() {
     assert_eq!(shown("(1keV).to('eV')"), "1e3eV");
     // The electronvolt and the dalton are tiny: check them by ratio.
     assert_eq!(shown("1eV / 1.602176634e-19J"), "1e0");
-    assert_eq!(shown("(1Da / 1.66053906892e-27kg).Float()"), "1.0000000000000002e0");
+    assert_eq!(
+        shown("(1Da / 1.66053906892e-27kg).Float()"),
+        "1.0000000000000002e0"
+    );
     // `u` is the micro prefix, and shown as `μ`.
     assert_eq!(shown("5um"), "5e0μm");
     assert_eq!(shown("5um == 5µm"), "true");

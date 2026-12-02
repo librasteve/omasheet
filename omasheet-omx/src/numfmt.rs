@@ -234,7 +234,9 @@ impl NumFormat {
     pub fn conversions_of(ty: S) -> Option<&'static str> {
         match ty {
             s if s.is_int() => Some("`d`, `i`, `x`, `X`, `o`, `b` or `B`"),
-            S::Decimal | S::Fraction | S::Float | S::Percent => Some("`f`, `F`, `e`, `E`, `g` or `G`"),
+            S::Decimal | S::Fraction | S::Float | S::Percent => {
+                Some("`f`, `F`, `e`, `E`, `g` or `G`")
+            }
             _ => None,
         }
     }

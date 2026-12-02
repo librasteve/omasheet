@@ -283,7 +283,10 @@ fn text_cell(text: &str) -> String {
 pub(crate) fn literal_of(text: &str, from: S, to: S) -> String {
     use omasheet_engine::omx::ast::Lit;
     use omasheet_engine::omx::convert::{convert, parse_literal_with};
-    let whole = |t: &str| t.bytes().all(|b| b.is_ascii_digit() || b == b'-' || b == b'_');
+    let whole = |t: &str| {
+        t.bytes()
+            .all(|b| b.is_ascii_digit() || b == b'-' || b == b'_')
+    };
     let Some(lit) = parse_literal_with(text, true) else {
         return text.to_string();
     };
@@ -307,7 +310,11 @@ pub(crate) fn literal_of(text: &str, from: S, to: S) -> String {
             match convert(&lit, S::Fraction) {
                 Ok(Lit::Fraction(r)) => {
                     let said = r.to_string();
-                    if said.contains('/') { said } else { format!("{said}/1") }
+                    if said.contains('/') {
+                        said
+                    } else {
+                        format!("{said}/1")
+                    }
                 }
                 _ => text.to_string(),
             }

@@ -624,7 +624,12 @@ pub const FUNCTIONS: &[FuncDoc] = &[
          comes twice, and no more come than the column holds, as a hand is dealt: Name.pick(Name.len()) \
          shuffles it.",
     ),
-    doc(CONVERT, "Integer", ".Integer()", "A whole number: truncates."),
+    doc(
+        CONVERT,
+        "Integer",
+        ".Integer()",
+        "A whole number: truncates.",
+    ),
     doc(
         CONVERT,
         "Hex",

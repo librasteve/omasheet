@@ -107,7 +107,8 @@ fn csv_keeps_exact_what_ends() {
 
 #[test]
 fn csv_keeps_percentages() {
-    let file = "sheet T\n\nB : Percent\n\nA | B\n20% | = (2/5).Percent()\n12.5% | = (1/3).Percent()\n";
+    let file =
+        "sheet T\n\nB : Percent\n\nA | B\n20% | = (2/5).Percent()\n12.5% | = (1/3).Percent()\n";
     let out = csv_of(file, None);
     let text = text_of(&out, 0);
     assert!(
@@ -1690,7 +1691,9 @@ Price : Int
 fn parquet_says_when_a_uint64_is_past_an_int() {
     use polars::prelude::*;
     let write = |values: [u64; 2]| {
-        let mut df = DataFrame::new_infer_height(vec![Series::new("Big".into(), values).into_column()]).unwrap();
+        let mut df =
+            DataFrame::new_infer_height(vec![Series::new("Big".into(), values).into_column()])
+                .unwrap();
         let mut bytes = Cursor::new(Vec::new());
         ParquetWriter::new(&mut bytes).finish(&mut df).unwrap();
         bytes.into_inner()
@@ -1970,7 +1973,11 @@ fn shown_rows(doc: &omasheet_engine::Document, sheet: usize) -> Vec<Vec<String>>
 
 /// The view `view` as the app first declares it: each column it reads, with
 /// `general` on its numbers, as an import has them.
-fn declared_as_first_read(view: &str, table: &omasheet_engine::Document, dir: &str) -> omasheet_engine::Document {
+fn declared_as_first_read(
+    view: &str,
+    table: &omasheet_engine::Document,
+    dir: &str,
+) -> omasheet_engine::Document {
     let lines: String = table.snapshot().sheets[0]
         .columns
         .iter()
@@ -1978,7 +1985,10 @@ fn declared_as_first_read(view: &str, table: &omasheet_engine::Document, dir: &s
         .map(|(i, c)| {
             // A name that is no identifier is tied to one with `from`.
             let ty = omasheet_engine::doc::general_type(&c.ty);
-            if c.name.chars().all(|x| x.is_ascii_alphanumeric() || x == '_') {
+            if c.name
+                .chars()
+                .all(|x| x.is_ascii_alphanumeric() || x == '_')
+            {
                 format!("{} : {ty}\n", c.name)
             } else {
                 format!("C{i} : {ty} from '{}'\n", c.name)
@@ -2144,12 +2154,7 @@ fn a_workbook_sheet_with_offsets_gaps_and_every_kind_of_cell_reads_as_an_import_
     assert_eq!(
         types,
         [
-            "String",
-            "Datetime",
-            "Time",
-            "Duration",
-            "Boolean",
-            "Decimal"
+            "String", "Datetime", "Time", "Duration", "Boolean", "Decimal"
         ]
     );
     let read = declared_as_first_read(

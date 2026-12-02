@@ -24,7 +24,11 @@ fn errors(text: &str) -> Vec<String> {
         .iter()
         .map(|d| {
             let help = d.help.as_deref().unwrap_or("");
-            format!("{} | {help} | {}", d.message, &text[d.span.start as usize..d.span.end as usize])
+            format!(
+                "{} | {help} | {}",
+                d.message,
+                &text[d.span.start as usize..d.span.end as usize]
+            )
         })
         .collect()
 }
@@ -47,14 +51,18 @@ fn a_plot_after_a_sheet_is_not_part_of_it() {
 
 #[test]
 fn a_plot_may_come_before_its_sheet() {
-    let program = plots(&format!("plot Rev\ntype: pie\ndata: Sales |> filter(Revenue > 100)\n\n{SALES}"));
+    let program = plots(&format!(
+        "plot Rev\ntype: pie\ndata: Sales |> filter(Revenue > 100)\n\n{SALES}"
+    ));
     assert_eq!(program.plots.len(), 1);
     assert_eq!(program.sheets[0].nrows, 2);
 }
 
 #[test]
 fn a_comment_may_stand_in_a_plot() {
-    plots(&format!("{SALES}\nplot Rev\n// the lot\ntype: bar\ndata: Sales\n"));
+    plots(&format!(
+        "{SALES}\nplot Rev\n// the lot\ntype: bar\ndata: Sales\n"
+    ));
 }
 
 #[test]
@@ -63,13 +71,27 @@ fn a_mistake_is_reported_at_its_line() {
     assert_eq!(e.len(), 1, "{e:?}");
     assert!(e[0].starts_with("`radar` is not a kind of plot | the types are line, bar, pie, candle, scatter, area, stacked, step, histogram, box, heatmap, waterfall, bubble, donut, hbar, hstacked | radar"), "{e:?}");
 
-    let e = errors(&format!("{SALES}\nplot Rev\ntype: line\ndata: Sales\ncolour: red\n"));
-    assert!(e[0].contains("`colour` is not a control") && e[0].ends_with("| colour"), "{e:?}");
+    let e = errors(&format!(
+        "{SALES}\nplot Rev\ntype: line\ndata: Sales\ncolour: red\n"
+    ));
+    assert!(
+        e[0].contains("`colour` is not a control") && e[0].ends_with("| colour"),
+        "{e:?}"
+    );
 
-    let e = errors(&format!("{SALES}\nplot Rev\ntype: line\ndata: Sales\ny: Cost, Profit\n"));
-    assert!(e[0].starts_with("`data` has no column `Profit` | its columns are Month, Revenue, Cost | Profit"), "{e:?}");
+    let e = errors(&format!(
+        "{SALES}\nplot Rev\ntype: line\ndata: Sales\ny: Cost, Profit\n"
+    ));
+    assert!(
+        e[0].starts_with(
+            "`data` has no column `Profit` | its columns are Month, Revenue, Cost | Profit"
+        ),
+        "{e:?}"
+    );
 
-    let e = errors(&format!("{SALES}\nplot Rev\ntype: line\ndata: Sales.Revenue.sum()\n"));
+    let e = errors(&format!(
+        "{SALES}\nplot Rev\ntype: line\ndata: Sales.Revenue.sum()\n"
+    ));
     assert!(e[0].contains("a plot needs a sheet"), "{e:?}");
 
     let e = errors(&format!("{SALES}\nplot Rev\ntype: line\n"));
@@ -81,11 +103,16 @@ fn a_mistake_is_reported_at_its_line() {
     let e = errors(&format!("{SALES}\nplot Rev\ntype: line\ndata: Nope\n"));
     assert!(e[0].contains("Nope"), "{e:?}");
 
-    let e = errors(&format!("{SALES}\nplot Rev\ntype: line\ndata: Sales\nwidth: 12\n"));
+    let e = errors(&format!(
+        "{SALES}\nplot Rev\ntype: line\ndata: Sales\nwidth: 12\n"
+    ));
     assert!(e[0].contains("100 to 4000"), "{e:?}");
 
     let e = errors(&format!("{SALES}\nplot Rev\ntype line\ndata: Sales\n"));
-    assert!(e.iter().any(|m| m.contains("expected `key: value`")), "{e:?}");
+    assert!(
+        e.iter().any(|m| m.contains("expected `key: value`")),
+        "{e:?}"
+    );
 }
 
 #[test]

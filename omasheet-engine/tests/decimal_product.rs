@@ -38,8 +38,16 @@ fn agree(rows: &[(&str, &str)], formula: &str, lowered: bool) -> String {
     let (engine, _) = run(&text, Lowering::Never);
     let (polars, attempts) = run(&text, Lowering::Always);
     assert_eq!(polars, engine, "`{formula}` differs:\n{text}");
-    let want = if lowered { Attempt::Lowered } else { Attempt::Refused };
-    assert_eq!(attempts.first().copied(), Some(want), "`{formula}` was {attempts:?}");
+    let want = if lowered {
+        Attempt::Lowered
+    } else {
+        Attempt::Refused
+    };
+    assert_eq!(
+        attempts.first().copied(),
+        Some(want),
+        "`{formula}` was {attempts:?}"
+    );
     polars
 }
 

@@ -9,9 +9,9 @@
 //! a tie goes to the even digit, which is what C does with the value it has.
 
 use omasheet_omx::Dec;
-use omasheet_omx::rational::Rat;
 use omasheet_omx::date::Style;
 use omasheet_omx::numfmt::{Conv, NumFormat};
+use omasheet_omx::rational::Rat;
 
 use crate::value::Value;
 
@@ -444,7 +444,10 @@ mod tests {
         let shown = |d: Dec, text: &str| format_number(&Value::Decimal(d), &fmt(text), &style);
         let five = Dec::new(5, 6).unwrap();
         assert_eq!(shown(five, ".1f; ppm").as_deref(), Some("5.0ppm"));
-        assert_eq!(shown(Dec::new(-5, 6).unwrap(), ".0f; ppm").as_deref(), Some("-5ppm"));
+        assert_eq!(
+            shown(Dec::new(-5, 6).unwrap(), ".0f; ppm").as_deref(),
+            Some("-5ppm")
+        );
         assert_eq!(shown(five, ".1f").as_deref(), Some("0.0"));
     }
 

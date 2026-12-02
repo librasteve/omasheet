@@ -209,13 +209,48 @@ pub struct Table {
 /// The palettes a plot may be drawn in: a name and eight colours, the first
 /// of which is the major one. The first is the default.
 const PALETTES: [(&str, [u32; 8]); 7] = [
-    ("classic", [0x4E79A7, 0xF28E2B, 0x59A14F, 0xE15759, 0x76B7B2, 0xB07AA1, 0xEDC948, 0x9C755F]),
-    ("vivid", [0x1F77FF, 0xFF7F0E, 0x2CC25A, 0xE8263D, 0x9B4DFF, 0x00C2D1, 0xFFD500, 0xFF4FA3]),
-    ("pastel", [0x8DB6E2, 0xF7B77E, 0xA3D49A, 0xF1A0A1, 0xB7DCD9, 0xD9B8D2, 0xF3E19A, 0xC9B3A4]),
-    ("earth", [0x8C5A2B, 0x5E7D3A, 0xC9892F, 0x9E3D2F, 0x4F6D7A, 0xB7A27B, 0x6B4A5A, 0x3E5641]),
-    ("cool", [0x2B6CB0, 0x2C9AB7, 0x3B5BA5, 0x4DB6AC, 0x7E57C2, 0x5C8FD6, 0x26A69A, 0x1B3F73]),
-    ("warm", [0xD9480F, 0xF08C00, 0xC92A2A, 0xE8590C, 0xF4B400, 0xA61E4D, 0xD6336C, 0x8A3B12]),
-    ("mono", [0x37474F, 0x78909C, 0x546E7A, 0xB0BEC5, 0x263238, 0x90A4AE, 0x607D8B, 0xCFD8DC]),
+    (
+        "classic",
+        [
+            0x4E79A7, 0xF28E2B, 0x59A14F, 0xE15759, 0x76B7B2, 0xB07AA1, 0xEDC948, 0x9C755F,
+        ],
+    ),
+    (
+        "vivid",
+        [
+            0x1F77FF, 0xFF7F0E, 0x2CC25A, 0xE8263D, 0x9B4DFF, 0x00C2D1, 0xFFD500, 0xFF4FA3,
+        ],
+    ),
+    (
+        "pastel",
+        [
+            0x8DB6E2, 0xF7B77E, 0xA3D49A, 0xF1A0A1, 0xB7DCD9, 0xD9B8D2, 0xF3E19A, 0xC9B3A4,
+        ],
+    ),
+    (
+        "earth",
+        [
+            0x8C5A2B, 0x5E7D3A, 0xC9892F, 0x9E3D2F, 0x4F6D7A, 0xB7A27B, 0x6B4A5A, 0x3E5641,
+        ],
+    ),
+    (
+        "cool",
+        [
+            0x2B6CB0, 0x2C9AB7, 0x3B5BA5, 0x4DB6AC, 0x7E57C2, 0x5C8FD6, 0x26A69A, 0x1B3F73,
+        ],
+    ),
+    (
+        "warm",
+        [
+            0xD9480F, 0xF08C00, 0xC92A2A, 0xE8590C, 0xF4B400, 0xA61E4D, 0xD6336C, 0x8A3B12,
+        ],
+    ),
+    (
+        "mono",
+        [
+            0x37474F, 0x78909C, 0x546E7A, 0xB0BEC5, 0x263238, 0x90A4AE, 0x607D8B, 0xCFD8DC,
+        ],
+    ),
 ];
 
 /// The names of the palettes and their colours as `#rrggbb`.
@@ -290,7 +325,11 @@ fn axis_ticks(lo: f64, hi: f64, n: usize, log: bool) -> Vec<(f64, String)> {
         return ticks.into_iter().map(|v| (v, tick_text(v, step))).collect();
     }
     let every = (((hi - lo) / 8.0).ceil() as i32).max(1);
-    let mantissas: &[f64] = if hi - lo < 3.0 { &[1.0, 2.0, 5.0] } else { &[1.0] };
+    let mantissas: &[f64] = if hi - lo < 3.0 {
+        &[1.0, 2.0, 5.0]
+    } else {
+        &[1.0]
+    };
     let mut out = Vec::new();
     for k in (lo.floor() as i32)..=(hi.ceil() as i32) {
         if k.rem_euclid(every) != 0 {
@@ -314,7 +353,10 @@ fn log_table(spec: &Spec, table: &Table) -> (Table, bool, bool) {
     let logy = spec.logy && matches!(kind, Kind::Line | Kind::Step | Kind::Scatter | Kind::Bubble);
     let logx = spec.logx
         && table.xs.is_some()
-        && matches!(kind, Kind::Line | Kind::Step | Kind::Scatter | Kind::Bubble | Kind::Area);
+        && matches!(
+            kind,
+            Kind::Line | Kind::Step | Kind::Scatter | Kind::Bubble | Kind::Area
+        );
     let mut t = table.clone();
     if logy {
         for (i, s) in t.series.iter_mut().enumerate() {
@@ -339,7 +381,10 @@ fn log_table(spec: &Spec, table: &Table) -> (Table, bool, bool) {
 /// The unit the series share, where they all have one.
 fn common_unit(series: &[Series]) -> Option<String> {
     let first = series.first()?.unit.clone()?;
-    series.iter().all(|s| s.unit.as_ref() == Some(&first)).then_some(first)
+    series
+        .iter()
+        .all(|s| s.unit.as_ref() == Some(&first))
+        .then_some(first)
 }
 
 type Chart<'a> = ChartContext<'a, SVGBackend<'a>, Cartesian2d<RangedCoordf64, RangedCoordf64>>;
@@ -357,7 +402,14 @@ pub fn render_hits(spec: &Spec, table: &Table) -> Result<(String, Vec<Hit>), Str
     if table.series.is_empty() {
         return Err("there is no column of values to plot".to_string());
     }
-    CURRENT.with(|p| p.set(PALETTES.iter().position(|(n, _)| *n == spec.palette).unwrap_or(0)));
+    CURRENT.with(|p| {
+        p.set(
+            PALETTES
+                .iter()
+                .position(|(n, _)| *n == spec.palette)
+                .unwrap_or(0),
+        )
+    });
     let (w, h) = (spec.width.max(120), spec.height.max(90));
     let mut buf = String::new();
     let mut text = String::new();
@@ -481,11 +533,18 @@ fn prepare(spec: &Spec, table: &Table) -> Result<Prep, String> {
             if prep.xv.is_none() && matches!(spec.kind, Kind::Scatter | Kind::Bubble) {
                 return Err(format!(
                     "a {} plot needs numbers in `x`, and the labels are not",
-                    if spec.kind == Kind::Scatter { "scatter" } else { "bubble" }
+                    if spec.kind == Kind::Scatter {
+                        "scatter"
+                    } else {
+                        "bubble"
+                    }
                 ));
             }
             if spec.kind == Kind::Bubble && table.series.len() < 2 {
-                return Err("a bubble plot needs two columns of values: the height, then the size".to_string());
+                return Err(
+                    "a bubble plot needs two columns of values: the height, then the size"
+                        .to_string(),
+                );
             }
         }
         Kind::Histogram => {
@@ -500,7 +559,9 @@ fn prepare(spec: &Spec, table: &Table) -> Result<Prep, String> {
                 .max(1);
             let (mut lo, mut hi) = all
                 .iter()
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(*v), b.max(*v)));
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| {
+                    (a.min(*v), b.max(*v))
+                });
             if lo == hi {
                 lo -= 0.5;
                 hi += 0.5;
@@ -529,7 +590,10 @@ fn prepare(spec: &Spec, table: &Table) -> Result<Prep, String> {
                 xs: None,
                 x_unit: None,
             };
-            prep.note = Some(format!("{n} values, {bins} bins of {}", tick_text(width, width / 10.0)));
+            prep.note = Some(format!(
+                "{n} values, {bins} bins of {}",
+                tick_text(width, width / 10.0)
+            ));
         }
         Kind::Box => {
             let mut labels = Vec::new();
@@ -542,16 +606,34 @@ fn prepare(spec: &Spec, table: &Table) -> Result<Prep, String> {
                 let (q1, med, q3) = (quantile(&v, 0.25), quantile(&v, 0.5), quantile(&v, 0.75));
                 let reach = 1.5 * (q3 - q1);
                 let inside = |x: &&f64| **x >= q1 - reach && **x <= q3 + reach;
-                let lo = v.iter().filter(inside).fold(f64::INFINITY, |a, b| a.min(*b));
-                let hi = v.iter().filter(inside).fold(f64::NEG_INFINITY, |a, b| a.max(*b));
+                let lo = v
+                    .iter()
+                    .filter(inside)
+                    .fold(f64::INFINITY, |a, b| a.min(*b));
+                let hi = v
+                    .iter()
+                    .filter(inside)
+                    .fold(f64::NEG_INFINITY, |a, b| a.max(*b));
                 let outliers = v.iter().filter(|x| !inside(x)).copied().collect();
-                prep.boxes.push(BoxStat { lo, q1, med, q3, hi, outliers });
+                prep.boxes.push(BoxStat {
+                    lo,
+                    q1,
+                    med,
+                    q3,
+                    hi,
+                    outliers,
+                });
                 labels.push(s.name.clone());
             }
             if prep.boxes.is_empty() {
                 return Err("there are no numbers to plot".to_string());
             }
-            prep.table = Table { labels, series: Vec::new(), xs: None, x_unit: None };
+            prep.table = Table {
+                labels,
+                series: Vec::new(),
+                xs: None,
+                x_unit: None,
+            };
             prep.note = Some("box: quartiles, whiskers to 1.5 × the range".to_string());
         }
         Kind::Waterfall => {
@@ -617,7 +699,11 @@ fn cartesian(
         lo = lo.min(v);
         hi = hi.max(v);
     };
-    let ys = if kind == Kind::Bubble { &series[..1] } else { &series[..] };
+    let ys = if kind == Kind::Bubble {
+        &series[..1]
+    } else {
+        &series[..]
+    };
     match kind {
         Kind::Stacked => {
             for i in 0..n {
@@ -676,21 +762,45 @@ fn cartesian(
     };
     let (ylo, yhi) = (lo - below, hi + above);
     let yticks = axis_ticks(ylo, yhi, 6, prep.logy);
-    let value_unit_series = if kind == Kind::Bubble { &series[..1] } else { &series[..] };
-    let yunit = if spec.units.y { common_unit(value_unit_series) } else { None };
-    let xunit = if spec.units.x && numeric_x { table.x_unit.clone() } else { None };
+    let value_unit_series = if kind == Kind::Bubble {
+        &series[..1]
+    } else {
+        &series[..]
+    };
+    let yunit = if spec.units.y {
+        common_unit(value_unit_series)
+    } else {
+        None
+    };
+    let xunit = if spec.units.x && numeric_x {
+        table.x_unit.clone()
+    } else {
+        None
+    };
 
     let (width, height) = (spec.width as f64, spec.height as f64);
     let multi = series.len() > 1
         && matches!(
             kind,
-            Kind::Line | Kind::Bar | Kind::Area | Kind::Stacked | Kind::Step | Kind::Scatter | Kind::Histogram
+            Kind::Line
+                | Kind::Bar
+                | Kind::Area
+                | Kind::Stacked
+                | Kind::Step
+                | Kind::Scatter
+                | Kind::Histogram
         );
     // A legend names the columns: by default where there are several.
     let legend_on = spec.legend.unwrap_or(multi)
         && matches!(
             kind,
-            Kind::Line | Kind::Bar | Kind::Area | Kind::Stacked | Kind::Step | Kind::Scatter | Kind::Histogram
+            Kind::Line
+                | Kind::Bar
+                | Kind::Area
+                | Kind::Stacked
+                | Kind::Step
+                | Kind::Scatter
+                | Kind::Histogram
         );
     let left = 18.0
         + yticks
@@ -712,19 +822,37 @@ fn cartesian(
         let xs: Vec<f64> = (0..n).map(xat).filter(|x| x.is_finite()).collect();
         let (a, b) = xs
             .iter()
-            .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(*x), b.max(*x)));
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| {
+                (a.min(*x), b.max(*x))
+            });
         if !a.is_finite() {
             return Err("there are no numbers along `x`".to_string());
         }
-        let (a, b) = if spec.origin.x && !prep.logx { (a.min(0.0), b.max(0.0)) } else { (a, b) };
+        let (a, b) = if spec.origin.x && !prep.logx {
+            (a.min(0.0), b.max(0.0))
+        } else {
+            (a, b)
+        };
         let span = if b > a { b - a } else { 2.0 };
-        let pad = span * if matches!(kind, Kind::Scatter | Kind::Bubble) { 0.08 } else { 0.0 };
-        if b > a { (a - pad, b + pad) } else { (a - 1.0, a + 1.0) }
+        let pad = span
+            * if matches!(kind, Kind::Scatter | Kind::Bubble) {
+                0.08
+            } else {
+                0.0
+            };
+        if b > a {
+            (a - pad, b + pad)
+        } else {
+            (a - 1.0, a + 1.0)
+        }
     } else {
         match kind {
-            Kind::Bar | Kind::Candle | Kind::Stacked | Kind::Histogram | Kind::Box | Kind::Waterfall => {
-                (-0.5, n as f64 - 0.5)
-            }
+            Kind::Bar
+            | Kind::Candle
+            | Kind::Stacked
+            | Kind::Histogram
+            | Kind::Box
+            | Kind::Waterfall => (-0.5, n as f64 - 0.5),
             _ if n == 1 => (-0.5, 0.5),
             _ => (0.0, (n - 1) as f64),
         }
@@ -802,7 +930,11 @@ fn cartesian(
         );
     }
     // The axis along the bottom, at zero where that is in view.
-    let base = if !prep.logy && ylo <= 0.0 && yhi >= 0.0 { 0.0 } else { ylo };
+    let base = if !prep.logy && ylo <= 0.0 && yhi >= 0.0 {
+        0.0
+    } else {
+        ylo
+    };
     chart
         .draw_series(std::iter::once(PathElement::new(
             vec![(x0, base), (x1, base)],
@@ -812,7 +944,12 @@ fn cartesian(
 
     // The labels along it, thinned to what fits.
     if numeric_x {
-        let xt = axis_ticks(x0, x1, ((width - left - right) / 70.0).max(2.0) as usize, prep.logx);
+        let xt = axis_ticks(
+            x0,
+            x1,
+            ((width - left - right) / 70.0).max(2.0) as usize,
+            prep.logx,
+        );
         for (t, label) in xt {
             chart
                 .draw_series(std::iter::once(PathElement::new(
@@ -873,7 +1010,9 @@ fn cartesian(
                 let mut runs: Vec<Vec<(f64, f64)>> = vec![Vec::new()];
                 for (i, v) in s.values.iter().enumerate() {
                     match v {
-                        Some(v) if xat(i).is_finite() => runs.last_mut().unwrap().push((xat(i), *v)),
+                        Some(v) if xat(i).is_finite() => {
+                            runs.last_mut().unwrap().push((xat(i), *v))
+                        }
                         _ => runs.push(Vec::new()),
                     }
                 }
@@ -899,7 +1038,10 @@ fn cartesian(
                                 shape.extend(run.iter().copied());
                                 shape.push((run[run.len() - 1].0, base));
                                 chart
-                                    .draw_series(std::iter::once(Polygon::new(shape, c.mix(0.3).filled())))
+                                    .draw_series(std::iter::once(Polygon::new(
+                                        shape,
+                                        c.mix(0.3).filled(),
+                                    )))
                                     .map_err(|x| e(&x))?;
                                 chart
                                     .draw_series(LineSeries::new(run.clone(), c.stroke_width(2)))
@@ -930,7 +1072,9 @@ fn cartesian(
                 chart
                     .draw_series(s.values.iter().enumerate().filter_map(|(i, v)| {
                         let v = (*v)?;
-                        xat(i).is_finite().then(|| Circle::new((xat(i), v), 4, c.mix(0.85).filled()))
+                        xat(i)
+                            .is_finite()
+                            .then(|| Circle::new((xat(i), v), 4, c.mix(0.85).filled()))
                     }))
                     .map_err(|x| e(&x))?;
                 error_bars(&mut chart, s, xat, c.mix(1.0))?;
@@ -941,7 +1085,9 @@ fn cartesian(
             let sizes: Vec<f64> = size.values.iter().flatten().copied().collect();
             let (smin, smax) = sizes
                 .iter()
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(*v), b.max(*v)));
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| {
+                    (a.min(*v), b.max(*v))
+                });
             let reach = ((width - left - right).min(height - top - bottom) / 12.0).max(10.0);
             for i in 0..n {
                 let (Some(v), Some(sz)) = (series[0].values[i], size.values[i]) else {
@@ -950,10 +1096,21 @@ fn cartesian(
                 if !xat(i).is_finite() {
                     continue;
                 }
-                let frac = if smax > smin { ((sz - smin) / (smax - smin)).sqrt() } else { 0.5 };
+                let frac = if smax > smin {
+                    ((sz - smin) / (smax - smin)).sqrt()
+                } else {
+                    0.5
+                };
                 let (x, y) = px(&chart, xat(i), v);
                 let r = 4.0 + (reach - 4.0) * frac;
-                hits.push(Hit { x: x - r, y: y - r, w: 2.0 * r, h: 2.0 * r, row: i, series: 0 });
+                hits.push(Hit {
+                    x: x - r,
+                    y: y - r,
+                    w: 2.0 * r,
+                    h: 2.0 * r,
+                    row: i,
+                    series: 0,
+                });
                 let _ = writeln!(
                     text,
                     "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{r:.1}\" fill=\"{}\" fill-opacity=\"0.55\" stroke=\"{}\"/>",
@@ -974,11 +1131,12 @@ fn cartesian(
                     .draw_series(s.values.iter().enumerate().filter_map(|(i, v)| {
                         let v = (*v)?;
                         Some(Rectangle::new(
-                            [
-                                (centre(i) - slot * fill, 0.0),
-                                (centre(i) + slot * fill, v),
-                            ],
-                            if kind == Kind::Histogram { c.mix(0.8).filled() } else { c.filled() },
+                            [(centre(i) - slot * fill, 0.0), (centre(i) + slot * fill, v)],
+                            if kind == Kind::Histogram {
+                                c.mix(0.8).filled()
+                            } else {
+                                c.filled()
+                            },
                         ))
                     }))
                     .map_err(|x| e(&x))?;
@@ -1069,7 +1227,11 @@ fn cartesian(
                     )))
                     .map_err(|x| e(&x))?;
                 chart
-                    .draw_series(b.outliers.iter().map(|v| Circle::new((x, *v), 3, c.stroke_width(1))))
+                    .draw_series(
+                        b.outliers
+                            .iter()
+                            .map(|v| Circle::new((x, *v), 3, c.stroke_width(1))),
+                    )
                     .map_err(|x| e(&x))?;
             }
         }
@@ -1103,7 +1265,14 @@ fn cartesian(
                 };
                 chart
                     .draw_series(std::iter::once(CandleStick::new(
-                        i as f64, open, high, low, close, gain, loss, body as u32,
+                        i as f64,
+                        open,
+                        high,
+                        low,
+                        close,
+                        gain,
+                        loss,
+                        body as u32,
                     )))
                     .map_err(|x| e(&x))?;
                 if let Some(v) = centre {
@@ -1136,7 +1305,14 @@ fn cartesian(
     };
     let dot = |chart: &Chart, x: f64, y: f64, row: usize, series: usize| {
         let (a, b) = px(chart, x, y);
-        Hit { x: a - 8.0, y: b - 8.0, w: 16.0, h: 16.0, row, series }
+        Hit {
+            x: a - 8.0,
+            y: b - 8.0,
+            w: 16.0,
+            h: 16.0,
+            row,
+            series,
+        }
     };
     match kind {
         Kind::Line | Kind::Step | Kind::Area | Kind::Scatter => {
@@ -1157,7 +1333,14 @@ fn cartesian(
                             let t = k as f64 / steps as f64;
                             let row = if t < 0.5 { j } else { i };
                             let (x, y) = (ax + (a - ax) * t, ay + (b - ay) * t);
-                            hits.push(Hit { x: x - 6.0, y: y - 6.0, w: 12.0, h: 12.0, row, series: si });
+                            hits.push(Hit {
+                                x: x - 6.0,
+                                y: y - 6.0,
+                                w: 12.0,
+                                h: 12.0,
+                                row,
+                                series: si,
+                            });
                         }
                     }
                     hits.push(dot(&chart, xat(i), *v, i, si));
@@ -1171,7 +1354,15 @@ fn cartesian(
                 for (i, v) in s.values.iter().enumerate() {
                     if let Some(v) = v {
                         let c = i as f64 - 0.4 + (si as f64 + 0.5) * slot;
-                        hits.push(cell(&chart, c - slot * 0.44, 0.0, c + slot * 0.44, *v, i, si));
+                        hits.push(cell(
+                            &chart,
+                            c - slot * 0.44,
+                            0.0,
+                            c + slot * 0.44,
+                            *v,
+                            i,
+                            si,
+                        ));
                     }
                 }
             }
@@ -1189,7 +1380,15 @@ fn cartesian(
                         (down - v, down)
                     };
                     if s.values.get(i).copied().flatten().is_some() {
-                        hits.push(cell(&chart, i as f64 - 0.4, from, i as f64 + 0.4, to, i, si));
+                        hits.push(cell(
+                            &chart,
+                            i as f64 - 0.4,
+                            from,
+                            i as f64 + 0.4,
+                            to,
+                            i,
+                            si,
+                        ));
                     }
                 }
             }
@@ -1199,7 +1398,11 @@ fn cartesian(
                 let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
                 for s in series {
                     if let Some(v) = s.values.get(i).copied().flatten() {
-                        let reach = if ohlc { 0.0 } else { 2.0 * spec.k * s.sigma.get(i).copied().unwrap_or(0.0) };
+                        let reach = if ohlc {
+                            0.0
+                        } else {
+                            2.0 * spec.k * s.sigma.get(i).copied().unwrap_or(0.0)
+                        };
                         lo = lo.min(v - reach);
                         hi = hi.max(v + reach);
                     }
@@ -1211,7 +1414,15 @@ fn cartesian(
         }
         Kind::Waterfall => {
             for (i, (from, to)) in prep.bars.iter().enumerate().take(prep.bars.len() - 1) {
-                hits.push(cell(&chart, i as f64 - 0.35, *from, i as f64 + 0.35, *to, i, 0));
+                hits.push(cell(
+                    &chart,
+                    i as f64 - 0.35,
+                    *from,
+                    i as f64 + 0.35,
+                    *to,
+                    i,
+                    0,
+                ));
             }
         }
         _ => {}
@@ -1245,7 +1456,11 @@ fn cartesian(
                 for s in ys {
                     for (i, v) in s.values.iter().enumerate() {
                         if let (Some(v), true) = (v, xat(i).is_finite()) {
-                            let sigma = if bars { s.sigma.get(i).copied().unwrap_or(0.0) } else { 0.0 };
+                            let sigma = if bars {
+                                s.sigma.get(i).copied().unwrap_or(0.0)
+                            } else {
+                                0.0
+                            };
                             let (x, y) = px(&chart, xat(i), v + sigma);
                             put(x, y - 8.0, mark_text(Some(s), i, *v));
                         }
@@ -1262,9 +1477,21 @@ fn cartesian(
                     for (i, v) in s.values.iter().enumerate() {
                         if let Some(v) = v {
                             let c = i as f64 - origin + (si as f64 + 0.5) * slot;
-                            let sigma = if bars { s.sigma.get(i).copied().unwrap_or(0.0) } else { 0.0 };
-                            let (x, y) = if *v >= 0.0 { px(&chart, c, v + sigma) } else { px(&chart, c, v - sigma) };
-                            put(x, if *v >= 0.0 { y - 4.0 } else { y + 12.0 }, mark_text(Some(s), i, *v));
+                            let sigma = if bars {
+                                s.sigma.get(i).copied().unwrap_or(0.0)
+                            } else {
+                                0.0
+                            };
+                            let (x, y) = if *v >= 0.0 {
+                                px(&chart, c, v + sigma)
+                            } else {
+                                px(&chart, c, v - sigma)
+                            };
+                            put(
+                                x,
+                                if *v >= 0.0 { y - 4.0 } else { y + 12.0 },
+                                mark_text(Some(s), i, *v),
+                            );
                         }
                     }
                 }
@@ -1279,7 +1506,11 @@ fn cartesian(
                     ) else {
                         continue;
                     };
-                    let reach = if ohlc { 0.0 } else { 2.0 * spec.k * series[0].sigma.get(i).copied().unwrap_or(0.0) };
+                    let reach = if ohlc {
+                        0.0
+                    } else {
+                        2.0 * spec.k * series[0].sigma.get(i).copied().unwrap_or(0.0)
+                    };
                     let (x, y) = px(&chart, i as f64, top + reach);
                     put(x, y - 4.0, mark_text(Some(&series[shown]), i, v));
                 }
@@ -1288,7 +1519,11 @@ fn cartesian(
                 let last = prep.bars.len() - 1;
                 for (i, (from, to)) in prep.bars.iter().enumerate() {
                     let (x, y) = px(&chart, i as f64, from.max(*to));
-                    put(x, y - 4.0, mark_text(None, i, if i == last { *to } else { to - from }));
+                    put(
+                        x,
+                        y - 4.0,
+                        mark_text(None, i, if i == last { *to } else { to - from }),
+                    );
                 }
             }
             _ => {}
@@ -1297,7 +1532,12 @@ fn cartesian(
     // A curve fitted through each series, in the axes as drawn. It is cut to the plot
     // by its geometry: a clip path would be drawn as a shape by some renderers.
     let (pt, pb) = (top, height - bottom);
-    if spec.fit != Fit::None && matches!(kind, Kind::Line | Kind::Step | Kind::Area | Kind::Scatter | Kind::Bubble) {
+    if spec.fit != Fit::None
+        && matches!(
+            kind,
+            Kind::Line | Kind::Step | Kind::Area | Kind::Scatter | Kind::Bubble
+        )
+    {
         let sign = |b: f64| if b < 0.0 { "−" } else { "+" };
         for (si, s) in ys.iter().enumerate() {
             let mut pts: Vec<(f64, f64)> = s
@@ -1313,7 +1553,11 @@ fn cartesian(
             pts.sort_by(|a, b| a.0.total_cmp(&b.0));
             // A line or a parabola goes on across the whole of the axis, to the origin
             // where that is in view; a curve through the points stops at them.
-            let (xa, xb) = if spec.fit == Fit::Bezier { (pts[0].0, pts[pts.len() - 1].0) } else { (x0, x1) };
+            let (xa, xb) = if spec.fit == Fit::Bezier {
+                (pts[0].0, pts[pts.len() - 1].0)
+            } else {
+                (x0, x1)
+            };
             let (mut path, mut equation) = (String::new(), String::new());
             match spec.fit {
                 Fit::Bezier => {
@@ -1339,7 +1583,9 @@ fn cartesian(
                     // Least squares by the normal equations, about the mean x so
                     // that they stay well conditioned.
                     let mx = pts.iter().map(|p| p.0).sum::<f64>() / pts.len() as f64;
-                    let sum = |f: &dyn Fn(f64, f64) -> f64| pts.iter().map(|(x, y)| f(x - mx, *y)).sum::<f64>();
+                    let sum = |f: &dyn Fn(f64, f64) -> f64| {
+                        pts.iter().map(|(x, y)| f(x - mx, *y)).sum::<f64>()
+                    };
                     let (s0, s1, s2, s3, s4) = (
                         pts.len() as f64,
                         sum(&|x, _| x),
@@ -1355,7 +1601,8 @@ fn cartesian(
                     };
                     let m = [[s4, s3, s2], [s3, s2, s1], [s2, s1, s0]];
                     let d = det(m);
-                    if d.abs() <= 1e-12 * m[0][0].abs().max(1e-300) * m[1][1].abs().max(1e-300) * s0 {
+                    if d.abs() <= 1e-12 * m[0][0].abs().max(1e-300) * m[1][1].abs().max(1e-300) * s0
+                    {
                         continue;
                     }
                     let col = |c: usize, v: [f64; 3]| {
@@ -1365,7 +1612,11 @@ fn cartesian(
                         }
                         det(r) / d
                     };
-                    let (a, b, c) = (col(0, [t2, t1, t0]), col(1, [t2, t1, t0]), col(2, [t2, t1, t0]));
+                    let (a, b, c) = (
+                        col(0, [t2, t1, t0]),
+                        col(1, [t2, t1, t0]),
+                        col(2, [t2, t1, t0]),
+                    );
                     let at = |x: f64| a * (x - mx).powi(2) + b * (x - mx) + c;
                     // A point off the plot ends the stroke, and the next one starts another.
                     let mut pen = false;
@@ -1386,7 +1637,11 @@ fn cartesian(
                     } else {
                         format!(
                             "y = {}x² {} {}x {} {}",
-                            short(qa), sign(qb), short(qb.abs()), sign(qc), short(qc.abs())
+                            short(qa),
+                            sign(qb),
+                            short(qb.abs()),
+                            sign(qc),
+                            short(qc.abs())
                         )
                     };
                 }
@@ -1416,10 +1671,16 @@ fn cartesian(
                     let (p, q) = (px(&chart, xa, a * xa + b), px(&chart, xb, a * xb + b));
                     let _ = write!(path, "M{:.1} {:.1}L{:.1} {:.1}", p.0, p.1, q.0, q.1);
                     equation = match (prep.logx, prep.logy) {
-                        (false, false) => format!("y = {}x {} {}", short(a), sign(b), short(b.abs())),
-                        (false, true) => format!("y = {} × {}^x", short(10f64.powf(b)), short(10f64.powf(a))),
+                        (false, false) => {
+                            format!("y = {}x {} {}", short(a), sign(b), short(b.abs()))
+                        }
+                        (false, true) => {
+                            format!("y = {} × {}^x", short(10f64.powf(b)), short(10f64.powf(a)))
+                        }
                         (true, true) => format!("y = {} × x^{}", short(10f64.powf(b)), short(a)),
-                        (true, false) => format!("y = {} log₁₀x {} {}", short(a), sign(b), short(b.abs())),
+                        (true, false) => {
+                            format!("y = {} log₁₀x {} {}", short(a), sign(b), short(b.abs()))
+                        }
                     };
                 }
             }
@@ -1431,7 +1692,11 @@ fn cartesian(
                 "<path d=\"{path}\" fill=\"none\" stroke=\"{}\" {}/>",
                 hex(si),
                 // The line of a line plot, whole; on the others it is dashed over the points.
-                if kind == Kind::Line { "stroke-width=\"2\"" } else { "stroke-width=\"1.5\" stroke-dasharray=\"6 4\"" }
+                if kind == Kind::Line {
+                    "stroke-width=\"2\""
+                } else {
+                    "stroke-width=\"1.5\" stroke-dasharray=\"6 4\""
+                }
             );
             if !equation.is_empty() {
                 // In the corner the curve leaves free: the top left where it rises.
@@ -1439,7 +1704,11 @@ fn cartesian(
                 let _ = writeln!(
                     text,
                     "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" font-size=\"11\" fill=\"{}\">{}</text>",
-                    if rises { left + 8.0 } else { width - right - 6.0 },
+                    if rises {
+                        left + 8.0
+                    } else {
+                        width - right - 6.0
+                    },
                     top + 14.0 + 14.0 * si as f64,
                     if rises { "start" } else { "end" },
                     hex(si),
@@ -1529,7 +1798,12 @@ fn short(v: f64) -> String {
 
 /// A cell for each value, a row for each row of the sheet and a column for
 /// each column of values, as dark as the value is large.
-fn heatmap(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> Result<(), String> {
+fn heatmap(
+    spec: &Spec,
+    table: &Table,
+    text: &mut String,
+    hits: &mut Vec<Hit>,
+) -> Result<(), String> {
     let all: Vec<f64> = table
         .series
         .iter()
@@ -1541,7 +1815,9 @@ fn heatmap(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -
     }
     let (lo, hi) = all
         .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(*v), b.max(*v)));
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| {
+            (a.min(*v), b.max(*v))
+        });
     let frac = |v: f64| if hi > lo { (v - lo) / (hi - lo) } else { 0.5 };
     let (w, h) = (spec.width as f64, spec.height as f64);
     let rows = table.labels.len();
@@ -1556,7 +1832,10 @@ fn heatmap(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -
         + 14.0;
     let top = if spec.title.is_some() { 52.0 } else { 30.0 };
     let (left, right, bottom) = (label_w, 64.0, 12.0);
-    let (cw, ch) = ((w - left - right) / cols as f64, (h - top - bottom) / rows as f64);
+    let (cw, ch) = (
+        (w - left - right) / cols as f64,
+        (h - top - bottom) / rows as f64,
+    );
     if cw < 2.0 || ch < 2.0 {
         return Err("there is no room for so many cells: make the plot larger".to_string());
     }
@@ -1588,7 +1867,14 @@ fn heatmap(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -
             };
             let f = frac(v);
             let x = left + j as f64 * cw;
-            hits.push(Hit { x, y, w: cw, h: ch, row: i, series: j });
+            hits.push(Hit {
+                x,
+                y,
+                w: cw,
+                h: ch,
+                row: i,
+                series: j,
+            });
             let _ = writeln!(
                 text,
                 "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{cw:.1}\" height=\"{ch:.1}\" fill=\"{}\" fill-opacity=\"{:.2}\" stroke=\"#ffffff\" stroke-opacity=\"0.25\"/>",
@@ -1649,7 +1935,11 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
             };
             any = true;
             if stacked {
-                if v >= 0.0 { up += v } else { down += v }
+                if v >= 0.0 {
+                    up += v
+                } else {
+                    down += v
+                }
                 (lo, hi) = (lo.min(down), hi.max(up));
             } else {
                 let sigma = s.sigma.get(i).copied().unwrap_or(0.0);
@@ -1667,10 +1957,18 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
     let rows = table.labels.len();
     let n = table.series.len();
     let keyed = spec.legend.unwrap_or(n > 1);
-    let unit = if spec.units.y { common_unit(&table.series) } else { None };
+    let unit = if spec.units.y {
+        common_unit(&table.series)
+    } else {
+        None
+    };
     // A value written at the end of its bar.
     let written = |s: &Series, i: usize, v: f64| {
-        s.shown.get(i).filter(|t| !t.is_empty()).cloned().unwrap_or_else(|| short(v))
+        s.shown
+            .get(i)
+            .filter(|t| !t.is_empty())
+            .cloned()
+            .unwrap_or_else(|| short(v))
     };
     let mut room = 0f64;
     // Stacked, a value is written inside its part of the bar.
@@ -1683,9 +1981,20 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
             }
         }
     }
-    let longest = table.labels.iter().map(|l| l.chars().count()).max().unwrap_or(1);
+    let longest = table
+        .labels
+        .iter()
+        .map(|l| l.chars().count())
+        .max()
+        .unwrap_or(1);
     let left = (longest as f64 * 6.5 + 14.0).min(w * 0.45) + if lo < 0.0 { room } else { 0.0 };
-    let top = if keyed { 52.0 } else if spec.title.is_some() { 32.0 } else { 8.0 };
+    let top = if keyed {
+        52.0
+    } else if spec.title.is_some() {
+        32.0
+    } else {
+        8.0
+    };
     let bottom = if unit.is_some() { 38.0 } else { 24.0 };
     let (pw, ph) = (w - left - room - 20.0, h - top - bottom);
     let each = ph / rows as f64;
@@ -1751,7 +2060,14 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
                 (down - v, down)
             };
             let (x, bw) = (at(from).min(at(to)), (at(to) - at(from)).abs());
-            hits.push(Hit { x, y: by, w: bw.max(2.0), h: bar, row: i, series: j });
+            hits.push(Hit {
+                x,
+                y: by,
+                w: bw.max(2.0),
+                h: bar,
+                row: i,
+                series: j,
+            });
             let _ = writeln!(
                 text,
                 "<rect x=\"{x:.1}\" y=\"{by:.1}\" width=\"{bw:.1}\" height=\"{bar:.1}\" fill=\"{}\"/>",
@@ -1838,7 +2154,10 @@ fn pie(spec: &Spec, table: &Table, hole: f64, text: &mut String) -> Result<(), S
         .filter_map(|(l, v)| Some((l.as_str(), (*v)?)))
         .collect();
     if let Some((l, v)) = items.iter().find(|(_, v)| *v < 0.0) {
-        return Err(format!("a {} cannot show a negative value: `{l}` is {v}", if hole > 0.0 { "donut" } else { "pie" }));
+        return Err(format!(
+            "a {} cannot show a negative value: `{l}` is {v}",
+            if hole > 0.0 { "donut" } else { "pie" }
+        ));
     }
     let total: f64 = items.iter().map(|(_, v)| v).sum();
     if total <= 0.0 {
@@ -1865,7 +2184,12 @@ fn pie(spec: &Spec, table: &Table, hole: f64, text: &mut String) -> Result<(), S
                 let _ = writeln!(
                     text,
                     "<path fill-rule=\"evenodd\" d=\"M{:.1},{cy:.1} a{r:.1},{r:.1} 0 1,0 {:.1},0 a{r:.1},{r:.1} 0 1,0 -{:.1},0 Z M{:.1},{cy:.1} a{ri:.1},{ri:.1} 0 1,0 {:.1},0 a{ri:.1},{ri:.1} 0 1,0 -{:.1},0 Z\" fill=\"{}\"/>",
-                    cx - r, 2.0 * r, 2.0 * r, cx - ri, 2.0 * ri, 2.0 * ri,
+                    cx - r,
+                    2.0 * r,
+                    2.0 * r,
+                    cx - ri,
+                    2.0 * ri,
+                    2.0 * ri,
                     hex(i)
                 );
             } else {
@@ -2043,7 +2367,9 @@ mod tests {
     #[test]
     fn box_has_a_box_for_each_column_and_outliers() {
         let mut t = table();
-        t.series[0].values = (0..11).map(|i| Some(if i == 10 { 90.0 } else { 10.0 + i as f64 })).collect();
+        t.series[0].values = (0..11)
+            .map(|i| Some(if i == 10 { 90.0 } else { 10.0 + i as f64 }))
+            .collect();
         t.series[1].values = (0..11).map(|i| Some(i as f64)).collect();
         let s = svg(Kind::Box, &t);
         // The box is a fill and an outline each, and one outlier.

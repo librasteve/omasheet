@@ -120,10 +120,7 @@ fn large_integers_keep_thirty_eight_digits_and_move_the_point() {
 fn large_decimals_keep_every_digit_they_can() {
     // Thirty-eight digits in all, so a quotient this size has no room for
     // eighteen places, and stays the fraction it is.
-    assert_eq!(
-        calc("999999999999999999999 / 7"),
-        "999999999999999999999/7"
-    );
+    assert_eq!(calc("999999999999999999999 / 7"), "999999999999999999999/7");
 }
 
 #[test]
@@ -164,7 +161,10 @@ fn floating_point_is_asked_for_never_assumed() {
     assert_eq!(calc("Float(1) / 3"), "0.3333333333333333");
     // Exact arithmetic stays exact to the thirty digits it shows; it does
     // not fall back to floating point on its own.
-    assert_eq!(calc("1.0/3 + 1/7 + 1/11 + 1/13 + 1/17"), "0.702846173434408728");
+    assert_eq!(
+        calc("1.0/3 + 1/7 + 1/11 + 1/13 + 1/17"),
+        "0.702846173434408728"
+    );
     // A power is exact only for a whole exponent; any other is a Float.
     assert!(calc("2 ** 0.5").starts_with("1.41421"));
     assert!(calc_err(None, "approx(1/3)").contains("unknown function `approx`"));
@@ -403,12 +403,7 @@ fn percents() {
 
     // What does not go in one.
     let rates = "sheet R\n\nRate : Percent\nWhole : Int\nEnds : Decimal\n\nRate | Whole | Ends\n";
-    assert!(
-        lint_errors(&format!(
-            "{rates}20% | 1 | 0.2\n40% | 2 | 0.5\n"
-        ))
-        .is_empty()
-    );
+    assert!(lint_errors(&format!("{rates}20% | 1 | 0.2\n40% | 2 | 0.5\n")).is_empty());
     let errors = lint_errors(&format!("{rates}hello | 1 | 1\n"));
     assert!(
         errors[0].contains("`hello` is not a `Percent` literal"),
@@ -457,7 +452,10 @@ fn fractions() {
     assert_eq!(calc("<1/3> + <1/3> + <1/3> == 1"), "true");
     // A quotient of decimals is rounded to its eighteen places, and a fraction
     // made of one is the fraction of what it came to.
-    assert_eq!(calc("(1.0/7).Fraction()"), "142857142857142857/1000000000000000000");
+    assert_eq!(
+        calc("(1.0/7).Fraction()"),
+        "142857142857142857/1000000000000000000"
+    );
     assert_eq!(calc("(1/7).Fraction()"), "1/7");
     // Past the denominator it looks to, it is shown as a decimal.
     assert_eq!(show("<1/10000>"), "1/10000");
@@ -545,7 +543,10 @@ fn display_of_rationals() {
     assert_eq!(show("19.99 * 3"), "59.97");
     assert_eq!(show("100.0/3 * 3"), "99.999999999999999999");
     // One that was rounded at the widest scale is cut and marked.
-    assert_eq!(show("0.333333333333333333333333333333"), "333333333333333333333333333333/1000000000000000000000000000000");
+    assert_eq!(
+        show("0.333333333333333333333333333333"),
+        "333333333333333333333333333333/1000000000000000000000000000000"
+    );
     assert_eq!(show("2.0/6 + 1.0/3"), "0.666666666666666666");
     assert_eq!(show("-7.0/3"), "-2.333333333333333333");
     assert_eq!(show("[1.0/3, 0.5]"), "[0.333333333333333333, 0.5]");
@@ -2007,7 +2008,8 @@ fn custom_function_definitions_are_checked() {
 
 #[test]
 fn a_duration_finer_than_a_microsecond_is_kept_in_seconds() {
-    let src = "sheet S\n\nA : Duration[*s]\n\n| A | B |\n| - | - |\n| 54ps | =(1.5ns).Duration() |\n";
+    let src =
+        "sheet S\n\nA : Duration[*s]\n\n| A | B |\n| - | - |\n| 54ps | =(1.5ns).Duration() |\n";
     let doc = omasheet_engine::doc::Document::from_text(src);
     let out = doc.snapshot();
     assert!(out.problems.is_empty(), "{:?}", out.problems);

@@ -915,10 +915,7 @@ mod tests {
         assert_eq!(names, ["i", "x", "s", "late"]);
         assert_eq!(df.column("i").unwrap().dtype(), &DataType::Int64);
         // A decimal, holding the 2.5 and the whole numbers beside it.
-        assert_eq!(
-            df.column("x").unwrap().dtype(),
-            &DataType::Decimal(38, 1)
-        );
+        assert_eq!(df.column("x").unwrap().dtype(), &DataType::Decimal(38, 1));
         // 2.5 at one place is 25, as the digits of a decimal at scale 1.
         assert_eq!(
             df.column("x").unwrap().get(HEAD_ROWS + 100).unwrap(),
@@ -953,10 +950,7 @@ mod tests {
         assert_eq!(df.column("e").unwrap().dtype(), &DataType::Float64);
         // 0.1 and a 5 are a decimal; 3.5 beside 1E-2, written with an
         // exponent, is a float.
-        assert_eq!(
-            df.column("f").unwrap().dtype(),
-            &DataType::Decimal(38, 1)
-        );
+        assert_eq!(df.column("f").unwrap().dtype(), &DataType::Decimal(38, 1));
         assert_eq!(
             df.column("a").unwrap().get(1).unwrap(),
             AnyValue::Int64(i64::MAX)

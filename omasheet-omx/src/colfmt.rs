@@ -321,7 +321,9 @@ impl QuantityFormat {
 /// A unit of money as a column of pence or cents shows it: `GBP.kWh^-1` is
 /// `p⋅kWh⁻¹` and `USD` is `¢`. `sub` is the `p` or `c` the format has.
 pub fn sub_unit_text(unit: &str, sub: char) -> String {
-    let (code, rest) = unit.split_once('.').map_or((unit, None), |(c, r)| (c, Some(r)));
+    let (code, rest) = unit
+        .split_once('.')
+        .map_or((unit, None), |(c, r)| (c, Some(r)));
     let mark = match (sub, code) {
         ('p', _) => "p",
         (_, "USD") => "¢",
@@ -705,13 +707,13 @@ impl Format {
             },
             S::Date | S::Time | S::Datetime => DateFormat::parse(text).map(Format::Date),
             S::Boolean => BoolFormat::parse(text).map(Format::Boolean),
-            S::String | S::Email | S::Url => TextFlow::parse(text).map(Format::Text).ok_or(
-                FormatError {
+            S::String | S::Email | S::Url => {
+                TextFlow::parse(text).map(Format::Text).ok_or(FormatError {
                     at: 0,
                     len: text.len().max(1),
                     message: "a text format is `clip` or `wrap`".to_string(),
-                },
-            ),
+                })
+            }
             _ => NumFormat::parse(text).map(Format::Number),
         }
     }

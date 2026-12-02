@@ -502,7 +502,11 @@ pub fn part(v: &Value, unit: bool) -> Result<Value, String> {
         Value::Quantity(q) if unit => Ok(Value::text(&q.unit().to_string())),
         Value::Quantity(q) => Ok(Value::Float(q.value())),
         Value::Scientific(x, _) if !unit => Ok(Value::Float(*x)),
-        Value::Int(..) | Value::Decimal(_) | Value::Fraction(_) | Value::Percent(_) | Value::Float(_)
+        Value::Int(..)
+        | Value::Decimal(_)
+        | Value::Fraction(_)
+        | Value::Percent(_)
+        | Value::Float(_)
             if !unit =>
         {
             Ok(v.clone())
@@ -510,7 +514,11 @@ pub fn part(v: &Value, unit: bool) -> Result<Value, String> {
         other => Err(format!(
             "`{}` needs {}, found {}",
             if unit { "unit" } else { "value" },
-            if unit { "a quantity" } else { "a number or a quantity" },
+            if unit {
+                "a quantity"
+            } else {
+                "a number or a quantity"
+            },
             other.kind()
         )),
     }
@@ -704,15 +712,23 @@ pub fn show_in(q: &Quantity, f: &omasheet_omx::colfmt::QuantityFormat, style: &S
     }
     // A price for each of something, `£0.245⋅kWh⁻¹` or `24.5p⋅kWh⁻¹`, by the sign.
     if number.sign
-        && let Some((code, per)) = converted
-            .unit()
-            .to_string()
-            .split_once('.')
-            .and_then(|(c, rest)| rest.ends_with("^-1").then(|| (c.to_string(), rest.to_string())))
+        && let Some((code, per)) =
+            converted
+                .unit()
+                .to_string()
+                .split_once('.')
+                .and_then(|(c, rest)| {
+                    rest.ends_with("^-1")
+                        .then(|| (c.to_string(), rest.to_string()))
+                })
         && Registry::builtin().rate(&code).is_some()
     {
         // Per, as any unit with a negative power is: `24.5p⋅kWh⁻¹`.
-        let per = if number.ascii { format!(".{per}") } else { format!("⋅{}", omasheet_omx::colfmt::pretty_unit(&per)) };
+        let per = if number.ascii {
+            format!(".{per}")
+        } else {
+            format!("⋅{}", omasheet_omx::colfmt::pretty_unit(&per))
+        };
         return format!("{}{per}", render_money(&converted, &code, &number, style));
     }
     // The unit is in the column's head where the column has one, unless a
@@ -721,7 +737,11 @@ pub fn show_in(q: &Quantity, f: &omasheet_omx::colfmt::QuantityFormat, style: &S
     // Pence or cents, in the head's unit: a hundred times the pounds.
     if head
         && number.sub.is_some()
-        && let Ok(scaled) = Quantity::new(converted.value() * 100.0, converted.sigma() * 100.0, converted.unit().clone())
+        && let Ok(scaled) = Quantity::new(
+            converted.value() * 100.0,
+            converted.sigma() * 100.0,
+            converted.unit().clone(),
+        )
     {
         return render(&scaled, &number, style, false, false);
     }
@@ -746,7 +766,9 @@ fn with_best_prefix(q: &Quantity, base: &Unit) -> Quantity {
     let (radix, per): (f64, i32) = if binary { (2.0, 10) } else { (10.0, 3) };
     let steps: Vec<_> = Registry::builtin()
         .prefixes()
-        .filter(|p| p.base == if binary { 2 } else { 10 } && p.exp != 0 && i32::from(p.exp) % per == 0)
+        .filter(|p| {
+            p.base == if binary { 2 } else { 10 } && p.exp != 0 && i32::from(p.exp) % per == 0
+        })
         .map(|p| (i32::from(p.exp), p.symbol.to_string()))
         .collect();
     let lowest = steps.iter().map(|s| s.0).min().unwrap_or(0).min(0);
@@ -784,8 +806,13 @@ pub fn money_places(code: &str) -> u32 {
 fn render_money(q: &Quantity, code: &str, f: &SciFormat, style: &Style) -> String {
     // In a hundredth of the unit, `24.5p` and `3.5¢`: its own mark after the number.
     if let Some(letter) = f.sub {
-        let number = crate::value::format_scientific(q.value() * 100.0, q.sigma() * 100.0, f, style);
-        let number = if q.sigma() == 0.0 && !f.plus_minus { number.replacen("(0)", "", 1) } else { number };
+        let number =
+            crate::value::format_scientific(q.value() * 100.0, q.sigma() * 100.0, f, style);
+        let number = if q.sigma() == 0.0 && !f.plus_minus {
+            number.replacen("(0)", "", 1)
+        } else {
+            number
+        };
         let mark = match (letter, code) {
             ('p', _) => "p",
             (_, "USD") => "¢",

@@ -54,7 +54,10 @@ pub fn plot_info(
         }
         field(&mut out, kind, why);
     }
-    out.push_str(&format!("}},\"originIn\":{{\"x\":{},\"y\":{}}},\"palettes\":[", origin_in.0, origin_in.1));
+    out.push_str(&format!(
+        "}},\"originIn\":{{\"x\":{},\"y\":{}}},\"palettes\":[",
+        origin_in.0, origin_in.1
+    ));
     for (i, (name, colours)) in omasheet_engine::plot::palettes().iter().enumerate() {
         if i > 0 {
             out.push(',');
@@ -208,10 +211,14 @@ pub fn snapshot(snap: &Snapshot) -> String {
         // The block each summary row or column closes, by its head, or -1.
         for (key, owners) in [("rowOwners", &t.row_owner), ("colOwners", &t.col_owner)] {
             out.push_str(&format!(",\"{key}\":"));
-            list(out, owners, |out, o| out.push_str(&o.map_or(-1, |h| h as i64).to_string()));
+            list(out, owners, |out, o| {
+                out.push_str(&o.map_or(-1, |h| h as i64).to_string())
+            });
         }
         out.push_str(",\"rowStyles\":");
-        list(out, &t.row_styles, |out, s| out.push_str(&s.bits().to_string()));
+        list(out, &t.row_styles, |out, s| {
+            out.push_str(&s.bits().to_string())
+        });
         out.push_str(",\"rows\":");
         cell_rows(out, &t.rows);
         out.push('}');
@@ -385,7 +392,8 @@ mod big_table_tests {
         let mut doc = Document::on_screen(&source, Style::ISO, Names::default());
         omasheet_engine::table::convert(&csv).unwrap();
         assert!(doc.converted(&csv));
-        doc.insert_computed(0, 2, "Twice", "b * 10.0 ** 40").unwrap();
+        doc.insert_computed(0, 2, "Twice", "b * 10.0 ** 40")
+            .unwrap();
         assert!(doc.set_column_types(0, &[2], Some("Decimal")));
         let problems = &doc.snapshot().problems;
         assert_eq!(problems.len(), 201, "{}", problems.len());

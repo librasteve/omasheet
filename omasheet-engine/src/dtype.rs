@@ -360,43 +360,42 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
     // has, which is the widest any value needs. A value that cannot be
     // written at that scale is not written at all, so the column is
     // declined.
-    let decimals =
-        |name: PlSmallStr, pick: &dyn Fn(&Value) -> Option<Dec>| -> Option<Series> {
-            // A Polars decimal names a scale of `0..=38` and no other, so a
-            // value whose point sits outside that is one this column cannot
-            // hold: the scale is clamped, and the rescale below then declines.
-            let scale = values
-                .iter()
-                .filter_map(pick)
-                .map(|d| d.scale())
-                .max()
-                .unwrap_or(0)
-                .clamp(0, MAX_PRECISION as i32);
-            let digits: Vec<Option<i128>> = values
-                .iter()
-                .map(|v| match v {
-                    v if null(v) => Some(None),
-                    v => {
-                        let d = pick(v)?;
-                        let at = d.rescale(scale)?;
-                        // A value rounded away to nothing is a value lost, and
-                        // this column is the lossless one.
-                        if at.is_zero() && !d.is_zero() {
-                            return None;
-                        }
-                        Some(Some(at.unscaled()))
+    let decimals = |name: PlSmallStr, pick: &dyn Fn(&Value) -> Option<Dec>| -> Option<Series> {
+        // A Polars decimal names a scale of `0..=38` and no other, so a
+        // value whose point sits outside that is one this column cannot
+        // hold: the scale is clamped, and the rescale below then declines.
+        let scale = values
+            .iter()
+            .filter_map(pick)
+            .map(|d| d.scale())
+            .max()
+            .unwrap_or(0)
+            .clamp(0, MAX_PRECISION as i32);
+        let digits: Vec<Option<i128>> = values
+            .iter()
+            .map(|v| match v {
+                v if null(v) => Some(None),
+                v => {
+                    let d = pick(v)?;
+                    let at = d.rescale(scale)?;
+                    // A value rounded away to nothing is a value lost, and
+                    // this column is the lossless one.
+                    if at.is_zero() && !d.is_zero() {
+                        return None;
                     }
-                })
-                .collect::<Option<_>>()?;
-            // The values are unscaled digits already, so the series is built as
-            // a decimal rather than cast to one: casting an integer to a
-            // decimal scales it, which is not what these are.
-            let ca: Int128Chunked = digits.into_iter().collect_ca(name);
-            Some(
-                ca.into_decimal_unchecked(MAX_PRECISION as usize, scale as usize)
-                    .into_series(),
-            )
-        };
+                    Some(Some(at.unscaled()))
+                }
+            })
+            .collect::<Option<_>>()?;
+        // The values are unscaled digits already, so the series is built as
+        // a decimal rather than cast to one: casting an integer to a
+        // decimal scales it, which is not what these are.
+        let ca: Int128Chunked = digits.into_iter().collect_ca(name);
+        Some(
+            ca.into_decimal_unchecked(MAX_PRECISION as usize, scale as usize)
+                .into_series(),
+        )
+    };
     let series = match ty {
         S::Int | S::Hex | S::Octal | S::Binary => Series::new(
             name,

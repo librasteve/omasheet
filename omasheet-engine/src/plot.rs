@@ -93,7 +93,12 @@ pub fn columns(engine: &Engine, program: &Program, plot: &Plot) -> Vec<String> {
 
 /// The columns of a plot's data: that of its labels, and those of its
 /// values.
-fn chosen(engine: &Engine, program: &Program, plot: &Plot, view: &View) -> (Option<usize>, Vec<usize>) {
+fn chosen(
+    engine: &Engine,
+    program: &Program,
+    plot: &Plot,
+    view: &View,
+) -> (Option<usize>, Vec<usize>) {
     let cols = &program.sheets[view.sheet].cols;
     let find = |name: &str| view.cols.iter().copied().find(|&c| cols[c].name == name);
     let x_col = match &plot.x {
@@ -102,12 +107,20 @@ fn chosen(engine: &Engine, program: &Program, plot: &Plot, view: &View) -> (Opti
     };
     let y_cols: Vec<usize> = if plot.y.is_empty() {
         // Left unsaid, the columns of numbers: text beside them is no value.
-        let rest: Vec<usize> = view.cols.iter().copied().filter(|&c| Some(c) != x_col).collect();
+        let rest: Vec<usize> = view
+            .cols
+            .iter()
+            .copied()
+            .filter(|&c| Some(c) != x_col)
+            .collect();
         let numbers: Vec<usize> = rest
             .iter()
             .copied()
             .filter(|&c| {
-                view.rows.iter().take(2000).all(|&r| number(&engine.cell_shown(view.sheet, c, r)).is_ok())
+                view.rows
+                    .iter()
+                    .take(2000)
+                    .all(|&r| number(&engine.cell_shown(view.sheet, c, r)).is_ok())
             })
             .collect();
         if numbers.is_empty() { rest } else { numbers }
@@ -166,18 +179,21 @@ pub fn numeric_columns(engine: &Engine, program: &Program, plot: &Plot) -> Vec<S
 /// durations.
 pub fn unit_columns(engine: &Engine, program: &Program, plot: &Plot) -> Vec<String> {
     match engine.eval_top(&plot.data) {
-        Some(Value::Sheet(view)) => view
-            .cols
-            .iter()
-            .filter(|&&c| {
-                view.rows.iter().take(2000).any(|&r| match engine.cell_shown(view.sheet, c, r) {
-                    Value::Quantity(q) => !q.unit().to_string().is_empty(),
-                    Value::Duration(_) => true,
-                    _ => false,
+        Some(Value::Sheet(view)) => {
+            view.cols
+                .iter()
+                .filter(|&&c| {
+                    view.rows.iter().take(2000).any(|&r| {
+                        match engine.cell_shown(view.sheet, c, r) {
+                            Value::Quantity(q) => !q.unit().to_string().is_empty(),
+                            Value::Duration(_) => true,
+                            _ => false,
+                        }
+                    })
                 })
-            })
-            .map(|&c| program.sheets[view.sheet].cols[c].name.clone())
-            .collect(),
+                .map(|&c| program.sheets[view.sheet].cols[c].name.clone())
+                .collect()
+        }
         _ => {
             engine.take_diags();
             Vec::new()
@@ -199,9 +215,17 @@ pub fn origin_in(engine: &Engine, program: &Program, plot: &Plot) -> (bool, bool
 
     let cols = &program.sheets[view.sheet].cols;
     let find = |name: &str| view.cols.iter().copied().find(|&c| cols[c].name == name);
-    let x_col = plot.x.as_deref().and_then(find).or(view.cols.first().copied());
+    let x_col = plot
+        .x
+        .as_deref()
+        .and_then(find)
+        .or(view.cols.first().copied());
     let y_cols: Vec<usize> = if plot.y.is_empty() {
-        view.cols.iter().copied().filter(|&c| Some(c) != x_col).collect()
+        view.cols
+            .iter()
+            .copied()
+            .filter(|&c| Some(c) != x_col)
+            .collect()
     } else {
         plot.y.iter().filter_map(|n| find(n)).collect()
     };
@@ -222,7 +246,10 @@ pub fn origin_in(engine: &Engine, program: &Program, plot: &Plot) -> (bool, bool
         r
     };
     let spans = |r: Option<(f64, f64)>| r.is_some_and(|(a, b)| a <= 0.0 && b >= 0.0);
-    let from_zero = matches!(plot.kind.as_str(), "bar" | "hbar" | "hstacked" | "area" | "stacked" | "histogram" | "waterfall");
+    let from_zero = matches!(
+        plot.kind.as_str(),
+        "bar" | "hbar" | "hstacked" | "area" | "stacked" | "histogram" | "waterfall"
+    );
     (
         x_col.is_some_and(|c| spans(reach(&[c]))),
         from_zero || spans(reach(&y_cols)),
@@ -321,7 +348,10 @@ pub fn draw_as(
     let cols = &program.sheets[view.sheet].cols;
     let (x_col, y_cols) = chosen(engine, program, plot, &view);
     let Some(x_col) = x_col else {
-        return Err(one(plot.span, "the plot has no column for its labels".to_string()));
+        return Err(one(
+            plot.span,
+            "the plot has no column for its labels".to_string(),
+        ));
     };
     if y_cols.is_empty() {
         return Err(one(
@@ -331,7 +361,8 @@ pub fn draw_as(
     }
 
     let mut spec = Spec::new(
-        Kind::parse(kind).ok_or_else(|| one(plot.span, format!("`{kind}` is not a kind of plot")))?,
+        Kind::parse(kind)
+            .ok_or_else(|| one(plot.span, format!("`{kind}` is not a kind of plot")))?,
     );
     spec.title = plot.title.clone();
     if let Some((w, h)) = size {
@@ -361,14 +392,16 @@ pub fn draw_as(
     spec.palette = plot.palette.clone();
     // The unit of a column: that of its first cell that has one.
     let unit_of = |engine: &Engine, c: usize| -> Option<String> {
-        view.rows.iter().find_map(|&r| match engine.cell_shown(view.sheet, c, r) {
-            Value::Quantity(q) => {
-                Some(money_sign(&omasheet_omx::colfmt::pretty_unit(&q.unit().to_string())))
-                    .filter(|u| !u.is_empty())
-            }
-            Value::Duration(_) => Some("s".to_string()),
-            _ => None,
-        })
+        view.rows
+            .iter()
+            .find_map(|&r| match engine.cell_shown(view.sheet, c, r) {
+                Value::Quantity(q) => Some(money_sign(&omasheet_omx::colfmt::pretty_unit(
+                    &q.unit().to_string(),
+                )))
+                .filter(|u| !u.is_empty()),
+                Value::Duration(_) => Some("s".to_string()),
+                _ => None,
+            })
     };
 
     let mut table = Table {
@@ -382,13 +415,22 @@ pub fn draw_as(
             .collect(),
         series: Vec::new(),
         xs: None,
-        x_unit: if plot.units.0 || plot.units.1 { unit_of(engine, x_col) } else { None },
+        x_unit: if plot.units.0 || plot.units.1 {
+            unit_of(engine, x_col)
+        } else {
+            None
+        },
     };
     // The labels are numbers where every filled one is.
     let xs: Vec<Option<f64>> = view
         .rows
         .iter()
-        .map(|&r| number(&engine.cell_shown(view.sheet, x_col, r)).ok().flatten().map(|n| n.0))
+        .map(|&r| {
+            number(&engine.cell_shown(view.sheet, x_col, r))
+                .ok()
+                .flatten()
+                .map(|n| n.0)
+        })
         .collect();
     let numeric = view.rows.iter().zip(&xs).all(|(&r, x)| {
         x.is_some() || matches!(engine.cell_shown(view.sheet, x_col, r), Value::Null)
@@ -412,9 +454,10 @@ pub fn draw_as(
             name: cols[c].name.clone(),
             unit: if plot.units.0 || plot.units.1 {
                 match (sub, raw_unit.split_once('.')) {
-                    (Some(mark), Some((_, rest))) if rest.ends_with("^-1") => {
-                        Some(format!("{mark}⋅{}", omasheet_omx::colfmt::pretty_unit(rest)))
-                    }
+                    (Some(mark), Some((_, rest))) if rest.ends_with("^-1") => Some(format!(
+                        "{mark}⋅{}",
+                        omasheet_omx::colfmt::pretty_unit(rest)
+                    )),
                     (Some(mark), _) => Some(mark.to_string()),
                     _ => unit_of(engine, c),
                 }
@@ -439,14 +482,18 @@ pub fn draw_as(
                 Err(kind) => {
                     return Err(one(
                         plot.span,
-                        format!("column `{}` holds {kind}, which cannot be plotted", cols[c].name),
+                        format!(
+                            "column `{}` holds {kind}, which cannot be plotted",
+                            cols[c].name
+                        ),
                     ));
                 }
             }
         }
         table.series.push(series);
     }
-    let (svg, hits) = omasheet_plot::render_hits(&spec, &table).map_err(|why| one(plot.span, why))?;
+    let (svg, hits) =
+        omasheet_plot::render_hits(&spec, &table).map_err(|why| one(plot.span, why))?;
     let hits = hits
         .into_iter()
         .filter_map(|h| {

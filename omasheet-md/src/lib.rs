@@ -13,8 +13,8 @@
 
 use omasheet_engine::omx::colfmt::Format as ColFormat;
 use omasheet_engine::omx::file::{is_zone_name, parse_file};
-use omasheet_engine::omx::style::blocks as outline_blocks;
 use omasheet_engine::omx::ir::{ColSel, Func, Ir, Node};
+use omasheet_engine::omx::style::blocks as outline_blocks;
 use omasheet_engine::omx::{Diagnostic, Sources, Span, compile, compile_expr};
 use omasheet_engine::value::View;
 use omasheet_engine::{Engine, Options, Outcome, Value, base_of, table};
@@ -386,7 +386,13 @@ fn column_read(node: &Node) -> Option<(usize, usize)> {
 fn aggregate_of(node: &Node) -> Option<(usize, usize)> {
     match &node.kind {
         Ir::Call(
-            Func::Sum | Func::Mean | Func::Min | Func::Max | Func::Median | Func::First | Func::Last,
+            Func::Sum
+            | Func::Mean
+            | Func::Min
+            | Func::Max
+            | Func::Median
+            | Func::First
+            | Func::Last,
             args,
         ) if args.len() == 1 => column_read(&args[0]),
         _ => None,
@@ -413,12 +419,21 @@ fn sheet(
         .unwrap_or_default()
     };
     let row_style = |r: usize| {
-        decl.and_then(|d| d.row_styles.get(r).copied()).unwrap_or_default()
+        decl.and_then(|d| d.row_styles.get(r).copied())
+            .unwrap_or_default()
     };
-    let plain = |s: Style| Style { level: 0, bold: s.bold || s.level > 0, ..s };
+    let plain = |s: Style| Style {
+        level: 0,
+        bold: s.bold || s.level > 0,
+        ..s
+    };
     let aligns: Vec<Align> = view.cols.iter().map(|&c| col_style(c).align).collect();
     let wrapped = |text: String, style: Style| {
-        if text.is_empty() { text } else { plain(style).wrap(&text) }
+        if text.is_empty() {
+            text
+        } else {
+            plain(style).wrap(&text)
+        }
     };
     let mut grid: Vec<Vec<String>> = vec![
         view.cols
@@ -443,7 +458,10 @@ fn sheet(
             let (cs, rs) = (col_style(c), row_style(r));
             let (cs, rs) = (
                 Style { level: 0, ..cs },
-                Style { level: if k == 0 { rs.level } else { 0 }, ..rs },
+                Style {
+                    level: if k == 0 { rs.level } else { 0 },
+                    ..rs
+                },
             );
             line.push(wrapped(shown, cs.over(rs)));
         }
@@ -466,18 +484,26 @@ fn sheet(
     };
     // A sheet with blocks is a table of its own in a page, so that the
     // edge of each block can be drawn a little fatter.
-    if format == Format::Html && let Some(_) = decl {
+    if format == Format::Html
+        && let Some(_) = decl
+    {
         let rows: Vec<u8> = view.rows.iter().map(|&r| row_style(r).level).collect();
         let rows_sum: Vec<bool> = view.rows.iter().map(|&r| row_style(r).summary).collect();
         let columns: Vec<u8> = view.cols.iter().map(|&c| col_style(c).level).collect();
         let cols_sum: Vec<bool> = view.cols.iter().map(|&c| col_style(c).summary).collect();
-        let (rb, cb) = (outline_blocks(&rows, &rows_sum), outline_blocks(&columns, &cols_sum));
+        let (rb, cb) = (
+            outline_blocks(&rows, &rows_sum),
+            outline_blocks(&columns, &cols_sum),
+        );
         if !rb.is_empty() || !cb.is_empty() {
             let row_end = |i: usize| rb.iter().any(|b| b.end == i + 1);
             let col_end = |k: usize| cb.iter().any(|b| b.end == k + 1);
             let cell = |text: &str| {
                 let mut html = String::new();
-                pulldown_cmark::html::push_html(&mut html, inline(&text.replace("\\|", "|")).into_iter());
+                pulldown_cmark::html::push_html(
+                    &mut html,
+                    inline(&text.replace("\\|", "|")).into_iter(),
+                );
                 html.trim_end().to_string()
             };
             let mut out = String::from("<table>\n");
@@ -697,14 +723,22 @@ pub fn render(name: &str, text: &str, load: &Load, format: Format, options: Opti
         let mut parts: Vec<(u32, String)> = declared
             .sheets
             .iter()
-            .filter_map(|decl| Some((decl, program.sheets.iter().position(|t| t.name == decl.name)?)))
+            .filter_map(|decl| {
+                Some((
+                    decl,
+                    program.sheets.iter().position(|t| t.name == decl.name)?,
+                ))
+            })
             .map(|(decl, t)| {
                 let view = View {
                     sheet: t,
                     rows: Rc::new((0..program.sheets[t].nrows).collect()),
                     cols: Rc::new((0..program.sheets[t].cols.len()).collect()),
                 };
-                (decl.span.start, sheet(&engine, &program, &view, format, Some(decl)))
+                (
+                    decl.span.start,
+                    sheet(&engine, &program, &view, format, Some(decl)),
+                )
             })
             .collect();
         for decl in &declared.plots {
@@ -760,9 +794,7 @@ pub fn render(name: &str, text: &str, load: &Load, format: Format, options: Opti
                     };
                     changes.push((whole, format!("{lead}{svg}{tail}")));
                 }
-                Err(diags) => out
-                    .errors
-                    .extend(diags.iter().map(|d| locate(d, 0))),
+                Err(diags) => out.errors.extend(diags.iter().map(|d| locate(d, 0))),
             }
             continue;
         }

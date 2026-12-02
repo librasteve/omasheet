@@ -251,11 +251,8 @@ fn scan(path: &Path) -> Result<LazyFrame, String> {
     // The file is opened first so that a missing one is said to be missing
     // in the words `open` gives it, rather than in Polars'.
     open(path)?;
-    LazyFrame::scan_parquet(
-        PlRefPath::new(path.to_string_lossy()),
-        Default::default(),
-    )
-    .map_err(|e| e.to_string())
+    LazyFrame::scan_parquet(PlRefPath::new(path.to_string_lossy()), Default::default())
+        .map_err(|e| e.to_string())
 }
 
 /// The sheet's rows, and a diagnostic for each way the text and the file
@@ -1036,7 +1033,9 @@ fn fitted(path: &Path) -> PathBuf {
         let wide: Vec<PlSmallStr> = schema
             .iter()
             .filter_map(|(n, d)| match d {
-                DataType::Decimal(p, s) if *s > DECIMAL_PLACES || p.saturating_sub(*s) > DECIMAL_WHOLE => {
+                DataType::Decimal(p, s)
+                    if *s > DECIMAL_PLACES || p.saturating_sub(*s) > DECIMAL_WHOLE =>
+                {
                     Some(n.clone())
                 }
                 _ => None,
@@ -1046,7 +1045,10 @@ fn fitted(path: &Path) -> PathBuf {
             return Ok(None);
         }
         let text = |n: &PlSmallStr| col(n.clone()).cast(DataType::String);
-        let pattern = format!(r"\.\d{{{DECIMAL_PLACES}}}\d*[1-9]|^-?\d{{{}}}", DECIMAL_WHOLE + 1);
+        let pattern = format!(
+            r"\.\d{{{DECIMAL_PLACES}}}\d*[1-9]|^-?\d{{{}}}",
+            DECIMAL_WHOLE + 1
+        );
         let tests: Vec<Expr> = wide
             .iter()
             .map(|n| {
@@ -1191,10 +1193,7 @@ fn csv_schema(head: &[u8]) -> Result<CsvTypes, String> {
             && let Ok(words) = texts
                 .column(column.name().as_str())
                 .and_then(|c| c.str().cloned())
-            && !words
-                .iter()
-                .flatten()
-                .all(|w| w == "true" || w == "false")
+            && !words.iter().flatten().all(|w| w == "true" || w == "false")
         {
             schema.with_column(column.name().clone(), DataType::String);
             continue;
@@ -1496,8 +1495,7 @@ fn decimal_columns(frame: LazyFrame, types: &CsvTypes) -> LazyFrame {
 /// worked out from every row where there is none.
 fn csv_scan(path: &Path, schema: Option<SchemaRef>) -> Result<LazyFrame, String> {
     open(path)?;
-    let reader =
-        LazyCsvReader::new(PlRefPath::new(path.to_string_lossy())).with_has_header(true);
+    let reader = LazyCsvReader::new(PlRefPath::new(path.to_string_lossy())).with_has_header(true);
     match schema {
         Some(schema) => reader.with_schema(Some(schema)),
         None => reader

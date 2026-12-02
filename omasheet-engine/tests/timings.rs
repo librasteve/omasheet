@@ -1269,8 +1269,8 @@ fn decimal_table(dir: &std::path::Path, rows: usize) {
         .collect_ca("Rate".into());
     let amount = amount.into_decimal_unchecked(38, scale).into_series();
     let rate = rate.into_decimal_unchecked(38, scale).into_series();
-    let mut frame =
-        DataFrame::new_infer_height(vec![amount.into_column(), rate.into_column()]).expect("a frame");
+    let mut frame = DataFrame::new_infer_height(vec![amount.into_column(), rate.into_column()])
+        .expect("a frame");
     let mut file = std::fs::File::create(dir.join("decimals.parquet")).expect("a writable file");
     ParquetWriter::new(&mut file)
         .finish(&mut frame)

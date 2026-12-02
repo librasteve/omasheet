@@ -36,11 +36,21 @@ fn shown_rows(doc: &Document, sheet: usize) -> Vec<Vec<String>> {
 
 /// The view `view` as the app first declares it: each column it reads, with
 /// `general` on its numbers, as an import has them.
-fn declared_as_first_read(view: &str, table: &omasheet_engine::Document, dir: &str) -> omasheet_engine::Document {
+fn declared_as_first_read(
+    view: &str,
+    table: &omasheet_engine::Document,
+    dir: &str,
+) -> omasheet_engine::Document {
     let lines: String = table.snapshot().sheets[0]
         .columns
         .iter()
-        .map(|c| format!("{} : {}\n", c.name, omasheet_engine::doc::general_type(&c.ty)))
+        .map(|c| {
+            format!(
+                "{} : {}\n",
+                c.name,
+                omasheet_engine::doc::general_type(&c.ty)
+            )
+        })
         .collect();
     let mut doc = omasheet_engine::Document::from_text(&format!("{view}\n{lines}"));
     doc.set_base(dir);

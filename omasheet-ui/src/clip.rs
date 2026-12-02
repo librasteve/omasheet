@@ -982,7 +982,10 @@ mod tests {
         let values = block_text(&doc, 0, (0, 0), (0, 1), true);
         let (g, h) = values.split_once('\t').unwrap();
         assert!(g.contains("(15)") && !g.contains('±'), "{g}");
-        assert!(h.contains("(15)") && h.ends_with("kg") && !h.contains('±'), "{h}");
+        assert!(
+            h.contains("(15)") && h.ends_with("kg") && !h.contains('±'),
+            "{h}"
+        );
     }
 
     #[test]
@@ -1502,8 +1505,9 @@ mod tests {
         )
         .unwrap();
         assert!(
-            doc.text()
-                .contains("SiblingsSpousesAboard : Integer[general] from 'Siblings/Spouses Aboard'"),
+            doc.text().contains(
+                "SiblingsSpousesAboard : Integer[general] from 'Siblings/Spouses Aboard'"
+            ),
             "{}",
             doc.text()
         );

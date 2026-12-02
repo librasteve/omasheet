@@ -422,7 +422,9 @@ Double := Length * 2
     )
     .errors;
     assert!(
-        errors.iter().any(|e| e.contains("write `(...).Scientific()`")),
+        errors
+            .iter()
+            .any(|e| e.contains("write `(...).Scientific()`")),
         "{errors:?}"
     );
 }

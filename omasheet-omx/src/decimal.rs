@@ -154,7 +154,9 @@ impl Dec {
         if self.unscaled.unsigned_abs() <= EXACT && (0..=22).contains(&self.scale) {
             return self.unscaled as f64 / 10f64.powi(self.scale);
         }
-        format!("{}e-{}", self.unscaled, self.scale).parse().unwrap_or_else(|_| self.unscaled as f64 / 10f64.powi(self.scale))
+        format!("{}e-{}", self.unscaled, self.scale)
+            .parse()
+            .unwrap_or_else(|_| self.unscaled as f64 / 10f64.powi(self.scale))
     }
 
     /// The shortest decimal that reads back as the same `f64`. `None` for an

@@ -136,8 +136,11 @@ pub fn export(
                         // A duration is microseconds: in seconds, then the unit.
                         (Some(unit), Value::Duration(us)) => {
                             let seconds = siquant::Unit::parse("s", siquant::Scope::Any).ok();
-                            seconds
-                                .and_then(|s| siquant::Quantity::exact(*us as f64 / 1e6, s).convert(unit).ok())
+                            seconds.and_then(|s| {
+                                siquant::Quantity::exact(*us as f64 / 1e6, s)
+                                    .convert(unit)
+                                    .ok()
+                            })
                         }
                         _ => None,
                     };
