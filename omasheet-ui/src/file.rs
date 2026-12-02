@@ -2650,7 +2650,7 @@ fn unit_lines() -> String {
             };
             let mut sector = "";
             let parts = symbol
-                .split(|c: char| matches!(c, '.' | '/' | '*' | '(' | ')') || c == '\u{b7}')
+                .split(['.', '/', '*', '(', ')', '\u{b7}'])
                 .map(|p| p.split('^').next().unwrap_or(p))
                 .filter(|p| !p.is_empty() && !p.chars().all(|c| c.is_ascii_digit() || c == '-'));
             for part in parts {

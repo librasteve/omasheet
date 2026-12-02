@@ -3100,8 +3100,13 @@ impl<'p> Engine<'p> {
                     close(p, open[p], i, &mut groups, &mut firsts, &mut roll);
                 }
             }
-            for p in changed..n.saturating_sub(1) {
-                open[p] = i;
+            for (p, slot) in open
+                .iter_mut()
+                .enumerate()
+                .take(n.saturating_sub(1))
+                .skip(changed)
+            {
+                *slot = i;
                 firsts.push(leaves[i][0]);
                 groups.push(Rc::new(Vec::new()));
                 roll.depth.push(p + 1);

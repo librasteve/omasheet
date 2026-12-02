@@ -1521,10 +1521,7 @@ fn cut_places(plain: &str) -> Option<String> {
     let (whole, fraction) = plain.split_once('.')?;
     // Below 1 the places start at the first digit that is not nought.
     let places = if whole == "0" {
-        match fraction.bytes().position(|b| b != b'0') {
-            Some(zeros) => zeros + SHOWN_DIGITS,
-            None => return None,
-        }
+        fraction.bytes().position(|b| b != b'0')? + SHOWN_DIGITS
     } else {
         SHOWN_DIGITS
     };

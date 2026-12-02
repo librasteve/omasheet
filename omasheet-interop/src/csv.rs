@@ -47,6 +47,7 @@ fn units_in_the_heads(grid: &mut Grid) {
     use omasheet_engine::omx::types::S;
     let width = grid.headers.len();
     let mut kinds: Vec<Option<String>> = vec![None; width];
+    #[allow(clippy::needless_range_loop)] // `c` indexes the heads and the cells
     for c in 0..width {
         let head = grid.headers[c].clone();
         let Some((name, unit)) = head
@@ -124,6 +125,7 @@ pub fn export(
                 .map_err(fail)?;
             for r in 0..sheet.nrows {
                 let mut record = Vec::with_capacity(sheet.cols.len());
+                #[allow(clippy::needless_range_loop)] // `c` is a column of the file too
                 for c in 0..sheet.cols.len() {
                     let value = file.engine.cell_shown(t, c, r);
                     if is_failure(&value) {

@@ -282,16 +282,17 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
         }
         // A `+` or `-` after an operand is the operator, so `09:00 + +01:30`
         // is a time plus a duration; anywhere else it signs a duration.
-        if (c == b'+' || c == b'-') && !out.last().is_some_and(|t| ends_operand(&t.tok)) {
-            if let Some(found) = clock_duration(text, i) {
-                let (tok, end) = found.map_err(|(msg, s, e)| Diagnostic::new(span(s, e), msg))?;
-                out.push(Token {
-                    tok,
-                    span: span(start, end),
-                });
-                i = end;
-                continue;
-            }
+        if (c == b'+' || c == b'-')
+            && !out.last().is_some_and(|t| ends_operand(&t.tok))
+            && let Some(found) = clock_duration(text, i)
+        {
+            let (tok, end) = found.map_err(|(msg, s, e)| Diagnostic::new(span(s, e), msg))?;
+            out.push(Token {
+                tok,
+                span: span(start, end),
+            });
+            i = end;
+            continue;
         }
         if let Some(found) = iso_duration(text, i) {
             let (tok, end) = found.map_err(|(msg, s, e)| Diagnostic::new(span(s, e), msg))?;

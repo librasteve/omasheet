@@ -802,7 +802,7 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
     // `*` takes a metric unit without its prefix, `*g` for a column of `kg`.
     let bare = siquant::Registry::builtin()
         .prefixes()
-        .filter_map(|p| unit.strip_prefix(&*p.symbol));
+        .filter_map(|p| unit.strip_prefix(p.symbol));
     let star = std::iter::once(unit)
         .chain(bare)
         .map(|u| format!("*{u}"))
@@ -3716,11 +3716,11 @@ impl Document {
             // Only a summary row of a block around it stays; its own are
             // shown by its head.
             let headless = away.contains(&b.head);
-            for r in b.head + 1..b.end {
+            for (r, flag) in hidden.iter_mut().enumerate().take(b.end).skip(b.head + 1) {
                 let owner = t.row_owner.get(r).copied().flatten();
                 let keeps = owner.is_some_and(|o| o < b.head || (headless && o == b.head));
                 if !keeps {
-                    hidden[r] = true;
+                    *flag = true;
                 }
             }
         }

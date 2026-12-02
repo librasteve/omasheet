@@ -233,8 +233,7 @@ pub fn outline(levels: &[u8], summary: &[bool]) -> Outline {
     for r in (0..levels.len()).filter(|&r| is_sum(r)) {
         owner[r] = blocks
             .iter()
-            .filter(|b| b.head < r && r < b.end && (levels[r] == 0 || level(b.head) == levels[r]))
-            .next_back()
+            .rfind(|b| b.head < r && r < b.end && (levels[r] == 0 || level(b.head) == levels[r]))
             .map(|b| b.head);
     }
     Outline { blocks, owner }

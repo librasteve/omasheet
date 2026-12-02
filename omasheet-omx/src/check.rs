@@ -1118,7 +1118,10 @@ fn monthly_step(seeds: &[Expr]) -> Option<Rule> {
 /// The base, keys and aggregates of `Base |> group_by(Keys) |> agg(Aggs)`,
 /// or the base, keys and function of `... |> apply(Fn)`, and whether it is
 /// the second.
-fn grouped(e: &Expr) -> Option<(&Expr, &[Expr], &[Expr], bool, bool)> {
+/// A grouping: base, keys, aggregates and two flags.
+type Grouped<'a> = (&'a Expr, &'a [Expr], &'a [Expr], bool, bool);
+
+fn grouped(e: &Expr) -> Option<Grouped<'_>> {
     let ExprKind::Call(name, _, args) = &e.kind else {
         return None;
     };
@@ -3501,7 +3504,7 @@ impl<'a> Checker<'a> {
                 ),
                 S::Duration,
             ) if column.is_some() => {
-                let unit = column.clone()?;
+                let unit = column?;
                 let (v, sigma) = match l {
                     Lit::Scientific(v, s) => (v, s),
                     other => match crate::convert::convert(&other, S::Float) {
@@ -3509,7 +3512,7 @@ impl<'a> Checker<'a> {
                         _ => return None,
                     },
                 };
-                return self.time_literal(span, v, sigma, &unit);
+                return self.time_literal(span, v, sigma, unit);
             }
             // A quantity of time, `139s`, is a duration.
             (Some(Lit::Quantity(v, sigma, unit)), S::Duration) => {

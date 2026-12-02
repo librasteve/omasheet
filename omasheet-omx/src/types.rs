@@ -55,8 +55,6 @@ impl QId {
 /// to about 10^20, which is room for any `Integer`.
 pub const DEFAULT_SCALE: u8 = 18;
 
-/// The most places a `Decimal` can keep: a `Decimal128` holds 38 digits.
-
 /// The type of a single value. `Any` is "not known until evaluation".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum S {
@@ -112,9 +110,7 @@ pub enum S {
 }
 
 impl S {
-    /// A `Decimal` of the default scale.
-
-    /// A `Decimal` of any scale.
+    /// Whether this is a `Decimal`.
     pub fn is_decimal(self) -> bool {
         matches!(self, S::Decimal)
     }

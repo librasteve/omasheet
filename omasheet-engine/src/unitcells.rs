@@ -118,8 +118,7 @@ fn stripped(text: &str, to: &Meaning) -> Option<String> {
         let written = text
             .char_indices()
             .map(|(k, c)| text[..k + c.len_utf8()].trim_end())
-            .filter(|head| bare(head) == Some((v, s)))
-            .last();
+            .rfind(|head| bare(head) == Some((v, s)));
         if let Some(head) = written {
             return Some(head.to_string());
         }
