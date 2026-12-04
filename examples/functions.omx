@@ -49,7 +49,7 @@ Gross : Currency[USD; $.2f]
 Customer := CustomerName(CustomerID)
 Net      := Qty * Price
 Gross    := Net.WithVat()
-Margin   := Margin(Net, Cost)
+Margin   := Margin(Net, Cost).Percent()
 
 const Everything = Worth(Orders)
 const Large = Orders |> filter(Qty >= 5) |> Worth()

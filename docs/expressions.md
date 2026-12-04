@@ -325,10 +325,12 @@ A real argument outside the function's real domain gives the principal
 `0e0+3.141592653589793e0i`, and `(-2) ** 0.5` is `1.414…i` (with a real part
 of rounding error). The
 edge of the domain stays real (`ln(0)` is `-Inf`, `arctanh(1)` is `Inf`), and a
-`NaN` stays `NaN`. The type checker still calls the result a `Float`, so the
-`Complex` shows in the value: an undeclared column holding one is `Complex`, a
-column declared `Float` rejects the cell (`declared Float but this is Complex`),
-and `sqrt(-4).Float()` is an error. A `Scientific` stays real: `sqrt(-4 ± 0.4)` is
+`NaN` stays `NaN`. Which a result is waits for the value: `sqrt(-4).type()` is
+`Complex` and `sqrt(4).type()` is `Float`, as `arcsin(2).type()` is `Complex`
+and `arcsin(0.5).type()` an `Angle`, and so for `ln`, `log10`, `log2`,
+`arccos`, `arccosh`, `arctanh` and a power that is not whole. An undeclared
+column holding one is `Complex`, a column declared `Float` rejects the cell
+(`declared Float but this is Complex`), and `sqrt(-4).Float()` is an error. A `Scientific` stays real: `sqrt(-4 ± 0.4)` is
 `NaN ± NaN`.
 
 A `Complex` has no order: `1i < 2i` is an error. `=` and `!=` compare both

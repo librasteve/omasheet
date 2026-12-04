@@ -108,6 +108,22 @@ impl MathFn {
         )
     }
 
+    /// Whether some real argument is outside the function's real domain,
+    /// so that the result of a real number may be a `Complex`.
+    pub fn may_leave_domain(self) -> bool {
+        matches!(
+            self,
+            MathFn::Sqrt
+                | MathFn::Ln
+                | MathFn::Log10
+                | MathFn::Log2
+                | MathFn::Arcsin
+                | MathFn::Arccos
+                | MathFn::Arctanh
+                | MathFn::Arccosh
+        )
+    }
+
     /// Whether a real argument is outside the function's real domain, where
     /// the principal value is a complex number. The boundary is inside (`ln(0)`
     /// is `-Inf`), and a `NaN` is outside nothing.

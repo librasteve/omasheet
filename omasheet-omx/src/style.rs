@@ -31,6 +31,10 @@ pub struct Style {
     /// A column's width in characters, as the dashes of its rule line
     /// say; 0 for none, which fits the column to its cells.
     pub width: u16,
+    /// The width was written with its rule touching the pipes,
+    /// `|----------|`, which says it is a width even where it is as wide as
+    /// the cells, and is not to be read as fitting them.
+    pub pinned: bool,
 }
 
 impl Style {
@@ -159,6 +163,7 @@ impl Style {
             },
             summary: self.summary || row.summary,
             width: 0,
+            pinned: false,
         }
     }
 }

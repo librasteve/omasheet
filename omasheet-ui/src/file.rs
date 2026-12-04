@@ -205,6 +205,11 @@ pub mod qobject {
             row1: i32,
             col1: i32,
         ) -> QString;
+        /// Copy whole rows, or whole columns, picked one by one: `lines` is
+        /// their indexes in order, `3,5,6`, and they are put together as one
+        /// block. Rows the filter hides are left out.
+        #[qinvokable]
+        fn copy_lines(self: Pin<&mut File>, sheet: i32, rows: bool, lines: &QString) -> QString;
         /// Cells as they are written, as they go to the clipboard: what they
         /// showed, for another program to paste.
         #[qinvokable]
@@ -338,6 +343,13 @@ pub mod qobject {
             count: i32,
             format: &QString,
         ) -> QString;
+        /// Whether every column of a sheet that takes `general` shows by it.
+        #[qinvokable]
+        fn sheet_general(self: &File, sheet: i32) -> bool;
+        /// Show every column of a sheet that takes it by `general`, keeping
+        /// its unit, or with `on` false take it off. Empty, or why not.
+        #[qinvokable]
+        fn set_sheet_general(self: Pin<&mut File>, sheet: i32, on: bool) -> QString;
         /// What to ask of the cells a change of type, unit or format leaves
         /// to be rewritten, or empty.
         #[qinvokable]
@@ -1384,6 +1396,39 @@ impl qobject::File {
         QString::from(&self.clip(|clip, doc| clip.copy(doc, index(sheet), from, to)))
     }
 
+    fn copy_lines(self: Pin<&mut Self>, sheet: i32, rows: bool, lines: &QString) -> QString {
+        let sheet = index(sheet);
+        let mut picked: Vec<usize> = lines
+            .to_string()
+            .split(',')
+            .filter_map(|s| s.trim().parse().ok())
+            .collect();
+        if rows {
+            let shown = self.rust().shown.borrow();
+            if let Some(shown) = shown.as_ref() {
+                picked.retain(|r| shown.pos.get(*r).is_none_or(|&p| p >= 0));
+            }
+        }
+        QString::from(&self.clip(|clip, doc| {
+            let Some((nrows, ncols)) = doc
+                .snapshot()
+                .sheets
+                .get(sheet)
+                .map(|t| (t.nrows, t.columns.len()))
+            else {
+                return String::new();
+            };
+            if nrows == 0 || ncols == 0 {
+                return String::new();
+            }
+            if rows {
+                clip.copy_rows(doc, sheet, &picked, (0, ncols - 1))
+            } else {
+                clip.copy_cols(doc, sheet, &picked, (0, nrows - 1))
+            }
+        }))
+    }
+
     fn cut_cells(
         self: Pin<&mut Self>,
         sheet: i32,
@@ -1595,6 +1640,14 @@ impl qobject::File {
         self.try_edit(|doc| {
             doc.set_column_format(index(sheet), &cols, Some(format).filter(|f| !f.is_empty()))
         })
+    }
+
+    fn sheet_general(&self, sheet: i32) -> bool {
+        self.rust().doc.sheet_general(index(sheet))
+    }
+
+    fn set_sheet_general(self: Pin<&mut Self>, sheet: i32, on: bool) -> QString {
+        self.try_edit(|doc| doc.set_sheet_general(index(sheet), on))
     }
 
     fn unit_question(&self) -> QString {

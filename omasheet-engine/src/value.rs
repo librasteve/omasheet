@@ -2107,20 +2107,23 @@ pub fn format_exact(v: &Value, quoted: bool, style: &Style) -> String {
     format_value(v, quoted, style, true)
 }
 
-/// A `Float` as `general` shows it: without the noise, and cut. One that is
-/// not zero but rounds to it is marked, `0·`, as there is more to see.
+/// A `Float` as `general` shows it: without the noise, and cut. One that the
+/// cleaning changed is marked, as there is more to see, but with no noughts
+/// added: `0.49999999999999994` is `0.5·`, and `6e-17` is `0·`.
 fn shown_cleaned(f: f64, style: &Style) -> String {
     let rounded = to_places(f, style);
-    if rounded == 0.0 && f != 0.0 {
-        return format!("0{MORE}");
+    let text = shown_float(rounded, false, group(style));
+    if rounded != f && !text.contains(MORE) {
+        format!("{text}{MORE}")
+    } else {
+        text
     }
-    shown_float(rounded, false, group(style))
 }
 
 /// A `Float` rounded to the places `style` shows it to, so that the noise of
 /// its arithmetic is gone: `6.1e-17` is `0` at fifteen, and `110.00000000000001`
-/// is `110`. The digits lost are past what a float holds, so only a number
-/// rounded away to nought is marked (see [`shown_cleaned`]). A number with fewer digits than
+/// is `110`. The digits lost are past what a float holds, but a number they
+/// changed is still marked, `110·` (see [`shown_cleaned`]). A number with fewer digits than
 /// that before its point has no more than a float holds, and is left as it is.
 fn to_places(f: f64, style: &Style) -> f64 {
     let Some(places) = style.float_places else {
@@ -2225,9 +2228,18 @@ pub fn format_general(v: &Value, quoted: bool, style: &Style) -> String {
         Value::Float(f) => localised(shown_cleaned(*f, style), style),
         Value::Scientific(v, s) => format_scientific(*v, *s, &SciFormat::default(), style),
         Value::Quantity(q) => crate::quantity::format(q, &SciFormat::default(), style, false),
+        // One mark at the very end, after the `i`, where either part was
+        // cut or its noise cleaned away: `exp(i*pi)` is `-1+0i·`.
         Value::Complex(re, im) => {
-            let (re, im) = (to_places(*re, style), to_places(*im, style));
-            localised(format_complex(re, im, false, group(style)), style)
+            let (cre, cim) = (to_places(*re, style), to_places(*im, style));
+            let text = format_complex(cre, cim, false, group(style));
+            let changed = cre != *re || cim != *im;
+            let text = if changed && !text.ends_with(MORE) {
+                format!("{text}{MORE}")
+            } else {
+                text
+            };
+            localised(text, style)
         }
         other => format_value(other, quoted, style, false),
     }
@@ -2485,12 +2497,17 @@ mod tests {
     }
 
     #[test]
-    fn general_marks_a_float_rounded_to_nought() {
+    fn general_marks_a_float_its_cleaning_changed() {
         let shown = |f| format_general(&Value::Float(f), false, &Style::ISO);
         assert_eq!(shown(4e-16), "0·");
         assert_eq!(shown(-1.602176634e-19), "0·");
         assert_eq!(shown(0.0), "0");
-        assert_eq!(shown(110.00000000000001), "110");
+        assert_eq!(shown(0.5), "0.5");
+        assert_eq!(shown(0.49999999999999994), "0.5·");
+        assert_eq!(shown(110.00000000000001), "110·");
+        let complex = |re, im| format_general(&Value::Complex(re, im), false, &Style::ISO);
+        assert_eq!(complex(-1.0, 1.2246467991473532e-16), "-1+0i·");
+        assert_eq!(complex(0.5, 2.0), "0.5+2i");
     }
 
     #[test]

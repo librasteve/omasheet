@@ -127,6 +127,16 @@ fn eval_pure_arithmetic() {
 }
 
 #[test]
+fn arcsin_and_arccos_beyond_one_are_complex() {
+    let ty = |e: &str| stdout(&omasheet(&["eval", e])).trim().to_string();
+    assert_eq!(ty("arcsin(2).type()"), "Complex");
+    assert_eq!(ty("arccos(-4).type()"), "Complex");
+    assert_eq!(ty("arcsin(0.5).type()"), "Angle");
+    assert_eq!(ty("arccos(1).type()"), "Angle");
+    assert_eq!(ty("arctan(2).type()"), "Angle");
+}
+
+#[test]
 fn eval_against_a_file() {
     let expr = "Orders[Total; Region == 'US'].sum()";
     let flag = omasheet(&["eval", "--file", "examples/orders.omx", expr]);

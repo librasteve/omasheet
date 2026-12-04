@@ -272,9 +272,14 @@ pub fn power_type(a: QId, num: i16, den: u16) -> Result<Option<QId>, String> {
 }
 
 /// The unit a column of this type holds its values in, unless it says
-/// another: the preferred unit of a named type, none for a `Quantity`.
+/// another: the preferred unit of a named type, none for a `Quantity`. An
+/// `Angle` is held in degrees, as angles are mostly written.
 pub fn preferred(id: QId) -> Option<Unit> {
-    id.named()?.preferred_unit()
+    let t = id.named()?;
+    if t.name() == "Angle" {
+        return Unit::parse("°", siquant::Scope::Any).ok();
+    }
+    t.preferred_unit()
 }
 
 /// A value as a column of type `id` holds it, in the column's unit (D233).

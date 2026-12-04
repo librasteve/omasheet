@@ -917,7 +917,16 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
         .into_iter()
         .filter(|(f, _)| Format::parse(f, s).is_ok_and(|parsed| parsed.takes(s)))
         .map(|(f, what)| (f, what.to_string()));
-    let general = takes_general(s).then_some(general);
+    // A column with a unit keeps it: `mm; general`, not `general`, which
+    // would show it in the kind's own unit.
+    let general = takes_general(s).then(|| {
+        let kept = format!("{unit}; {}", omasheet_omx::colfmt::GENERAL);
+        if !unit.is_empty() && Format::parse(&kept, s).is_ok_and(|parsed| parsed.takes(s)) {
+            (kept, "the unit, rounded, mixed (e,f)".to_string())
+        } else {
+            general
+        }
+    });
     general.into_iter().chain(rest).collect()
 }
 
@@ -2230,6 +2239,13 @@ impl Grid {
                 widths[k] = widths[k].max(cell.chars().count());
             }
         }
+        // A set width as wide as the cells would read as fitting them, so
+        // its rule is written touching its pipes, `|------|`.
+        let tight: Vec<bool> = widths
+            .iter()
+            .enumerate()
+            .map(|(k, w)| self.col_style.get(k).is_some_and(|s| s.width >= 4 && s.width as usize == *w))
+            .collect();
         // A set width pads the cells out to it; a narrower one leaves the
         // rule shorter than they are.
         for (k, w) in widths.iter_mut().enumerate() {
@@ -2243,12 +2259,19 @@ impl Grid {
                 .collect();
             format!("| {} |", padded.join(" | "))
         };
-        let rule: Vec<String> = widths
-            .iter()
-            .enumerate()
-            .map(|(k, w)| self.col_style.get(k).copied().unwrap_or_default().rule(*w))
-            .collect();
-        let rule = line(&rule);
+        let mut rule = String::from("|");
+        for (k, w) in widths.iter().enumerate() {
+            let mut style = self.col_style.get(k).copied().unwrap_or_default();
+            if tight[k] {
+                style.width = (*w + 2) as u16;
+                rule.push_str(&style.rule(0));
+            } else {
+                rule.push(' ');
+                rule.push_str(&format!("{:<width$}", style.rule(*w), width = *w));
+                rule.push(' ');
+            }
+            rule.push('|');
+        }
 
         // (start, end, replacement), applied from the end of the text back.
         let mut edits: Vec<(usize, usize, String)> = Vec::new();
@@ -2445,7 +2468,7 @@ fn takes_general(ty: S) -> bool {
 /// `format` read for a column of type `ty`: `None` for no format; an error
 /// says what the type takes where it does not read.
 fn read_column_format(name: &str, ty: S, format: Option<&str>) -> Result<Option<Format>, String> {
-    if format.is_some_and(|f| f.trim() == omasheet_omx::colfmt::GENERAL) {
+    if format.is_some_and(omasheet_omx::colfmt::is_general) {
         return if takes_general(ty) {
             Ok(Some(Format::General))
         } else {
@@ -4253,17 +4276,96 @@ impl Document {
         cols: &[usize],
         format: Option<&str>,
     ) -> Result<(), String> {
+        let each: Vec<(usize, Option<&str>)> = cols.iter().map(|&c| (c, format)).collect();
+        self.set_column_formats(sheet, &each)
+    }
+
+    /// Whether a sheet has a column that takes `general`, and every such
+    /// column is shown by it, with its unit or without: what `Clear format
+    /// general` undoes.
+    pub fn sheet_general(&self, sheet: usize) -> bool {
+        let offered = self.general_offers(sheet);
+        !offered.is_empty() && offered.iter().all(|(_, now, _, _)| *now)
+    }
+
+    /// Show every column of a sheet that takes it by `general`, keeping
+    /// the unit a column's format names, `Length[mm; general]`; or, with
+    /// `on` false, take it off each, leaving the unit, `Length[mm]`. One
+    /// step to undo.
+    pub fn set_sheet_general(&mut self, sheet: usize, on: bool) -> Result<(), String> {
+        let each: Vec<(usize, Option<String>)> = self
+            .general_offers(sheet)
+            .into_iter()
+            .filter(|(_, now, _, _)| *now != on)
+            .map(|(c, _, set, clear)| (c, if on { Some(set) } else { clear }))
+            .collect();
+        if each.is_empty() {
+            return Ok(());
+        }
+        let each: Vec<(usize, Option<&str>)> =
+            each.iter().map(|(c, f)| (*c, f.as_deref())).collect();
+        self.set_column_formats(sheet, &each)
+    }
+
+    /// For each column of a sheet that takes `general`: its index, whether
+    /// it is shown by it now, the format that sets it, and the one that
+    /// clears it. The unit before a quantity's `;` is kept in both.
+    fn general_offers(&self, sheet: usize) -> Vec<(usize, bool, String, Option<String>)> {
+        let Some(snap) = self.snapshot.sheets.get(sheet) else {
+            return Vec::new();
+        };
+        let general = omasheet_omx::colfmt::GENERAL;
+        let takes = |c: usize, f: &str| self.check_column_format(sheet, &[c], Some(f)).is_ok();
+        let mut found = Vec::new();
+        for (c, column) in snap.columns.iter().enumerate() {
+            let ty = type_spec(&column.ty).map_or(S::Any, |(ty, _)| ty);
+            let format = column.format.as_deref().map(str::trim).unwrap_or("");
+            // The unit a quantity's format names: what is before its `;`, or
+            // all of it with none.
+            let unit = (ty.is_quantity() || ty == S::Duration)
+                .then(|| format.split(';').next().unwrap_or("").trim())
+                .filter(|u| !u.is_empty() && !omasheet_omx::colfmt::is_general(u));
+            let now = omasheet_omx::colfmt::is_general(format)
+                || format
+                    .split_once(';')
+                    .is_some_and(|(_, n)| omasheet_omx::colfmt::is_general(n));
+            if now {
+                found.push((c, true, format.to_string(), unit.map(str::to_string)));
+                continue;
+            }
+            let set = unit
+                .map(|u| format!("{u}; {general}"))
+                .filter(|f| takes(c, f))
+                .or_else(|| takes(c, general).then(|| general.to_string()));
+            if let Some(set) = set {
+                found.push((c, false, set, unit.map(str::to_string)));
+            }
+        }
+        found
+    }
+
+    /// Show each column `(index, format)` of a sheet by its own format, as
+    /// [`Document::set_column_format`] does, in one step.
+    pub fn set_column_formats(
+        &mut self,
+        sheet: usize,
+        each: &[(usize, Option<&str>)],
+    ) -> Result<(), String> {
+        let cols: Vec<usize> = each.iter().map(|(c, _)| *c).collect();
         // How a column of a file is shown is the app's to say, where the
         // schema names it: the file is not touched.
         if let Some(why) = self.no_cells(sheet)
-            && !self.decorators_only(sheet, cols)
-            && !self.declared_in_view(sheet, cols)
+            && !self.decorators_only(sheet, &cols)
+            && !self.declared_in_view(sheet, &cols)
         {
             return Err(why);
         }
         let snap = self.snapshot.sheets.get(sheet).ok_or_else(String::new)?;
         let mut columns = Vec::new();
-        for column in cols.iter().filter_map(|&c| snap.columns.get(c)) {
+        for (column, format) in each
+            .iter()
+            .filter_map(|&(c, f)| snap.columns.get(c).map(|col| (col, f)))
+        {
             let ty = type_spec(&column.ty).map_or(S::Any, |(ty, _)| ty);
             let found = read_column_format(&column.name, ty, format)?;
             if !column.declared && found.as_ref().is_some_and(|f| *f != Format::General) {
@@ -9196,6 +9298,32 @@ mod tests {
             assert!(Format::parse(f, ty).is_ok(), "{f}");
         }
         assert!(mass.iter().any(|(f, _)| f == "g; v"), "{mass:?}");
+        // `general` keeps the unit, and comes first, so is what is seeded.
+        assert_eq!(format_suggestions("Length", "mm")[0].0, "mm; general");
+        assert_eq!(any[0].0, "general");
+    }
+
+    #[test]
+    fn a_whole_sheet_is_set_general_keeping_its_units() {
+        let src = "sheet S\n\nL : Length[mm]\nM : Mass\nN : Decimal[.2f]\n\n| L | M | N | T |\n| - | - | - | - |\n| 5 | 2 | 1.5 | a |\n";
+        let mut doc = Document::from_text(src);
+        assert!(!doc.sheet_general(0));
+        assert_eq!(doc.set_sheet_general(0, true), Ok(()));
+        let text = doc.text().to_string();
+        assert!(text.contains("L : Length[mm; general]"), "{text}");
+        assert!(text.contains("M : Mass[general]"), "{text}");
+        assert!(text.contains("N : Decimal[general]"), "{text}");
+        assert!(!text.contains("T :"), "{text}");
+        assert!(doc.sheet_general(0));
+        assert_eq!(doc.set_sheet_general(0, false), Ok(()));
+        let text = doc.text().to_string();
+        assert!(text.contains("L : Length[mm]\n"), "{text}");
+        assert!(text.contains("M : Mass\n"), "{text}");
+        assert!(text.contains("N : Decimal\n"), "{text}");
+        assert!(!doc.sheet_general(0));
+        // One step each.
+        assert!(doc.undo());
+        assert!(doc.sheet_general(0));
     }
 
     #[test]
@@ -11177,6 +11305,24 @@ mod tests {
         assert!(doc.set_column_style(0, 0, CellStyle::default()));
         assert_eq!(doc.snapshot().sheets[0].columns[0].style.width, 12);
         assert!(doc.set_columns_width(0, 0, 1, 0));
+        assert_eq!(doc.snapshot().sheets[0].columns[0].style.width, 0);
+    }
+
+    #[test]
+    fn a_width_as_wide_as_the_cells_touches_its_pipes() {
+        let mut doc = Document::from_text(
+            "sheet T\n\n| G          |\n| ---------- |\n| 9.8123(21) |\n",
+        );
+        assert_eq!(doc.snapshot().sheets[0].columns[0].style.width, 0);
+        assert!(doc.set_columns_width(0, 0, 1, 10));
+        assert!(doc.text().contains("|------------|\n"), "{}", doc.text());
+        assert!(doc.text().contains("| 9.8123(21) |"), "{}", doc.text());
+        assert_eq!(doc.snapshot().sheets[0].columns[0].style.width, 10);
+        // Read again from the text, it is still a width, and fitting clears it.
+        let mut doc = Document::from_text(doc.text());
+        assert_eq!(doc.snapshot().sheets[0].columns[0].style.width, 10);
+        assert!(doc.set_columns_width(0, 0, 1, 0));
+        assert!(doc.text().contains("| ---------- |"), "{}", doc.text());
         assert_eq!(doc.snapshot().sheets[0].columns[0].style.width, 0);
     }
 

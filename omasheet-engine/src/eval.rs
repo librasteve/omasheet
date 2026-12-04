@@ -5575,6 +5575,10 @@ impl<'p> Engine<'p> {
                 }),
                 _ => None,
             },
+            Some(Format::Dms(places)) => match v {
+                Value::Quantity(q) => q.to_dms(*places).ok(),
+                _ => None,
+            },
             Some(Format::Boolean(f)) => match v {
                 Value::Boolean(b) => Some(f.show(*b)),
                 _ => None,

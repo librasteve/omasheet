@@ -51,8 +51,14 @@ Ln    := ln(Z)
 // multiplication, as in Raku, and any other is exp(w ln z).
 sheet Arithmetic
 
-A : Complex
-B : Complex
+A          : Complex[general]
+B          : Complex[general]
+Doubled    : [general]
+Squared    : [general]
+Quotient   : [general]
+Product    : [general]
+Difference : [general]
+Sum : [general]
 
 | A    | B    | Sum | Difference | Product | Quotient | Squared | Doubled | Same |
 | ---- | ---- | --- | ---------- | ------- | -------- | ------- | ------- | ---- |
@@ -72,7 +78,7 @@ Same       := A == A
 // and only such a Complex converts to a real number.
 sheet Reals
 
-Z : Complex
+Z : Complex[general]
 
 | Z      | IsReal | AsFloat | AsInteger |
 | ------ | ------ | ------- | --------- |
@@ -141,7 +147,9 @@ Match   := abs(LnExp - Z) < 1e-12 and abs(ExpLn - Z) < 1e-12 and abs(Squared - Z
 // argument is within (0, pi/2), where all three come back.
 sheet Trig
 
-Z   : Complex
+Z      : Complex
+ArcTan : [general]
+ArcCos : [general]
 Sin : [general]
 Cos : [general]
 Tan : [general]
@@ -165,7 +173,8 @@ Match  := abs(ArcSin - Z) < 1e-12 and abs(ArcCos - Z) < 1e-12 and abs(ArcTan - Z
 // positive and the imaginary part within [0, pi/2), where all three come back.
 sheet Hyper
 
-Z    : Complex
+Z       : Complex
+ArcSinh : [general]
 Sinh : [general]
 Cosh : [general]
 Tanh : [general]

@@ -5,18 +5,22 @@
 
 sheet Literals
 
-| Name     | Value     |
-| -------- | --------- |
-| byte     | 5B        |
-| bit      | 40b       |
-| kilobyte | 1kB       |
-| kibibyte | 1KiB      |
-| memory   | 16GiB     |
+Value : [general]
+
+| Name     | Value       |
+| -------- | ----------- |
+| byte     | 5B          |
+| bit      | 40b         |
+| kilobyte | 1kB         |
+| kibibyte | 1KiB        |
+| memory   | 16GiB       |
 | speed    | 100Mib.s^-1 |
-| scale    | 1Ki.      |
-| mebi     | 1.5Mi.    |
+| scale    | 1Ki.        |
+| mebi     | 1.5Mi.      |
 
 sheet Arithmetic
+
+Value : [general]
 
 | Name        | Value                  |
 | ----------- | ---------------------- |
@@ -36,16 +40,18 @@ sheet Arithmetic
 sheet Disks
 
 Disk : String
-Size : Data[GiB]
-Free : Data[GiB]
+Size : Data[GiB; v.0f]
+Free : Data[GiB; v.0f]
 
-| Disk   | Size  | Free   |
-| ------ | ----- | ------ |
+| Disk   | Size   | Free   |
+| ------ | ------ | ------ |
 | system | 512GiB | 120GiB |
 | data   | 2TiB   | 1.5TiB |
 | backup | 4000   | 3500   |
 
 sheet Totals
+
+Value : Data[GiB; v.0f]
 
 | Name  | Value                 |
 | ----- | --------------------- |

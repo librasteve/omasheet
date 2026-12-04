@@ -10,46 +10,40 @@ sheet Oscillator
 Time : Duration[s; .1f]
 Amplitude : Length[mm; general]
 
-| Time | Amplitude |
-| ---- | --------- |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
+| Time | Amplitude | Amplitude_001       |
+| ---- | --------- | ------------------- |
+| *    | *         | =sqrt(-4 ± 0.4)     |
+| *    | *         |                     |
+| *    | *         | =sqrt(-4)           |
+| *    | *         |                     |
+| *    | *         | =[*; *-4]           |
+| *    | *         | =[*; *-5]==[*; *-1] |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         | =NaN==NaN           |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
+| *    | *         |                     |
 
 Time := 0.0s, 0.5s ... 12.0s
 Amplitude := Length(exp(-Time / 4s) * cos(Time * 2Hz), 'mm')
 
-plot Argand
+plot Damped
 type: line
-data: Spiral
-x: Re
-y: Im
-title: exp((-0.1 + 0.3i) n) on the complex plane
-origin: both
-ticks: both
-legend: false
+data: Oscillator
 
 sheet Rates
 
@@ -92,7 +86,7 @@ title: Where the month's money goes
 
 sheet Gravity
 
-G : Acceleration[m.s^-2]
+G : Acceleration[general]
 
 | Lab        | G          |
 | ---------- | ---------- |
@@ -111,8 +105,8 @@ title: Local gravity g (m/s²) by lab
 
 sheet Calibration
 
-Current : Current[A]
-Voltage : Potential[V]
+Current : Current[general]
+Voltage : Potential[general]
 
 | Current | Voltage   |
 | ------- | --------- |
@@ -186,7 +180,8 @@ ticks: both
 
 sheet Rainfall
 
-Rain : Length[mm]
+Rain  : Length[mm; .0f]
+Total : Length[mm; .0f]
 
 | Month | Rain | Total |
 | ----- | ---- | ----- |
@@ -215,11 +210,11 @@ units: y
 
 sheet Energy
 
-Year : Integer
-Coal : Energy[TWh]
-Gas : Energy[TWh]
-Wind : Energy[TWh]
-Solar : Energy[TWh]
+Year : Integer[general]
+Coal : Energy[TWh; general]
+Gas : Energy[TWh; general]
+Wind : Energy[TWh; general]
+Solar : Energy[TWh; general]
 
 | Year | Coal | Gas | Wind | Solar |
 | ---- | ---- | --- | ---- | ----- |
@@ -279,8 +274,8 @@ units: y
 
 sheet Readings
 
-Before : Mass[kg]
-After : Mass[kg]
+Before : Mass[general]
+After : Mass[general]
 
 | Before | After |
 | ------ | ----- |
@@ -487,43 +482,39 @@ type: donut
 data: Air
 title: Dry air by volume (%)
 
-plot Damped
-type: line
-data: Oscillator
-
 sheet Spiral
 
 Z  : [general]
 Re : [general]
 Im : [general]
 
-| N  | Z   | Re | Im |
-| -- | --- | -- | -- |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
+| N   | Z   | Re  | Im  |
+| --- | --- | --- | --- |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
 
 N := 0 ... 24
 
@@ -533,3 +524,13 @@ N := 0 ... 24
 Z  := exp((-0.1 + 0.3i) * N)
 Re := re(Z)
 Im := im(Z)
+
+plot Argand
+type: line
+data: Spiral
+x: Re
+y: Im
+title: exp((-0.1 + 0.3i) n) on the complex plane
+origin: both
+ticks: both
+legend: false

@@ -250,6 +250,112 @@ ApplicationWindow {
     readonly property int selBottom: Math.max(curRow, anchorRow)
     readonly property int selLeft: Math.min(curCol, anchorCol)
     readonly property int selRight: Math.max(curCol, anchorCol)
+    // Whole rows or columns picked one by one with ⌘-click (Ctrl-click
+    // elsewhere), besides the run the cursor is in: `[first, last]` each,
+    // of rows if `extraRows`, else of columns. They count only while whole
+    // lines of that kind are selected.
+    property var extraLines: []
+    property bool extraRows: false
+    readonly property bool disjoint: extraLines.length > 0
+        && selKind === (extraRows ? "row" : "column")
+    // Every run selected, the cursor's among them, in order, with runs that
+    // meet made one.
+    readonly property var lineRanges: {
+        var rowsKind = disjoint ? extraRows : selKind === "row";
+        var own = rowsKind ? [selTop, selBottom] : [selLeft, selRight];
+        if (!disjoint)
+            return [own];
+        var all = extraLines.concat([own]).slice().sort(function(a, b) { return a[0] - b[0]; });
+        var out = [];
+        for (var k = 0; k < all.length; k++) {
+            var last = out.length > 0 ? out[out.length - 1] : null;
+            if (last !== null && all[k][0] <= last[1] + 1)
+                last[1] = Math.max(last[1], all[k][1]);
+            else
+                out.push([all[k][0], all[k][1]]);
+        }
+        return out;
+    }
+    // Whether row (or column) `i` is in one of the runs picked besides the
+    // cursor's.
+    function inExtra(rows, i) {
+        if (!disjoint || rows !== extraRows)
+            return false;
+        for (var k = 0; k < extraLines.length; k++)
+            if (i >= extraLines[k][0] && i <= extraLines[k][1])
+                return true;
+        return false;
+    }
+    // The lines selected, one by one, as `copyLines` takes them: `3,5,6`.
+    function lineList() {
+        var out = [];
+        lineRanges.forEach(function(r) {
+            for (var i = r[0]; i <= r[1]; i++)
+                out.push(i);
+        });
+        return out;
+    }
+    function lineCount() {
+        return lineList().length;
+    }
+    // ⌘-click on row number or column header `index`: add that line to the
+    // selection, or take it out if it is in it; with ⇧, run the latest
+    // pick on to it. As in Excel.
+    function addLine(rows, index, extend) {
+        commitEditing();
+        var kind = rows ? "row" : "column";
+        if (selKind !== kind) {
+            selectLine(rows, index, false);
+            return;
+        }
+        if (extend) {
+            selectLine(rows, index, true);
+            return;
+        }
+        var all = lineRanges;
+        var hit = all.some(function(r) { return index >= r[0] && index <= r[1]; });
+        var left = [];
+        if (hit) {
+            all.forEach(function(r) {
+                if (index < r[0] || index > r[1]) {
+                    left.push(r);
+                    return;
+                }
+                if (r[0] < index)
+                    left.push([r[0], index - 1]);
+                if (index < r[1])
+                    left.push([index + 1, r[1]]);
+            });
+            if (left.length === 0)
+                return;
+        } else {
+            left = all.concat([[index, index]]);
+        }
+        var run = left.pop();
+        extraRows = rows;
+        extraLines = left;
+        setRun(rows, run[0], run[1]);
+    }
+    // Whole rows or columns `first` to `last`, as the cursor's run, leaving
+    // any others picked as they are.
+    function setRun(rows, first, last) {
+        byRow = rows;
+        byCol = !rows;
+        if (rows) {
+            anchorCol = Math.max(0, sheet.columns.length - 1);
+            curCol = 0;
+            anchorRow = first;
+            curRow = last;
+        } else {
+            anchorRow = Math.max(0, sheet.nrows - 1);
+            curRow = 0;
+            anchorCol = first;
+            curCol = last;
+        }
+        reveal();
+    }
+    // What cut and paste say of a disjoint selection, as Excel does.
+    readonly property string disjointNot: "That does not work on rows or columns picked one by one."
     // What is being done that takes a while, said in the status bar beside
     // a spinner, or "". `busy` says it, lets that frame be drawn, and then
     // does the work: the work holds the app's thread, but the spinner is
@@ -954,11 +1060,15 @@ ApplicationWindow {
     }
 
     function typeLabel(col) {
+        // `general` is shown by its mark, `Decimal[·]`, `Mass[kg; ·]`, the
+        // `·` it puts after what it cuts; any other format as `[]`.
+        var general = col.format === "general" || /;\s*general$/.test(col.format || "");
         // `Quantity` is long, and is set `Q` where it has a unit to show.
         if (isQuantityType(col.type) && col.unit)
             return (col.type === "Quantity" ? "Q" : col.type) + "["
-                + (col.format && col.format.charAt(0) === "*" ? "*" : "") + prettyUnit(col.unit) + "]";
-        return col.type + (col.format ? "[]" : "");
+                + (col.format && col.format.charAt(0) === "*" ? "*" : "") + prettyUnit(col.unit)
+                + (general ? "; ·" : "") + "]";
+        return col.type + (general ? "[·]" : col.format ? "[]" : "");
     }
 
     // A rollup's key columns are one, the first, with each row's own name
@@ -1991,6 +2101,7 @@ ApplicationWindow {
         if (sheet.nrows === 0 || sheet.columns.length === 0)
             return;
         if (!extend) {
+            extraLines = [];
             byRow = false;
             byCol = false;
         }
@@ -2010,6 +2121,8 @@ ApplicationWindow {
     // `index`, from where the selection was if it is to `extend`. The cursor
     // waits in the first cell.
     function selectLine(rows, index, extend) {
+        if (!extend)
+            extraLines = [];
         var maxRow = Math.max(0, sheet.nrows - 1);
         var maxCol = Math.max(0, sheet.columns.length - 1);
         byRow = rows;
@@ -2067,6 +2180,7 @@ ApplicationWindow {
 
     // Select the whole sheet: the cursor waits in the first cell.
     function selectAll() {
+        extraLines = [];
         byRow = false;
         byCol = false;
         anchorRow = Math.max(0, sheet.nrows - 1);
@@ -2079,6 +2193,7 @@ ApplicationWindow {
     // left, where the cursor is.
     function deselect() {
         unmark();
+        extraLines = [];
         byRow = false;
         byCol = false;
         anchorRow = curRow;
@@ -2162,6 +2277,7 @@ ApplicationWindow {
                 byRow: byRow, byCol: byCol, x: hflick.contentX, y: rowsView.contentY
             };
         tab = index;
+        extraLines = [];
         var p = places[placeKey(index)];
         curRow = p ? p.curRow : 0;
         curCol = p ? p.curCol : 0;
@@ -3034,9 +3150,31 @@ ApplicationWindow {
         : marked !== null && marked.tab === tab ? marked : null
 
     function isMarked(row, col) {
+        return outline !== null && outlineHas(true, row) && outlineHas(false, col);
+    }
+    // Whether row (or column) `i` is inside the outline along that way, and
+    // whether a run of it starts or ends there: lines copied one by one are
+    // outlined each.
+    function outlineRuns(rows) {
         var m = outline;
-        return m !== null
-            && row >= m.top && row <= m.bottom && col >= m.left && col <= m.right;
+        if (m === null)
+            return [];
+        if (m.runs && m.runsRows === rows)
+            return m.runs;
+        return [rows ? [m.top, m.bottom] : [m.left, m.right]];
+    }
+    function outlineHas(rows, i) {
+        return outlineRuns(rows).some(function(r) { return i >= r[0] && i <= r[1]; });
+    }
+    function outlineStarts(rows, i) {
+        return outlineRuns(rows).some(function(r) { return i === r[0]; });
+    }
+    function outlineEnds(rows, i) {
+        return outlineRuns(rows).some(function(r) { return i === r[1]; });
+    }
+    // Column `i` of what was copied, on the sheet it was copied from.
+    function markedCol(m, i) {
+        return m.cols ? (i < m.cols.length ? m.cols[i] : -1) : m.left + i;
     }
 
     // Cells cut and pasted, still on the clipboard to paste again as copies.
@@ -3080,7 +3218,7 @@ ApplicationWindow {
         ? { cut: true, count: foreign.count, elsewhere: true }
         : marked !== null && marked.columns && !sheet.isConsts && marked.tab < tabs.length
             && marked.text.length > 0
-        ? { cut: false, count: marked.right - marked.left + 1 }
+        ? { cut: false, count: marked.cols ? marked.cols.length : marked.right - marked.left + 1 }
         : null
 
     // The name of what is selected, as text for a formula. It takes the
@@ -3095,9 +3233,23 @@ ApplicationWindow {
 
     function mark(text, cut) {
         movedOnce = false;
-        marked = { tab: tab, top: selTop, left: selLeft, bottom: selBottom, right: selRight, text: text, cut: !!cut, columns: selKind === "column", rows: selKind === "row",
+        // Lines picked one by one are marked each, and their columns kept
+        // in order for what a paste takes from them.
+        var runs = disjoint ? lineRanges : null;
+        var cols = disjoint && !extraRows ? lineList() : null;
+        var specs = [];
+        if (cols !== null)
+            cols.forEach(function(c) { specs = specs.concat(columnSpecs(tab, c, c)); });
+        else if (selKind === "column")
+            specs = columnSpecs(tab, selLeft, selRight);
+        marked = { tab: tab, top: runs !== null && extraRows ? runs[0][0] : selTop,
+                   left: runs !== null && !extraRows ? runs[0][0] : selLeft,
+                   bottom: runs !== null && extraRows ? runs[runs.length - 1][1] : selBottom,
+                   right: runs !== null && !extraRows ? runs[runs.length - 1][1] : selRight,
+                   runs: runs, runsRows: extraRows, cols: cols,
+                   text: text, cut: !!cut, columns: selKind === "column", rows: selKind === "row",
                    sheet: selKind === "all",
-                   specs: selKind === "column" ? columnSpecs(tab, selLeft, selRight) : [] };
+                   specs: specs };
         // For the other windows: whether what is on the clipboard is whole rows or columns.
         cutHold.copy = { rows: selKind === "row", columns: selKind === "column" };
     }
@@ -3159,6 +3311,10 @@ ApplicationWindow {
     // takes only an alignment, which is its columns'.
     // A style over several columns or rows is one step to undo.
     function setStyle(kind, value) {
+        if (disjoint) {
+            notice = disjointNot;
+            return;
+        }
         var mark = file.undoMark();
         applyStyle(kind, value);
         file.joinSince(mark);
@@ -3226,6 +3382,13 @@ ApplicationWindow {
         shiftFolds("rows", row, sheet.nrows - rows);
         shiftFolds("cols", col, sheet.columns.length - cols);
         if (m === null || m.tab !== tab)
+            return;
+        // Lines copied one by one are let go once lines come or go.
+        if (m.runs && (sheet.nrows !== rows || sheet.columns.length !== cols)) {
+            marked = null;
+            return;
+        }
+        if (m.runs)
             return;
         var v = shifted(m.top, m.bottom, row, sheet.nrows - rows);
         var h = shifted(m.left, m.right, col, sheet.columns.length - cols);
@@ -3331,7 +3494,7 @@ ApplicationWindow {
         var taken = namesTaken(-1, -1);
         var names = [];
         for (var i = width - need; i < width; i++) {
-            var from = m !== null ? tabs[m.tab].columns[m.left + i] : null;
+            var from = m !== null ? tabs[m.tab].columns[markedCol(m, i)] : null;
             names.push(from ? pastedName(from.name, m.tab, taken) : copyName("Column", taken));
         }
         var end = sheet.columns.length;
@@ -3351,12 +3514,12 @@ ApplicationWindow {
         if (m === null || !m.columns || (selKind !== "column" && !whole) || m.tab >= tabs.length
             || (m.tab === tab && m.left === selLeft))
             return;
-        var count = Math.min(m.right - m.left + 1, whole ? sheet.columns.length : selRight - selLeft + 1);
+        var count = Math.min(m.cols ? m.cols.length : m.right - m.left + 1, whole ? sheet.columns.length : selRight - selLeft + 1);
         var at = whole ? 0 : selLeft;
         var taken = namesTaken(at, at + count - 1);
         var names = [];
         for (var i = 0; i < count; i++) {
-            var from = tabs[m.tab].columns[m.left + i];
+            var from = tabs[m.tab].columns[markedCol(m, i)];
             if (!from)
                 return;
             names.push(pastedName(from.name, m.tab, taken));
@@ -3418,6 +3581,11 @@ ApplicationWindow {
         // A formula column always has its formula: there is nothing to cut.
         if (formulaCell)
             return;
+        // Lines picked one by one are copied, not cut, as in Excel.
+        if (disjoint) {
+            notice = disjointNot;
+            return;
+        }
         // Nothing read-only is cut: it is copied, and the bar says so (D208).
         var why = readOnlyWhy();
         if (why.length > 0) {
@@ -3571,6 +3739,13 @@ ApplicationWindow {
         grabbed = null;
         cutHold.grab = null;
         var text;
+        // Lines picked one by one go together, in order, as one block.
+        if (disjoint) {
+            text = file.copyLines(tab, extraRows, lineList().join(","));
+            mark(text);
+            clipboard.put(text);
+            return;
+        }
         if (sheet.isConsts) {
             var lines = [];
             for (var r = selTop; r <= selBottom; r++) {
@@ -3590,6 +3765,21 @@ ApplicationWindow {
     function clearSelection() {
         if (refusedEdit())
             return;
+        if (disjoint) {
+            var undo = file.undoMark();
+            var maxRow = Math.max(0, sheet.nrows - 1), maxCol = Math.max(0, sheet.columns.length - 1);
+            var runs = lineRanges, rows = extraRows;
+            keeping(0, 0, function() {
+                runs.forEach(function(r) {
+                    if (rows)
+                        file.clearCells(tab, r[0], 0, r[1], maxCol);
+                    else
+                        file.clearCells(tab, 0, r[0], maxRow, r[1]);
+                });
+            });
+            file.joinSince(undo);
+            return;
+        }
         if (!sheet.isConsts)
             keeping(0, 0, function() { file.clearCells(tab, selTop, selLeft, selBottom, selRight); });
     }
@@ -3656,6 +3846,10 @@ ApplicationWindow {
 
     function pasteSelection() {
         notice = "";
+        if (disjoint) {
+            notice = disjointNot;
+            return;
+        }
         if (!pasteFits) {
             notice = pasteFitsNot;
             return;
@@ -3734,6 +3928,10 @@ ApplicationWindow {
     // Paste what the copied cells showed, not their formulas.
     function pasteValues() {
         notice = "";
+        if (disjoint) {
+            notice = disjointNot;
+            return;
+        }
         if (!pasteFits) {
             notice = pasteFitsNot;
             return;
@@ -3781,9 +3979,11 @@ ApplicationWindow {
         var from = m.tab < tabs.length ? tabs[m.tab] : null;
         if (!from || from.isConsts)
             return false;
-        for (var c = m.left; c <= m.right; c++)
+        for (var i = 0; m.cols ? i < m.cols.length : i <= m.right - m.left; i++) {
+            var c = markedCol(m, i);
             if (from.columns[c] && from.columns[c].computed)
                 return true;
+        }
         return false;
     }
 
@@ -3841,6 +4041,10 @@ ApplicationWindow {
     // Paste the type, unit and format of the columns copied onto those selected.
     function pasteFormat() {
         notice = "";
+        if (disjoint) {
+            notice = disjointNot;
+            return;
+        }
         if (refusedEdit() || specsOnHand === null)
             return;
         grabbed = null;
@@ -3854,6 +4058,10 @@ ApplicationWindow {
 
     function pasteTransposed() {
         notice = "";
+        if (disjoint) {
+            notice = disjointNot;
+            return;
+        }
         if (refusedEdit())
             return;
         grabbed = null;
@@ -3874,6 +4082,10 @@ ApplicationWindow {
     // Paste a live reference to what was copied, not its values (D210).
     function pasteReference() {
         notice = "";
+        if (disjoint) {
+            notice = disjointNot;
+            return;
+        }
         if (refusedEdit())
             return;
         grabbed = null;
@@ -3945,6 +4157,18 @@ ApplicationWindow {
     function deleteColumns() {
         if (sheet.isConsts)
             return;
+        // Columns picked one by one go from the last, in one step.
+        if (disjoint && !extraRows) {
+            var runs = lineRanges, undo = file.undoMark();
+            for (var k = runs.length - 1; k >= 0 && notice.length === 0; k--) {
+                var r = runs[k];
+                keeping(0, r[0], function() { notice = file.deleteColumns(tab, r[0], r[1] - r[0] + 1); });
+            }
+            file.joinSince(undo);
+            if (notice.length === 0)
+                selectLine(false, Math.min(runs[0][0], sheet.columns.length - 1), false);
+            return;
+        }
         var col = selLeft, count = selRight - selLeft + 1;
         var whole = selKind === "column";
         keeping(0, col, function() { notice = file.deleteColumns(tab, col, count); });
@@ -4104,6 +4328,8 @@ ApplicationWindow {
 
     // Whether a calculated column is among the columns selected.
     function anyComputed() {
+        if (disjoint && !extraRows)
+            return lineList().some(function(c) { return sheet.columns[c] && sheet.columns[c].computed; });
         for (var c = selLeft; c <= selRight; c++) {
             if (sheet.columns[c] && sheet.columns[c].computed)
                 return true;
@@ -4218,6 +4444,10 @@ ApplicationWindow {
     // Rows go in above or below the selection: the ones cut or copied as
     // whole rows if any are waiting, else `count` blank ones.
     function insertRowsHere(below, count) {
+        if (disjoint) {
+            notice = disjointNot;
+            return;
+        }
         if (rowsOnHand !== null)
             insertRowsOnHand(below);
         else
@@ -4332,6 +4562,10 @@ ApplicationWindow {
     }
 
     function insertColumnsHere(after) {
+        if (disjoint) {
+            notice = disjointNot;
+            return;
+        }
         var count = selRight - selLeft + 1;
         if (colsOnHand !== null)
             insertColumnsOnHand(after);
@@ -4417,14 +4651,14 @@ ApplicationWindow {
             var taken = namesTaken(-1, -1);
             var names = [];
             for (var i = 0; i < count; i++)
-                names.push(copyName(from[m.left + i] ? from[m.left + i].name : "Column", taken));
+                names.push(copyName(from[markedCol(m, i)] ? from[markedCol(m, i)].name : "Column", taken));
             var text = m.text;
             said = lengthNote(text, false);
             var mark = file.undoMark();
             var problem = "";
             var formulas = [];
             for (var q = 0; q < count; q++) {
-                var fc = from[m.left + q];
+                var fc = from[markedCol(m, q)];
                 formulas.push(fc && fc.computed ? fc.formula : "");
             }
             if (frameSheet && !formulas.every(function(f) { return f.length > 0; }))
@@ -4459,6 +4693,18 @@ ApplicationWindow {
     function deleteRows() {
         if (sheet.isConsts || sheet.nrows === 0)
             return;
+        // Rows picked one by one go from the last, in one step.
+        if (disjoint && extraRows) {
+            var runs = lineRanges, undo = file.undoMark();
+            for (var k = runs.length - 1; k >= 0; k--) {
+                var r = runs[k];
+                keeping(r[0], 0, function() { file.deleteRows(tab, r[0], r[1] - r[0] + 1); });
+            }
+            file.joinSince(undo);
+            selectLine(true, Math.min(runs[0][0], Math.max(0, sheet.nrows - 1)), false);
+            hflick.contentX = 0;
+            return;
+        }
         var top = selTop, gone = selBottom - selTop + 1;
         var whole = selKind === "row";
         keeping(top, 0, function() { file.deleteRows(tab, top, gone); });
@@ -4481,7 +4727,12 @@ ApplicationWindow {
         var maxCol = Math.max(0, sheet.columns.length - 1);
         var inRows = row < 0 || (row >= selTop && row <= selBottom);
         var inCols = col < 0 || (col >= selLeft && col <= selRight);
+        // A disjoint selection is kept where one of its lines is
+        // right-clicked.
+        if (disjoint && (extraRows ? col < 0 && inExtra(true, row) : row < 0 && inExtra(false, col)))
+            inRows = inCols = true;
         if (!(inRows && inCols)) {
+            extraLines = [];
             anchorRow = row < 0 ? maxRow : row;
             curRow = row < 0 ? 0 : row;
             anchorCol = col < 0 ? maxCol : col;
@@ -5523,7 +5774,7 @@ ApplicationWindow {
                                     || ((typePopup.visible || unitPopup.visible || formatPopup.visible)
                                         && index >= win.selLeft && index <= win.selRight)
                                     ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.4)
-                                    : index >= win.selLeft && index <= win.selRight
+                                    : (index >= win.selLeft && index <= win.selRight) || win.inExtra(false, index)
                                     ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.16)
                                     : win.plotDrawn[index] ? win.plottedHeadTint
                                     : win.panelColor)
@@ -5681,10 +5932,10 @@ ApplicationWindow {
                                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: win.lineColor }
                                 // Columns copied or cut are marked from their headers down.
                                 readonly property bool marked: win.outline !== null && win.outline.columns
-                                    && index >= win.outline.left && index <= win.outline.right
+                                    && win.outlineHas(false, index)
                                 MarkEdge { visible: headCell.marked; width: parent.width; height: 1 }
-                                MarkEdge { visible: headCell.marked && headCell.index === win.outline.left && !win.outline.rows; width: 1; height: parent.height }
-                                MarkEdge { visible: headCell.marked && headCell.index === win.outline.right; anchors.right: parent.right; width: 1; height: parent.height }
+                                MarkEdge { visible: headCell.marked && win.outlineStarts(false, headCell.index) && !win.outline.rows; width: 1; height: parent.height }
+                                MarkEdge { visible: headCell.marked && win.outlineEnds(false, headCell.index); anchors.right: parent.right; width: 1; height: parent.height }
                                 HoverHandler {
                                     onHoveredChanged: {
                                         if (hovered)
@@ -5709,6 +5960,8 @@ ApplicationWindow {
                                         win.commitEditing();
                                         if (mouse.button === Qt.LeftButton)
                                             win.closeMeta();
+                                        if (!(mouse.modifiers & Qt.ShiftModifier))
+                                            win.extraLines = [];
                                         win.byRow = false;
                                         win.byCol = true;
                                         // The cursor waits in the first cell.
@@ -5723,7 +5976,14 @@ ApplicationWindow {
                                             return;
                                         }
                                         pressX = mouse.x;
-                                        moving = win.selKind === "column" && !(mouse.modifiers & Qt.ShiftModifier)
+                                        // ⌘-click picks columns one by one.
+                                        if ((mouse.modifiers & Qt.ControlModifier) && !win.sheet.isConsts) {
+                                            moving = false;
+                                            win.closeMeta();
+                                            win.addLine(false, headCell.index, (mouse.modifiers & Qt.ShiftModifier) !== 0);
+                                            return;
+                                        }
+                                        moving = win.selKind === "column" && !(mouse.modifiers & Qt.ShiftModifier) && !win.disjoint
                                             && headCell.index >= win.selLeft && headCell.index <= win.selRight
                                             && !win.sheet.isConsts && win.sheet.columns.length > 1;
                                         if (!moving)
@@ -5913,7 +6173,8 @@ ApplicationWindow {
                                 transform: Translate { x: win.frozenCols > 0 ? hflick.contentX : 0 }
                                 width: win.gutterWidth
                                 height: rowItem.height
-                                color: win.pinnedFill(win.frozenCols > 0, rowItem.row >= win.selTop && rowItem.row <= win.selBottom
+                                color: win.pinnedFill(win.frozenCols > 0, (rowItem.row >= win.selTop && rowItem.row <= win.selBottom)
+                                        || win.inExtra(true, rowItem.row)
                                     ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.16)
                                     : win.panelColor)
                                 Text {
@@ -5951,10 +6212,10 @@ ApplicationWindow {
                                 }
                                 // Rows copied or cut are marked from their numbers across.
                                 readonly property bool marked: win.outline !== null && win.outline.rows
-                                    && rowItem.row >= win.outline.top && rowItem.row <= win.outline.bottom
+                                    && win.outlineHas(true, rowItem.row)
                                 MarkEdge { visible: parent.marked; width: 1; height: parent.height }
-                                MarkEdge { visible: parent.marked && rowItem.row === win.outline.top && !win.outline.columns; width: parent.width; height: 1 }
-                                MarkEdge { visible: parent.marked && rowItem.row === win.outline.bottom; anchors.bottom: parent.bottom; width: parent.width; height: 1 }
+                                MarkEdge { visible: parent.marked && win.outlineStarts(true, rowItem.row) && !win.outline.columns; width: parent.width; height: 1 }
+                                MarkEdge { visible: parent.marked && win.outlineEnds(true, rowItem.row); anchors.bottom: parent.bottom; width: parent.width; height: 1 }
                                 MouseArea {
                                     anchors.fill: parent
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -5963,8 +6224,15 @@ ApplicationWindow {
                                             win.openMenu(rowItem.row, -1);
                                             return;
                                         }
+                                        // ⌘-click picks rows one by one.
+                                        if (mouse.modifiers & Qt.ControlModifier) {
+                                            win.addLine(true, rowItem.row, (mouse.modifiers & Qt.ShiftModifier) !== 0);
+                                            return;
+                                        }
                                         // Select the whole row.
                                         win.commitEditing();
+                                        if (!(mouse.modifiers & Qt.ShiftModifier))
+                                            win.extraLines = [];
                                         win.byRow = true;
                                         win.byCol = false;
                                         // The cursor waits in the first cell.
@@ -5995,8 +6263,9 @@ ApplicationWindow {
                                     readonly property bool borrowed: win.shownRow(row) !== row || win.shownColumn(index) !== index
                                     readonly property var column: win.sheet.columns[index]
                                     readonly property bool current: win.hasCursor && row === win.curRow && index === win.curCol
-                                    readonly property bool selected: row >= win.selTop && row <= win.selBottom
-                                        && index >= win.selLeft && index <= win.selRight
+                                    readonly property bool selected: (row >= win.selTop && row <= win.selBottom
+                                        && index >= win.selLeft && index <= win.selRight)
+                                        || win.inExtra(true, row) || win.inExtra(false, index)
                                     // The cursor is outlined only when it is the whole
                                     // selection: a block is shown as a block.
                                     readonly property bool alone: current
@@ -6183,10 +6452,10 @@ ApplicationWindow {
                                     Rectangle { visible: !!win.rowSeams.lead && row === win.firstRow; anchors.top: parent.top; anchors.topMargin: 3; width: parent.width; height: 1; color: win.blockLineColor }
                                     // The outline of what was copied or cut.
                                     // Copied is outlined, cut is dashed.
-                                    MarkEdge { visible: cellItem.marked && cellItem.row === win.outline.top && !win.outline.columns; width: parent.width; height: 1 }
-                                    MarkEdge { visible: cellItem.marked && cellItem.row === win.outline.bottom; anchors.bottom: parent.bottom; width: parent.width; height: 1 }
-                                    MarkEdge { visible: cellItem.marked && cellItem.index === win.outline.left && !win.outline.rows; width: 1; height: parent.height }
-                                    MarkEdge { visible: cellItem.marked && cellItem.index === win.outline.right; anchors.right: parent.right; width: 1; height: parent.height }
+                                    MarkEdge { visible: cellItem.marked && win.outlineStarts(true, cellItem.row) && !win.outline.columns; width: parent.width; height: 1 }
+                                    MarkEdge { visible: cellItem.marked && win.outlineEnds(true, cellItem.row); anchors.bottom: parent.bottom; width: parent.width; height: 1 }
+                                    MarkEdge { visible: cellItem.marked && win.outlineStarts(false, cellItem.index) && !win.outline.rows; width: 1; height: parent.height }
+                                    MarkEdge { visible: cellItem.marked && win.outlineEnds(false, cellItem.index); anchors.right: parent.right; width: 1; height: parent.height }
                                     Rectangle {
                                         anchors.fill: parent
                                         visible: cellItem.alone
@@ -8806,6 +9075,20 @@ ApplicationWindow {
             }
         }
     }
+    // An entry of a sheet's menu, which its tab and the grid, with the
+    // whole sheet selected, both have: `act` names it, `at` is the sheet.
+    // What each says, when it shows and what it does is here, once.
+    component SheetEntry: MenuEntry {
+        property string act
+        property int at: 0
+        // Besides what the entry asks for itself: whether its menu shows
+        // the sheet's entries at all.
+        property bool shown: true
+        text: win.sheetEntryText(act)
+        visible: shown && win.sheetEntryShown(act, at)
+        enabled: visible && win.sheetEntryEnabled(act)
+        onTriggered: win.sheetEntryRun(act, at)
+    }
     component MenuEntry: MenuItem {
         // An entry that does not apply takes no room, and the arrow keys
         // pass it by: so each is also disabled while it is hidden.
@@ -9359,15 +9642,18 @@ ApplicationWindow {
 
     Menu {
         id: cellMenu
-        readonly property bool editable: !win.sheet.isConsts
-        readonly property bool hasRows: editable && win.sheet.nrows > 0
-        readonly property int rowCount: win.selBottom - win.selTop + 1
-        readonly property int columnCount: win.selRight - win.selLeft + 1
+        // Lines picked one by one are copied, cleared or deleted, and
+        // nothing else: the rest would act on only some of them.
+        readonly property bool editable: !win.sheet.isConsts && !win.disjoint
+        readonly property bool hasRows: !win.sheet.isConsts && win.sheet.nrows > 0
+        readonly property int rowCount: win.disjoint && win.extraRows ? win.lineCount() : win.selBottom - win.selTop + 1
+        readonly property int columnCount: win.disjoint && !win.extraRows ? win.lineCount() : win.selRight - win.selLeft + 1
         // Which of its sections fit what is selected: whole rows or whole
         // columns. Cells are neither.
         readonly property bool rows: win.selKind === "row"
         readonly property bool columns: win.selKind === "column"
-        readonly property bool whole: win.selKind === "all" && editable
+        readonly property bool whole: win.selKind === "all"
+        onAboutToShow: if (whole) win.lookAtSheet(win.tab)
         // An entry may have opened a dialog, which keeps the keyboard.
         onClosed: {
             if (promptDialog.visible)
@@ -9383,7 +9669,7 @@ ApplicationWindow {
         MenuEntry {
             text: "Cut"
             visible: !win.sheet.isConsts
-            enabled: (cellMenu.hasRows || win.grabKind.length > 0) && !win.formulaCell
+            enabled: (cellMenu.hasRows || win.grabKind.length > 0) && !win.formulaCell && !win.disjoint
             onTriggered: win.cutSelection()
         }
         MenuEntry { text: "Copy"; visible: !win.sheet.isConsts; enabled: win.sheet.nrows > 0; onTriggered: win.copySelection() }
@@ -9391,7 +9677,7 @@ ApplicationWindow {
             text: "Paste"
             visible: !win.sheet.isConsts
             // Only while something copied or cut is waiting to go down.
-            enabled: ((win.sheet.nrows > 0 && win.canPaste) || win.grabbedHere) && win.pasteFits
+            enabled: ((win.sheet.nrows > 0 && win.canPaste) || win.grabbedHere) && win.pasteFits && !win.disjoint
             onTriggered: win.pasteSelection()
         }
         MenuEntry {
@@ -9399,14 +9685,14 @@ ApplicationWindow {
             text: win.marked !== null && win.marked.top === win.marked.bottom
                 && win.marked.left === win.marked.right ? "Paste value" : "Paste values"
             visible: !win.sheet.isConsts
-            enabled: cellMenu.hasRows && win.canPasteValues
+            enabled: cellMenu.hasRows && win.canPasteValues && !win.disjoint
             onTriggered: win.pasteValues()
         }
-        MenuEntry { text: "Paste references"; visible: !win.sheet.isConsts; enabled: cellMenu.hasRows && win.canPasteReference; onTriggered: win.pasteReference() }
-        MenuEntry { text: "Paste transposed"; visible: !win.sheet.isConsts && !cellMenu.columns; enabled: cellMenu.hasRows && win.canTranspose; onTriggered: win.pasteTransposed() }
+        MenuEntry { text: "Paste references"; visible: !win.sheet.isConsts; enabled: cellMenu.hasRows && win.canPasteReference && !win.disjoint; onTriggered: win.pasteReference() }
+        MenuEntry { text: "Paste transposed"; visible: !win.sheet.isConsts && !cellMenu.columns; enabled: cellMenu.hasRows && win.canTranspose && !win.disjoint; onTriggered: win.pasteTransposed() }
         // Whole columns take no transposed paste: they take the type, unit and
         // format of the columns copied instead.
-        MenuEntry { text: "Paste format"; visible: !win.sheet.isConsts && cellMenu.columns; enabled: win.canPasteFormat; onTriggered: win.pasteFormat() }
+        MenuEntry { text: "Paste format"; visible: !win.sheet.isConsts && cellMenu.columns; enabled: win.canPasteFormat && !win.disjoint; onTriggered: win.pasteFormat() }
         // A calculated column is its formula: there is nothing in it to clear.
         MenuEntry {
             text: "Clear"
@@ -9428,32 +9714,20 @@ ApplicationWindow {
             enabled: visible && cellMenu.hasRows
             onTriggered: win.deleteRows()
         }
-        MenuEntry {
-            text: "Delete sheet"
-            visible: cellMenu.whole
-            enabled: visible
-            onTriggered: win.deleteSheet()
-        }
-        // The sheet, when the whole of it is selected.
+        // The sheet, when the whole of it is selected: the entries of its
+        // tab's menu, in the same order.
         MenuRule { visible: cellMenu.whole }
-        MenuEntry {
-            text: "Insert sheet"
-            visible: cellMenu.whole
-            enabled: visible
-            onTriggered: win.newSheet(true)
-        }
-        MenuEntry {
-            text: "Rename sheet"
-            visible: cellMenu.whole
-            enabled: visible
-            onTriggered: promptDialog.ask("renameSheet")
-        }
-        MenuEntry {
-            text: "Open in new window"
-            visible: cellMenu.whole
-            enabled: visible
-            onTriggered: win.newWindow(win.tab)
-        }
+        SheetEntry { act: "insert"; at: win.tab; shown: cellMenu.whole }
+        SheetEntry { act: "copy"; at: win.tab; shown: cellMenu.whole }
+        SheetEntry { act: "paste"; at: win.tab; shown: cellMenu.whole }
+        SheetEntry { act: "duplicate"; at: win.tab; shown: cellMenu.whole }
+        SheetEntry { act: "rename"; at: win.tab; shown: cellMenu.whole }
+        SheetEntry { act: "copyIn"; at: win.tab; shown: cellMenu.whole }
+        SheetEntry { act: "delete"; at: win.tab; shown: cellMenu.whole }
+        SheetEntry { act: "deleteAll"; at: win.tab; shown: cellMenu.whole }
+        SheetEntry { act: "general"; at: win.tab; shown: cellMenu.whole }
+        MenuRule { visible: cellMenu.whole && win.sheetEntryShown("rule", win.tab) }
+        SheetEntry { act: "window"; at: win.tab; shown: cellMenu.whole }
         // Rows, when whole rows are selected.
         MenuEntry {
             text: win.rowsOnHand !== null ? "Insert cells above"
@@ -9543,7 +9817,7 @@ ApplicationWindow {
         MenuEntry {
             text: cellMenu.columnCount > 1 ? "Delete " + cellMenu.columnCount + " columns" : "Delete column"
             visible: cellMenu.columns
-            enabled: visible && cellMenu.editable && win.sheet.columns.length > 1
+            enabled: visible && !win.sheet.isConsts && win.sheet.columns.length > 1
             onTriggered: win.deleteColumns()
         }
         MenuEntry {
@@ -11005,7 +11279,7 @@ ApplicationWindow {
             choices = list;
             applied = now();
             // What is in force, or the first of those the type takes, never
-            // `general`.
+            // a bare `general`: a column with a unit is seeded `mm; general`.
             var seed = list.find(function(f) { return f.format !== "general"; });
             field.text = applied.length > 0 ? applied
                 : undeclared ? ""
@@ -11362,17 +11636,115 @@ ApplicationWindow {
         }
     }
 
+    // ---- a sheet's menu: see `SheetEntry` ----------------------------------
+
+    // Whether the clipboard holds a sheet, and whether the sheet's columns
+    // are all shown by `general`, looked at as a sheet's menu opens.
+    property bool sheetOnClipboard: false
+    property bool sheetIsGeneral: false
+    function lookAtSheet(i) {
+        sheetOnClipboard = file.isSheetText(clipboard.takeSheet());
+        sheetIsGeneral = i < tabs.length && !tabs[i].isConsts && file.sheetGeneral(i);
+    }
+    function sheetEntryText(act) {
+        switch (act) {
+        case "insert": return "Insert sheet";
+        case "copy": return "Copy sheet";
+        case "paste": return "Paste sheet";
+        case "duplicate": return "Duplicate sheet";
+        case "rename": return "Rename sheet";
+        case "general": return sheetIsGeneral ? "Clear format general" : "Set format general";
+        case "copyIn": return "Copy into the document";
+        case "delete": return "Delete sheet";
+        case "deleteAll": return "Delete All";
+        case "window": return "Open in new window";
+        }
+        return "";
+    }
+    function sheetEntryShown(act, i) {
+        if (i >= tabs.length)
+            return false;
+        // The constants are a sheet of their own, which is not edited here.
+        var isSheet = !tabs[i].isConsts;
+        switch (act) {
+        case "copyIn": return isSheet && !!tabs[i].from && !tabs[i].view;
+        case "deleteAll": return !isSheet;
+        case "window": return true;
+        default: return isSheet;
+        }
+    }
+    function sheetEntryEnabled(act) {
+        return act !== "paste" || sheetOnClipboard;
+    }
+    // Each shows the sheet first, with the whole of it selected, but the
+    // last, which leaves it as it is: the two are then side by side, a
+    // window each.
+    function sheetEntryRun(act, i) {
+        if (act === "window") {
+            newWindow(i);
+            return;
+        }
+        goToSheet(i);
+        var problem = "";
+        switch (act) {
+        case "insert":
+            newSheet(true);
+            break;
+        // A sheet to another file, or back into this one, by the clipboard.
+        case "copy":
+            var text = file.sheetText(i);
+            if (text.length > 0) {
+                clipboard.putSheet(text);
+                warn("Copied sheet " + tabs[i].name, 2500);
+            }
+            break;
+        case "paste":
+            var said = file.pasteSheetText(clipboard.takeSheet(), i);
+            if (said.indexOf("warning:") === 0) {
+                switchTab(i + 1);
+                warn("Pasted; this file has no " + said.substring(8) + ", which its formulas use", 9000);
+            } else if (said.length > 0) {
+                errorDialog.say(said);
+            } else {
+                switchTab(i + 1);
+            }
+            break;
+        case "duplicate":
+            problem = file.duplicateSheet(i);
+            if (problem.length === 0)
+                switchTab(i + 1);
+            break;
+        case "rename":
+            promptDialog.ask("renameSheet");
+            break;
+        // Every column that takes it shown by `general`, each in its own
+        // unit, `Length[mm; general]`; or taken off them all.
+        case "general":
+            problem = file.setSheetGeneral(i, !sheetIsGeneral);
+            break;
+        // A table over a file, written into the document as a sheet of its
+        // own, to be edited: refused, with why, where it is too big.
+        case "copyIn":
+            problem = file.copyIntoDocument(i);
+            break;
+        case "delete":
+            deleteSheet();
+            break;
+        case "deleteAll":
+            deleteAllConstants();
+            break;
+        }
+        if (problem.length > 0)
+            errorDialog.say(problem);
+    }
+
     // Right-click on a sheet's tab.
     Menu {
         id: tabMenu
         // The tab this menu was opened on, which is not the tab shown unless
         // it already was.
         property int index: 0
-        // The constants are a sheet of their own, which is not edited here.
-        readonly property bool isSheet: index < win.tabs.length && !win.tabs[index].isConsts
-        // Whether the clipboard holds a sheet, looked at as the menu opens.
-        property bool sheetOnClipboard: false
-        onAboutToShow: sheetOnClipboard = file.isSheetText(clipboard.takeSheet())
+        onAboutToShow: win.lookAtSheet(index)
         // An entry may have opened a dialog, which keeps the keyboard.
         onClosed: {
             if (promptDialog.visible)
@@ -11384,92 +11756,19 @@ ApplicationWindow {
         bottomPadding: 4
         width: Math.round(win.fontSize * 15)
 
-        // Each of these shows the sheet first, with the whole of it
-        // selected, as the same entry does from the grid.
-        MenuEntry {
-            text: "Insert sheet"
-            visible: tabMenu.isSheet
-            enabled: visible
-            onTriggered: { win.goToSheet(tabMenu.index); win.newSheet(true); }
-        }
-        // A sheet to another file, or back into this one, by the clipboard.
-        MenuEntry {
-            text: "Copy sheet"
-            visible: tabMenu.isSheet
-            enabled: visible
-            onTriggered: {
-                var text = file.sheetText(tabMenu.index);
-                if (text.length > 0) {
-                    clipboard.putSheet(text);
-                    win.warn("Copied sheet " + win.tabs[tabMenu.index].name, 2500);
-                }
-            }
-        }
-        MenuEntry {
-            text: "Paste sheet"
-            visible: tabMenu.isSheet
-            enabled: visible && tabMenu.sheetOnClipboard
-            onTriggered: {
-                win.goToSheet(tabMenu.index);
-                var said = file.pasteSheetText(clipboard.takeSheet(), tabMenu.index);
-                if (said.indexOf("warning:") === 0) {
-                    win.switchTab(tabMenu.index + 1);
-                    win.warn("Pasted; this file has no " + said.substring(8) + ", which its formulas use", 9000);
-                } else if (said.length > 0) {
-                    errorDialog.say(said);
-                } else {
-                    win.switchTab(tabMenu.index + 1);
-                }
-            }
-        }
-        MenuEntry {
-            text: "Duplicate sheet"
-            visible: tabMenu.isSheet
-            enabled: visible
-            onTriggered: {
-                win.goToSheet(tabMenu.index);
-                var problem = file.duplicateSheet(tabMenu.index);
-                if (problem.length > 0)
-                    errorDialog.say(problem);
-                else
-                    win.switchTab(tabMenu.index + 1);
-            }
-        }
-        MenuEntry {
-            text: "Rename sheet"
-            visible: tabMenu.isSheet
-            enabled: visible
-            onTriggered: { win.goToSheet(tabMenu.index); promptDialog.ask("renameSheet"); }
-        }
-        // A table over a file, written into the document as a sheet of its
-        // own, to be edited: refused, with why, where it is too big.
-        MenuEntry {
-            text: "Copy into the document"
-            visible: tabMenu.isSheet && !!win.tabs[tabMenu.index].from && !win.tabs[tabMenu.index].view
-            enabled: visible
-            onTriggered: {
-                win.goToSheet(tabMenu.index);
-                var problem = file.copyIntoDocument(tabMenu.index);
-                if (problem.length > 0)
-                    errorDialog.say(problem);
-            }
-        }
-        MenuEntry {
-            text: "Delete sheet"
-            visible: tabMenu.isSheet
-            enabled: visible
-            onTriggered: { win.goToSheet(tabMenu.index); win.deleteSheet(); }
-        }
-        MenuEntry {
-            text: "Delete All"
-            visible: !tabMenu.isSheet
-            enabled: visible
-            onTriggered: { win.goToSheet(tabMenu.index); win.deleteAllConstants(); }
-        }
-        MenuRule { visible: tabMenu.isSheet }
-        // This one leaves the sheet shown as it is: the two are then side
-        // by side, a window each.
-        MenuEntry { text: "Open in new window"; onTriggered: win.newWindow(tabMenu.index) }
+        // The entries of a sheet, as the grid's menu has them too, with the
+        // whole sheet selected: see `SheetEntry`.
+        SheetEntry { act: "insert"; at: tabMenu.index }
+        SheetEntry { act: "copy"; at: tabMenu.index }
+        SheetEntry { act: "paste"; at: tabMenu.index }
+        SheetEntry { act: "duplicate"; at: tabMenu.index }
+        SheetEntry { act: "rename"; at: tabMenu.index }
+        SheetEntry { act: "copyIn"; at: tabMenu.index }
+        SheetEntry { act: "delete"; at: tabMenu.index }
+        SheetEntry { act: "deleteAll"; at: tabMenu.index }
+        SheetEntry { act: "general"; at: tabMenu.index }
+        MenuRule { visible: win.sheetEntryShown("rule", tabMenu.index) }
+        SheetEntry { act: "window"; at: tabMenu.index }
     }
 
     // ---- dialogs -----------------------------------------------------------

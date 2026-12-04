@@ -170,7 +170,7 @@ type line at all.
 | `Complex` | `3+4i`, `-1.5-2i`, `2i` — two `Float` parts, the most infectious number type; no order, so no `<` or sort. `re im conj arg` and every math function but `round floor ceil radians degrees` take one; a real past a domain gives one (`sqrt(-4)` is `0+2i`, so a column declared `Float` holding it is an error); `z.Float()` works only where the imaginary part is zero |
 | `Boolean` | `true`, `false`; a declared column also reads `1`, `0`, `x`, `o`, `X`, `O`, and shows them by a format of any two characters: `Boolean[10]`, `[xo]`, `[✓✗]` |
 | `Date`, `Time`, `Datetime` | `2025-01-31`, `09:30`, `2025-01-31T09:30` — always ISO. A fraction of a second goes after the seconds, `09:30:15.5`: nine digits for a `Time`, six for a `Datetime` |
-| `Duration` | `PT1H30M`, `P2D`, `-PT30M` (ISO 8601, weeks to seconds only: no `Y`, no calendar `M`), `139s`, or `+11:30` / `-0:00:30.5` (a sign, then `hh:mm:ss`; an unsigned `11:30` is a `Time`). A kind of `Quantity` for time: `Duration` is `Duration[s]`, its head shows the unit and its cells are numbers; `Duration[h; .2f]`, `Duration[iso]`, `Duration[%H:%M:%S]` or any of `%H`, `%M`, `%S` (`Duration[%M:%S]`) change that. `10.5(3)s` gives it an uncertainty (held as seconds, and it cannot move a date). Two dates or times subtract to one; `Duration / Duration` is a number; `Duration(x)` takes a quantity of time, or a number in seconds or the unit given, `Duration(2.5, 'ms')`, and there is no `.Quantity()`; get a number with `.total_hours()` and the like |
+| `Duration` | `PT1H30M`, `P2D`, `-PT30M` (ISO 8601, weeks to seconds only: no `Y`, no calendar `M`), `139s`, or `+11:30` / `-0:00:30.5` (a sign, then `hh:mm:ss`; an unsigned `11:30` is a `Time`). A kind of `Quantity` for time: `Duration` is `Duration[s]`, its head shows the unit and its cells are numbers; `Duration[h; .2f]`, `Duration[iso]`, `Duration[%H:%M:%S]` or any of `%H`, `%M`, `%S` (`Duration[%M:%S]`), rounded to the smallest, change that; `%S%.f` or `%S%.3f` shows a fraction of a second. `10.5(3)s` gives it an uncertainty (held as seconds, and it cannot move a date). Two dates or times subtract to one; `Duration / Duration` is a number; `Duration(x)` takes a quantity of time, or a number in seconds or the unit given, `Duration(2.5, 'ms')`, and there is no `.Quantity()`; get a number with `.total_hours()` and the like |
 | `Currency` | `$5`, `5€`, `£100`, `5USD`, `0.001BTC` — money, a kind of `Quantity` with the US dollar for its unit: any code of currency-api (about 340, crypto too: `BTC`) written after the number, or its sign (`$ € £ ¥ ￥ ₹ ₩ ฿`) before or after it; `-$5` for a negative. A sum converts by the rates in use (`omasheet rates`, `omasheet rates update`). A column `Price : Currency[EUR]` holds and shows euros to two places; `Currency[EUR; $]` shows `€4.50` in each row. `$>` puts the sign after, `Currency[JPY; $>.0f]` shows `144¥`, and `$>_` a space between, `144 ¥`. `Currency[GBP; $p]` shows pence, `24.5p`, and `$c` cents, `3.5¢`; a price for each of something is a plain `Quantity[GBP.kWh^-1; $p]`, shown `24.5p⋅kWh⁻¹`, and a plot draws such a column in pence too. `$-1` is still a sequence's term before |
 | `Url`, `Email`, `Uuid` | `https://example.com`, `name@example.com`, `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f` — text read as something narrower |
 
@@ -203,7 +203,7 @@ it readable, give the column a format, which changes the display alone:
 `Decimal[.2f]`, or `general`, which rounds to three places, uses e notation for
 very large and small numbers and marks what it cuts with `·`. It is written
 `Price : Decimal[general]`, `Load : Mass[g; general]`, or `Total : [general]`
-for an untyped column, which takes no other format. Use `round(x, n)` only when
+for an untyped column, which takes no other format; `·` is its short form, `Decimal[·]`. Use `round(x, n)` only when
 the user wants the value itself rounded. `omasheet eval --exact` gives a shown
 value in full.
 
@@ -293,6 +293,47 @@ value in full.
   empty. Write `a // false` where the answer should be false.
 - A lookup that finds one row fills a cell with its value; none gives empty,
   so add `// 'none'`; several is an error.
+
+## Plots
+
+`plot Name` declares a plot of a sheet, anywhere in the file, with its controls as `key: value` lines up to the next blank line. The app shows it in its plot pane and a report draws it as an SVG; `omasheet print` does not list plots, so `omasheet lint` is how to check one.
+
+```omx
+// Revenue and cost by month.
+plot Trend
+type: line
+data: Sales |> select(Month, Revenue, Cost)
+title: Revenue and cost by month
+units: y
+ticks: both
+```
+
+| Control | Meaning |
+|---|---|
+| `type` | Required: `line`, `bar`, `hbar`, `stacked`, `hstacked`, `area`, `step`, `scatter`, `bubble`, `pie`, `donut`, `histogram`, `box`, `heatmap`, `waterfall` or `candle` |
+| `data` | Required, on one line: an expression that gives a sheet, `Sales` or `Sales \|> filter(Region == 'North') \|> select(Month, Revenue)`. Under 10,000 rows |
+| `x` | The column of labels; the first column of `data` if left out |
+| `y` | The columns of values, `Revenue, Cost`; all the others if left out |
+| `title` | A title above the plot |
+| `width`, `height` | Pixels, 100 to 4000; 640 by 360 if left out |
+| `labels`, `ticks`, `units`, `origin` | Each `x`, `y` or `both`: write each value at its mark, draw that axis with ticks, write the unit of a quantity column at that axis, make that axis reach zero |
+| `logx`, `logy` | `true` for a logarithmic axis: `x` on line, step, area, scatter or bubble with numbers in `x`; `y` on line, step, scatter or bubble |
+| `fit` | `none`, `straight` (or `true`), `quadratic` or `bezier`: a dashed least-squares line or parabola, with its equation, or a smooth curve. A line is `bezier` unless it says otherwise |
+| `bins` | `histogram` only: 1 to 200 |
+| `k` | `candle` only: the standard deviations the body covers (1); the wick is twice that |
+| `palette` | `classic` (the default), `vivid`, `pastel`, `earth`, `cool`, `warm` or `mono` |
+| `legend` | `true` or `false`; shown where there are several `y` columns if left out |
+
+- A plot's name is its own: not a sheet's, a constant's or another plot's. It may come before or after the sheet it reads.
+- `data` gives a sheet, so a `group_by` or `join` cannot be in it: make that a `sheet Name := …` and plot it by name.
+- `y` columns hold numbers, percentages, quantities (plotted in the column's unit) or durations (in seconds); text or dates in `y` is an error. Text and dates in `x` are labels, in row order. A complex number is plotted by its parts: compute `re(Z)` and `im(Z)` as columns.
+- Where every `x` is a number, a line, step or area is drawn at them on a numeric axis; scatter and bubble need numbers in `x`.
+- What each kind takes: **pie**, **donut** and **waterfall** one `y` column (pie and donut not negative); **bubble** two, height then size; **candle** one `Scientific` column (value ± kσ) or four (open, high, low, close); **histogram** and **box** any number of `y` columns, binned or boxed alike; **heatmap** a row for each row (named by `x`) and a column for each `y`; **hbar** and **hstacked** want about 22 pixels of `height` for each row. In **stacked** and **hstacked** leave a total column out of `y`, or it is counted twice.
+- Line, scatter, bar and hbar draw an error bar for a value with an uncertainty, `10.5(3)`.
+- `omasheet lint` reports an unknown control or `type`, a `data` that is not a sheet, and an `x` or `y` that is not a column of it.
+- In a report, `{{ Trend }}` is replaced by the plot's SVG, and a plot in a fenced `omx` block is drawn where it is declared.
+
+The repository's `examples/plots.omx` has one of each kind.
 
 ## Workbooks, CSV, JSON and Markdown
 

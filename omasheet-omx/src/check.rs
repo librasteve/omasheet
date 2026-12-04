@@ -199,9 +199,16 @@ impl Column {
             (Some(f), _) => Some(Cow::Borrowed(f)),
             (None, S::Quantity(id)) if self.declared && id.named().is_some() => {
                 let unit = crate::units::preferred(id)?;
+                // A bare `Angle` is `Angle[°; v.3f]`: `45.500°` in each row.
+                let number = crate::colfmt::is_angle(id).then(|| crate::colfmt::SciFormat {
+                    unit_down: true,
+                    places: Some(3),
+                    conv: crate::colfmt::SciConv::Fixed,
+                    ..Default::default()
+                });
                 Some(Cow::Owned(Format::Quantity(QuantityFormat {
                     unit: Some(unit),
-                    number: None,
+                    number,
                 })))
             }
             (None, _) => None,
@@ -4303,13 +4310,15 @@ impl<'a> Checker<'a> {
                 match (op, a.wider(b)) {
                     (BinOp::Pow, w) if whole && (w.is_int() || w.is_decimal()) => w,
                     // A power is exact only for a whole exponent; any other
-                    // is worked out in floating point.
+                    // is worked out in floating point, and of a negative
+                    // base is a `Complex`, `(-4) ** 0.5`, so which it is
+                    // waits for the value.
                     (BinOp::Pow, w)
-                        if !matches!(w, S::Float | S::Scientific | S::Complex)
+                        if !matches!(w, S::Scientific | S::Complex)
                             && !b.is_int()
                             && b != S::Any =>
                     {
-                        S::Float
+                        S::Any
                     }
                     // No exact number is a division by zero, so a divisor
                     // written as zero makes it a `Float`: `Inf`, `-Inf`
@@ -6272,6 +6281,17 @@ impl<'a> Checker<'a> {
                 // The inverse trigonometric functions give an angle, in
                 // radians, where they give a real number.
                 let out = |s: S| match out(s) {
+                    // A real outside the function's real domain gives a
+                    // `Complex`, `sqrt(-4)` or `arcsin(2)`, with no unit,
+                    // so which it is waits for the value. A `Scientific`
+                    // stays real.
+                    Some(r)
+                        if m.may_leave_domain()
+                            && r.is_numeric()
+                            && !matches!(r, S::Scientific | S::Complex) =>
+                    {
+                        Some(S::Any)
+                    }
                     Some(S::Float | S::Scientific) if m.gives_angle() => {
                         QId::from_name("Angle").map(S::Quantity)
                     }

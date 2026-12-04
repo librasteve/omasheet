@@ -370,7 +370,7 @@ pub fn is_zone_name(s: &str) -> bool {
 /// The format `text` of a column of type `ty`, at `span`, or `None` with a
 /// diagnostic where it does not read or the type does not take it.
 fn read_format(text: &str, ty: S, span: Span, diags: &mut Vec<Diagnostic>) -> Option<Format> {
-    if text.trim() == crate::colfmt::GENERAL {
+    if crate::colfmt::is_general(text) {
         return Some(Format::General);
     }
     let Some(takes) = Format::conversions_of(ty) else {
@@ -412,6 +412,7 @@ fn read_format(text: &str, ty: S, span: Span, diags: &mut Vec<Diagnostic>) -> Op
         | Format::Boolean(_)
         | Format::Text(_)
         | Format::Duration(_)
+        | Format::Dms(_)
         | Format::General => span,
     };
     diags.push(
@@ -850,7 +851,12 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     }
                 }
             }
-            if body.trim() == "[general]" {
+            if body
+                .trim()
+                .strip_prefix('[')
+                .and_then(|b| b.strip_suffix(']'))
+                .is_some_and(crate::colfmt::is_general)
+            {
                 t.general
                     .push((trimmed[..n].to_string(), Span::new(src, at, at + n)));
                 i += 1;
@@ -980,12 +986,20 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
         if after_header && is_separator(trimmed) {
             t.separator_line = Some(Span::new(src, line.start, line.start + line.text.len()));
             let rule = split_cells(cells_text, line.start + inside, src);
-            for (style, cell) in t.col_styles.iter_mut().zip(&rule) {
+            let raw: Vec<&str> = cells_text.split('|').collect();
+            for (k, (style, cell)) in t.col_styles.iter_mut().zip(&rule).enumerate() {
                 style.align = Style::align_of_rule(&cell.text);
                 // A `---` longer than four says a width, in a table with
                 // outer pipes; `settle_widths` drops one that only pads.
+                // One that touches its pipes, `|------|`, fills the spaces
+                // beside it as well, so it says two less, and is a width
+                // even where it is as wide as the cells.
                 let dashes = cell.text.trim().chars().count();
-                if outer && dashes >= 4 {
+                let tight = raw.get(k).is_some_and(|r| !r.is_empty() && r.trim() == *r);
+                if outer && tight && dashes >= 6 {
+                    style.width = (dashes - 2).min(u16::MAX as usize) as u16;
+                    style.pinned = true;
+                } else if outer && dashes >= 4 {
                     style.width = dashes.min(u16::MAX as usize) as u16;
                 }
             }
@@ -1043,7 +1057,7 @@ impl SheetDecl {
             let Some(style) = self.col_styles.get(k).copied() else {
                 continue;
             };
-            if style.width == 0 {
+            if style.width == 0 || style.pinned {
                 continue;
             }
             let mut natural = style.wrap(&self.header[k].0).chars().count().max(3);

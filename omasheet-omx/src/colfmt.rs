@@ -24,6 +24,9 @@ pub enum Format {
     /// unit, which is a [`Format::Quantity`]: `iso`, or hours, minutes and
     /// seconds, as `%H:%M:%S` or `%M:%S`.
     Duration(DurationStyle),
+    /// `dms`, or `dms.1` with places of a second: an angle shown as degrees,
+    /// minutes and seconds, `45°30′30″`.
+    Dms(usize),
     /// type-spike: `general`, for a column of any type, and the one format
     /// an undeclared column takes, `Name : [general]`: numbers are shown
     /// cut, rounded and in e notation where they are large or small.
@@ -32,6 +35,16 @@ pub enum Format {
 
 /// What `general` is written as.
 pub const GENERAL: &str = "general";
+
+/// The short form of `general`, `Decimal[·]`, which a column's head shows:
+/// the mark that `general` puts after what it cuts.
+pub const GENERAL_MARK: &str = "·";
+
+/// Whether `text` is the `general` format, in full or as its mark.
+pub fn is_general(text: &str) -> bool {
+    let t = text.trim();
+    t == GENERAL || t == GENERAL_MARK
+}
 
 /// What a column of text does where a cell is wider than the column. Not
 /// said, the text spills over the empty cells to its right.
@@ -67,11 +80,14 @@ impl fmt::Display for TextFlow {
 pub enum DurationStyle {
     /// An ISO 8601 duration, `PT1H30M`.
     Iso,
-    /// Signed hours, minutes and seconds, `+01:30:00`; the hours are not
-    /// capped at 24.
+    /// Signed hours, minutes and seconds, `+01:30:00`, with a fraction of a
+    /// second where there is one, so that it reads back as the duration; the
+    /// hours are not capped at 24. Only ever inferred: a written
+    /// `%H:%M:%S` is a [`DurationStyle::Pattern`], in whole seconds.
     Clock,
-    /// Any other choice of `%H`, `%M` and `%S`, with the text between them:
-    /// `%H:%M`, `%Mm %Ss`. Signed as the clock is; see
+    /// Any choice of `%H`, `%M` and `%S`, with the text between them and
+    /// perhaps a fraction of a second, `%.f` or `%.3f`: `%H:%M`, `%Mm %Ss`,
+    /// `%H:%M:%S%.3f`. Signed as the clock is; see
     /// [`crate::duration::format_pattern`].
     Pattern(String),
     /// A count of seconds with its unit, `30s`. Only ever inferred.
@@ -115,7 +131,6 @@ impl DurationStyle {
     fn parse(text: &str) -> Option<DurationStyle> {
         match text.trim() {
             "iso" => Some(DurationStyle::Iso),
-            "%H:%M:%S" => Some(DurationStyle::Clock),
             t if crate::duration::is_pattern(t) => Some(DurationStyle::Pattern(t.to_string())),
             _ => None,
         }
@@ -258,7 +273,7 @@ impl QuantityFormat {
         let number = match number_part {
             None => None,
             // `g; general`: the usual number format, which rounds.
-            Some(n) if n.trim() == GENERAL => Some(SciFormat::default()),
+            Some(n) if is_general(n) => Some(SciFormat::default()),
             Some(n) => {
                 let start = unit_part.chars().count() + 1 + lead(n);
                 Some(SciFormat::parse_in(n, true).map_err(|mut e| {
@@ -311,10 +326,14 @@ impl QuantityFormat {
     }
 
     /// Whether the column shows its unit once, in its head, and its cells
-    /// as numbers: a column that has a unit, unless `v` puts it in each row.
+    /// as numbers: a column that has a unit, unless `v` puts it in each row,
+    /// or it is `general`, which shows each cell whole, `500mg·`.
     /// `kind` is whether its type names a kind, which has a unit of its own.
     pub fn lifts(&self, kind: bool) -> bool {
-        (self.unit.is_some() || kind) && !self.number.is_some_and(|n| n.unit_down)
+        (self.unit.is_some() || kind)
+            && !self
+                .number
+                .is_some_and(|n| n.unit_down || n == SciFormat::default())
     }
 }
 
@@ -683,18 +702,21 @@ impl Format {
     /// Read a format for a column of type `ty`: a date and time format for a
     /// `Date`, `Time` or `Datetime`, and a number format for any other.
     pub fn parse(text: &str, ty: S) -> Result<Format, FormatError> {
-        if text.trim() == GENERAL {
+        if is_general(text) {
             return Ok(Format::General);
         }
         match ty {
             S::Scientific => SciFormat::parse(text).map(Format::Scientific),
+            S::Quantity(id) if is_angle(id) && let Some(places) = dms_places(text) => {
+                places.map(Format::Dms)
+            }
             S::Quantity(id) => QuantityFormat::parse(text, id).map(Format::Quantity),
             S::Duration => match DurationStyle::parse(text) {
                 Some(style) => Ok(Format::Duration(style)),
                 None if text.contains('%') => Err(FormatError {
                     at: 0,
                     len: text.chars().count(),
-                    message: "a `Duration` takes `%H`, `%M` and `%S`, each once".to_string(),
+                    message: "a `Duration` takes `%H`, `%M` and `%S`, each once, and after `%S` a fraction of a second, `%.f` or `%.3f`".to_string(),
                 }),
                 None => match QId::from_name("Duration") {
                     Some(id) => QuantityFormat::parse(text, id).map(Format::Quantity),
@@ -721,7 +743,7 @@ impl Format {
     /// The format `text` for a value of type `ty`, or why there is none: it
     /// does not read, or the type does not take it.
     pub fn read_for(text: &str, ty: S) -> Result<Format, String> {
-        if text.trim() == GENERAL {
+        if is_general(text) {
             return Ok(Format::General);
         }
         let Some(takes) = Format::conversions_of(ty) else {
@@ -748,6 +770,7 @@ impl Format {
             Format::Boolean(_) => ty == S::Boolean,
             Format::Text(_) => matches!(ty, S::String | S::Email | S::Url),
             Format::Duration(_) => ty == S::Duration,
+            Format::Dms(_) => matches!(ty, S::Quantity(id) if is_angle(id)),
             Format::Quantity(q) => match ty {
                 S::Duration => q
                     .unit
@@ -767,7 +790,7 @@ impl Format {
         match ty {
             S::Scientific => Some("`e`, `f`, `g` or `s`, with `±` first"),
             S::Quantity(_) => Some(
-                "a unit of its dimension, as `g`, then `;` and a number format, or `;` and a number format alone",
+                "a unit of its dimension, as `g`, then `;` and a number format, or `;` and a number format alone; an `Angle` also `dms`",
             ),
             S::Duration => Some(
                 "a unit of time, as `h`, then `;` and a number format; or `iso`; or any of `%H`, `%M` and `%S`, as `%H:%M`",
@@ -788,10 +811,10 @@ impl Format {
                 "a `Scientific` format is a C `printf` conversion without its `%`, with `±` before it, as `±.3e-3`"
             }
             S::Quantity(_) => {
-                "a quantity format is a unit, as `g`, which may be followed by `;` and a number format, as `g; ±.3e-3`"
+                "a quantity format is a unit, as `g`, which may be followed by `;` and a number format, as `g; ±.3e-3`; an `Angle` also takes `dms`, or `dms.1` with places of a second"
             }
             S::Duration => {
-                "a `Duration` format is a unit of time, as `h`, which may be followed by `;` and a number format, or `iso`, or any of `%H`, `%M` and `%S`, as `%H:%M:%S`"
+                "a `Duration` format is a unit of time, as `h`, which may be followed by `;` and a number format, or `iso`, or any of `%H`, `%M` and `%S`, as `%H:%M:%S`, which is whole seconds, or `%H:%M:%S%.3f` for places of a second"
             }
             S::Boolean => {
                 "a `Boolean` format is two different characters: the symbol for true, then for false, as `xo` or `✓✗`"
@@ -805,6 +828,32 @@ impl Format {
             _ => "a format is a C `printf` conversion without its `%`, as `'.2f`",
         }
     }
+}
+
+/// Whether `id` is the kind `Angle`, which takes `dms`.
+pub fn is_angle(id: QId) -> bool {
+    id.named().is_some_and(|t| t.name() == "Angle")
+}
+
+/// The most places of a second `dms` shows.
+const DMS_PLACES: usize = 9;
+
+/// `dms` or `dms.N`: `None` where `text` is not one, else its places of a
+/// second or why they do not read.
+fn dms_places(text: &str) -> Option<Result<usize, FormatError>> {
+    let rest = text.trim().strip_prefix("dms")?;
+    if rest.is_empty() {
+        return Some(Ok(0));
+    }
+    let digits = rest.strip_prefix('.')?;
+    Some(match digits.parse::<usize>() {
+        Ok(n) if n <= DMS_PLACES && !digits.is_empty() => Ok(n),
+        _ => Err(FormatError {
+            at: 3,
+            len: rest.chars().count(),
+            message: format!("`dms` takes at most {DMS_PLACES} places of a second, as `dms.1`"),
+        }),
+    })
 }
 
 /// Where the format at the start of `text`, after its `[`, ends: the byte
@@ -832,6 +881,8 @@ impl fmt::Display for Format {
             Format::Date(d) => d.fmt(f),
             Format::Scientific(s) => s.fmt(f),
             Format::Duration(d) => d.fmt(f),
+            Format::Dms(0) => f.write_str("dms"),
+            Format::Dms(n) => write!(f, "dms.{n}"),
             Format::Quantity(q) => q.fmt(f),
             Format::Boolean(b) => b.fmt(f),
             Format::Text(t) => t.fmt(f),
@@ -885,6 +936,15 @@ pub fn pretty_unit(unit: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dot_is_general_written_short() {
+        for text in ["general", "·", " · "] {
+            assert_eq!(Format::parse(text, S::Decimal), Ok(Format::General), "{text}");
+        }
+        let long = Format::parse("g; general", S::Quantity(QId::from_name("Mass").unwrap())).unwrap();
+        assert_eq!(Format::parse("g; ·", S::Quantity(QId::from_name("Mass").unwrap())), Ok(long));
+    }
 
     #[test]
     fn a_boolean_format_is_a_pair_of_symbols() {
