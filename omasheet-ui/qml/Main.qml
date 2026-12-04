@@ -794,6 +794,15 @@ ApplicationWindow {
 
     // The width a cell asks for: a cell holding newlines shows one line at a
     // time, so it is the longest of them, not the lines run together.
+    // What a cell shows, as plain text: Markdown is measured as it is drawn,
+    // so a link's address and the marks around bold or code take no room.
+    function shownPlain(cell) {
+        if (cell.h === undefined)
+            return cell.d;
+        return cell.h.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, "")
+            .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"")
+            .replace(/&#0?39;/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+    }
     function lineWidth(text) {
         if (text.indexOf("\n") < 0)
             return text.length;
@@ -1112,7 +1121,7 @@ ApplicationWindow {
                     // A heading's or a bold cell's text is set larger or wider.
                     var st = styleOf(cols[c], r, c);
                     var grow = levelScale((st >> 2) & 7) * ((st & 1) ? 1.1 : 1);
-                    chars = Math.max(chars, lineWidth(cell.d) * grow + (c === 0 ? treeIndent(r) / metrics.averageCharacterWidth : 0));
+                    chars = Math.max(chars, lineWidth(shownPlain(cell)) * grow + (c === 0 ? treeIndent(r) / metrics.averageCharacterWidth : 0));
                     if (cell.d.length > 0)
                         filled = true;
                 }
@@ -3223,6 +3232,21 @@ ApplicationWindow {
 
     // The name of what is selected, as text for a formula. It takes the
     // clipboard from any cells copied before.
+    // Ctrl+C (Cmd+C) in a selectable label of the top bar: what is selected
+    // in it, or all of it.
+    function copyPicked(edit, event) {
+        if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C) {
+            if (edit.selectedText.length === 0)
+                edit.selectAll();
+            edit.copy();
+            // What is copied is text, not cells marked to be pasted.
+            marked = null;
+            movedOnce = false;
+            file.status = "Copied " + edit.selectedText;
+            barMessage.statusShown = true;
+            event.accepted = true;
+        }
+    }
     function copyReference(text) {
         clipboard.putSheet(text);
         marked = null;
@@ -4961,13 +4985,21 @@ ApplicationWindow {
                 spacing: 10
 
                 // The file, always: a tiling desktop shows no title bar.
-                Text {
+                // Selectable, as the reference beside it is, to be copied.
+                TextEdit {
                     text: (file.modified ? "* " : "") + file.fileName
                     color: win.textColor
                     font: win.font
-                    elide: Text.ElideMiddle
+                    readOnly: true
+                    selectByMouse: true
+                    selectionColor: win.accentColor
+                    clip: true
                     Layout.maximumWidth: 260
+                    Layout.alignment: Qt.AlignVCenter
                     rightPadding: 6
+                    onActiveFocusChanged: if (!activeFocus) deselect()
+                    Keys.onEscapePressed: grid.forceActiveFocus()
+                    Keys.onPressed: function(event) { win.copyPicked(this, event); }
                     // Where the file is, said in the footer while the pointer is on it.
                     HoverHandler {
                         id: nameHover
@@ -4975,7 +5007,7 @@ ApplicationWindow {
                     }
                 }
 
-                Text {
+                TextEdit {
                     readonly property var column: win.hasCursor || win.oneFormula ? win.sheet.columns[win.curCol] : undefined
                     // The selection, as a formula would write it. Several
                     // columns go by position: a range is not written with
@@ -5005,7 +5037,15 @@ ApplicationWindow {
                     font: win.font
                     Layout.minimumWidth: 150
                     Layout.alignment: Qt.AlignVCenter
-                    elide: Text.ElideRight
+                    // Selectable, to copy part of it: a click with no drag
+                    // copies the whole reference, and goes back to the cells.
+                    readOnly: true
+                    selectByMouse: true
+                    selectionColor: win.accentColor
+                    clip: true
+                    onActiveFocusChanged: if (!activeFocus) deselect()
+                    Keys.onEscapePressed: grid.forceActiveFocus()
+                    Keys.onPressed: function(event) { win.copyPicked(this, event); }
                     HoverHandler {
                         id: refHover
                         enabled: parent.reference.length > 0
@@ -5015,7 +5055,10 @@ ApplicationWindow {
                     TapHandler {
                         enabled: parent.reference.length > 0
                         onTapped: {
+                            if (parent.selectedText.length > 0)
+                                return;
                             win.copyReference(parent.reference);
+                            grid.forceActiveFocus();
                             // The pointer is still here, and its hint covers the status.
                             win.hover(refHover, file.status, false);
                         }
