@@ -957,6 +957,15 @@ fn currency_code(q: &Quantity) -> Option<String> {
     Registry::builtin().rate(&code).map(|_| code)
 }
 
+/// Whether an amount of money has more places than its currency is shown to
+/// by default: `$10 / 3` is `3.33USD` with more to it.
+pub fn finer_than_spent(q: &Qty) -> bool {
+    match (q.amount(), currency_code(q)) {
+        (Some(d), Some(code)) => d.trimmed().scale() > money_places(&code) as i32,
+        _ => false,
+    }
+}
+
 /// How many places an amount of a currency is shown to by default: the
 /// least that shows a hundredth of a dollar's worth, so two for the dollar,
 /// the euro and the yen, and seven for a bitcoin; two at the least and eight

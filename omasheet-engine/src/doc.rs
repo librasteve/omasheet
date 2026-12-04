@@ -587,9 +587,20 @@ fn cell_snap(
         _ => false,
     };
     let cut = general && display.ends_with(crate::value::MORE);
+    // Money is shown to the places it is spent in unless the format gives
+    // its own, so an amount with more to it is shown short.
+    let spent = match (&value, format) {
+        (Value::Quantity(q), Some(Format::General)) => crate::quantity::finer_than_spent(q),
+        (Value::Quantity(q), Some(Format::Quantity(f))) => {
+            f.number
+                .is_none_or(|n| n.places.is_none() && n.sub.is_none())
+                && crate::quantity::finer_than_spent(q)
+        }
+        _ => false,
+    };
     CellSnap {
         unit,
-        shortened: (format.is_none() || cut)
+        shortened: (format.is_none() || cut || spent)
             && full
                 .as_ref()
                 .is_some_and(|f| *f != delocalised(&display, style)),
@@ -11315,6 +11326,25 @@ mod tests {
         assert_eq!(doc.snapshot().sheets[0].columns[0].style.width, 12);
         assert!(doc.set_columns_width(0, 0, 1, 0));
         assert_eq!(doc.snapshot().sheets[0].columns[0].style.width, 0);
+    }
+
+    #[test]
+    fn money_with_more_places_than_shown_is_given_in_full() {
+        let doc = Document::from_text(
+            "sheet T\n\nG : [general]\nU : Currency[USD]\nF : Currency[USD; .2f]\n\n\
+             | A   | G | U | F |\n| --- | - | - | - |\n| $10 | * | * | * |\n| $9  | * | * | * |\n\n\
+             G := A / 3\nU := A / 3\nF := A / 3\n",
+        );
+        let rows = &doc.snapshot().sheets[0].rows;
+        // Under `general` and the currency's own places, a third is cut.
+        for c in [1, 2] {
+            assert!(rows[0][c].shortened, "{}", rows[0][c].display);
+            assert_eq!(rows[0][c].exact.as_deref(), Some("3.333333333333333333USD"));
+        }
+        // Places the format gives are what it asks for.
+        assert!(!rows[0][3].shortened);
+        // A whole number of dollars has nothing more to say.
+        assert!(!rows[1][2].shortened);
     }
 
     #[test]
