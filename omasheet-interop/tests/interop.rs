@@ -2008,11 +2008,14 @@ fn declared_as_first_read(
 #[test]
 fn a_workbook_sheet_as_a_table_shows_what_an_import_of_it_shows() {
     xlsx_cache();
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
-    for (file, sheet) in [
-        ("budget.xlsx", "Sales"),
-        ("budget.xlsx", "Summary"),
-        ("financial-sample.xlsx", "Sheet1"),
+    // Workbooks of values only, as another program writes them: an export
+    // of the budget from before it held money, and a sample from Microsoft.
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
+    for (dir, file, sheet) in [
+        (fixtures, "budget.xlsx", "Sales"),
+        (fixtures, "budget.xlsx", "Summary"),
+        (examples, "financial-sample.xlsx", "Sheet1"),
     ] {
         let bytes = std::fs::read(format!("{dir}/{file}")).unwrap();
         let imported = xlsx::import(&bytes, Options::default()).unwrap();
@@ -2219,10 +2222,10 @@ fn table_source_names_each_sheet_of_a_workbook_that_has_something_in_it_and_no_f
     book.save(&with).unwrap();
     let why = omasheet_interop::table_source(&with).unwrap_err();
     assert!(why.contains("`Sums.total`"), "{why}");
-    // The examples' workbooks hold values only, and are tables.
+    // A workbook of values only is a table.
     let budget = std::path::Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../examples/budget.xlsx"
+        "/tests/fixtures/budget.xlsx"
     ));
     assert!(omasheet_interop::table_source(budget).is_ok());
     // A formula only in the last row of a long sheet is found as well as one

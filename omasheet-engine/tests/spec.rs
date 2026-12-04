@@ -2593,10 +2593,11 @@ Cut    := N - N * 10%
     }
 }
 
-/// `examples/budget.omx` is the first case: `Tax := Profit * TaxRate`, where
-/// the constant is a percentage, is lowered and gives the engine's answer.
+/// `examples/budget.omx`: `Tax := Profit * TaxRate`, where the constant is a
+/// percentage, is money, which is exact, so it is the engine's and is not
+/// lowered, and it gives the same answer whether lowering is asked for or not.
 #[test]
-fn a_percentage_constant_in_the_budget_is_lowered() {
+fn money_in_the_budget_is_not_lowered() {
     let file = include_str!("../../examples/budget.omx");
     let (lowered, shown) = calculated(file, Lowering::Always);
     let (_, engine) = calculated(file, Lowering::Never);
@@ -2605,7 +2606,7 @@ fn a_percentage_constant_in_the_budget_is_lowered() {
         .iter()
         .find(|(col, _)| col == "Tax")
         .map(|(_, a)| *a);
-    assert_eq!(tax, Some(Attempt::Lowered));
+    assert_eq!(tax, Some(Attempt::Refused));
 }
 
 /// `+ - * /` of values with an uncertainty are two `Float64` expressions, the
@@ -4087,21 +4088,23 @@ fn a_column_walked_at_once_holds_what_its_cells_hold() {
     // in `ccp.omx`, and those are taken at once whichever way the rest is
     // calculated, which is 32 of the 64. The other thirty-two are the
     // columns lowering forced calculates in one step, and 8.3 is where that
-    // number is read. `windows.omx` adds five: the window functions of whole
+    // number is read. The ledger of `budget.omx` adds five: the window functions of whole
     // numbers, which Polars runs down the column, and a percentage in a
     // formula adds two (widen-polars-lowering D-W3), and an uncertain
     // operation five more (D-W5) and a quantity operation three (D-W4),
     // and `units.omx`'s four columns of durations shown four ways. The money
     // of the budget, the ledger, the orders and the rest is `Currency`, a
     // quantity, which is worked out a cell at a time: two fewer, and one more
-    // for the filled price of `windows.omx`, and one more for the column of
+    // for the filled rate of the ledger, and one more for the column of
     // `blocks.omx` that reads a whole column, and one more for the net of
     // `styles.omx`, a whole number times a decimal, and one more for the
     // running total of `plots.omx`, and one fewer for the quotient of the gates,
     // which is the engine's now that Polars rounds a quotient.
     // Two more since declared columns are strict: formulas of the examples
-    // that convert with `.Percent`.
-    assert_eq!(taken, 89, "the columns taken at once");
+    // that convert with `.Percent`. Fifteen fewer since money is exact: a
+    // column of `Currency` is a `Dec` of the engine's, which Polars would
+    // add up in floating point, so no formula that reads one is lowered.
+    assert_eq!(taken, 74, "the columns taken at once");
 }
 
 /// The other order: the cells first, then the column. A value already read
@@ -4423,4 +4426,21 @@ fn a_number_over_a_duration_is_a_rate() {
     assert_eq!(calc("(10 / PT2S).type()"), "Frequency");
     // What is known only from the value is named from it.
     assert_eq!(calc("(10m / 2s).type()"), "Speed");
+}
+
+/// Money is exact: its amount is a `Decimal`, which adds, takes away, and
+/// multiplies and divides by an exact number as a `Decimal` does, in a
+/// column as in an expression, and it takes no uncertainty.
+#[test]
+fn money_is_an_exact_decimal() {
+    assert_eq!(calc("$0.1 + $0.2"), "0.3USD");
+    assert_eq!(calc("$0.1 + $0.2 == $0.3"), "true");
+    assert_eq!(calc("$12000 * 1.1"), "13200USD");
+    assert_eq!(calc("$10 / 3"), "3.333333333333333333USD");
+    assert_eq!(calc("-$0.1 - $0.2"), "-0.3USD");
+    assert_eq!(calc("$5 / $4"), "1.25");
+    let file = "sheet T\n\nPrice : Currency[USD]\n\n| Price |\n| ----- |\n| 0.1   |\n| 0.2   |\n| 0.7   |\n";
+    assert_eq!(ask(file, "T.Price.sum()"), "1USD");
+    assert!(calc_err(None, "£3.5(2)").contains("exact"));
+    assert!(calc_err(None, "$5 ± 1").contains("exact"));
 }

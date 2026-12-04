@@ -1,3 +1,7 @@
+const VatRate = 20%
+const Everything = 219.47USD
+const Large = 45.00USD
+
 sheet Customers
 
 ID | Name      | Region
@@ -8,12 +12,12 @@ ID | Name      | Region
 
 sheet Orders
 
-Placed           | CustomerID | Qty | Price   | Customer  | Region | Total   | Discount | Rush  | ToDate
------------------|------------|-----|---------|-----------|--------|---------|----------|-------|--------
-2025-03-03T09:12 |          2 |   3 | $19.99  | Grace Inc | US     | $59.97  | $6.00    | true  | $59.97
-2025-03-03T16:40 |          1 |  10 | $4.50   | Ada Ltd   | UK     | $45.00  | $0.00    | true  | $45.00
-2025-03-04T11:05 |          9 |   1 | $100.00 | Unknown   | ?      | $100.00 | $0.00    | false | $100.00
-2025-03-05T08:30 |          2 |   2 | $7.25   | Grace Inc | US     | $14.50  | $0.00    | false | $74.47
+Placed           | CustomerID | Qty | Price   | Paid  | Shipped | Customer  | Region | Total   | Gross   | Discount | Rush  | ToDate  | Done  | Open  | Closed
+-----------------|------------|-----|---------|-------|---------|-----------|--------|---------|---------|----------|-------|---------|-------|-------|-------
+2025-03-03T09:12 |          2 |   3 | $19.99  | true  | true    | Grace Inc | US     | $59.97  | $71.96  | $6.00    | true  | $59.97  | true  | false | true
+2025-03-03T16:40 |          1 |  10 | $4.50   | false |         | Ada Ltd   | UK     | $45.00  | $54.00  | $0.00    | true  | $45.00  | false | true  | false
+2025-03-04T11:05 |          9 |   1 | $100.00 | true  |         | Unknown   | ?      | $100.00 | $120.00 | $0.00    | false | $100.00 |       |       | false
+2025-03-05T08:30 |          2 |   2 | $7.25   |       |         | Grace Inc | US     | $14.50  | $17.40  | $0.00    | false | $74.47  |       |       | false
 
 sheet ByRegion
 

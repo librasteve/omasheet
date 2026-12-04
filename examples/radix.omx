@@ -1,12 +1,23 @@
-// Hex, Octal and Binary: whole numbers shown in base 16, 8 and 2. Each holds
-// what an Integer holds; only how it is shown differs. `0xff`, `0o17` and
-// `0b101` are literals of these types, in a cell and in a formula, with the
-// prefix and the hex digits in either case and `_` among the digits.
+// Whole numbers in other bases, and the bitwise operations on them.
 //
-// A negative one is shown as its 64-bit two's complement, as a format's `x`,
-// `o` and `b` show it, and written in the file as `-0xff`, which reads back
-// as the same number. Arithmetic on two of one base gives that base, and on
-// any other mix an Integer. A format on the column replaces the prefix.
+//   Registers  Hex, Octal and Binary: literals, formats, conversions, and
+//              which base arithmetic gives; permission bits by shift and mask
+//   Words      the other bitwise operators, on 16-bit words
+//   Totals     aggregates, a negative literal, and bitwise in a cell
+//
+// Hex, Octal and Binary each hold what an Integer holds, shown in base 16, 8
+// or 2; only how it is shown differs. `0xff`, `0o17` and `0b101` are literals
+// of these types, in a cell and in a formula, with the prefix and the hex
+// digits in either case and `_` among the digits. A negative one is shown as
+// its 64-bit two's complement and written `-0xff`. Two numbers of one base
+// give that base, and any other mix an Integer.
+//
+// The bitwise operators are Raku's: `+&`, `+|` and `+^` for and, or and xor,
+// `+^` before a number for its complement, and `+<` and `+>` for the shifts.
+// `+&`, `+<` and `+>` bind as `*` does and `+|` and `+^` as `+` does, so a
+// flag test needs no brackets. A shift keeps the base of the number it
+// shifts, and `+>` fills with the sign. `and`, `or` and `not` stay the
+// Boolean words they are.
 
 sheet Registers
 
@@ -14,21 +25,44 @@ Flags : Binary
 Mode  : Octal
 Wide  : Hex[08X]
 
-| Name    | Addr    | Flags  | Mode  | Wide | Next | Mask | Plain | Count | Others | Double |
-| ------- | ------- | ------ | ----- | ---- | ---- | ---- | ----- | ----- | ------ | ------ |
-| control | 0x4000  | 0b0001 | 0o644 | 0xFF | *    | *    | *     | *     | *      | *      |
-| status  | 0x4004  | 0b1010 | 0o755 | 0xFF | *    | *    | *     | *     | *      | *      |
-| data    | 0x40_08 | 0b0100 | 0o600 | -0x1 | *    | *    | *     | *     | *      | *      |
+| Name    | Addr    | Flags  | Mode  | Wide | Next | Plain | Count | Others | Owner | Other | Exec |
+| ------- | ------- | ------ | ----- | ---- | ---- | ----- | ----- | ------ | ----- | ----- | ---- |
+| control | 0x4000  | 0b0001 | 0o644 | 0xFF | *    | *     | *     | *      | *     | *     | *    |
+| status  | 0x4004  | 0b1010 | 0o755 | 0xFF | *    | *     | *     | *      | *     | *     | *    |
+| data    | 0x40_08 | 0b0100 | 0o600 | -0x1 | *    | *     | *     | *      | *     | *     | *    |
 
+// Hex and Hex give Hex.
 Next   := Addr + 0x4
-Mask   := Flags + 0b1
+// Hex and Integer give Integer.
 Plain  := Addr + 1
+// A conversion to another base, or to none.
 Count  := Addr.Integer()
 Others := Mode.Hex()
-Double := Wide * 0x2
+// A shift then a mask, with no brackets: the owner's three bits, in Octal.
+Owner  := Mode +> 6 +& 0o7
+Other  := Mode +& 0o7
+// A flag test.
+Exec   := Mode +& 0o100 == 0o100
+
+sheet Words
+
+| Word   | Swapped | Flipped | Masked |
+| ------ | ------- | ------- | ------ |
+| 0x1234 | *       | *       | *      |
+| 0xBEEF | *       | *       | *      |
+
+// The two bytes swapped: a mask and a shift each side, joined by `+|`.
+Swapped := Word +& 0xff +< 8 +| Word +> 8 +& 0xff
+// The 64-bit complement.
+Flipped := +^Word
+// Exclusive or with a mask: the low 16 bits flipped.
+Masked  := Word +^ 0xffff
 
 sheet Totals
 
-| All                   | Top                  | Neg    | Bin        |
-| --------------------- | -------------------- | ------ | ---------- |
-| =sum(Registers.Flags) | =max(Registers.Addr) | =-0xff | =Binary(5) |
+| All                   | Top                  | Neg    | Bin        | Public           |
+| --------------------- | -------------------- | ------ | ---------- | ---------------- |
+| =sum(Registers.Flags) | =max(Registers.Addr) | =-0xff | =Binary(5) | = 0o640 +| 0o004 |
+
+// `+>` fills with the sign.
+const Signed = -16 +> 2

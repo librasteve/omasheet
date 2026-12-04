@@ -214,7 +214,9 @@ impl Tally {
                     m
                 }
             }
-            (Measures::None, Value::Quantity(q)) => Measures::Quantities((**q).clone(), 1, false),
+            (Measures::None, Value::Quantity(q)) => {
+                Measures::Quantities(q.quantity().clone(), 1, false)
+            }
             (Measures::None, Value::Duration(us)) => Measures::Durations(i128::from(*us), 1),
             (Measures::Quantities(sum, n, many), Value::Quantity(q)) => match sum.add(q) {
                 Ok(next) => Measures::Quantities(next, n + 1, many || sum.unit() != q.unit()),
@@ -2244,7 +2246,11 @@ impl Grid {
         let tight: Vec<bool> = widths
             .iter()
             .enumerate()
-            .map(|(k, w)| self.col_style.get(k).is_some_and(|s| s.width >= 4 && s.width as usize == *w))
+            .map(|(k, w)| {
+                self.col_style
+                    .get(k)
+                    .is_some_and(|s| s.width >= 4 && s.width as usize == *w)
+            })
             .collect();
         // A set width pads the cells out to it; a narrower one leaves the
         // rule shorter than they are.
@@ -11052,7 +11058,10 @@ mod tests {
             doc.set_cell(0, from.0, from.1, "");
             doc.paste_cut(0, from, to, &[vec![source]]);
         };
-        let text = include_str!("../../examples/refs.omx");
+        // The second part of the cut, copy and paste example, which stands
+        // alone.
+        let whole = include_str!("../../examples/ccp.omx");
+        let text = &whole[whole.find("\nconst Corner").expect("the references part") + 1..];
         let mut doc = Document::from_text(text);
         assert_eq!(col(&doc, 2, 2), ["0", "0", "0", "0"]);
 
@@ -11310,9 +11319,8 @@ mod tests {
 
     #[test]
     fn a_width_as_wide_as_the_cells_touches_its_pipes() {
-        let mut doc = Document::from_text(
-            "sheet T\n\n| G          |\n| ---------- |\n| 9.8123(21) |\n",
-        );
+        let mut doc =
+            Document::from_text("sheet T\n\n| G          |\n| ---------- |\n| 9.8123(21) |\n");
         assert_eq!(doc.snapshot().sheets[0].columns[0].style.width, 0);
         assert!(doc.set_columns_width(0, 0, 1, 10));
         assert!(doc.text().contains("|------------|\n"), "{}", doc.text());

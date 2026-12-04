@@ -45,7 +45,7 @@ pub enum Value {
     Scientific(f64, f64),
     /// A number with an SI unit and, optionally, an uncertainty: `5kg`,
     /// `10.5(3)e-3kg` (add-si-units). Shared, since a unit is a list of terms.
-    Quantity(Rc<siquant::Quantity>),
+    Quantity(Rc<crate::quantity::Qty>),
     /// A real and an imaginary part, each a `Float`: `3+4i`.
     Complex(f64, f64),
     /// Text, and whether it was written bare in a cell, to be read as

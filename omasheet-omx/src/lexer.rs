@@ -9,6 +9,9 @@ use crate::duration::{self, NotDuration};
 use crate::types::Base;
 use crate::units::{self, Tail};
 
+/// Why an amount of money cannot have an uncertainty: it is exact.
+pub const MONEY_EXACT: &str = "an amount of money is exact, so it takes no uncertainty";
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
     /// A whole number, and the base it was written in.
@@ -231,7 +234,10 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
             let (value, sigma) = match tok {
                 Tok::Int(n, Base::Dec) => (n as f64, 0.0),
                 Tok::Decimal(_) | Tok::Float(_) => (raw().parse().unwrap_or(f64::NAN), 0.0),
-                Tok::Scientific(v, s) => (v, s),
+                Tok::Scientific(..) => {
+                    return Err(Diagnostic::new(span(start, end), MONEY_EXACT)
+                        .with_help("write the amount alone, `€5.50`"));
+                }
                 _ => {
                     return Err(Diagnostic::new(span(start, end), "not an amount of money")
                         .with_help("write a plain number after the sign, `€5.50`"));
@@ -787,6 +793,11 @@ fn number(text: &str, i: usize, units: bool) -> Result<(Tok, usize), NumErr> {
             && units::starts_one(text, j)
             && let Some((tail, end)) = units::tail(text, j)
         {
+            if let Tail::Unit(unit) = &tail
+                && unit.dims() == siquant::Dim::of(siquant::Base::Currency)
+            {
+                return Err((MONEY_EXACT.to_string(), i, end));
+            }
             return Ok((
                 match tail {
                     Tail::Unit(unit) => Tok::Quantity(value, sigma, unit),
@@ -1147,7 +1158,9 @@ mod tests {
         assert_eq!(quantity("$5"), (5.0, 0.0, "USD".into()));
         assert_eq!(quantity("£1_000.50"), (1000.5, 0.0, "GBP".into()));
         assert_eq!(quantity("\u{ffe5}100"), (100.0, 0.0, "JPY".into()));
-        assert_eq!(quantity("€3.5(2)"), (3.5, 0.2, "EUR".into()));
+        // Money is exact: it takes no uncertainty, either way round.
+        assert!(lex("€3.5(2)", 0, 0).is_err());
+        assert!(lex("3.5(2)EUR", 0, 0).is_err());
         // Money per something is a unit like any other.
         assert_eq!(quantity("5KiB.$^-1"), (5.0, 0.0, "KiB.USD^-1".into()));
         // `$-1` is a term counted back in a sequence, not money.

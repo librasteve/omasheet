@@ -1,62 +1,77 @@
-// Every column type, with dates and times: a whole number beside a Date
-// counts days, and beside a Time or a Datetime seconds, and two of a kind
-// differ by a Duration, shown in the unit its column names, or as `PT8H30M`
-// under `Duration[iso]`. A file always writes dates and times the ISO way,
-// and may say which time zone its date-times are in. The hourly rate is money,
-// `Currency` in pounds, and the hours times it is money too.
+// Dates, times, durations and time zones.
+//
+//   Shifts  Date, Time, Datetime and Duration: their arithmetic and parts
+//   Totals  aggregates of dates and durations
+//   Diary   date and time formats
+//   Calls   one instant on other clocks
+//   Clocks  wall time and elapsed time over daylight saving
+//   Logs    a column in a zone of its own
+//
+// A whole number beside a Date counts days, and beside a Time or a Datetime
+// seconds; two of a kind differ by a Duration, shown in the unit its column
+// names, or as `PT8H30M` under `Duration[iso]`. A file always writes dates
+// and times the ISO way.
+//
+// This file is in New York. Open it in the app anywhere else and the grid
+// shows date-times on your own clocks, while the entry box shows what is
+// stored here; what you type is taken in the file's zone, so a cell never
+// shifts by being re-entered. The command line shows what is stored unless
+// you pass `--locale`. `now()`, `today()` and `.local()` depend on when and
+// where the file is opened, so they are left out; `--now` and `--zone` pin
+// them.
 
-zone Europe/London
+zone America/New_York
 const Day = P1D
 
 sheet Shifts
 
-Who    : String
 On     : Date
 Start  : Time
 End    : Time
-Rate   : Currency[GBP; $.2f]
-Pay    : Currency[GBP; $.2f]
-Paid   : Boolean
 Logged : Datetime
 Shift  : Duration[iso]
 Delay  : Duration[%H:%M:%S]
 
-| Who   | On         | Start | End   | Rate  | Paid  | Logged              | Begins | Shift | Hours | Pay | Due | Weekday | Month | Delay | Late | Sydney |
-| ----- | ---------- | ----- | ----- | ----- | ----- | ------------------- | ------ | ----- | ----- | --- | --- | ------- | ----- | ----- | ---- | ------ |
-| Ada   | 2025-01-31 | 09:00 | 17:30 | 21.50 | true  | 2025-01-31T17:42    | *      | *     | *     | *   | *   | *       | *     | *     | *    | *      |
-| Grace | 2025-02-01 | 22:00 | 06:00 | 24    | false | 2025-02-03T08:05:30 | *      | *     | *     | *   | *   | *       | *     | *     | *    | *      |
-| Linus | 2025-02-28 | 13:15 | 18:00 | 19.75 | true  | 2025-02-28T18:00    | *      | *     | *     | *   | *   | *       | *     | *     | *    | *      |
+| Who   | On         | Start | End   | Logged              | Begins | Shift | Hours | Due | Weekday | Delay | Late |
+| ----- | ---------- | ----- | ----- | ------------------- | ------ | ----- | ----- | --- | ------- | ----- | ---- |
+| Ada   | 2025-01-31 | 09:00 | 17:30 | 2025-01-31T17:42    | *      | *     | *     | *   | *       | *     | *    |
+| Grace | 2025-02-01 | 22:00 | 06:00 | 2025-02-03T08:05:30 | *      | *     | *     | *   | *       | *     | *    |
+| Linus | 2025-02-28 | 13:15 | 18:00 | 2025-02-28T18:00    | *      | *     | *     | *   | *       | *     | *    |
 
+// A date and a time make a date-time.
 Begins  := On + Start
+// Two times differ by a Duration; past midnight, add a day.
 Shift   := if End > Start then End - Start else End - Start + Day
+// A Duration as a number of hours.
 Hours   := Shift.total_hours()
-Pay     := Hours * Rate
+// A whole number beside a date is days.
 Due     := On + 30
+// A part of a date.
 Weekday := On.weekday()
-Month   := On.month()
+// Two date-times differ by a Duration, here shown as a clock.
 Delay   := Logged - Begins
+// The date of a date-time.
 Late    := Logged.date() > On
-Sydney  := Logged.convert_time_zone('Australia/Sydney')
 
 sheet Totals
 
-Span : Duration[d]
-Pay  : Currency[GBP; $.2f]
+Worked : Duration[h; .2f]
+Span   : Duration[d; .0f]
 
-| Label | Hours | Pay | First | Span |
-| ----- | ----- | --- | ----- | ---- |
-| All   | *     | *   | *     | *    |
+| Label | Worked | First | Span |
+| ----- | ------ | ----- | ---- |
+| All   | *      | *     | *    |
 
-Hours := Shifts.Hours.sum()
-Pay   := Shifts.Pay.sum()
-First := Shifts.On.min()
-Span  := Shifts.On.max() - Shifts.On.min()
+// Durations sum, dates have a least, and two dates differ by days.
+Worked := Shifts.Shift.sum()
+First  := Shifts.On.min()
+Span   := Shifts.On.max() - Shifts.On.min()
 
 // A column of dates or times shown by a C `strftime` format after its type in
 // brackets, with `%f` for a fraction of a second, glibc's flags, `%-d`, and
 // `%]` for a `]`. The value is unchanged; only how it is shown. Names of days
 // and months are the locale's, which this example prints in the `C` locale, so
-// in English.
+// in English. `%Z` is the zone's abbreviation, `%z` its offset.
 sheet Diary
 
 Day    : Date[%a %-d %b %Y]
@@ -71,3 +86,69 @@ Stamp  : Datetime[[%F %T %z%]]
 | Launch  | 2025-01-31 | 2025-01-31 | 09:30  | 00:01:02.5   | 2025-01-31T09:30 | 2025-01-31T09:30:15 |
 | Review  | 2024-12-30 | 2024-12-30 | 17:05  | 00:59:59.999 | 2025-07-01T12:00 | 2025-07-01T12:00    |
 | Wrap-up | 2027-01-03 | 2027-01-03 | 00:15  | 00:00:00     | 2026-10-25T01:30 | 2026-10-25T01:30    |
+
+sheet Calls
+
+Placed : Datetime
+
+| Placed           | With  | Offset | UTC | Tokyo | TokyoOn | Zone | Back | Same |
+| ---------------- | ----- | ------ | --- | ----- | ------- | ---- | ---- | ---- |
+| 2025-03-03T09:12 | Ada   | *      | *   | *     | *       | *    | *    | *    |
+| 2025-07-15T16:30 | Grace | *      | *   | *     | *       | *    | *    | *    |
+| 2025-12-31T20:00 | Linus | *      | *   | *     | *       | *    | *    | *    |
+
+// Hours from UTC: 5 behind in winter, 4 in summer.
+Offset  := (Placed.base_utc_offset() / 3600).Integer()
+// The same instant on other clocks. It is `.convert_time_zone(...)`, not
+// `.in(...)`, which is the membership operator. A converted date-time prints
+// its offset from UTC; one in the file's own zone prints none.
+UTC     := Placed.utc()
+Tokyo   := Placed.convert_time_zone('Asia/Tokyo')
+// The parts are those of the zone the value is in: Linus's call is already
+// next year in Tokyo.
+TokyoOn := Tokyo.date()
+Zone    := Tokyo.time_zone()
+// Back in the file's own zone it is an ordinary date-time again.
+Back    := Tokyo.convert_time_zone('America/New_York')
+// A converted value is still the same instant.
+Same    := Tokyo == Placed
+
+// Noon to noon over three nights in New York: an ordinary one, the night the
+// clocks go forward, and the night they go back.
+sheet Clocks
+
+| Night   | From             | To               | Wall | Elapsed |
+| ------- | ---------------- | ---------------- | ---- | ------- |
+| Plain   | 2025-06-01T12:00 | 2025-06-02T12:00 | *    | *       |
+| Forward | 2025-03-08T12:00 | 2025-03-09T12:00 | *    | *       |
+| Back    | 2025-11-01T12:00 | 2025-11-02T12:00 | *    | *       |
+
+// In the file's own zone the clocks are taken at their word: on the wall
+// every one of them is 24 hours...
+Wall    := (To - From).total_hours()
+// ...but the elapsed time is not. Convert both ends to compare instants.
+Elapsed := (To.utc() - From.utc()).total_hours()
+
+// 02:30 on 9 March 2025 does not exist in New York. It is read as if the
+// clocks had not gone forward, so through UTC and back it comes out as 03:30.
+const Skipped = (2025-03-09 + 02:30).utc().convert_time_zone('America/New_York')
+
+// A column may keep a zone of its own, whatever the file's is: what is typed
+// into it is the wall clock of that zone, and each value is shown with its
+// offset, which follows that zone's daylight saving: GMT (+00:00), then BST
+// (+01:00). A Parquet file that holds a zone is read, and written, the same
+// way.
+sheet Logs
+
+Logged : Datetime("Europe/London")
+
+| Logged           | Event  | Offset |
+| ---------------- | ------ | ------ |
+| 2025-03-01T09:30 | winter | *      |
+| 2025-07-01T09:30 | summer | *      |
+
+Offset := (Logged.base_utc_offset() / 3600).Integer()
+
+// Subtraction is on the instant: 1 March to 1 July is 122 days on the wall,
+// but the clocks went forward in between, so an hour less.
+const LogGap = Logs.Logged.max() - Logs.Logged.min()

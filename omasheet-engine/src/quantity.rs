@@ -8,16 +8,149 @@
 //! values, and to the way omasheet reports a problem, as a message for the
 //! cell. A result that has no dimension (`6m / 3m`) is a plain number, a
 //! `Float`, or a `Scientific` where it has an uncertainty (D235).
+//!
+//! An amount of money in one currency is exact: a [`Qty`] holds its amount
+//! as a `Dec`, and adds, takes away, and multiplies and divides by an exact
+//! number as a `Decimal` does. It has no uncertainty.
 
 use crate::value::Value;
 use omasheet_omx::ast::{BinOp, Lit};
 use omasheet_omx::colfmt::SciFormat;
 use omasheet_omx::date::Style;
+use omasheet_omx::decimal::Dec;
 use omasheet_omx::funcs::MathFn;
+use omasheet_omx::lexer::MONEY_EXACT;
 use omasheet_omx::types::{QId, S};
 use siquant::{Quantity, Registry, Scope, Unit};
 use std::cmp::Ordering;
 use std::rc::Rc;
+
+/// A quantity as a value holds it: siquant's, which does the units, and for
+/// an amount of money in one currency the exact amount, a `Dec`. The `f64`
+/// of such an amount is the nearest to it, for what siquant does with it.
+#[derive(Clone, Debug)]
+pub struct Qty {
+    q: Quantity,
+    amount: Option<Dec>,
+}
+
+impl std::ops::Deref for Qty {
+    type Target = Quantity;
+    fn deref(&self) -> &Quantity {
+        &self.q
+    }
+}
+
+/// A quantity from siquant: an amount of money is the shortest decimal that
+/// its `f64` is, which is the one it was written as or converted to.
+impl From<Quantity> for Qty {
+    fn from(q: Quantity) -> Qty {
+        let amount = currency_code(&q)
+            .filter(|_| q.sigma() == 0.0)
+            .and_then(|_| Dec::from_f64(q.value()))
+            .map(|d| d.trimmed());
+        Qty { q, amount }
+    }
+}
+
+impl Qty {
+    /// An exact amount of the currency `unit`.
+    pub fn money(amount: Dec, unit: Unit) -> Qty {
+        Qty {
+            q: Quantity::exact(amount.to_f64(), unit),
+            amount: Some(amount.trimmed()),
+        }
+    }
+
+    /// The exact amount of an amount of money; `None` for any other quantity.
+    pub fn amount(&self) -> Option<Dec> {
+        self.amount
+    }
+
+    /// siquant's quantity.
+    pub fn quantity(&self) -> &Quantity {
+        &self.q
+    }
+}
+
+/// A value of a quantity.
+fn held(q: Quantity) -> Value {
+    Value::Quantity(Rc::new(q.into()))
+}
+
+/// A quantity, refused where it is money with an uncertainty.
+fn exact_money(q: Quantity) -> Result<Quantity, String> {
+    if q.sigma() != 0.0 && currency_code(&q).is_some() {
+        return Err(MONEY_EXACT.to_string());
+    }
+    Ok(q)
+}
+
+/// An exact number as a `Dec`: a fraction rounded to eighteen places, as a
+/// `Decimal` would be. `None` for anything else.
+fn exact_number(v: &Value) -> Option<Dec> {
+    match v {
+        Value::Int(n, _) => Some(Dec::from_i64(*n)),
+        Value::Decimal(d) | Value::Percent(d) => Some(*d),
+        Value::Fraction(r) => r.to_dec(omasheet_omx::types::DEFAULT_SCALE as i32),
+        _ => None,
+    }
+}
+
+/// `a op b` exactly where one side is an amount of money and the other an
+/// amount of money too (for `+` and `-`) or an exact number (for `*`, and
+/// for `/` by one). `None` for what siquant is to do.
+fn money_arith(op: BinOp, a: &Value, b: &Value) -> Option<Result<Value, String>> {
+    fn money(v: &Value) -> Option<(Dec, Unit, &Qty)> {
+        match v {
+            Value::Quantity(q) => q.amount().map(|d| (d, q.unit().clone(), &**q)),
+            _ => None,
+        }
+    }
+    let dec = |r: Result<Value, String>| -> Result<Dec, String> {
+        let v = r?;
+        exact_number(&v).ok_or_else(|| format!("the amount is out of range: {}", v.kind()))
+    };
+    // Another currency is converted by the rates, which is as exact as they
+    // are, and then worked with exactly.
+    let into = |y: Dec, other: &Unit, q: &Qty, unit: &Unit| -> Option<Dec> {
+        if other == unit {
+            return Some(y);
+        }
+        let c: Quantity = q.convert(unit).ok()?;
+        Dec::from_f64(c.value())
+    };
+    match (op, money(a), money(b)) {
+        (BinOp::Add | BinOp::Sub, Some((x, unit, _)), Some((y, other, q))) => {
+            let y = into(y, &other, q, &unit)?;
+            Some(
+                dec(crate::value::arith(op, &Value::exact(x), &Value::exact(y)))
+                    .map(|d| Value::Quantity(Rc::new(Qty::money(d, unit)))),
+            )
+        }
+        // An amount over an amount is a plain number, as exact as a
+        // `Decimal` quotient: `$5 / $4` is `1.25`.
+        (BinOp::Div, Some((x, unit, _)), Some((y, other, q))) => {
+            let y = into(y, &other, q, &unit)?;
+            Some(crate::value::arith(op, &Value::exact(x), &Value::exact(y)))
+        }
+        (BinOp::Mul, Some((x, unit, _)), None) | (BinOp::Div, Some((x, unit, _)), None) => {
+            let n = exact_number(b)?;
+            Some(
+                dec(crate::value::arith(op, &Value::exact(x), &Value::exact(n)))
+                    .map(|d| Value::Quantity(Rc::new(Qty::money(d, unit)))),
+            )
+        }
+        (BinOp::Mul, None, Some((y, unit, _))) => {
+            let n = exact_number(a)?;
+            Some(
+                dec(crate::value::arith(op, &Value::exact(n), &Value::exact(y)))
+                    .map(|d| Value::Quantity(Rc::new(Qty::money(d, unit)))),
+            )
+        }
+        _ => None,
+    }
+}
 
 fn said(e: siquant::Error) -> String {
     e.to_string()
@@ -49,7 +182,7 @@ fn one() -> Unit {
 /// is a quantity with no dimension. `None` for anything else.
 fn lift(v: &Value) -> Option<Quantity> {
     Some(match v {
-        Value::Quantity(q) => (**q).clone(),
+        Value::Quantity(q) => q.quantity().clone(),
         Value::Int(n, _) => Quantity::exact(*n as f64, one()),
         Value::Decimal(r) | Value::Percent(r) => Quantity::exact(r.to_f64(), one()),
         Value::Fraction(r) => Quantity::exact(r.to_f64(), one()),
@@ -69,17 +202,17 @@ pub fn value(q: Quantity) -> Value {
         match q.to_number() {
             Ok((v, 0.0)) => Value::Float(v),
             Ok((v, s)) => Value::Scientific(v, s),
-            Err(_) => Value::Quantity(Rc::new(q)),
+            Err(_) => held(q),
         }
     } else {
-        Value::Quantity(Rc::new(q))
+        held(q)
     }
 }
 
 /// The value a literal stands for.
 pub fn from_lit(v: f64, s: f64, unit: &Unit) -> Value {
     match Quantity::new(v, s, unit.clone()) {
-        Ok(q) => Value::Quantity(Rc::new(q)),
+        Ok(q) => held(q),
         Err(_) => Value::Error,
     }
 }
@@ -102,9 +235,7 @@ pub fn into_duration(q: &Quantity) -> Result<Value, String> {
     if q.unit().dims() != siquant::Dim::of(siquant::Base::Time) {
         return as_duration(q);
     }
-    Quantity::new(v * f, s * f, seconds)
-        .map(|q| Value::Quantity(Rc::new(q)))
-        .map_err(said)
+    Quantity::new(v * f, s * f, seconds).map(held).map_err(said)
 }
 
 /// Whether a quantity of time has a part finer than a microsecond.
@@ -130,7 +261,7 @@ pub fn show_duration_in(
 /// A `Duration` as the quantity of seconds it stands for: `PT90M` is `5400s`.
 pub fn from_duration(us: i64) -> Value {
     match Unit::parse("s", Scope::Live) {
-        Ok(unit) => Value::Quantity(Rc::new(Quantity::exact(us as f64 / 1e6, unit))),
+        Ok(unit) => held(Quantity::exact(us as f64 / 1e6, unit)),
         Err(_) => Value::Error,
     }
 }
@@ -203,7 +334,7 @@ pub fn arith(op: BinOp, a: &Value, b: &Value) -> Option<Result<Value, String>> {
     if !matches!(a, Value::Quantity(_)) && !matches!(b, Value::Quantity(_)) {
         return None;
     }
-    Some(arith_of(op, a, b))
+    Some(money_arith(op, a, b).unwrap_or_else(|| arith_of(op, a, b)))
 }
 
 fn arith_of(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
@@ -274,7 +405,8 @@ fn arith_of(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
         Some(s) => q.convert(&s),
         None => Ok(q),
     });
-    out.map(value).map_err(|e| explain(verb, &x, &y, e))
+    let out = out.map_err(|e| explain(verb, &x, &y, e))?;
+    exact_money(out).map(value)
 }
 
 /// The second, where `unit` is one over a hertz alone, `Hz^-1` or `kHz^-1`:
@@ -320,16 +452,25 @@ pub fn plus_minus(a: &Value, b: &Value) -> Option<Result<Value, String>> {
         if sigma < 0.0 {
             return Err("the uncertainty after `±` cannot be negative".to_string());
         }
+        if currency_code(x).is_some() {
+            return Err(MONEY_EXACT.to_string());
+        }
         Quantity::new(x.value(), sigma, x.unit().clone())
-            .map(|q| Value::Quantity(Rc::new(q)))
+            .map(held)
             .map_err(said)
     })())
 }
 
 /// The quantity with its value negated.
-pub fn negate(q: &Quantity) -> Result<Value, String> {
+pub fn negate(q: &Qty) -> Result<Value, String> {
+    if let Some(d) = q.amount() {
+        return Ok(Value::Quantity(Rc::new(Qty::money(
+            d.checked_neg().ok_or("the amount is out of range")?,
+            q.unit().clone(),
+        ))));
+    }
     Quantity::new(-q.value(), q.sigma(), q.unit().clone())
-        .map(|q| Value::Quantity(Rc::new(q)))
+        .map(held)
         .map_err(said)
 }
 
@@ -375,6 +516,11 @@ pub fn compare(a: &Value, b: &Value, tolerant: bool) -> Option<Result<Option<Ord
         let (Value::Quantity(x), Value::Quantity(y)) = (&a, &b) else {
             return Err(format!("cannot compare {} and {}", a.kind(), b.kind()));
         };
+        if let (Some(dx), Some(dy)) = (x.amount(), y.amount())
+            && x.unit() == y.unit()
+        {
+            return Ok(Some(dx.cmp_dec(dy)));
+        }
         let ((vx, sx), (vy, sy)) = aligned(x, y)?;
         if tolerant && !vx.is_nan() && !vy.is_nan() && (vx - vy).abs() <= sx.hypot(sy) {
             return Ok(Some(Ordering::Equal));
@@ -418,16 +564,22 @@ pub fn radians(value: f64, sigma: f64) -> Value {
         .map_err(said)
         .and_then(|u| Quantity::new(value, sigma, u).map_err(said))
     {
-        Ok(q) => Value::Quantity(Rc::new(q)),
+        Ok(q) => held(q),
         Err(_) => Value::Float(value),
     }
 }
 
 /// A function of a quantity: those that keep or halve its unit.
-pub fn math(m: MathFn, q: &Quantity) -> Result<Value, String> {
+pub fn math(m: MathFn, q: &Qty) -> Result<Value, String> {
     match m.name() {
+        "abs" if q.amount().is_some() => Ok(Value::Quantity(Rc::new(Qty::money(
+            q.amount()
+                .and_then(Dec::checked_abs)
+                .ok_or("the amount is out of range")?,
+            q.unit().clone(),
+        )))),
         "abs" => Quantity::new(q.value().abs(), q.sigma(), q.unit().clone())
-            .map(|q| Value::Quantity(Rc::new(q)))
+            .map(held)
             .map_err(said),
         "sqrt" => q.root(2).map(value).map_err(said),
         // An angle is a quantity the trigonometric functions take: they
@@ -667,9 +819,22 @@ pub fn dress(v: Value, id: QId, column: Option<&Unit>) -> Result<Value, String> 
         },
     };
     match omasheet_omx::units::dress(value, sigma, unit.as_ref(), id, column)? {
-        Some((value, sigma, unit)) => Quantity::new(value, sigma, unit)
-            .map(|q| Value::Quantity(Rc::new(q)))
-            .map_err(said),
+        Some((value, sigma, to)) => {
+            let q = exact_money(Quantity::new(value, sigma, to.clone()).map_err(said)?)?;
+            // An amount kept in its own currency, or a bare number read in
+            // the column's, keeps every digit it has.
+            let kept = match &v {
+                Value::Quantity(held) if unit.as_ref() == Some(&to) => held.amount(),
+                number if unit.is_none() => exact_number(number),
+                _ => None,
+            };
+            Ok(match kept {
+                Some(d) if currency_code(&q).is_some() => {
+                    Value::Quantity(Rc::new(Qty::money(d, to)))
+                }
+                _ => held(q),
+            })
+        }
         None => Ok(v),
     }
 }
@@ -839,7 +1004,11 @@ fn render_money(q: &Quantity, code: &str, f: &SciFormat, style: &Style) -> Strin
 /// A quantity as it is shown: the number as a `Scientific` is, then the
 /// unit with no space. In full, as a file writes it: `5kg`, and `10.5 ±
 /// 0.3kg` with an uncertainty.
-pub fn format(q: &Quantity, f: &SciFormat, style: &Style, exact: bool) -> String {
+pub fn format(q: &Qty, f: &SciFormat, style: &Style, exact: bool) -> String {
+    // An amount of money in full is its exact amount, `0.3USD`.
+    if exact && let Some(d) = q.amount() {
+        return format!("{}{}", d.to_plain_string(), q.unit());
+    }
     render(q, f, style, exact, true)
 }
 

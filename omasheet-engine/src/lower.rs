@@ -166,6 +166,11 @@ impl<'a> Cx<'a> {
         }
         drop(taken);
         if let Some(unit) = unit {
+            // Money is exact, and a `Dec` of the engine's, where Polars
+            // would add it up in floating point.
+            if unit.dims() == siquant::Dim::of(siquant::Base::Currency) {
+                return None;
+            }
             // The file's own column is the numbers alone, or a struct of the
             // numbers and their uncertainties.
             let expr = match &dtype {

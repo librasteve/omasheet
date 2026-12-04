@@ -4,7 +4,7 @@ Money needs two things a spreadsheet often gets wrong: amounts that add up to th
 
 ## Amounts
 
-A `Decimal` is exact. `0.1 + 0.2 == 0.3` is true, and a column of prices adds to the same total however many rows there are. A column that holds money is declared with a currency, and a format that says how to show it:
+An amount of money is a `Decimal`, so `$0.1 + $0.2 == $0.3` is true, and a column of prices adds to the same total however many rows there are. An amount over an amount is a plain `Decimal`, `$5 / $4` being `1.25`. A column that holds money is declared with a currency, and a format that says how to show it:
 
 ```omx
 const TaxRate = 20%
@@ -39,7 +39,7 @@ A sum converts its right side to the unit of the left, and `.to` converts a valu
 91.61EUR
 ```
 
-The figures depend on the rates in use. A converted amount is not exact, as a rate is a measurement; it is [shown](number-display.md#with-no-format) to the currency's places. Money mixes with other units too, and `1GiB / $5` is `2e-1GiB.USD^-1`.
+The figures depend on the rates in use. A converted amount is [shown](number-display.md#with-no-format) to the currency's places. Money mixes with other units too, and `1GiB / $5` is `2e-1GiB.USD^-1`.
 
 Strings in OMX are in single quotes, so the target is `'€'` or `'EUR'`.
 
