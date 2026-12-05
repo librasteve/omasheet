@@ -4444,3 +4444,37 @@ fn money_is_an_exact_decimal() {
     assert!(calc_err(None, "£3.5(2)").contains("exact"));
     assert!(calc_err(None, "$5 ± 1").contains("exact"));
 }
+
+/// A column's formula that gives a whole vector, reading no row of its
+/// own, fills the column from the top, worked out once.
+#[test]
+fn a_vector_fills_its_column() {
+    let f = "\
+sheet T
+
+| A | B | C | D | E | F |
+| - | - | - | - | - | - |
+| * | * | * | * | * | * | xx 4
+
+A := [1, 2] xx 2
+B := 1..4
+C := ['x', 'y']
+D := T[; B == A].C
+E := T.A.sum()
+F := rand() xx 4
+";
+    assert_eq!(ask(f, "T.A"), "[1, 2, 1, 2]");
+    assert_eq!(ask(f, "T.B"), "[1, 2, 3, 4]");
+    // Shorter than the sheet, the rest is empty.
+    assert_eq!(ask(f, "T.C.count()"), "2");
+    // A formula that reads its own row is one value a row, as before.
+    assert_eq!(ask(f, "T.D"), "['x', 'y', empty, empty]");
+    // One value is every row's.
+    assert_eq!(ask(f, "T.E"), "[6, 6, 6, 6]");
+    // Worked out once, so four draws down the column, not one a row.
+    assert_eq!(ask(f, "T.F.is_unique().all()"), "true");
+    // Longer than the sheet is an error.
+    let long = "sheet T\n\n| A |\n| - |\n| * | xx 2\n\nA := 1 xx 3\n";
+    let why = calc_err(Some(long), "T.A.sum()");
+    assert!(why.contains("gives 3 values, but sheet `T` has 2 rows"), "{why}");
+}

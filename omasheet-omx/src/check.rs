@@ -55,6 +55,8 @@ pub struct Plot {
     pub data_span: Span,
     pub x: Option<String>,
     pub y: Vec<String>,
+    /// The columns drawn against an axis of their own, on the right.
+    pub y2: Vec<String>,
     pub title: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
@@ -70,7 +72,7 @@ pub struct Plot {
     pub origin: (bool, bool),
     pub logx: bool,
     pub logy: bool,
-    /// `straight`, `quadratic` or `bezier`; empty for none.
+    /// `polyline`, `straight`, `quadratic` or `bezier`; empty for none.
     pub fit: String,
     /// `None` is the plot's own choice: a legend where there are several
     /// columns of values.
@@ -1772,7 +1774,7 @@ impl<'a> Checker<'a> {
         }
         let mut kind = None;
         let mut data: Option<(Node, Ty, Span)> = None;
-        let (mut x, mut y, mut title) = (None, Vec::new(), None);
+        let (mut x, mut y, mut y2, mut title) = (None, Vec::new(), Vec::new(), None);
         let (mut width, mut height, mut k, mut bins) = (None, None, None, None);
         let mut flags = [false; 2];
         let mut fit = "";
@@ -1823,14 +1825,15 @@ impl<'a> Checker<'a> {
                     }
                 }
                 "x" => x = Some((c.value.clone(), c.value_span)),
-                "y" => {
+                "y" | "y2" => {
                     let at = c.value_span.start;
                     let mut from = 0;
+                    let list = if c.key == "y" { &mut y } else { &mut y2 };
                     for part in c.value.split(',') {
                         let lead = part.len() - part.trim_start().len();
                         let name = part.trim();
                         let a = at + (from + lead) as u32;
-                        y.push((
+                        list.push((
                             name.to_string(),
                             Span::new(c.value_span.src, a as usize, a as usize + name.len()),
                         ));
@@ -1927,7 +1930,7 @@ impl<'a> Checker<'a> {
                     // check against until the file is read: then they are
                     // the file's own.
                     let unread = names.is_empty() && self.sheets[shape.sheet].source.is_some();
-                    let named = x.iter().chain(y.iter()).filter(|_| !unread);
+                    let named = x.iter().chain(y.iter()).chain(y2.iter()).filter(|_| !unread);
                     let mut bad = Vec::new();
                     for (n, at) in named {
                         if !names.contains(n) {
@@ -1970,6 +1973,7 @@ impl<'a> Checker<'a> {
                 data_span,
                 x: x.map(|(n, _)| n),
                 y: y.into_iter().map(|(n, _)| n).collect(),
+                y2: y2.into_iter().map(|(n, _)| n).collect(),
                 title,
                 width,
                 height,
@@ -2564,7 +2568,7 @@ impl<'a> Checker<'a> {
                 let cd = &decl.computed[k];
                 match &cd.expr {
                     Some(e) => {
-                        let (mut node, mut s) = self.lower_cell(e, t, c);
+                        let (mut node, mut s) = self.lower_cell(e, t, c, true);
                         // A declared column keeps its type and format.
                         if declared.is_none() {
                             node = match self.column_fmt(e, node) {
@@ -2722,7 +2726,7 @@ impl<'a> Checker<'a> {
                     match parse_expr(&cell.text[1..], self.src, at) {
                         Ok(e) => {
                             let mark = self.deps.len();
-                            let (mut node, s) = self.lower_cell(&e, t, c);
+                            let (mut node, s) = self.lower_cell(&e, t, c, false);
                             self.pin_rows(mark, t, c);
                             if declared.is_some() {
                                 let before = self.cur.len();
@@ -2911,8 +2915,10 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Lower an expression that produces one cell of sheet `t`.
-    fn lower_cell(&mut self, e: &Expr, t: usize, c: usize) -> (Node, S) {
+    /// Lower an expression that produces one cell of sheet `t`; `whole`
+    /// for a computed column's formula, which may give the whole column
+    /// instead: a vector or a range that reads no row of its own.
+    fn lower_cell(&mut self, e: &Expr, t: usize, c: usize, whole: bool) -> (Node, S) {
         let mut scope = Scope {
             frames: vec![t],
             own: true,
@@ -2923,6 +2929,14 @@ impl<'a> Checker<'a> {
         match ty {
             Ty::Scalar(s) => (node, s),
             Ty::Any => (node, S::Any),
+            Ty::Vector(s, _) if whole && !crate::ir::reads_row(&node, 0) => {
+                let span = node.span;
+                (Node::new(Ir::Fill(Box::new(node)), span), s)
+            }
+            Ty::Range if whole && !crate::ir::reads_row(&node, 0) => {
+                let span = node.span;
+                (Node::new(Ir::Fill(Box::new(node)), span), S::Int)
+            }
             Ty::Vector(s, _) => {
                 let span = node.span;
                 (Node::new(Ir::Single(Box::new(node)), span), s)
@@ -4747,10 +4761,6 @@ impl<'a> Checker<'a> {
     }
 
     /// `x.fmt("'.2f")`: a value, or each of a column's, as text in a format.
-    fn lower_fmt(&mut self, args: &[Expr], span: Span, sc: &mut Scope) -> (Node, Ty) {
-        let fail = (Node::error(span), Ty::Any);
-        if args.len() != 2 {
-            self.err_help(
     /// `a xx n` and `a ++ b`: vectors made of values, vectors and ranges,
     /// laid end to end.
     fn lower_list(&mut self, name: &str, args: &[Expr], span: Span, sc: &mut Scope) -> (Node, Ty) {
@@ -4809,6 +4819,10 @@ impl<'a> Checker<'a> {
         (Node::new(Ir::Call(Func::Concat, vec![a, b]), span), Ty::Vector(s, None))
     }
 
+    fn lower_fmt(&mut self, args: &[Expr], span: Span, sc: &mut Scope) -> (Node, Ty) {
+        let fail = (Node::error(span), Ty::Any);
+        if args.len() != 2 {
+            self.err_help(
                 span,
                 format!(
                     "`fmt` takes a value and a format, found {} arguments",
@@ -5382,11 +5396,11 @@ impl<'a> Checker<'a> {
                     Ty::Scalar(S::Float),
                 )
             }
+            "xx" | "++" => self.lower_list(name, args, span, sc),
             "roll" | "pick" => {
                 if args.is_empty() || args.len() > 2 {
                     self.err_help(
                         span,
-            "xx" | "++" => self.lower_list(name, args, span, sc),
                         format!("`{name}` takes a column and, if you want more than one, a count"),
                         format!("usage: `Sales.Item.{name}()` or `Sales.Item.{name}(3)`"),
                     );

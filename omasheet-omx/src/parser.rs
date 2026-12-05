@@ -150,7 +150,7 @@ impl Parser {
     }
 
     fn expr(&mut self) -> R<Expr> {
-        let mut lhs = self.or()?;
+        let mut lhs = self.conditional()?;
         while self.eat(&Tok::Pipe) {
             let (name, name_span) = self.ident("a function name after `|>`")?;
             self.expect(Tok::LParen, "`(`")?;
@@ -163,6 +163,28 @@ impl Parser {
             };
         }
         Ok(lhs)
+    }
+
+    /// `c ?? a !! b`, Raku's conditional: `if c then a else b`. Looser than
+    /// `or`, so the condition is all of what comes before `??`, and it
+    /// nests to the right: `a ?? 1 !! b ?? 2 !! 3`.
+    fn conditional(&mut self) -> R<Expr> {
+        let cond = self.or()?;
+        if !self.eat(&Tok::Query) {
+            return Ok(cond);
+        }
+        let then = self.expr()?;
+        if !self.eat(&Tok::Bang) {
+            let mut err = self.unexpected("`!!`");
+            err.help = Some("Raku's conditional is `c ?? a !! b`".into());
+            return Err(err);
+        }
+        let otherwise = self.conditional()?;
+        let span = cond.span.to(otherwise.span);
+        Ok(Expr {
+            kind: ExprKind::If(Box::new(cond), Box::new(then), Box::new(otherwise)),
+            span,
+        })
     }
 
     /// Arguments after an already-consumed `(`, through the closing `)`.
@@ -877,6 +899,28 @@ mod tests {
             parse("1 .. 2 xx 3").unwrap().kind,
             ExprKind::Binary(BinOp::Range, ..)
         ));
+    }
+
+    #[test]
+    fn raku_conditional_is_if() {
+        let shown = |s: &str| {
+            let text = format!("{:?}", parse(s).unwrap().kind);
+            let mut out = String::new();
+            let mut rest = text.as_str();
+            while let Some(at) = rest.find("Span {") {
+                out.push_str(&rest[..at]);
+                rest = &rest[at + rest[at..].find('}').unwrap() + 1..];
+            }
+            out + rest
+        };
+        assert_eq!(shown("a > 0 ?? 1 !! 2"), shown("if a > 0 then 1 else 2"));
+        // The condition is all before `??`, and it nests to the right.
+        assert_eq!(
+            shown("a and b ?? 1 !! c ?? 2 !! 3"),
+            shown("if a and b then 1 else if c then 2 else 3")
+        );
+        let err = parse("a ?? 1").unwrap_err();
+        assert!(err.help.as_deref().unwrap().contains("?? a !!"), "{err:?}");
     }
 
     #[test]

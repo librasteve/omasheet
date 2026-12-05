@@ -192,6 +192,9 @@ pub struct Engine<'p> {
     aggregates: RefCell<Vec<(usize, usize, Attempt)>>,
     /// And of each condition picking rows of a sheet, by that sheet.
     filters: RefCell<Vec<(usize, Attempt)>>,
+    /// What a column's formula that gives the whole column came to, by
+    /// where its node is: worked out once and read a row at a time.
+    fills: RefCell<HashMap<usize, Rc<Vec<Value>>>>,
     /// What `is_unique` and its kin answer over a column of a sheet, by
     /// the function, the sheet and the column: worked out once for the
     /// column and looked up a row at a time.
@@ -558,6 +561,7 @@ impl<'p> Engine<'p> {
             attempts: RefCell::new(Vec::new()),
             aggregates: RefCell::new(Vec::new()),
             filters: RefCell::new(Vec::new()),
+            fills: RefCell::new(HashMap::new()),
             marks: RefCell::new(Vec::new()),
             shaped: RefCell::new(Vec::new()),
             reads: RefCell::new(Vec::new()),
@@ -3755,6 +3759,7 @@ impl<'p> Engine<'p> {
                 Some(v) => Ok(v.clone()),
                 None => Err(Fail::Poison),
             },
+            Ir::Fill(inner) => self.fill(inner, span, fr),
             Ir::Single(inner) => match self.eval(inner, fr)? {
                 Value::Vector(items) => match items.len() {
                     0 => Ok(Value::Null),
@@ -4026,6 +4031,58 @@ impl<'p> Engine<'p> {
             }
         }
         Ok(Value::Vector(Rc::new(out)))
+    }
+
+    /// This row's value of a column's formula that gives the whole column.
+    /// The vector is worked out once, so `(1..6).roll() xx 4` is four
+    /// rolls down the column, not four for each row. One value is every
+    /// row's; rows past the end are empty; more values than rows is an
+    /// error, as a value dropped unsaid would be.
+    fn fill(&self, inner: &Node, span: Span, fr: &mut Frames) -> R {
+        let Some(&(t, r)) = fr.last() else {
+            return Err(Fail::Poison);
+        };
+        let key = inner as *const Node as usize;
+        let cached = self.fills.borrow().get(&key).cloned();
+        let items = match cached {
+            Some(items) => items,
+            None => {
+                let items = match self.range_items(inner, fr) {
+                    Some(items) => Rc::new(items?),
+                    None => match self.eval(inner, fr)? {
+                        Value::Vector(items) => items,
+                        Value::Range { lo, hi, after, exclusive } => {
+                            let start = lo.saturating_add(after as i64);
+                            let end = if exclusive { hi } else { hi.saturating_add(1) };
+                            if end.saturating_sub(start) > LIST_MAX as i64 {
+                                return fail(span, "this range is too long to write out");
+                            }
+                            Rc::new((start..end).map(Value::int).collect())
+                        }
+                        single => Rc::new(vec![single]),
+                    },
+                };
+                let rows = self.nrows(t);
+                if items.len() > 1 && items.len() > rows {
+                    return fail(
+                        span,
+                        format!(
+                            "this column's formula gives {} values, but sheet `{}` has {} row{}",
+                            items.len(),
+                            self.prog.sheets[t].name,
+                            rows,
+                            if rows == 1 { "" } else { "s" }
+                        ),
+                    );
+                }
+                self.fills.borrow_mut().insert(key, items.clone());
+                items
+            }
+        };
+        Ok(match items.len() {
+            1 => items[0].clone(),
+            _ => items.get(r).cloned().unwrap_or(Value::Null),
+        })
     }
 
     /// `x.fmt(spec)`: a value, or each of a column's, as text in a format.

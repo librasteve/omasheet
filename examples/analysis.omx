@@ -139,3 +139,13 @@ sheet Named := ClassAndSex |> join(Classes, Pclass)
 // A join ends a sheet's formula, as a group does, so the columns to keep
 // are chosen over it by name.
 sheet ClassNames := Named |> select(Class, Sex, Aboard, Lived)
+
+plot byClass
+type: scatter
+data: Passengers
+x: Pclass
+y: Fare, Family
+fit: straight
+logy: true
+y2: Family
+legend: true

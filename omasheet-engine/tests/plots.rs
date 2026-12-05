@@ -45,7 +45,7 @@ fn a_plot_is_added_at_the_end_and_undone_in_one_step() {
     doc.add_plot("Share", "pie", "Sales").unwrap();
     assert!(
         doc.text()
-            .ends_with("\n\nplot Share\ntype: pie\ndata: Sales\n"),
+            .ends_with("\n\nplot Share\ntype: pie\ndata: Sales\ny: Revenue\n"),
         "{}",
         doc.text()
     );
@@ -186,7 +186,7 @@ fn every_kind_of_plot_draws_from_the_example() {
     .unwrap();
     let doc = Document::from_text(&text);
     let names = doc.plots();
-    assert_eq!(names.len(), 17);
+    assert_eq!(names.len(), 18);
     for name in names {
         let svg = doc
             .plot_svg(&name, (640, 360))
@@ -269,4 +269,30 @@ fn the_columns_a_plot_shows_are_those_its_kind_draws() {
     assert_eq!(doc.plot_drawn_columns("Trend"), ["Revenue", "Month"]);
     doc.set_plot_control("Trend", "type", Some("box")).unwrap();
     assert_eq!(doc.plot_drawn_columns("Trend"), ["Revenue", "Cost"]);
+}
+
+#[test]
+fn y2_draws_its_columns_against_an_axis_on_the_right() {
+    let mut doc = Document::from_text(
+        "sheet S\n\nM | A | B | C\nJan | 1 | 100 | 5\nFeb | 2 | 300 | 6\n\nplot P\ntype: line\ndata: S\ny: A\n",
+    );
+    doc.set_plot_control("P", "y2", Some("B")).unwrap();
+    // Drawn though `y` does not name it, with its own labels on the right.
+    assert_eq!(doc.plot_drawn_columns("P"), ["A", "B", "M"]);
+    let svg = doc.plot_svg("P", (640, 360)).unwrap();
+    assert!(svg.contains(">B (y′)<") && svg.contains(">300<"), "{svg}");
+}
+
+#[test]
+fn a_new_plot_has_one_column_of_values() {
+    let mut doc = Document::from_text("sheet S\n\nM | A | B | C\nJan | 1 | 2 | 3\nFeb | 2 | 3 | 4\n");
+    doc.add_plot("P", "line", "S").unwrap();
+    assert_eq!(doc.plot_drawn_columns("P"), ["A", "M"]);
+    // One edit, undone at once.
+    assert!(doc.undo());
+    assert!(doc.plots().is_empty());
+    // With one column of numbers, nothing to choose.
+    let mut doc = Document::from_text("sheet S\n\nM | A\nJan | 1\n");
+    doc.add_plot("P", "line", "S").unwrap();
+    assert!(!doc.text().contains("y:"));
 }

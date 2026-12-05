@@ -80,6 +80,9 @@ pub enum Tok {
     /// `=~=`: equal to within a tolerance.
     Approx,
     NotEq,
+    /// `??` and `!!`: Raku's conditional, `c ?? a !! b`.
+    Query,
+    Bang,
     Lt,
     Gt,
     Le,
@@ -160,6 +163,8 @@ impl Tok {
             Tok::EqEq => "==",
             Tok::Approx => "=~=",
             Tok::NotEq => "!=",
+            Tok::Query => "??",
+            Tok::Bang => "!!",
             Tok::Lt => "<",
             Tok::Gt => ">",
             Tok::Le => "<=",
@@ -442,6 +447,10 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
             (Tok::EqEq, 2)
         } else if rest.starts_with("!=") {
             (Tok::NotEq, 2)
+        } else if rest.starts_with("??") {
+            (Tok::Query, 2)
+        } else if rest.starts_with("!!") {
+            (Tok::Bang, 2)
         } else if rest.starts_with("<=") {
             (Tok::Le, 2)
         } else if rest.starts_with(">=") {
@@ -1112,6 +1121,14 @@ mod tests {
         );
         // A longer name is a name.
         assert_eq!(toks("xxl")[0], Tok::Ident("xxl".into()));
+    }
+
+    #[test]
+    fn conditional() {
+        assert_eq!(
+            toks("a ?? 1 !! 2")[1..5],
+            [Tok::Query, Tok::Int(1, Base::Dec), Tok::Bang, Tok::Int(2, Base::Dec)]
+        );
     }
 
     #[test]

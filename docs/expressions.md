@@ -90,6 +90,8 @@ A power with a whole exponent is exact; with any other, `2 ** 0.5`, it is a
 `+ - * / **`, `== != =~= < > <= >=`, `and or not`, `in`, and `a // b` (b when a
 is empty). `if c then a else b`.
 
+`c ?? a !! b` is the same as `if c then a else b`, written as Raku writes its conditional. It binds more loosely than `or`, so the condition is everything before `??`: `x > 0 and y > 0 ?? 'both' !! 'not both'`. Unlike Raku, where `and` and `or` are looser still, there is no need for brackets around a condition joined by them. It nests to the right, `a ?? 1 !! b ?? 2 !! 3`, and the `!!` is required.
+
 Comparisons chain, as in Raku: `0 < x <= 10` is `0 < x and x <= 10`, and
 `a < b < c < d` tests each pair in turn. `in` takes one side each.
 
@@ -148,7 +150,7 @@ cell. An XLSX Workbook export writes the values of these formulas.
 
 `xx` binds more loosely than `+` and `++` more loosely than `xx`, and a range more loosely than both: `1 + 1 xx 3` is `[2, 2, 2]`, and `(1..3) xx 2` needs its brackets. The left of `xx` is worked out afresh each time, as in Raku, so `(1..6).roll() xx 4` is four rolls of a die rather than one roll four times. The count is a whole number, 0 or more; 0 gives an empty vector. `++` joins values that mix as a vector's do, so `[1] ++ 'a'` is an error.
 
-A cell holds one value, so a vector made this way is aggregated, `(1 xx 3).sum()`, or a row of it taken: `Flag := ('Q' xx 6)[*]` fills a computed column. In a table, `xx N` after a row repeats the row (see the [format](format.md#sheets)).
+A cell holds one value, so in a cell a vector made this way is aggregated, `(1 xx 3).sum()`. A computed column's formula is different: one that gives a whole vector or a range, and reads no row of its own, fills the column from the top, `Flag := 'Q' xx 6` (see the [format](format.md#sheets)). In a table, `xx N` after a row repeats the row.
 
 ## Converting
 

@@ -137,6 +137,8 @@ pub struct Spec {
 pub enum Fit {
     #[default]
     None,
+    /// The points joined in order by straight segments.
+    Polyline,
     /// The least-squares line.
     Straight,
     /// The least-squares parabola.
@@ -192,6 +194,12 @@ pub struct Series {
     /// Each value as its column shows it, for a data label; empty where
     /// they are not known.
     pub shown: Vec<String>,
+    /// Drawn against the axis on the right, of its own scale: on a line,
+    /// step or scatter plot, beside a series on the left.
+    pub right: bool,
+    /// Whole numbers only, as a column of `Integer`: its axis steps by one
+    /// at the least.
+    pub whole: bool,
 }
 
 /// What is plotted: a label for each row, and the columns of values.
@@ -204,6 +212,8 @@ pub struct Table {
     pub xs: Option<Vec<Option<f64>>>,
     /// The unit of `xs`.
     pub x_unit: Option<String>,
+    /// The labels are whole numbers only, as `Series::whole`.
+    pub x_whole: bool,
 }
 
 /// The palettes a plot may be drawn in: a name and eight colours, the first
@@ -319,9 +329,14 @@ fn nice_ticks(lo: f64, hi: f64, n: usize) -> (Vec<f64>, f64) {
 /// Where the labels of an axis go, and what they say. A logarithmic axis is
 /// in the logarithms of its values: a label at each power of ten, and at 2
 /// and 5 of each where it spans fewer than three.
-fn axis_ticks(lo: f64, hi: f64, n: usize, log: bool) -> Vec<(f64, String)> {
+fn axis_ticks(lo: f64, hi: f64, n: usize, log: bool, whole: bool) -> Vec<(f64, String)> {
     if !log {
-        let (ticks, step) = nice_ticks(lo, hi, n);
+        let (mut ticks, mut step) = nice_ticks(lo, hi, n);
+        // Whole numbers have no labels between them.
+        if whole && step < 1.0 {
+            step = 1.0;
+            ticks = ((lo.ceil() as i64)..=(hi.floor() as i64)).map(|i| i as f64).collect();
+        }
         return ticks.into_iter().map(|v| (v, tick_text(v, step))).collect();
     }
     let every = (((hi - lo) / 8.0).ceil() as i32).max(1);
@@ -580,6 +595,8 @@ fn prepare(spec: &Spec, table: &Table) -> Result<Prep, String> {
                     sigma: vec![0.0; bins],
                     unit: None,
                     shown: Vec::new(),
+                    right: false,
+                    whole: true,
                 });
             }
             prep.table = Table {
@@ -589,6 +606,7 @@ fn prepare(spec: &Spec, table: &Table) -> Result<Prep, String> {
                 series,
                 xs: None,
                 x_unit: None,
+                x_whole: false,
             };
             prep.note = Some(format!(
                 "{n} values, {bins} bins of {}",
@@ -633,6 +651,7 @@ fn prepare(spec: &Spec, table: &Table) -> Result<Prep, String> {
                 series: Vec::new(),
                 xs: None,
                 x_unit: None,
+                x_whole: false,
             };
             prep.note = Some("box: quartiles, whiskers to 1.5 × the range".to_string());
         }
@@ -656,9 +675,12 @@ fn prepare(spec: &Spec, table: &Table) -> Result<Prep, String> {
                     sigma: vec![0.0; n],
                     unit: s.unit.clone(),
                     shown: Vec::new(),
+                    right: false,
+                    whole: s.whole,
                 }],
                 xs: None,
                 x_unit: None,
+                x_whole: false,
             };
         }
         _ => {}
@@ -704,6 +726,11 @@ fn cartesian(
     } else {
         &series[..]
     };
+    // Series on an axis of their own on the right, beside those on the left.
+    let dual = matches!(kind, Kind::Line | Kind::Step | Kind::Scatter | Kind::Bar | Kind::Area)
+        && series.iter().any(|s| s.right)
+        && series.iter().any(|s| !s.right);
+    let on_left = |s: &Series| !dual || !s.right;
     match kind {
         Kind::Stacked => {
             for i in 0..n {
@@ -728,7 +755,7 @@ fn cartesian(
             see(b.1);
         }),
         _ => {
-            for s in ys {
+            for s in ys.iter().filter(|s| on_left(s)) {
                 for (i, v) in s.values.iter().enumerate() {
                     let Some(v) = v else { continue };
                     let sigma = s.sigma.get(i).copied().unwrap_or(0.0);
@@ -761,16 +788,94 @@ fn cartesian(
         _ => ((hi - lo) * 0.05, (hi - lo) * 0.05),
     };
     let (ylo, yhi) = (lo - below, hi + above);
-    let yticks = axis_ticks(ylo, yhi, 6, prep.logy);
+    // An axis of whole numbers only: those of its series are all.
+    let whole = |right: bool| {
+        let mut on = ys.iter().filter(|s| (dual && s.right) == right).peekable();
+        on.peek().is_some() && on.all(|s| s.whole)
+    };
+    let yticks = axis_ticks(ylo, yhi, 6, prep.logy, whole(false));
+    // The reach of the right axis, padded as the left is.
+    let right_axis = if dual {
+        let (mut a, mut b) = (f64::INFINITY, f64::NEG_INFINITY);
+        for s in series.iter().filter(|s| s.right) {
+            for (i, v) in s.values.iter().enumerate() {
+                let Some(v) = v else { continue };
+                let sigma = match kind {
+                    Kind::Line | Kind::Scatter | Kind::Bar => s.sigma.get(i).copied().unwrap_or(0.0),
+                    _ => 0.0,
+                };
+                (a, b) = (a.min(v - sigma), b.max(v + sigma));
+            }
+        }
+        if zero {
+            // Bars stand on zero on both axes: the right is the left, scaled.
+            let up = if yhi > 0.0 { b.max(0.0) / yhi } else { 0.0 };
+            let down = if ylo < 0.0 { a.min(0.0) / ylo } else { 0.0 };
+            let m = up.max(down);
+            let m = if m > 0.0 && m.is_finite() { m } else { 1.0 };
+            a.is_finite().then(|| (ylo * m, yhi * m))
+        } else {
+            if spec.origin.y && !prep.logy {
+                (a, b) = (a.min(0.0), b.max(0.0));
+            }
+            if a == b {
+                (a, b) = (a - 1.0, b + 1.0);
+            }
+            a.is_finite().then(|| (a - (b - a) * 0.05, b + (b - a) * 0.05))
+        }
+    } else {
+        None
+    };
+    // A value on the right, as a height on the left's scale, and back.
+    let (rlo, scale) = right_axis.map_or((0.0, 1.0), |(a, b)| (a, (yhi - ylo) / (b - a)));
+    let to_left = |v: f64| ylo + (v - rlo) * scale;
+    let from_left = |s: &Series, v: f64| {
+        if right_axis.is_some() && s.right {
+            (v - ylo) / scale + rlo
+        } else {
+            v
+        }
+    };
+    let rticks = right_axis.map(|(a, b)| axis_ticks(a, b, 6, prep.logy, whole(true)));
     let value_unit_series = if kind == Kind::Bubble {
         &series[..1]
     } else {
         &series[..]
     };
+    let left_series: Vec<Series> = value_unit_series.iter().filter(|s| on_left(s)).cloned().collect();
+    let right_series: Vec<Series> = series.iter().filter(|s| dual && s.right).cloned().collect();
     let yunit = if spec.units.y {
-        common_unit(value_unit_series)
+        common_unit(&left_series)
     } else {
         None
+    };
+    let y2unit = if spec.units.y && rticks.is_some() {
+        common_unit(&right_series)
+    } else {
+        None
+    };
+    // From here on, a series on the right is drawn in the left's heights.
+    let mapped: Vec<Series>;
+    let series: &[Series] = if right_axis.is_some() {
+        mapped = series
+            .iter()
+            .map(|s| {
+                let mut t = s.clone();
+                if s.right {
+                    t.values = s.values.iter().map(|v| v.map(to_left)).collect();
+                    t.sigma = s.sigma.iter().map(|x| x * scale).collect();
+                }
+                t
+            })
+            .collect();
+        &mapped
+    } else {
+        series
+    };
+    let ys = if kind == Kind::Bubble {
+        &series[..1]
+    } else {
+        series
     };
     let xunit = if spec.units.x && numeric_x {
         table.x_unit.clone()
@@ -810,12 +915,14 @@ fn cartesian(
             .unwrap_or(2) as f64
             * 6.5;
     let (right, top, bottom) = (
-        16.0,
+        rticks.as_ref().map_or(16.0, |t| {
+            18.0 + t.iter().map(|(_, l)| l.chars().count()).max().unwrap_or(2) as f64 * 6.5
+        }),
         match (legend_on, spec.title.is_some()) {
             (true, _) => 52.0,
             (false, true) => 34.0,
             _ => 12.0,
-        } + if yunit.is_some() { 12.0 } else { 0.0 },
+        } + if yunit.is_some() || y2unit.is_some() { 12.0 } else { 0.0 },
         30.0 + if xunit.is_some() { 12.0 } else { 0.0 },
     );
     let (x0, x1) = if numeric_x {
@@ -920,6 +1027,52 @@ fn cartesian(
             escape(unit)
         );
     }
+    if let Some(ticks) = &rticks {
+        // In the series' own colour, where the right axis has one.
+        let ink = match right_series.len() {
+            1 => series
+                .iter()
+                .position(|s| s.right)
+                .map_or("#000000".to_string(), hex),
+            _ => "#000000".to_string(),
+        };
+        let edge = width - right;
+        for (t, label) in ticks {
+            let (_, y) = px(&chart, x1, to_left(*t));
+            let _ = writeln!(
+                text,
+                "<text x=\"{:.1}\" y=\"{:.1}\" fill=\"{ink}\" opacity=\"0.75\">{}</text>",
+                edge + 6.0,
+                y + 4.0,
+                label
+            );
+            if spec.ticks.y {
+                let _ = writeln!(
+                    text,
+                    "<line x1=\"{edge:.1}\" x2=\"{:.1}\" y1=\"{y:.1}\" y2=\"{y:.1}\" stroke=\"#000000\" opacity=\"0.55\"/>",
+                    edge + 4.0
+                );
+            }
+        }
+        if spec.ticks.y {
+            let _ = writeln!(
+                text,
+                "<path d=\"M{edge:.1} {top:.1}V{:.1}\" fill=\"none\" stroke=\"#000000\" opacity=\"0.55\"/>",
+                height - bottom
+            );
+        }
+        if let Some(unit) = &y2unit {
+            let fits = unit.chars().count() as f64 * 6.5 + 6.0 <= right - 6.0;
+            let _ = writeln!(
+                text,
+                "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" fill=\"{ink}\" opacity=\"0.75\" font-style=\"italic\">{}</text>",
+                if fits { edge + 6.0 } else { width - 8.0 },
+                top - 6.0,
+                if fits { "start" } else { "end" },
+                escape(unit)
+            );
+        }
+    }
     if let Some(unit) = &xunit {
         let _ = writeln!(
             text,
@@ -949,6 +1102,7 @@ fn cartesian(
             x1,
             ((width - left - right) / 70.0).max(2.0) as usize,
             prep.logx,
+            table.x_whole,
         );
         for (t, label) in xt {
             chart
@@ -1050,7 +1204,7 @@ fn cartesian(
                         }
                         _ => {
                             // With a fit, that is the line: the points keep their error bars.
-                            if run.len() > 1 && spec.fit == Fit::None {
+                            if run.len() > 1 && spec.fit == Fit::Polyline {
                                 chart
                                     .draw_series(LineSeries::new(run.clone(), c.stroke_width(2)))
                                     .map_err(|x| e(&x))?;
@@ -1435,7 +1589,7 @@ fn cartesian(
     let x_text = |i: usize| escape(table.labels.get(i).map_or("", String::as_str));
     let y_text = |s: Option<&Series>, i: usize, v: f64| match s.and_then(|s| s.shown.get(i)) {
         Some(shown) if !shown.is_empty() => escape(shown),
-        _ => value_text(v),
+        _ => value_text(s.map_or(v, |s| from_left(s, v))),
     };
     let mark_text = |s: Option<&Series>, i: usize, v: f64| match (spec.labels.x, spec.labels.y) {
         (true, true) => format!("{}, {}", x_text(i), y_text(s, i, v)),
@@ -1532,7 +1686,10 @@ fn cartesian(
     // A curve fitted through each series, in the axes as drawn. It is cut to the plot
     // by its geometry: a clip path would be drawn as a shape by some renderers.
     let (pt, pb) = (top, height - bottom);
+    // A polyline of a line plot is its line, drawn with it; a step or an area has its own.
+    let polyline_here = matches!(kind, Kind::Scatter | Kind::Bubble);
     if spec.fit != Fit::None
+        && (spec.fit != Fit::Polyline || polyline_here)
         && matches!(
             kind,
             Kind::Line | Kind::Step | Kind::Area | Kind::Scatter | Kind::Bubble
@@ -1553,13 +1710,19 @@ fn cartesian(
             pts.sort_by(|a, b| a.0.total_cmp(&b.0));
             // A line or a parabola goes on across the whole of the axis, to the origin
             // where that is in view; a curve through the points stops at them.
-            let (xa, xb) = if spec.fit == Fit::Bezier {
+            let (xa, xb) = if matches!(spec.fit, Fit::Bezier | Fit::Polyline) {
                 (pts[0].0, pts[pts.len() - 1].0)
             } else {
                 (x0, x1)
             };
             let (mut path, mut equation) = (String::new(), String::new());
             match spec.fit {
+                Fit::Polyline => {
+                    for (j, (x, y)) in pts.iter().enumerate() {
+                        let (u, v) = px(&chart, *x, *y);
+                        let _ = write!(path, "{}{u:.1} {v:.1}", if j == 0 { "M" } else { "L" });
+                    }
+                }
                 Fit::Bezier => {
                     // Catmull-Rom through the points, as cubic Béziers.
                     let p: Vec<(f64, f64)> = pts.iter().map(|(x, y)| px(&chart, *x, *y)).collect();
@@ -1630,8 +1793,12 @@ fn cartesian(
                         let _ = write!(path, "{}{u:.1} {v:.1}", if pen { "L" } else { "M" });
                         pen = true;
                     }
-                    // Back to the plain powers of x for the equation.
+                    // Back to the plain powers of x for the equation, on the
+                    // series' own axis.
                     let (qa, qb, qc) = (a, b - 2.0 * a * mx, c - b * mx + a * mx * mx);
+                    let off = from_left(s, 0.0);
+                    let k = from_left(s, 1.0) - off;
+                    let (qa, qb, qc) = (qa * k, qb * k, qc * k + off);
                     equation = if prep.logx || prep.logy {
                         "quadratic, on the log axes".to_string()
                     } else {
@@ -1670,6 +1837,9 @@ fn cartesian(
                     }
                     let (p, q) = (px(&chart, xa, a * xa + b), px(&chart, xb, a * xb + b));
                     let _ = write!(path, "M{:.1} {:.1}L{:.1} {:.1}", p.0, p.1, q.0, q.1);
+                    // The equation on the series' own axis.
+                    let off = from_left(s, 0.0);
+                    let (a, b) = (a * (from_left(s, 1.0) - off), from_left(s, b));
                     equation = match (prep.logx, prep.logy) {
                         (false, false) => {
                             format!("y = {}x {} {}", short(a), sign(b), short(b.abs()))
@@ -1692,15 +1862,29 @@ fn cartesian(
                 "<path d=\"{path}\" fill=\"none\" stroke=\"{}\" {}/>",
                 hex(si),
                 // The line of a line plot, whole; on the others it is dashed over the points.
-                if kind == Kind::Line {
+                if kind == Kind::Line || spec.fit == Fit::Polyline {
                     "stroke-width=\"2\""
                 } else {
                     "stroke-width=\"1.5\" stroke-dasharray=\"6 4\""
                 }
             );
             if !equation.is_empty() {
-                // In the corner the curve leaves free: the top left where it rises.
-                let rises = pts[pts.len() - 1].1 >= pts[0].1;
+                // With two axes, over the series' own; with one, in the corner the
+                // curve leaves free: the top left where it rises.
+                let rises = if right_axis.is_some() {
+                    !s.right
+                } else {
+                    pts[pts.len() - 1].1 >= pts[0].1
+                };
+                if right_axis.is_some() && s.right {
+                    equation = equation.replacen("y = ", "y′ = ", 1);
+                }
+                // Each below the one before on its side.
+                let row = if right_axis.is_some() {
+                    ys[..si].iter().filter(|o| o.right == s.right).count()
+                } else {
+                    si
+                };
                 let _ = writeln!(
                     text,
                     "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" font-size=\"11\" fill=\"{}\">{}</text>",
@@ -1709,7 +1893,7 @@ fn cartesian(
                     } else {
                         width - right - 6.0
                     },
-                    top + 14.0 + 14.0 * si as f64,
+                    top + 14.0 + 14.0 * row as f64,
                     if rises { "start" } else { "end" },
                     hex(si),
                     escape(&equation)
@@ -1726,6 +1910,11 @@ fn cartesian(
                 let name = match (&s.unit, spec.units.y) {
                     (Some(u), true) => format!("{} ({u})", s.name),
                     _ => s.name.clone(),
+                };
+                let name = if right_axis.is_some() && s.right {
+                    format!("{name} (y′)")
+                } else {
+                    name
                 };
                 (name, hex(i))
             })
@@ -1925,11 +2114,15 @@ fn heatmap(
 /// bar, each starting where the last ended, those below zero going left.
 fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> Result<(), String> {
     let stacked = spec.kind == Kind::Hstacked;
+    // Series on an axis of their own along the top, beside those on the bottom.
+    let dual = !stacked
+        && table.series.iter().any(|s| s.right)
+        && table.series.iter().any(|s| !s.right);
     // The values and their uncertainties reach from zero; stacked, their sums.
     let (mut lo, mut hi, mut any) = (0f64, 0f64, false);
     for i in 0..table.labels.len() {
         let (mut up, mut down) = (0.0, 0.0);
-        for s in &table.series {
+        for s in table.series.iter().filter(|s| !dual || !s.right) {
             let Some(v) = s.values.get(i).copied().flatten().filter(|v| v.is_finite()) else {
                 continue;
             };
@@ -1953,12 +2146,49 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
     if hi <= lo {
         hi = 1.0;
     }
+    // The top axis is the bottom one scaled, so that the bars all stand on zero.
+    let m = if dual {
+        let (mut a, mut b) = (0f64, 0f64);
+        for s in table.series.iter().filter(|s| s.right) {
+            for (i, v) in s.values.iter().enumerate() {
+                let Some(v) = v.filter(|v| v.is_finite()) else { continue };
+                let sigma = s.sigma.get(i).copied().unwrap_or(0.0);
+                (a, b) = (a.min(v - sigma), b.max(v + sigma));
+            }
+        }
+        let up = if hi > 0.0 { b / hi } else { 0.0 };
+        let down = if lo < 0.0 { a / lo } else { 0.0 };
+        let m = up.max(down);
+        if m > 0.0 && m.is_finite() { m } else { 1.0 }
+    } else {
+        1.0
+    };
+    let real = |s: &Series, v: f64| if dual && s.right { v * m } else { v };
+    let mapped;
+    let table = if dual {
+        let mut t = table.clone();
+        for s in t.series.iter_mut().filter(|s| s.right) {
+            s.values.iter_mut().for_each(|v| *v = v.map(|v| v / m));
+            s.sigma.iter_mut().for_each(|x| *x /= m);
+        }
+        mapped = t;
+        &mapped
+    } else {
+        table
+    };
     let (w, h) = (spec.width as f64, spec.height as f64);
     let rows = table.labels.len();
     let n = table.series.len();
     let keyed = spec.legend.unwrap_or(n > 1);
+    let (bottom_series, top_series): (Vec<Series>, Vec<Series>) =
+        table.series.iter().cloned().partition(|s| !dual || !s.right);
     let unit = if spec.units.y {
-        common_unit(&table.series)
+        common_unit(&bottom_series)
+    } else {
+        None
+    };
+    let top_unit = if spec.units.y && dual {
+        common_unit(&top_series)
     } else {
         None
     };
@@ -1968,7 +2198,7 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
             .get(i)
             .filter(|t| !t.is_empty())
             .cloned()
-            .unwrap_or_else(|| short(v))
+            .unwrap_or_else(|| short(real(s, v)))
     };
     let mut room = 0f64;
     // Stacked, a value is written inside its part of the bar.
@@ -1994,7 +2224,8 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
         32.0
     } else {
         8.0
-    };
+    } + if dual { 18.0 } else { 0.0 }
+        + if top_unit.is_some() { 14.0 } else { 0.0 };
     let bottom = if unit.is_some() { 38.0 } else { 24.0 };
     let (pw, ph) = (w - left - room - 20.0, h - top - bottom);
     let each = ph / rows as f64;
@@ -2029,6 +2260,50 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
             top + ph,
             left + pw
         );
+    }
+    // The axis along the top, in the series' own colour where it has one.
+    if dual {
+        let ink = match top_series.len() {
+            1 => table
+                .series
+                .iter()
+                .position(|s| s.right)
+                .map_or("#000000".to_string(), hex),
+            _ => "#000000".to_string(),
+        };
+        let (ticks, step) = nice_ticks(lo * m, hi * m, ((pw / 70.0) as usize).max(2));
+        for t in ticks {
+            let x = at(t / m);
+            let _ = writeln!(
+                text,
+                "<text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{ink}\" opacity=\"0.75\">{}</text>",
+                top - 6.0,
+                tick_text(t, step)
+            );
+            if spec.ticks.y {
+                let _ = writeln!(
+                    text,
+                    "<line x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{top:.1}\" stroke=\"#000000\"/>",
+                    top - 4.0
+                );
+            }
+        }
+        if spec.ticks.y {
+            let _ = writeln!(
+                text,
+                "<line x1=\"{left:.1}\" y1=\"{top:.1}\" x2=\"{:.1}\" y2=\"{top:.1}\" stroke=\"#000000\"/>",
+                left + pw
+            );
+        }
+        if let Some(u) = &top_unit {
+            let _ = writeln!(
+                text,
+                "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{ink}\" opacity=\"0.75\">{}</text>",
+                left + pw / 2.0,
+                top - 22.0,
+                escape(u)
+            );
+        }
     }
     // Labels too close to read are thinned.
     let every = ((12.0 / each).ceil() as usize).max(1);
@@ -2136,6 +2411,11 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
                 let name = match &s.unit {
                     Some(u) if spec.units.y => format!("{} [{u}]", s.name),
                     _ => s.name.clone(),
+                };
+                let name = if dual && s.right {
+                    format!("{name} (x′)")
+                } else {
+                    name
                 };
                 (name, hex(j))
             })
@@ -2249,6 +2529,8 @@ mod tests {
                     sigma: vec![0.0; 3],
                     unit: None,
                     shown: Vec::new(),
+                    right: false,
+                    whole: false,
                 },
                 Series {
                     name: "Cost".into(),
@@ -2256,10 +2538,13 @@ mod tests {
                     sigma: vec![0.0; 3],
                     unit: None,
                     shown: Vec::new(),
+                    right: false,
+                    whole: false,
                 },
             ],
             xs: None,
             x_unit: None,
+            x_whole: false,
         }
     }
 
@@ -2271,7 +2556,11 @@ mod tests {
 
     #[test]
     fn line_is_a_polyline_for_each_run_with_a_legend() {
-        let s = svg(Kind::Line, &table());
+        let mut spec = Spec::new(Kind::Line);
+        spec.title = Some("A & B".into());
+        assert!(!render(&spec, &table()).unwrap().contains("stroke-width=\"2\""));
+        spec.fit = Fit::Polyline;
+        let s = render(&spec, &table()).unwrap();
         assert!(s.starts_with("<svg"), "{s}");
         assert!(s.ends_with("</svg>"));
         assert!(s.contains("A &amp; B"));
@@ -2281,6 +2570,50 @@ mod tests {
         // Revenue is one run; Cost is two single points, which are no line.
         assert_eq!(s.matches("stroke-width=\"2\"").count(), 1, "{s}");
         assert_eq!(s.matches("<circle").count(), 5);
+    }
+
+    #[test]
+    fn a_series_on_the_right_has_an_axis_of_its_own() {
+        let mut t = table();
+        t.series[1].values = vec![Some(6000.0), Some(7000.0), Some(9000.0)];
+        let one = svg(Kind::Line, &t);
+        t.series[1].right = true;
+        let two = svg(Kind::Line, &t);
+        // Its own labels on the right, in its colour, and an arrow in the legend.
+        assert!(!one.contains("opacity=\"0.75\">9000<"), "{one}");
+        assert!(two.contains(&format!("fill=\"{}\" opacity=\"0.75\">9000<", hex(1))), "{two}");
+        assert!(two.contains(">Cost (y′)<"), "{two}");
+        // Its last point is at the top of the plot, as Revenue's is.
+        let tops = |s: &str| {
+            s.match_indices("<circle")
+                .map(|(at, _)| {
+                    let cy = &s[at..][s[at..].find("cy=\"").unwrap() + 4..];
+                    cy[..cy.find('"').unwrap()].parse::<f64>().unwrap()
+                })
+                .collect::<Vec<f64>>()
+        };
+        let c = tops(&two);
+        assert!((c[2] - c[5]).abs() < 1.0, "{c:?}");
+        // Bars stand on zero on both; stacked ones have one axis.
+        assert!(svg(Kind::Bar, &t).contains(">Cost (y′)<"));
+        assert!(!svg(Kind::Stacked, &t).contains("(y′)"));
+        let across = svg(Kind::Hbar, &t);
+        assert!(across.contains(">Cost (x′)<") && across.contains(">8000<"), "{across}");
+    }
+
+    #[test]
+    fn whole_numbers_have_no_ticks_between_them() {
+        let mut t = table();
+        t.series = vec![Series {
+            name: "Count".into(),
+            values: vec![Some(1.0), Some(2.0), Some(3.0)],
+            sigma: vec![0.0; 3],
+            ..Series::default()
+        }];
+        assert!(svg(Kind::Line, &t).contains(">1.5<"));
+        t.series[0].whole = true;
+        let s = svg(Kind::Line, &t);
+        assert!(!s.contains(">1.5<") && s.contains(">2<"), "{s}");
     }
 
     #[test]

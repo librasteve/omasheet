@@ -10,39 +10,16 @@ sheet Oscillator
 Time : Duration[s; .1f]
 Amplitude : Length[mm; general]
 
-| Time | Amplitude | Amplitude_001       |
-| ---- | --------- | ------------------- |
-| *    | *         | =sqrt(-4 ± 0.4)     |
-| *    | *         |                     |
-| *    | *         | =sqrt(-4)           |
-| *    | *         |                     |
-| *    | *         | =[*; *-4]           |
-| *    | *         | =[*; *-5]==[*; *-1] |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         | =NaN==NaN           |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
-| *    | *         |                     |
+| Time | Amplitude |
+| ---- | --------- |
+| *    | *         | xx 25
 
 Time := 0.0s, 0.5s ... 12.0s
 Amplitude := Length(exp(-Time / 4s) * cos(Time * 2Hz), 'mm')
 
 plot Damped
 type: line
+fit: polyline
 data: Oscillator
 
 sheet Rates
@@ -207,6 +184,18 @@ data: Rainfall
 y: Total
 title: Cumulative rainfall (mm) by month
 units: y
+
+// Two scales: `y2` draws its columns against an axis of their own, on the
+// right, so a month's rain and the year's total are read side by side.
+plot Wet
+type: line
+fit: polyline
+data: Rainfall
+y: Rain
+y2: Total
+title: Rain by month, and the year's total (mm)
+units: y
+ticks: y
 
 sheet Energy
 
@@ -527,6 +516,7 @@ Im := im(Z)
 
 plot Argand
 type: line
+fit: polyline
 data: Spiral
 x: Re
 y: Im
@@ -534,3 +524,8 @@ title: exp((-0.1 + 0.3i) n) on the complex plane
 origin: both
 ticks: both
 legend: false
+
+plot Plot1
+type: line
+data: Oscillator
+fit: bezier

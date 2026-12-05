@@ -95,6 +95,42 @@ pub enum Ir {
     /// A vector used where one value is needed: empty gives empty, one
     /// element gives that element, more is an error.
     Single(Box<Node>),
+    /// A computed column's formula that gives the whole column, worked out
+    /// once: its value at the current row, empty past its end. One value
+    /// is every row's, as `Single` gives it.
+    Fill(Box<Node>),
+}
+
+/// Whether `n` reads the row it is worked out for, `depth` frames out, or
+/// might: anything not known to be the same for every row is taken to.
+pub fn reads_row(n: &Node, depth: usize) -> bool {
+    let rec = |m: &Node| reads_row(m, depth);
+    let bound = |b: &Bound| match b {
+        Bound::Abs(m) => rec(m),
+        Bound::Cursor(_) => true,
+    };
+    match &n.kind {
+        Ir::RowCol { depth: d, .. } | Ir::RowIndex { depth: d } => *d >= depth,
+        Ir::GroupCol(_) | Ir::GroupSheet | Ir::GroupApply { .. } => true,
+        Ir::Error | Ir::Lit(_) | Ir::Const(_) | Ir::Sheet(_) | Ir::Column { .. } | Ir::Empty | Ir::Arg(_) => false,
+        Ir::Unary(_, a) | Ir::Single(a) | Ir::Fill(a) | Ir::Field { base: a, .. } => rec(a),
+        Ir::Binary(_, a, b) => rec(a) || rec(b),
+        Ir::If(c, a, b) => rec(c) || rec(a) || rec(b),
+        Ir::VecLit(items) | Ir::Call(_, items) => items.iter().any(rec),
+        Ir::Apply { args, body, .. } => args.iter().any(rec) || rec(body),
+        Ir::Index { base, rows, .. } => {
+            rec(base)
+                || match rows {
+                    RowSel::All | RowSel::Order { .. } => false,
+                    RowSel::Pos(m) | RowSel::RangeVal(m) | RowSel::Mask(m) => rec(m),
+                    RowSel::Cursor(_) | RowSel::CursorBy { .. } | RowSel::Block { .. } => true,
+                    RowSel::Range { lo, hi, .. } => bound(lo) || bound(hi),
+                    // A condition is worked out on each row it picks from,
+                    // a frame further in.
+                    RowSel::Pred(m) => reads_row(m, depth + 1),
+                }
+        }
+    }
 }
 
 /// A cursor position: the current row, optionally moved by an offset.

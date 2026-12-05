@@ -874,7 +874,7 @@ impl Writer<'_> {
                 };
                 self.scalar(body, &inside)
             }
-            Ir::VecLit(_) | Ir::Sheet(_) => Err(VECTOR),
+            Ir::VecLit(_) | Ir::Sheet(_) | Ir::Fill(_) => Err(VECTOR),
             Ir::Error => Err(FUNCTION),
         }
     }

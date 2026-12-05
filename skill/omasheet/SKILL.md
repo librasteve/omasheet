@@ -247,10 +247,10 @@ value in full.
   column. It ends a `sheet Name :=` formula like `agg`.
 - Ranges: `0..2` includes both ends, `0..^2` leaves out the last, `^2` is
   the first two.
-- `a xx n` repeats a value, vector or range into one flat vector, `'Q' xx 3` or `[1, 2] xx 3`, working `a` out afresh each time (`(1..6).roll() xx 4` is four rolls); `a ++ b` joins two. `xx` binds looser than `+`, `++` looser than `xx`: `1 + 1 xx 3` is `[2, 2, 2]`. A cell holds one value, so take a row of it, `Flag := ('Q' xx 6)[*]`, or aggregate it.
+- `a xx n` repeats a value, vector or range into one flat vector, `'Q' xx 3` or `[1, 2] xx 3`, working `a` out afresh each time (`(1..6).roll() xx 4` is four rolls); `a ++ b` joins two. `xx` binds looser than `+`, `++` looser than `xx`: `1 + 1 xx 3` is `[2, 2, 2]`. In a cell, aggregate it. A computed column whose formula gives a whole vector or range and reads no row of its own fills the column from the top, worked out once: `Flag := 'Q' xx 6`, `N := 1..12`, `Copy := Sales.Revenue`; shorter leaves the rest empty, longer is an error.
 - Equality is `==`. A single `=` only starts a formula cell or binds a
   `const`.
-- `and`, `or`, `xor`, `nand`, `nor`, `not`, `in`, and `if c then a else b`. There is no `IF()`.
+- `and`, `or`, `xor`, `nand`, `nor`, `not`, `in`, and `if c then a else b`, also written as Raku does, `c ?? a !! b` (looser than `or`; nests to the right). There is no `IF()` and no `c ? a : b`.
 - A computed column may be a sequence, `terms ... limit`: `1, 3 ... Inf`
   and `1, 2, 4 ... Inf` take their step from the terms, as a difference or
   as a ratio (two terms are read as a difference, so a ratio needs three);
@@ -316,11 +316,12 @@ ticks: both
 | `data` | Required, on one line: an expression that gives a sheet, `Sales` or `Sales \|> filter(Region == 'North') \|> select(Month, Revenue)`. Under 10,000 rows |
 | `x` | The column of labels; the first column of `data` if left out |
 | `y` | The columns of values, `Revenue, Cost`; all the others if left out |
+| `y2` | Columns on an axis of their own, y′, `Total`: on the right of line, step, scatter, bar and area, along the top of `hbar`; one at least stays on the first axis |
 | `title` | A title above the plot |
 | `width`, `height` | Pixels, 100 to 4000; 640 by 360 if left out |
 | `labels`, `ticks`, `units`, `origin` | Each `x`, `y` or `both`: write each value at its mark, draw that axis with ticks, write the unit of a quantity column at that axis, make that axis reach zero |
 | `logx`, `logy` | `true` for a logarithmic axis: `x` on line, step, area, scatter or bubble with numbers in `x`; `y` on line, step, scatter or bubble |
-| `fit` | `none`, `straight` (or `true`), `quadratic` or `bezier`: a dashed least-squares line or parabola, with its equation, or a smooth curve. A line is `bezier` unless it says otherwise |
+| `fit` | `none` (the points alone, the default), `polyline` (the points joined in order), `straight` (or `true`), `quadratic` or `bezier`: a dashed least-squares line or parabola, with its equation, or a smooth curve |
 | `bins` | `histogram` only: 1 to 200 |
 | `k` | `candle` only: the standard deviations the body covers (1); the wick is twice that |
 | `palette` | `classic` (the default), `vivid`, `pastel`, `earth`, `cool`, `warm` or `mono` |

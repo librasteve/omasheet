@@ -40,8 +40,9 @@ Delay  : Duration[%H:%M:%S]
 
 // A date and a time make a date-time.
 Begins  := On + Start
-// Two times differ by a Duration; past midnight, add a day.
-Shift   := if End > Start then End - Start else End - Start + Day
+// Two times differ by a Duration; past midnight, add a day. `c ?? a !! b`
+// is Raku's way to write `if c then a else b`.
+Shift   := End > Start ?? End - Start !! End - Start + Day
 // A Duration as a number of hours.
 Hours   := Shift.total_hours()
 // A whole number beside a date is days.

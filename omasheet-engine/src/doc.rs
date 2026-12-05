@@ -6035,7 +6035,25 @@ impl Document {
                 .first()
                 .map_or_else(String::new, |d| d.message.clone()));
         }
-        self.insert_block(usize::MAX, &name, block)
+        // A new plot starts with one column of values, the first of numbers
+        // past its labels: more are added in its settings.
+        let mut done = Ok(());
+        self.as_one(|doc| {
+            done = doc.insert_block(usize::MAX, &name, block);
+            if done.is_err() {
+                return;
+            }
+            let x = doc.plot_columns(&name).into_iter().next();
+            let values: Vec<String> = doc
+                .plot_numeric_columns(&name)
+                .into_iter()
+                .filter(|c| Some(c) != x.as_ref())
+                .collect();
+            if values.len() > 1 {
+                let _ = doc.set_plot_control(&name, "y", Some(&values[0]));
+            }
+        });
+        done
     }
 
     /// The lines of a plot: from the one with its name to the end of its
@@ -11541,7 +11559,6 @@ mod declare_view_columns_tests {
         // Once written they are not written again.
         assert!(!doc.declare_view_columns());
     }
-}
 
     #[test]
     fn rows_repeated_with_xx_are_written_so() {
@@ -11561,4 +11578,4 @@ mod declare_view_columns_tests {
         assert!(doc.text().contains("| *   | *   |\n"), "{}", doc.text());
         assert!(!doc.text().contains("xx"), "{}", doc.text());
     }
-
+}

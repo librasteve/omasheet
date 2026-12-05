@@ -488,9 +488,32 @@ ApplicationWindow {
     // The source takes the place of the grid while it is shown.
     property bool showSource: false
     onShowSourceChanged: Qt.callLater(function() {
-        if (showSource) sourceText.forceActiveFocus();
-        else grid.forceActiveFocus();
+        if (showSource) {
+            sourceText.forceActiveFocus();
+            showSourceAtSheet();
+        } else {
+            grid.forceActiveFocus();
+        }
     })
+    // The source opens at the sheet shown: its declaration a couple of lines
+    // below the top, with the cursor at its start.
+    function showSourceAtSheet() {
+        var lines = sourceText.text.split("\n");
+        var name = sheet.name || "";
+        var esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        var decl = sheet.isConsts ? /^const\s/ : new RegExp("^(sheet|view)\\s+" + esc + "(\\s|:|$)");
+        var at = 0;
+        for (var i = 0; i < lines.length; i++) {
+            if (decl.test(lines[i])) {
+                sourceText.cursorPosition = at;
+                var y = sourceText.positionToRectangle(at).y - 2 * sourceGutter.lineHeight;
+                var most = Math.max(0, sourceFlick.contentHeight - sourceFlick.height);
+                sourceFlick.contentY = Math.max(0, Math.min(y, most));
+                return;
+            }
+            at += lines[i].length + 1;
+        }
+    }
     // The plot pane sits beside the grid and draws the file's plots, one at
     // a time. The SVG is made in Rust at the pane's size, in the theme's
     // ink; it is drawn again, after a pause, when the file, the size or the
@@ -635,7 +658,7 @@ ApplicationWindow {
     // A plot of the sheet shown, with the settings pane open to set it up.
     function newPlot() {
         var name = promptDialog.freePlotName();
-        var message = file.addPlot(name, "line", promptDialog.plotSheet());
+        var message = file.addPlot(name, "bar", promptDialog.plotSheet());
         if (message.length === 0) {
             plotProblem = "";
             plotWant = name;
@@ -6938,10 +6961,38 @@ ApplicationWindow {
                     textFormat: TextEdit.PlainText
                     color: win.textColor
                     font: win.font
-                    leftPadding: 12
+                    leftPadding: sourceGutter.width + 10
                     rightPadding: 12
                     background: null
                     Keys.onEscapePressed: win.viewSource(false)
+                    // The line numbers, kept at the left as the text scrolls across.
+                    Rectangle {
+                        id: sourceGutter
+                        readonly property real lineHeight: sourceText.lineCount > 0
+                            ? (sourceText.contentHeight / sourceText.lineCount) : 0
+                        x: sourceFlick.contentX
+                        width: numbers.implicitWidth + 20
+                        height: Math.max(sourceText.height, sourceFlick.height)
+                        color: win.panelColor
+                        Text {
+                            id: numbers
+                            x: 8
+                            y: sourceText.topPadding
+                            width: implicitWidth
+                            horizontalAlignment: Text.AlignRight
+                            color: win.mutedColor
+                            font: win.font
+                            lineHeightMode: Text.FixedHeight
+                            lineHeight: sourceGutter.lineHeight
+                            text: {
+                                var out = [];
+                                for (var i = 1; i <= Math.max(1, sourceText.lineCount); i++)
+                                    out.push(i);
+                                return out.join("\n");
+                            }
+                        }
+                        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: win.lineColor }
+                    }
                     // Another window, or a dialog, sees the file as edited.
                     onActiveFocusChanged: if (!activeFocus) win.applySource()
                 }
@@ -8112,6 +8163,9 @@ ApplicationWindow {
                     }
                     readonly property var given: (win.plotInfo.controls.y || "").split(",").map(function(c) { return c.trim(); }).filter(function(c) { return c.length > 0; })
                     readonly property var current: given.length > 0 ? given : candidates
+                    // The columns on the axis on the right, of those drawn.
+                    readonly property var y2Cols: (win.plotInfo.controls.y2 || "").split(",").map(function(c) { return c.trim(); }).filter(function(c) { return c.length > 0; })
+                    readonly property bool y2Ok: ["line", "step", "scatter", "bar", "area", "hbar"].indexOf(kind) >= 0
                     readonly property bool logXOk: ["line", "step", "area", "scatter", "bubble"].indexOf(kind) >= 0 && numeric.indexOf(xName) >= 0
                     readonly property bool logYOk: ["line", "step", "scatter", "bubble"].indexOf(kind) >= 0
                     readonly property bool fitOk: ["line", "step", "area", "scatter", "bubble"].indexOf(kind) >= 0
@@ -8187,6 +8241,10 @@ ApplicationWindow {
                                     });
                                     if (next.length === 0)
                                         return;
+                                    // A column taken off is taken off the right axis too.
+                                    var kept = axes.y2Cols.filter(function(c) { return next.indexOf(c) >= 0; });
+                                    if (kept.length !== axes.y2Cols.length)
+                                        win.setPlot("y2", kept.length === next.length ? "" : kept.join(", "));
                                     // All of them is left unsaid, unless there are columns of text
                                     // that the plot would then take for values.
                                     win.setPlot("y", next.length === axes.others.length ? "" : next.join(", "));
@@ -8221,6 +8279,37 @@ ApplicationWindow {
                             text: "Origin"
                         }
                     }
+                    // An axis of its own on the right, for some of the columns: there
+                    // is a choice only once two or more are drawn, and one stays on
+                    // the left.
+                    SettingsLabel {
+                        visible: axes.y2Ok
+                        text: axes.kind === "hbar" ? "X′-axis (top)" : "Y′-axis (right)"
+                        opacity: axes.current.length > 1 ? 1 : 0.45
+                    }
+                    Flow {
+                        visible: axes.y2Ok
+                        enabled: axes.current.length > 1
+                        opacity: enabled ? 1 : 0.45
+                        width: parent.width
+                        spacing: 6
+                        Repeater {
+                            model: axes.current
+                            SettingsChip {
+                                required property string modelData
+                                text: modelData
+                                on: axes.y2Cols.indexOf(modelData) >= 0
+                                onClicked: {
+                                    var next = axes.current.filter(function(c) {
+                                        return c === modelData ? !on : axes.y2Cols.indexOf(c) >= 0;
+                                    });
+                                    if (next.length === axes.current.length)
+                                        return;
+                                    win.setPlot("y2", next.join(", "));
+                                }
+                            }
+                        }
+                    }
                     SettingsLabel {
                         visible: axes.fitOk
                         text: "Curve fit"
@@ -8230,14 +8319,14 @@ ApplicationWindow {
                         width: parent.width
                         spacing: 6
                         Repeater {
-                            model: ["none", "straight", "quadratic", "bezier"]
+                            model: ["none", "polyline", "straight", "quadratic", "bezier"]
                             SettingsChip {
                                 required property string modelData
                                 readonly property string fit: win.plotInfo.controls.fit || ""
                                 text: modelData.charAt(0).toUpperCase() + modelData.slice(1)
-                                // Left unsaid, a line is bezier and any other plot is none.
+                                // Left unsaid, a plot is none.
                                 readonly property string shown: fit === "true" ? "straight" : fit === "false" ? "none"
-                                    : fit !== "" ? fit : axes.kind === "line" ? "bezier" : "none"
+                                    : fit !== "" ? fit : "none"
                                 on: shown === modelData
                                 onClicked: win.setPlot("fit", modelData)
                             }

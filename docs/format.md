@@ -44,6 +44,7 @@ Gross  := WithTax(Revenue)
 - A computed column may be written as a
   [sequence](expressions.md#sequences-with-), `Odd := 1, 3 ... Inf`, which
   fills it from the terms given.
+- A computed column's formula that gives a whole vector or a range, and reads no row of its own, fills the column from the top: `Flag := 'Q' xx 6`, `N := 1..12`, `Copy := Sales.Revenue`. It is worked out once, not once a row, so `(1..6).roll() xx 6` is six rolls down the column. Shorter than the sheet, the rows after it are empty; longer is an error. One value is every row's, and a formula that reads its own row is one value a row, as before.
 - A row followed by `xx N` after its last pipe is that row `N` times: `| * | * | xx 12` is twelve rows, so a sheet of computed columns says how long it is in one line. `N` is from 1 to 1,000,000, and the table needs its outer pipes. The row may hold text and numbers as well as `*`, but not a formula cell, which would be the same formula in each. The app writes a run of rows of `*` this way, and keeps a row written with `xx` together until one of its cells is changed, which splits it around that row.
 - An empty cell is `Null`, and shown as nothing. Arithmetic with it gives
   `Null`, comparison with it is neither true nor false, and an aggregate
@@ -554,6 +555,7 @@ title: Value and limit
 | `data` | An expression that gives a sheet: `Readings`, or `Readings \|> filter(Site == 'North') \|> select(Time, Value)`. On one line. Required. A plot takes fewer than 10,000 rows: reduce a longer sheet with `head`, `filter` or `group_by` |
 | `x` | The column of labels. The first column of `data` if left out |
 | `y` | The columns of values, `Revenue, Cost`. All the others if left out |
+| `y2` | Columns drawn against an axis of their own, y′, `Total`: on the right of a line, step, scatter, bar or area plot, and along the top of an `hbar`, as x′. One column at least stays on the first axis. They are drawn whether or not `y` names them. Bars and areas stand on zero on both axes. `units`, `ticks`, `origin` and `logy` are for both axes, and a fit's equation is in the column's own scale, `y′ = …`, over its axis |
 | `title` | A title above the plot |
 | `width`, `height` | In pixels, 100 to 4000; 640 and 360 if left out |
 | `bins` | For `histogram`: how many bins, 1 to 200. From the number of values if left out |
@@ -563,7 +565,7 @@ title: Value and limit
 | `units` | `x`, `y` or `both` writes the unit of a column of quantities (or of durations, `s`) at that axis; `y` also puts it after the column's name in the legend |
 | `origin` | `x`, `y` or `both` makes that axis reach zero, whatever the values are. Not on a log axis |
 | `logx`, `logy` | `true` makes the axis logarithmic: `x` for a line, step, area, scatter or bubble plot with numbers in `x`, `y` for a line, step, scatter or bubble. A value not above zero is left out, and error bars are not drawn |
-| `fit` | `none`, `straight`, `quadratic` or `bezier` (`true` is `straight`): `none` joins the points by straight segments, and is what any plot but a line has when `fit` is left out, while a line is `bezier`. The others draw a dashed curve through each series of a line, step, area, scatter or bubble plot: the least-squares line or parabola, with its equation, or a smooth curve through the points. On log axes a line is a power law or an exponential |
+| `fit` | `none`, `polyline`, `straight`, `quadratic` or `bezier` (`true` is `straight`): `none` draws the points alone, and is what a plot has when `fit` is left out; `polyline` joins them in order by straight segments, the line of a line plot. The others draw a dashed curve through each series of a line, step, area, scatter or bubble plot: the least-squares line or parabola, with its equation, or a smooth curve through the points. A step or an area keeps its own shape whatever the fit. On log axes a line is a power law or an exponential |
 | `palette` | The colours: `classic` (the default), `vivid`, `pastel`, `earth`, `cool`, `warm` or `mono`, eight each, the first the major one |
 | `legend` | `true` or `false` shows or hides the legend. Left out, there is one where there are several columns of values |
 

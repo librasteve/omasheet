@@ -40,7 +40,7 @@ pub struct FileAst {
 }
 
 /// The controls a `plot` takes.
-pub const PLOT_KEYS: &str = "type, data, x, y, title, width, height, k, bins, labels, ticks, units, origin, logx, logy, fit, legend, palette";
+pub const PLOT_KEYS: &str = "type, data, x, y, y2, title, width, height, k, bins, labels, ticks, units, origin, logx, logy, fit, legend, palette";
 
 /// The controls of a plot that are `true` or `false`.
 pub const PLOT_FLAGS: [&str; 3] = ["logx", "logy", "legend"];
@@ -52,17 +52,17 @@ pub const PLOT_PALETTES: [&str; 7] = [
 
 /// What `fit` may be: a kind of curve fitted to the values, or `true` for
 /// the first, or `false` for none.
-pub const PLOT_FITS: &str = "none, straight, quadratic or bezier";
+pub const PLOT_FITS: &str = "none, polyline, straight, quadratic or bezier";
 
 /// The curve `value` of `fit` names: `none` is the points joined by straight
-/// segments, with no fit, and `false` says the same. A line plot left to
-/// itself is `bezier`; any other, `none`.
+/// segments, with no fit, and `false` says the same, as does leaving it out.
 pub fn fit_kind(value: &str) -> Option<&'static str> {
     match value {
         "false" | "none" => Some("none"),
         "true" | "straight" => Some("straight"),
         "quadratic" => Some("quadratic"),
         "bezier" => Some("bezier"),
+        "polyline" => Some("polyline"),
         _ => None,
     }
 }

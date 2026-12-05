@@ -677,6 +677,6 @@ title: Time to break even, recommended case (months)
 ticks: both
 units: y
 origin: y
-fit: none
+fit: polyline
 width: 960
 height: 360

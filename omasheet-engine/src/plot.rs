@@ -127,6 +127,13 @@ fn chosen(
     } else {
         plot.y.iter().filter_map(|n| find(n)).collect()
     };
+    // Those on the right axis are drawn, whether or not `y` names them.
+    let mut y_cols = y_cols;
+    for c in plot.y2.iter().filter_map(|n| find(n)) {
+        if !y_cols.contains(&c) && Some(c) != x_col {
+            y_cols.push(c);
+        }
+    }
     (x_col, y_cols)
 }
 
@@ -380,12 +387,12 @@ pub fn draw_as(
     spec.logx = plot.logx;
     spec.logy = plot.logy;
     spec.fit = match plot.fit.as_str() {
+        "polyline" => omasheet_plot::Fit::Polyline,
         "straight" => omasheet_plot::Fit::Straight,
         "quadratic" => omasheet_plot::Fit::Quadratic,
         "bezier" => omasheet_plot::Fit::Bezier,
         "none" => omasheet_plot::Fit::None,
-        // Left unsaid, a line is smoothed and any other plot is as it is.
-        _ if kind == "line" => omasheet_plot::Fit::Bezier,
+        // Left unsaid, a plot is as it is.
         _ => omasheet_plot::Fit::None,
     };
     spec.legend = plot.legend;
@@ -404,6 +411,16 @@ pub fn draw_as(
             })
     };
 
+    // A column of `Integer`: each of its filled cells is one.
+    let whole = |engine: &Engine, c: usize| {
+        let mut filled = view
+            .rows
+            .iter()
+            .map(|&r| engine.cell_shown(view.sheet, c, r))
+            .filter(|v| !matches!(v, Value::Null))
+            .peekable();
+        filled.peek().is_some() && filled.all(|v| matches!(v, Value::Int(..)))
+    };
     let mut table = Table {
         labels: view
             .rows
@@ -420,6 +437,7 @@ pub fn draw_as(
         } else {
             None
         },
+        x_whole: whole(engine, x_col),
     };
     // The labels are numbers where every filled one is.
     let xs: Vec<Option<f64>> = view
@@ -464,6 +482,8 @@ pub fn draw_as(
             } else {
                 None
             },
+            right: plot.y2.contains(&cols[c].name),
+            whole: whole(engine, c),
             ..Series::default()
         };
         for &r in view.rows.iter() {
