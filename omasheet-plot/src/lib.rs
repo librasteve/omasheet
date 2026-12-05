@@ -1707,6 +1707,16 @@ fn cartesian(
             if pts.len() < 2 {
                 continue;
             }
+            // A polyline or a curve through the points goes from row to row, as a
+            // line plot does, and a gap breaks it: a spiral stays a spiral.
+            let mut runs: Vec<Vec<(f64, f64)>> = vec![Vec::new()];
+            for (i, v) in s.values.iter().enumerate() {
+                match v {
+                    Some(v) if xat(i).is_finite() => runs.last_mut().unwrap().push(px(&chart, xat(i), *v)),
+                    _ => runs.push(Vec::new()),
+                }
+            }
+            runs.retain(|r| r.len() > 1);
             pts.sort_by(|a, b| a.0.total_cmp(&b.0));
             // A line or a parabola goes on across the whole of the axis, to the origin
             // where that is in view; a curve through the points stops at them.
@@ -1718,28 +1728,30 @@ fn cartesian(
             let (mut path, mut equation) = (String::new(), String::new());
             match spec.fit {
                 Fit::Polyline => {
-                    for (j, (x, y)) in pts.iter().enumerate() {
-                        let (u, v) = px(&chart, *x, *y);
-                        let _ = write!(path, "{}{u:.1} {v:.1}", if j == 0 { "M" } else { "L" });
+                    for run in &runs {
+                        for (j, (u, v)) in run.iter().enumerate() {
+                            let _ = write!(path, "{}{u:.1} {v:.1}", if j == 0 { "M" } else { "L" });
+                        }
                     }
                 }
                 Fit::Bezier => {
                     // Catmull-Rom through the points, as cubic Béziers.
-                    let p: Vec<(f64, f64)> = pts.iter().map(|(x, y)| px(&chart, *x, *y)).collect();
-                    let _ = write!(path, "M{:.1} {:.1}", p[0].0, p[0].1);
-                    for j in 0..p.len() - 1 {
-                        let (p0, p1, p2) = (p[j.saturating_sub(1)], p[j], p[j + 1]);
-                        let p3 = p[(j + 2).min(p.len() - 1)];
-                        let _ = write!(
-                            path,
-                            "C{:.1} {:.1} {:.1} {:.1} {:.1} {:.1}",
-                            p1.0 + (p2.0 - p0.0) / 6.0,
-                            p1.1 + (p2.1 - p0.1) / 6.0,
-                            p2.0 - (p3.0 - p1.0) / 6.0,
-                            p2.1 - (p3.1 - p1.1) / 6.0,
-                            p2.0,
-                            p2.1
-                        );
+                    for p in &runs {
+                        let _ = write!(path, "M{:.1} {:.1}", p[0].0, p[0].1);
+                        for j in 0..p.len() - 1 {
+                            let (p0, p1, p2) = (p[j.saturating_sub(1)], p[j], p[j + 1]);
+                            let p3 = p[(j + 2).min(p.len() - 1)];
+                            let _ = write!(
+                                path,
+                                "C{:.1} {:.1} {:.1} {:.1} {:.1} {:.1}",
+                                p1.0 + (p2.0 - p0.0) / 6.0,
+                                p1.1 + (p2.1 - p0.1) / 6.0,
+                                p2.0 - (p3.0 - p1.0) / 6.0,
+                                p2.1 - (p3.1 - p1.1) / 6.0,
+                                p2.0,
+                                p2.1
+                            );
+                        }
                     }
                 }
                 Fit::Quadratic if pts.len() >= 3 => {

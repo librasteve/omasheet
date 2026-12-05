@@ -22,7 +22,6 @@ A line is drawn at its `x` where those are numbers, here the time.
 <polyline fill="none" opacity="0.08" stroke="currentColor" stroke-width="1" points="430,329 430,12 "/>
 <polyline fill="none" opacity="0.08" stroke="currentColor" stroke-width="1" points="526,329 526,12 "/>
 <polyline fill="none" opacity="0.08" stroke="currentColor" stroke-width="1" points="623,329 623,12 "/>
-<polyline fill="none" opacity="1" stroke="#4E79A7" stroke-width="2" points="44,27 68,117 92,254 116,315 140,266 164,172 188,121 212,145 237,208 261,249 285,240 309,198 333,166 357,168 381,194 405,218 430,221 454,204 478,186 502,183 526,193 550,205 574,209 598,204 623,195 "/>
 <circle cx="44" cy="27" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
 <circle cx="68" cy="117" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
 <circle cx="92" cy="254" r="3" opacity="1" fill="#4E79A7" stroke="none" stroke-width="1"/>
@@ -60,6 +59,7 @@ A line is drawn at its `x` where those are numbers, here the time.
 <text x="430.0" y="346.0" text-anchor="middle" opacity="0.75">8</text>
 <text x="526.0" y="346.0" text-anchor="middle" opacity="0.75">10</text>
 <text x="623.0" y="346.0" text-anchor="middle" opacity="0.75">12</text>
+<path d="M44.0 27.0C48.0 42.0 60.0 79.2 68.0 117.0C76.0 154.8 84.0 221.0 92.0 254.0C100.0 287.0 108.0 313.0 116.0 315.0C124.0 317.0 132.0 289.8 140.0 266.0C148.0 242.2 156.0 196.2 164.0 172.0C172.0 147.8 180.0 125.5 188.0 121.0C196.0 116.5 203.8 130.5 212.0 145.0C220.2 159.5 228.8 190.7 237.0 208.0C245.2 225.3 253.0 243.7 261.0 249.0C269.0 254.3 277.0 248.5 285.0 240.0C293.0 231.5 301.0 210.3 309.0 198.0C317.0 185.7 325.0 171.0 333.0 166.0C341.0 161.0 349.0 163.3 357.0 168.0C365.0 172.7 373.0 185.7 381.0 194.0C389.0 202.3 396.8 213.5 405.0 218.0C413.2 222.5 421.8 223.3 430.0 221.0C438.2 218.7 446.0 209.8 454.0 204.0C462.0 198.2 470.0 189.5 478.0 186.0C486.0 182.5 494.0 181.8 502.0 183.0C510.0 184.2 518.0 189.3 526.0 193.0C534.0 196.7 542.0 202.3 550.0 205.0C558.0 207.7 566.0 209.2 574.0 209.0C582.0 208.8 589.8 206.3 598.0 204.0C606.2 201.7 618.8 196.5 623.0 195.0" fill="none" stroke="#4e79a7" stroke-width="2"/>
 </g>
 </svg>
 

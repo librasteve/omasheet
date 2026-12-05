@@ -19,7 +19,7 @@ Amplitude := Length(exp(-Time / 4s) * cos(Time * 2Hz), 'mm')
 
 plot Damped
 type: line
-fit: polyline
+fit: bezier
 data: Oscillator
 
 sheet Rates
@@ -516,7 +516,7 @@ Im := im(Z)
 
 plot Argand
 type: line
-fit: polyline
+fit: bezier
 data: Spiral
 x: Re
 y: Im
@@ -524,8 +524,3 @@ title: exp((-0.1 + 0.3i) n) on the complex plane
 origin: both
 ticks: both
 legend: false
-
-plot Plot1
-type: line
-data: Oscillator
-fit: bezier
