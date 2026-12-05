@@ -4751,6 +4751,64 @@ impl<'a> Checker<'a> {
         let fail = (Node::error(span), Ty::Any);
         if args.len() != 2 {
             self.err_help(
+    /// `a xx n` and `a ++ b`: vectors made of values, vectors and ranges,
+    /// laid end to end.
+    fn lower_list(&mut self, name: &str, args: &[Expr], span: Span, sc: &mut Scope) -> (Node, Ty) {
+        let fail = (Node::new(Ir::Error, span), Ty::Any);
+        // What each part holds: a value, or the values of a vector or a
+        // range, which are whole numbers.
+        let part = |ck: &mut Checker, sc: &mut Scope, e: &Expr| -> Option<(Node, S)> {
+            let (node, ty) = ck.lower(e, sc);
+            let s = match ty {
+                Ty::Any => S::Any,
+                Ty::Scalar(s) | Ty::Vector(s, _) => s,
+                Ty::Range => S::Int,
+                other => {
+                    if !matches!(node.kind, Ir::Error) {
+                        ck.err_help(
+                            e.span,
+                            format!("`{name}` takes values, vectors and ranges, but this is {}", other.describe()),
+                            "take a column of a sheet with `.Name`",
+                        );
+                    }
+                    return None;
+                }
+            };
+            Some((node, s))
+        };
+        if name == "xx" {
+            let Some((value, s)) = part(self, sc, &args[0]) else {
+                return fail;
+            };
+            let (count, cty) = self.lower(&args[1], sc);
+            if !cty.is_whole() {
+                if !matches!(count.kind, Ir::Error) {
+                    self.err_help(
+                        args[1].span,
+                        format!("`xx` needs a whole number of times, but this is {}", cty.describe()),
+                        "usage: `'Q' xx 3`, `[1, 2] xx 2`",
+                    );
+                }
+                return fail;
+            }
+            return (
+                Node::new(Ir::Call(Func::Repeat, vec![value, count]), span),
+                Ty::Vector(s, None),
+            );
+        }
+        let (Some((a, sa)), Some((b, sb))) = (part(self, sc, &args[0]), part(self, sc, &args[1])) else {
+            return fail;
+        };
+        let s = match sa.join(sb) {
+            Some(s) => s,
+            None => {
+                self.err(span, format!("`++` joins {sa} and {sb}, which do not mix"));
+                return fail;
+            }
+        };
+        (Node::new(Ir::Call(Func::Concat, vec![a, b]), span), Ty::Vector(s, None))
+    }
+
                 span,
                 format!(
                     "`fmt` takes a value and a format, found {} arguments",
@@ -5328,6 +5386,7 @@ impl<'a> Checker<'a> {
                 if args.is_empty() || args.len() > 2 {
                     self.err_help(
                         span,
+            "xx" | "++" => self.lower_list(name, args, span, sc),
                         format!("`{name}` takes a column and, if you want more than one, a count"),
                         format!("usage: `Sales.Item.{name}()` or `Sales.Item.{name}(3)`"),
                     );

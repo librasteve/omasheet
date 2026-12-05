@@ -202,7 +202,7 @@ pub struct ComputedDecl {
 }
 
 /// One cell: its text with surrounding whitespace removed, and where it is.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CellSrc {
     pub text: String,
     pub span: Span,
@@ -350,6 +350,24 @@ fn strip_outer(line: &str) -> (usize, &str) {
         return (0, line);
     };
     (lead + 1, inner.strip_suffix('|').unwrap_or(inner))
+}
+
+/// The most times `xx` repeats a row of a table.
+pub const MAX_REPEAT: usize = 1_000_000;
+
+/// A row written `| * | * | xx 12`: the row up to its last `|`, the count
+/// as written, and where the count starts in the line. `None` for any
+/// other line.
+pub fn repeat_suffix(line: &str) -> Option<(&str, &str, usize)> {
+    let end = line.trim_end();
+    let pipe = end.rfind('|')?;
+    let after = &end[pipe + 1..];
+    let rest = after.trim_start().strip_prefix("xx")?;
+    let count = rest.trim_start();
+    if count.len() == rest.len() || count.is_empty() || !count.bytes().all(|b| b.is_ascii_digit() || b == b'_') {
+        return None;
+    }
+    Some((&line[..=pipe], count, end.len() - count.len()))
 }
 
 fn is_separator(line: &str) -> bool {
@@ -1009,6 +1027,26 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
         }
         after_header = false;
 
+        // `| * | * | xx 12`: the row, twelve times over.
+        let mut times = 1;
+        let (inside, cells_text) = match repeat_suffix(line.text).filter(|_| outer) {
+            Some((body, count, count_at)) => {
+                let count_span = Span::new(src, line.start + count_at, line.start + count_at + count.len());
+                match count.replace('_', "").parse::<usize>() {
+                    Ok(n) if (1..=MAX_REPEAT).contains(&n) => times = n,
+                    _ => diags.push(
+                        Diagnostic::new(
+                            count_span,
+                            format!("a row is repeated from 1 to {MAX_REPEAT} times, not `{count}`"),
+                        )
+                        .with_help("write the count after the row: `| * | * | xx 12`"),
+                    ),
+                }
+                strip_outer(body)
+            }
+            None => (inside, cells_text),
+        };
+
         let cells = split_cells(cells_text, line.start + inside, src);
         if cells.len() != t.header.len() {
             diags.push(Diagnostic::new(
@@ -1034,6 +1072,22 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     first.span = Span::new(src, at, at + text.len());
                     first.text = text.to_string();
                 }
+            }
+            // A formula cell is one cell's own; written once for many rows,
+            // it would be the same formula in each.
+            if times > 1
+                && let Some(cell) = cells.iter().find(|c| c.text.starts_with('='))
+            {
+                diags.push(
+                    Diagnostic::new(cell.span, "a row repeated with `xx` cannot hold a formula cell")
+                        .with_help("make it a computed column, `Name := …`, with `*` in its cells"),
+                );
+            }
+            for _ in 1..times {
+                t.row_styles.push(style);
+                t.rows.push(cells.clone());
+                t.row_lines
+                    .push(Span::new(src, line.start, line.start + line.text.len()));
             }
             t.row_styles.push(style);
             t.rows.push(cells);
@@ -1281,5 +1335,33 @@ mod tests {
         parse_file("sheet T\n\nA | B\n1 | 2 | 3\n", 0, &mut diags);
         assert_eq!(diags.len(), 1);
         assert!(diags[0].message.contains("sheet `T`"));
+    }
+
+    #[test]
+    fn a_row_repeated_with_xx() {
+        let mut diags = Vec::new();
+        let src = "sheet T\n\n| A | B |\n| - | - |\n| 1 | * | xx 3\n| 2 | * |\n\nB := A\n";
+        let ast = parse_file(src, 0, &mut diags);
+        assert!(diags.is_empty(), "{diags:?}");
+        let t = &ast.sheets[0];
+        let firsts: Vec<&str> = t.rows.iter().map(|r| r[0].text.as_str()).collect();
+        assert_eq!(firsts, ["1", "1", "1", "2"]);
+        // The three share their line, which is the whole of it.
+        assert_eq!(t.row_lines[0], t.row_lines[2]);
+        assert_ne!(t.row_lines[2], t.row_lines[3]);
+        let line = t.row_lines[0];
+        assert_eq!(&src[line.start as usize..line.end as usize], "| 1 | * | xx 3");
+
+        // A count of none, and a formula cell written for many rows.
+        for (row, says) in [("| 1 | * | xx 0", "from 1 to"), ("| = 1 | * | xx 2", "formula cell")] {
+            let mut diags = Vec::new();
+            parse_file(&format!("sheet T\n\n| A | B |\n| - | - |\n{row}\n\nB := 1\n"), 0, &mut diags);
+            assert_eq!(diags.len(), 1, "{diags:?}");
+            assert!(diags[0].message.contains(says), "{}", diags[0].message);
+        }
+        // `xx` as a cell's own text, between pipes, is text.
+        let ast = parse_file("sheet T\n\n| A |\n| - |\n| xx 3 |\n", 0, &mut diags);
+        assert_eq!(ast.sheets[0].rows.len(), 1);
+        assert_eq!(ast.sheets[0].rows[0][0].text, "xx 3");
     }
 }

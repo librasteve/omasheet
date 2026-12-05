@@ -2303,13 +2303,44 @@ impl Grid {
         } else {
             edits.push((he, he, format!("\n{rule}")));
         }
-        let mut kept = vec![false; t.row_lines.len()];
-        for origin in self.rows.iter().filter_map(|(o, _)| *o) {
-            if let Some(k) = kept.get_mut(origin) {
-                *k = true;
+        // A line written `| * | * | xx 12` stands for twelve rows, each
+        // with the line's span: the lines are the distinct spans, in order.
+        let mut lines: Vec<Span> = Vec::new();
+        let mut line_of: Vec<usize> = Vec::with_capacity(t.row_lines.len());
+        for span in &t.row_lines {
+            if lines.last() != Some(span) {
+                lines.push(*span);
             }
+            line_of.push(lines.len() - 1);
         }
-        for (i, span) in t.row_lines.iter().enumerate() {
+        // The rows to write, each a line: a run of rows alike is one line
+        // with its count, where every cell is `*` or the rows came from one
+        // `xx` line, so a cell changed in it splits it rather than writing
+        // it out row by row. Each line of the text is written over once.
+        let mut groups: Vec<(Option<usize>, &Vec<String>, usize)> = Vec::new();
+        let mut used = vec![false; lines.len()];
+        for (origin, cells) in &self.rows {
+            let line = origin.and_then(|o| line_of.get(o).copied());
+            let starry = !cells.is_empty() && cells.iter().all(|c| c == FORMULA_CELL);
+            if let Some(last) = groups.last_mut()
+                && last.1 == cells
+                && (starry || (line.is_some() && last.0 == line))
+            {
+                last.2 += 1;
+                continue;
+            }
+            let line = line.filter(|&l| !std::mem::replace(&mut used[l], true));
+            groups.push((line, cells, 1));
+        }
+        let kept = used;
+        let row_line = |cells: &[String], times: usize| {
+            if times > 1 {
+                format!("{} xx {times}", line(cells))
+            } else {
+                line(cells)
+            }
+        };
+        for (i, span) in lines.iter().enumerate() {
             if !kept[i] {
                 // Remove the line and its line ending.
                 let (s, e) = range(*span);
@@ -2325,19 +2356,19 @@ impl Grid {
         }
         // New rows go after the line of the row they follow.
         let mut pending = String::new();
-        for (origin, cells) in &self.rows {
+        for (origin, cells, times) in &groups {
             match origin {
                 Some(i) => {
                     if !pending.is_empty() {
                         edits.push((anchor, anchor, std::mem::take(&mut pending)));
                     }
-                    let (s, e) = range(t.row_lines[*i]);
-                    edits.push((s, e, line(cells)));
+                    let (s, e) = range(lines[*i]);
+                    edits.push((s, e, row_line(cells, *times)));
                     anchor = e;
                 }
                 None => {
                     pending.push('\n');
-                    pending.push_str(&line(cells));
+                    pending.push_str(&row_line(cells, *times));
                 }
             }
         }
@@ -9989,13 +10020,14 @@ mod tests {
         assert_eq!(doc.text(), text);
 
         // Every data column may go: a sheet of nothing but computed
-        // columns keeps the rows it had, each cell a `*`.
+        // columns keeps the rows it had, each cell a `*`, written once
+        // with their count.
         doc.delete_columns(0, 0, 4).unwrap();
         assert_eq!(names(&doc), ["Profit", "Tax"]);
         assert_eq!(doc.snapshot().sheets[0].rows.len(), 2);
         assert!(
             doc.text().contains(
-                "| Profit | Tax |\n| ------ | --- |\n| *      | *   |\n| *      | *   |\n"
+                "| Profit | Tax |\n| ------ | --- |\n| *      | *   | xx 2\n"
             ),
             "{}",
             doc.text()
@@ -11510,3 +11542,23 @@ mod declare_view_columns_tests {
         assert!(!doc.declare_view_columns());
     }
 }
+
+    #[test]
+    fn rows_repeated_with_xx_are_written_so() {
+        let text = "sheet T\n\n| A | B |\n| - | - |\n| 1 | * | xx 3\n| * | * | xx 2\n\nB := 1\n";
+        let mut doc = Document::from_text(text);
+        assert_eq!(doc.snapshot().sheets[0].nrows, 5);
+        // A cell changed in a repeated row splits it, the rest kept.
+        assert!(doc.set_cell(0, 1, 0, "9"));
+        let rows: Vec<&str> = doc.text().lines().filter(|l| l.starts_with("| ") && !l.contains('-')).skip(1).collect();
+        assert_eq!(rows, ["| 1   | *   |", "| 9   | *   |", "| 1   | *   |", "| *   | *   | xx 2"]);
+        // A row of `*` added to a run of them makes it longer.
+        let mut doc = Document::from_text("sheet T\n\n| A | B |\n| - | - |\n| * | * | xx 2\n\nA := 1\nB := 2\n");
+        assert!(doc.insert_rows(0, 2, 1));
+        assert!(doc.text().contains("| *   | *   | xx 3\n"), "{}", doc.text());
+        assert_eq!(doc.snapshot().sheets[0].nrows, 3);
+        assert!(doc.delete_rows(0, 0, 2));
+        assert!(doc.text().contains("| *   | *   |\n"), "{}", doc.text());
+        assert!(!doc.text().contains("xx"), "{}", doc.text());
+    }
+

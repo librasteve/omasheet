@@ -370,7 +370,7 @@ impl Parser {
                 span,
             });
         }
-        let lhs = self.additive()?;
+        let lhs = self.concat()?;
         let op = match self.peek() {
             Tok::DotDot => BinOp::Range,
             Tok::DotDotCaret => BinOp::RangeEx,
@@ -379,8 +379,31 @@ impl Parser {
             _ => return Ok(lhs),
         };
         self.bump();
-        let rhs = self.additive()?;
+        let rhs = self.concat()?;
         Ok(Self::binary(lhs, op, rhs))
+    }
+
+    /// `a ++ b`: one after the other. Looser than `xx`, as Raku's
+    /// concatenation is than its replication, so `[1] ++ 0 xx 2` is
+    /// `[1, 0, 0]`.
+    fn concat(&mut self) -> R<Expr> {
+        let mut lhs = self.repeat()?;
+        while self.eat(&Tok::PlusPlus) {
+            let rhs = self.repeat()?;
+            lhs = Self::gate("++", lhs, rhs);
+        }
+        Ok(lhs)
+    }
+
+    /// `a xx n`: `a`, `n` times over. Looser than a sum, as in Raku, so
+    /// `1 + 1 xx 3` is `[2, 2, 2]`.
+    fn repeat(&mut self) -> R<Expr> {
+        let mut lhs = self.additive()?;
+        while self.eat(&Tok::Xx) {
+            let rhs = self.additive()?;
+            lhs = Self::gate("xx", lhs, rhs);
+        }
+        Ok(lhs)
     }
 
     /// `value ± uncertainty`: tighter than a power, as it is the tightest
@@ -833,6 +856,27 @@ mod tests {
         // `in` takes one side each.
         assert!(parse("a in b in c").is_err());
         assert!(parse("a < b in c").is_err());
+    }
+
+    #[test]
+    fn repeat_and_concat_bind_as_raku() {
+        let call = |e: &Expr| match &e.kind {
+            ExprKind::Call(name, _, args) => (name.clone(), args.clone()),
+            other => panic!("{other:?}"),
+        };
+        // `1 + 1 xx 3` is `(1 + 1) xx 3`.
+        let (name, args) = call(&parse("1 + 1 xx 3").unwrap());
+        assert_eq!(name, "xx");
+        assert!(matches!(args[0].kind, ExprKind::Binary(BinOp::Add, ..)));
+        // `a ++ b xx 2` is `a ++ (b xx 2)`.
+        let (name, args) = call(&parse("a ++ b xx 2").unwrap());
+        assert_eq!(name, "++");
+        assert_eq!(call(&args[1]).0, "xx");
+        // A range is looser than both.
+        assert!(matches!(
+            parse("1 .. 2 xx 3").unwrap().kind,
+            ExprKind::Binary(BinOp::Range, ..)
+        ));
     }
 
     #[test]

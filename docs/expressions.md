@@ -134,6 +134,22 @@ of the number it shifts. Anything but a whole number is an error, `true +& 6`
 included. In a table, a `+|` in a cell that starts with `=` stays in the
 cell. An XLSX Workbook export writes the values of these formulas.
 
+### Repeating and joining: `xx` and `++`
+
+`a xx n` is `a`, `n` times over, as Raku writes it, and `a ++ b` is `a` and then `b`. Each side may be a value, a vector or a range, and a vector or a range is laid out value by value, so the result is one flat vector.
+
+| Written | Gives |
+|---|---|
+| `'Q' xx 3` | `['Q', 'Q', 'Q']` |
+| `[1, 2] xx 3` | `[1, 2, 1, 2, 1, 2]` |
+| `(1..3) xx 2` | `[1, 2, 3, 1, 2, 3]` |
+| `[1, 2] ++ 0 xx 2` | `[1, 2, 0, 0]` |
+| `Sales.Month.head(2) ++ ('' xx 2)` | two months, then two empty texts |
+
+`xx` binds more loosely than `+` and `++` more loosely than `xx`, and a range more loosely than both: `1 + 1 xx 3` is `[2, 2, 2]`, and `(1..3) xx 2` needs its brackets. The left of `xx` is worked out afresh each time, as in Raku, so `(1..6).roll() xx 4` is four rolls of a die rather than one roll four times. The count is a whole number, 0 or more; 0 gives an empty vector. `++` joins values that mix as a vector's do, so `[1] ++ 'a'` is an error.
+
+A cell holds one value, so a vector made this way is aggregated, `(1 xx 3).sum()`, or a row of it taken: `Flag := ('Q' xx 6)[*]` fills a computed column. In a table, `xx N` after a row repeats the row (see the [format](format.md#sheets)).
+
 ## Converting
 
 The name of a type converts to it, written `x.Integer()` or `Integer(x)`. A

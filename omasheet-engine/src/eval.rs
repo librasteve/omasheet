@@ -143,6 +143,9 @@ enum Prog<'p> {
     Held(Box<Program>),
 }
 
+/// The most values a range is written out as, or `xx` and `++` make.
+const LIST_MAX: usize = 10_000_000;
+
 impl std::ops::Deref for Prog<'_> {
     type Target = Program;
     fn deref(&self) -> &Program {
@@ -3927,23 +3930,32 @@ impl<'p> Engine<'p> {
     /// of a vector at random; with a count, that many in a vector, `roll`
     /// putting each back, so that it may come again, and `pick` not, so
     /// that it comes once, and no more than the vector holds.
+    /// A range written out as the whole numbers it spans, or `None` where
+    /// `node` is not a range.
+    fn range_items(&self, node: &Node, fr: &mut Frames) -> Option<R<Vec<Value>>> {
+        let Ir::Binary(op @ (BinOp::Range | BinOp::RangeEx), lo, hi) = &node.kind else {
+            return None;
+        };
+        Some((|| {
+            let (lo, hi) = (self.int(lo, fr)?, self.int(hi, fr)?);
+            let end = if *op == BinOp::Range {
+                hi.saturating_add(1)
+            } else {
+                hi
+            };
+            if end.saturating_sub(lo) > LIST_MAX as i64 {
+                return fail(node.span, "this range is too long to write out");
+            }
+            Ok((lo..end).map(Value::int).collect())
+        })())
+    }
+
     fn choose(&self, func: Func, args: &[Node], span: Span, fr: &mut Frames) -> R {
         // A range written out is the whole numbers it spans: `(1..6).roll()`
         // is a die.
-        let items = match &args[0].kind {
-            Ir::Binary(op @ (BinOp::Range | BinOp::RangeEx), lo, hi) => {
-                let (lo, hi) = (self.int(lo, fr)?, self.int(hi, fr)?);
-                let end = if *op == BinOp::Range {
-                    hi.saturating_add(1)
-                } else {
-                    hi
-                };
-                if end.saturating_sub(lo) > 10_000_000 {
-                    return fail(args[0].span, "this range is too long to take from");
-                }
-                Rc::new((lo..end).map(Value::int).collect::<Vec<_>>())
-            }
-            _ => match self.eval(&args[0], fr)? {
+        let items = match self.range_items(&args[0], fr) {
+            Some(items) => Rc::new(items?),
+            None => match self.eval(&args[0], fr)? {
                 Value::Vector(items) => items,
                 _ => return fail(args[0].span, "expected a column or a vector here"),
             },
@@ -3981,6 +3993,39 @@ impl<'p> Engine<'p> {
             Some(_) => Ok(Value::Vector(Rc::new(taken))),
             None => Ok(taken.pop().unwrap_or(Value::Null)),
         }
+    }
+
+    /// `a xx n`, the first worked out afresh each time, as Raku's `xx`
+    /// does, so `rand() xx 3` is three draws; and `a ++ b`. A vector or a
+    /// range is laid out value by value, so the result is never nested.
+    fn list(&self, func: Func, args: &[Node], span: Span, fr: &mut Frames) -> R {
+        let mut out: Vec<Value> = Vec::new();
+        let add = |this: &Self, node: &Node, out: &mut Vec<Value>, fr: &mut Frames| -> R<()> {
+            match this.range_items(node, fr) {
+                Some(items) => out.extend(items?),
+                None => match this.eval(node, fr)? {
+                    Value::Vector(items) => out.extend(items.iter().cloned()),
+                    single => out.push(single),
+                },
+            }
+            if out.len() > LIST_MAX {
+                return fail(span, "this vector is too long");
+            }
+            Ok(())
+        };
+        if func == Func::Concat {
+            add(self, &args[0], &mut out, fr)?;
+            add(self, &args[1], &mut out, fr)?;
+        } else {
+            let times = self.int(&args[1], fr)?;
+            if times < 0 {
+                return fail(args[1].span, "`xx` needs a count that is not negative");
+            }
+            for _ in 0..times {
+                add(self, &args[0], &mut out, fr)?;
+            }
+        }
+        Ok(Value::Vector(Rc::new(out)))
     }
 
     /// `x.fmt(spec)`: a value, or each of a column's, as text in a format.
@@ -4576,6 +4621,7 @@ impl<'p> Engine<'p> {
                 (self.draw() >> 11) as f64 / (1u64 << 53) as f64,
             )),
             Func::Roll | Func::Pick => self.choose(func, args, span, fr),
+            Func::Repeat | Func::Concat => self.list(func, args, span, fr),
             Func::IsUnique | Func::IsDuplicated | Func::IsFirstDistinct | Func::IsLastDistinct => {
                 self.among(func, args, fr)
             }

@@ -44,6 +44,7 @@ Gross  := WithTax(Revenue)
 - A computed column may be written as a
   [sequence](expressions.md#sequences-with-), `Odd := 1, 3 ... Inf`, which
   fills it from the terms given.
+- A row followed by `xx N` after its last pipe is that row `N` times: `| * | * | xx 12` is twelve rows, so a sheet of computed columns says how long it is in one line. `N` is from 1 to 1,000,000, and the table needs its outer pipes. The row may hold text and numbers as well as `*`, but not a formula cell, which would be the same formula in each. The app writes a run of rows of `*` this way, and keeps a row written with `xx` together until one of its cells is changed, which splits it around that row.
 - An empty cell is `Null`, and shown as nothing. Arithmetic with it gives
   `Null`, comparison with it is neither true nor false, and an aggregate
   passes over it rather than counting it as zero.
@@ -63,6 +64,22 @@ Tax    := Profit * 20%
 `Profit` is the third column and `Tax` the fifth. A formula with no column
 of its name in the header row is an error, and so is anything but `*` in a
 cell of a computed column.
+
+```omx
+sheet Loan
+
+| Month | Opening | Interest | Payment | Closing |
+| ----- | ------- | -------- | ------- | ------- |
+| *     | *       | *        | *       | *       | xx 12
+
+Month    := 'Jan', 'Feb' ... Inf
+Opening  := [Closing; *-1] // 10000
+Interest := Opening * 0.5%
+Payment  := 300
+Closing  := Opening + Interest - Payment
+```
+
+`xx 12` makes the sheet twelve rows long, one for each month.
 
 ### Styling
 

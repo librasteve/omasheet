@@ -225,6 +225,11 @@ pub enum Func {
     /// back after it is taken, and `pick`, which does not put it back.
     Roll,
     Pick,
+    /// `a xx n`: the first argument, worked out afresh `n` times and laid
+    /// end to end, as Raku's `xx` does.
+    Repeat,
+    /// `a ++ b`: the values of each, one after the other.
+    Concat,
     /// Whether a text starts with, ends with or holds another, literally.
     StartsWith,
     EndsWith,

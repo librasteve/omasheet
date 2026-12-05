@@ -3,32 +3,15 @@
 // the one before that. With no rule the step is taken from the terms, as a
 // difference or as a ratio. `Inf` runs to the end of the column; any other
 // limit stops there and leaves the rows after it empty.
+//
+// A row of `*` written once with `xx 21` after it is that row 21 times: the
+// sheet's length, without a line for each row.
 
 sheet Numbers
 
 | Odd | Double | Fib | Thirds | Countdown |
 | --- | ------ | --- | ------ | --------- |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
-| *   | *      | *   | *      | *         |
+| *   | *      | *   | *      | *         | xx 21
 
 // Arithmetic: a constant difference.
 Odd       := 1, 3 ... Inf
@@ -51,11 +34,7 @@ sheet Labels
 
 | Col | Pair | Code |
 | --- | ---- | ---- |
-| *   | *    | *    |
-| *   | *    | *    |
-| *   | *    | *    |
-| *   | *    | *    |
-| *   | *    | *    |
+| *   | *    | *    | xx 5
 
 // String counts up the way letters and digits do, carrying at `Z`.
 Col  := 'A', 'B' ... Inf
@@ -70,14 +49,7 @@ sheet Names
 
 | Day | Short | Month | Period | Quarter |
 | --- | ----- | ----- | ------ | ------- |
-| *   | *     | *     | *      | *       |
-| *   | *     | *     | *      | *       |
-| *   | *     | *     | *      | *       |
-| *   | *     | *     | *      | *       |
-| *   | *     | *     | *      | *       |
-| *   | *     | *     | *      | *       |
-| *   | *     | *     | *      | *       |
-| *   | *     | *     | *      | *       |
+| *   | *     | *     | *      | *       | xx 8
 
 // The days of the week and the months of the year are known by name, in
 // full or in three letters, and they go round: Sunday to Monday.
@@ -95,11 +67,7 @@ sheet Dates
 
 | Week | Slot | Stamp | Monthly | MonthEnd | Quarter | Due |
 | ---- | ---- | ----- | ------- | -------- | ------- | --- |
-| *    | *    | *     | *       | *        | *       | *   |
-| *    | *    | *     | *       | *        | *       | *   |
-| *    | *    | *     | *       | *        | *       | *   |
-| *    | *    | *     | *       | *        | *       | *   |
-| *    | *    | *     | *       | *        | *       | *   |
+| *    | *    | *     | *       | *        | *       | *   | xx 5
 
 // Dates a fixed number of days apart step by days.
 Week     := 2025-01-01, 2025-01-08 ... Inf
@@ -131,41 +99,18 @@ sheet Chance
 | Draw                   | Holds                                  |
 | ---------------------- | -------------------------------------- |
 | rand() is a fraction   | = rand() >= 0 and rand() < 1           |
-| roll(20) takes 20      | = Numbers.Odd.roll(20).len()           |
-| pick(20) takes all 8   | = Numbers.Odd.pick(20).len()           |
-| pick(8) deals each     | = Numbers.Odd.pick(8).sum()            |
-| a shuffle keeps the 15 | = Numbers.Odd.pick(8).max()            |
+| roll(20) takes 20      | = Numbers.Odd.head(8).roll(20).len()   |
+| pick(20) takes all 8   | = Numbers.Odd.head(8).pick(20).len()   |
+| pick(8) deals each     | = Numbers.Odd.head(8).pick(8).sum()    |
+| a shuffle keeps the 15 | = Numbers.Odd.head(8).pick(8).max()    |
 | a die is 1 to 6        | = (1..6).roll() >= 1 and (1..6).roll() <= 6 |
+| xx draws afresh        | = (rand() xx 100).is_unique().all()    |
 
 sheet Symbols
 
 | Greek | Zodiac |
 | ----- | ------ |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
-| *     | *      |
+| *     | *      | xx 25
 
 // Letters beyond ASCII go on in Unicode's order, so the Greek alphabet runs
 // from alpha to omega, leaving out the final sigma; the rows after it are empty.
@@ -182,12 +127,7 @@ Money : Currency[GBP; $]
 
 | Step | Scale | Money |
 | ---- | ----- | ----- |
-| *    | *     | *     |
-| *    | *     | *     |
-| *    | *     | *     |
-| *    | *     | *     |
-| *    | *     | *     |
-| *    | *     | *     |
+| *    | *     | *     | xx 6
 
 // A unit goes with the terms and stays through the sequence: the step is
 // taken between the quantities, so 0m and 250m go on by 250 metres.
@@ -198,3 +138,40 @@ Scale := 1mm, 10mm, 100mm ... Inf
 
 // And so is money, a pound more each row.
 Money := £1, £2 ... Inf
+
+// Twelve months of a loan: the row once, `xx 12` for its count.
+const Rate = 0.5%
+
+sheet Loan
+
+Opening  : Currency[GBP; $]
+Interest : Currency[GBP; $]
+Payment  : Currency[GBP; $]
+Closing  : Currency[GBP; $]
+
+| Month | Opening | Interest | Payment | Closing |
+| ----- | ------- | -------- | ------- | ------- |
+| *     | *       | *        | *       | *       | xx 12
+
+Month    := 'Jan', 'Feb' ... Inf
+Opening  := [Closing; *-1] // £10000
+Interest := Opening * Rate
+Payment  := £300
+Closing  := Opening + Interest - Payment
+
+// `xx` in a formula repeats a value or a vector, as Raku's does, and `++`
+// puts two one after the other, so each of these is a vector of six; `[*]`
+// takes this row's value of it. `xx` binds more loosely than a sum, and `++`
+// more loosely than `xx`.
+
+sheet Repeat
+
+| Flag | Pattern | Lengths | Spread | Padded |
+| ---- | ------- | ------- | ------ | ------ |
+| *    | *       | *       | *      | *      | xx 6
+
+Flag    := ('Q' xx 6)[*]
+Pattern := ([1, 2] xx 3)[*]
+Lengths := ((1..3) xx 2)[*]
+Spread  := (1 + 1 xx 6)[*]
+Padded  := (Loan.Month.head(4) ++ ('' xx 2))[*]

@@ -53,6 +53,8 @@ pub enum Tok {
     Nor,
     Not,
     In,
+    /// `xx`: a value or a vector, so many times over, as Raku writes it.
+    Xx,
     True,
     False,
     Plus,
@@ -67,6 +69,8 @@ pub enum Tok {
     /// `+<` and `+>`: the shifts.
     PlusLt,
     PlusGt,
+    /// `++`: two vectors, or values, one after the other.
+    PlusPlus,
     Star,
     Slash,
     /// `%` on its own, the remainder; after a number it is a percentage.
@@ -137,6 +141,7 @@ impl Tok {
             Tok::Nor => "nor",
             Tok::Not => "not",
             Tok::In => "in",
+            Tok::Xx => "xx",
             Tok::True => "true",
             Tok::False => "false",
             Tok::Plus => "+",
@@ -147,6 +152,7 @@ impl Tok {
             Tok::PlusCaret => "+^",
             Tok::PlusLt => "+<",
             Tok::PlusGt => "+>",
+            Tok::PlusPlus => "++",
             Tok::Star => "*",
             Tok::Slash => "/",
             Tok::Rem => "%",
@@ -325,6 +331,7 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
                 "nor" => Tok::Nor,
                 "not" => Tok::Not,
                 "in" => Tok::In,
+                "xx" => Tok::Xx,
                 "true" => Tok::True,
                 "false" => Tok::False,
                 "Inf" | "NaN" => {
@@ -410,6 +417,7 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
             Some(b'^') => Some(Tok::PlusCaret),
             Some(b'<') => Some(Tok::PlusLt),
             Some(b'>') => Some(Tok::PlusGt),
+            Some(b'+') => Some(Tok::PlusPlus),
             _ => None,
         };
         let (tok, len) = if let Some(tok) = bitwise {
@@ -1087,6 +1095,23 @@ mod tests {
         );
         // With a space it is a sum and a range, as before.
         assert_eq!(toks("a + ^5")[1..3], [Tok::Plus, Tok::Caret]);
+    }
+
+    #[test]
+    fn repeat_and_concat() {
+        assert_eq!(
+            toks("a xx 2 ++ b"),
+            vec![
+                Tok::Ident("a".into()),
+                Tok::Xx,
+                Tok::Int(2, Base::Dec),
+                Tok::PlusPlus,
+                Tok::Ident("b".into()),
+                Tok::Eof
+            ]
+        );
+        // A longer name is a name.
+        assert_eq!(toks("xxl")[0], Tok::Ident("xxl".into()));
     }
 
     #[test]

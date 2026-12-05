@@ -118,6 +118,7 @@ sheet Summary
   row where it should appear, put `*` in each of its cells, and write
   `Name := expression` after the rows. Leaving it out of the header, or
   putting anything but `*` in its cells, is an error.
+- `xx N` after a row's last pipe is that row N times: `| * | * | xx 12` is twelve rows of `*`. Write a long run of `*` rows this way. A row with `xx` cannot hold a formula cell.
 - A sheet of `:=` lines alone, with no table under `sheet Name`, holds no
   rows: its columns are those lines and there is no header row or `*` to
   write. It is as long as the sheets its formulas pick a row of with `*`,
@@ -246,6 +247,7 @@ value in full.
   column. It ends a `sheet Name :=` formula like `agg`.
 - Ranges: `0..2` includes both ends, `0..^2` leaves out the last, `^2` is
   the first two.
+- `a xx n` repeats a value, vector or range into one flat vector, `'Q' xx 3` or `[1, 2] xx 3`, working `a` out afresh each time (`(1..6).roll() xx 4` is four rolls); `a ++ b` joins two. `xx` binds looser than `+`, `++` looser than `xx`: `1 + 1 xx 3` is `[2, 2, 2]`. A cell holds one value, so take a row of it, `Flag := ('Q' xx 6)[*]`, or aggregate it.
 - Equality is `==`. A single `=` only starts a formula cell or binds a
   `const`.
 - `and`, `or`, `xor`, `nand`, `nor`, `not`, `in`, and `if c then a else b`. There is no `IF()`.
