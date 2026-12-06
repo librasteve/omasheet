@@ -2,20 +2,20 @@ sheet Planets
 
 Value : [general]
 
-| Item                         | Value                                   | Units | Units_001         |
-| ---------------------------- | -------------------------------------   | ----- | ----------------- |
-| Stars in our galaxy          | 2e11                                    |       |                   |
-| Planets per Star             | 2                                       |       |                   |
-| Planets in our galaxy        | =[*; *-2]*[*; *-1]                      |       | =[*-2; *].Float() |
-| Count duration (one per sec) | =([*; *-1].Duration())                  | years |                   |
-|                              |                                         |       |                   |
-| Total galaxies               | 2e12                                    |       | =[*-2; *].Float() |
-| Total planets                | =[*; *-4]*[*; *-1]                      |       |                   |
-| Total count duration         | =[*; *-4]*[*; *-2]                      | years |                   |
-|                              |                                         |       |                   |
-| Total Humans                 | =8.33e9.Fraction()                      |       |                   |
-| Planets per human (galaxy)   | =([*; *-7]/[*; *-1]).round().Fraction() |       |                   |
-| Planets per human (universe) | =([*; *-5]/[*; *-2]).round().Fraction() |       |                   |
+| Item                         | Value                                   |
+| ---------------------------- | -------------------------------------   |
+| Stars in our galaxy          | 2e11                                    |
+| Planets per Star             | 2                                       |
+| Planets in our galaxy        | =[*; *-2]*[*; *-1]                      |
+| Count duration (one per sec) | =([*; *-1].Duration()).to('yr')         |
+|                              |                                         |
+| Total galaxies               | 2e12                                    |
+| Total planets                | =[*; *-4]*[*; *-1]                      |
+| Total count duration         | =[*; *-4]*[*; *-2]                      |
+|                              |                                         |
+| Total Humans                 | =8.33e9                                 |
+| Planets per human (galaxy)   | =([*; *-8]/[*; *-1])                    |
+| Planets per human (universe) | =([*; *-5]/[*; *-2]).round().Fraction() |
 
 sheet Caesium
 

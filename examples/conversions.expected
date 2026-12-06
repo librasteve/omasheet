@@ -9,49 +9,49 @@ hike    | 3e0mi    | 4.828km·
 race    | 8e0fur   | 1.609km·
 depth   | 6e0ftm   | 10.973m·
 cricket | 1e0chain | 20.117m·
-fence   | 4e1rod   | 201.168m
+fence   | 4e1rod   | 201.17m·
 gauge   | 1e1thou  | 254μm
 
 sheet Mass
 
 Item   | Amount  | Same
--------|---------|-----------
+-------|---------|----------
 letter | 1e0oz   | 28.350g·
 bag    | 2.5e1lb | 11.340kg·
 rider  | 1.1e1st | 69.853kg·
 coal   | 2e0cwt  | 90.718kg·
 truck  | 2e1ton  | 18.144t·
 ship   | 1e0lton | 1.016t·
-pellet | 1.5e1gr | 971.984mg·
-gold   | 5e0ozt  | 155.517g·
+pellet | 1.5e1gr | 971.98mg·
+gold   | 5e0ozt  | 155.52g·
 ring   | 3e0dwt  | 4.666g·
 engine | 2e0slug | 29.188kg·
 
 sheet Area
 
 Item   | Amount    | Same
--------|-----------|------------
+-------|-----------|-----------
 room   | 2e2ft^2   | 18.581m²·
-tile   | 1.6e1in^2 | 103.226cm²·
-county | 4e1mi^2   | 103.600km²·
+tile   | 1.6e1in^2 | 103.23cm²·
+county | 4e1mi^2   | 103.60km²·
 farm   | 1.6e2ac   | 64.750ha·
 
 sheet Volume
 
 Item    | Amount     | Same
---------|------------|-----------
-freezer | 5e0ft^3    | 141.584l·
+--------|------------|----------
+freezer | 5e0ft^3    | 141.58l·
 engine  | 3.5e2in^3  | 5.735l·
 tank    | 1.5e1gal   | 56.781l·
-milk    | 1e0qt      | 946.353ml·
-beer    | 1e0pt      | 473.176ml·
-rice    | 2.00cup    | 473.176ml·
+milk    | 1e0qt      | 946.35ml·
+beer    | 1e0pt      | 473.18ml·
+rice    | 2.00cup    | 473.18ml·
 shot    | 1.5e0floz  | 44.360ml·
 spoon   | 2e0tbsp    | 29.574ml·
 dose    | 1e0tsp     | 4.929ml·
-crude   | 1e0bbl     | 158.987l·
+crude   | 1e0bbl     | 158.99l·
 fuel    | 1e1impgal  | 45.461l·
-pub     | 1e0imppint | 568.261ml·
+pub     | 1e0imppint | 568.26ml·
 wood    | 1e0cord    | 3.625m³·
 
 sheet Mechanical
@@ -66,14 +66,14 @@ fall  | 3.2174e1ft.s^-2 | 9.807m⋅s⁻²·
 sheet Physical
 
 Item   | Amount    | Same
--------|-----------|------------
+-------|-----------|-----------
 thrust | 1e3lbf    | 4.448kN·
 punch  | 8e0ozf    | 2.224N·
-tyre   | 3.2e1psi  | 220.632kPa·
+tyre   | 3.2e1psi  | 220.63kPa·
 heater | 1.2e4btu  | 12.661MJ·
-gas    | 1e0therm  | 105.506MJ·
-wrench | 8e1ft.lbf | 108.465N⋅m·
-engine | 2e2hp     | 149.140kW·
+gas    | 1e0therm  | 105.51MJ·
+wrench | 8e1ft.lbf | 108.47N⋅m·
+engine | 2e2hp     | 149.14kW·
 
 sheet Thermal
 

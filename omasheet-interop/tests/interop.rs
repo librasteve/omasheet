@@ -2053,7 +2053,20 @@ fn a_workbook_sheet_as_a_table_shows_what_an_import_of_it_shows() {
         for (a, b) in imported.iter().flatten().zip(tabled.iter().flatten()) {
             let same = match a.strip_suffix(omasheet_engine::value::MORE) {
                 // A noise-only zero is not shown, where the text has it.
-                Some(head) => b.starts_with(head.trim_end_matches('0')),
+                Some(head) => {
+                    b.starts_with(head.trim_end_matches('0'))
+                        // Both cut, to fewer places where the whole part is
+                        // long: a `Float` that is a hair over a tie rounds up
+                        // where its text rounds to the even digit, so they may
+                        // be a place apart.
+                        || b.strip_suffix(omasheet_engine::value::MORE).is_some_and(|other| {
+                            let places = head.split_once('.').map_or(0, |(_, f)| f.len());
+                            match (head.parse::<f64>(), other.parse::<f64>()) {
+                                (Ok(x), Ok(y)) => (x - y).abs() <= 1.0001 * 10f64.powi(-(places as i32)),
+                                _ => false,
+                            }
+                        })
+                }
                 None => a == b,
             };
             assert!(same, "{file}#{sheet}: {a} is not {b}");

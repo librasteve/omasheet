@@ -224,21 +224,25 @@ Spent   : Duration[min]
 Hours   : Duration[h; .2f]
 Clock   : Duration[%H:%M:%S]
 Iso     : Duration[iso]
+General : Duration[general]
+Days    : Duration[d; .3f]
 Seconds : Duration
 Share   : Float[.2f]
 Pace    : Speed[km.h^-1; .1f]
 
-| Task    | Spent    | Hours | Clock | Iso | Seconds | Share | Pace |
-| ------- | -------- | ----- | ----- | --- | ------- | ----- | ---- |
-| plan    | 45min    | *     | *     | *   | *       | *     | *    |
-| build   | PT2H     | *     | *     | *   | *       | *     | *    |
-| test    | +01:30   | *     | *     | *   | *       | *     | *    |
-| review  | 2700s    | *     | *     | *   | *       | *     | *    |
-| ship    | 0.1d     | *     | *     | *   | *       | *     | *    |
+| Task    | Spent    | Hours | Clock | Iso | General | Seconds | Days | Share | Pace |
+| ------- | -------- | ----- | ----- | --- | ------- | ------- | ---- | ----- | ---- |
+| plan    | 45min    | *     | *     | *   | *       | *       | *    | *     | *    |
+| build   | PT2H     | *     | *     | *   | *       | *       | *    | *     | *    |
+| test    | +01:30   | *     | *     | *   | *       | *       | *    | *     | *    |
+| review  | 2700s    | *     | *     | *   | *       | *       | *    | *     | *    |
+| ship    | 0.1d     | *     | *     | *   | *       | *       | *    | *     | *    |
 
 Hours   := Spent
 Clock   := Spent
 Iso     := Spent
+General := Spent
+Days    := Spent.to('d')
 Seconds := Spent
 Share   := Spent / Durations.Spent.sum()
 Pace    := 12km / Spent

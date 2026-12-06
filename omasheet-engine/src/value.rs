@@ -1562,9 +1562,12 @@ fn cut_places(plain: &str) -> Option<String> {
     let places = if whole == "0" {
         fraction.bytes().position(|b| b != b'0')? + SHOWN_DIGITS
     } else {
-        SHOWN_DIGITS
+        // The more digits a number has before its point, the fewer it needs
+        // after it: five significant digits are kept, to at most three
+        // places, so `12675.235` is `12675·` and `1234.5678` is `1234.6·`.
+        SHOWN_DIGITS.min(MIN_SIGNIFICANT.saturating_sub(whole.len()))
     };
-    if fraction.len() <= places {
+    if fraction.len() <= places || fraction.bytes().skip(places).all(|b| b == b'0') {
         return None;
     }
     // Rounded to the nearest, a tie to the even digit, on the digits
@@ -1603,8 +1606,15 @@ fn cut_places(plain: &str) -> Option<String> {
     }
     debug_assert_eq!(point + places, digits.len());
     let text = String::from_utf8(digits).ok()?;
+    if places == 0 {
+        return Some(format!("{text}{MORE}"));
+    }
     Some(format!("{}.{}{MORE}", &text[..point], &text[point..]))
 }
+
+/// The significant digits a number of one or more keeps when `general` cuts
+/// its places: it shows fewer places as it has more digits before the point.
+const MIN_SIGNIFICANT: usize = 5;
 
 /// A number below this, other than zero, is small, and is shown in e notation.
 const SMALL: f64 = 1e-13;
@@ -2609,7 +2619,7 @@ mod tests {
         assert_eq!(shown("1000000000000"), "1000000000000");
         assert_eq!(shown("9999999999999"), "9999999999999");
         assert_eq!(shown("10000000000000"), "1e13");
-        assert_eq!(shown("9999999999999.123"), "9999999999999.123");
+        assert_eq!(shown("9999999999999.123"), "9999999999999·");
         assert_eq!(shown("0.0000000000001"), "0.0000000000001");
         assert_eq!(shown("0.0000000000000999"), "9.99e-14");
         assert_eq!(shown("0.00000000000012345"), "0.000000000000123·");
@@ -2617,6 +2627,25 @@ mod tests {
         assert_eq!(shown("0.099999"), "0.100·");
         assert_eq!(shown("0.0012345"), "0.00123·");
         assert_eq!(shown("0.99999"), "1.000·");
+    }
+
+    #[test]
+    fn general_drops_places_as_the_whole_part_grows() {
+        let shown = |s: &str| {
+            let v = Value::Decimal(Dec::parse(s).expect("parses"));
+            format_general(&v, false, &Style::ISO)
+        };
+        assert_eq!(shown("12.34567"), "12.346·");
+        assert_eq!(shown("123.45678"), "123.46·");
+        assert_eq!(shown("1234.5678"), "1234.6·");
+        assert_eq!(shown("12675.235"), "12675·");
+        assert_eq!(shown("12675.5"), "12676·");
+        assert_eq!(shown("12674.5"), "12674·");
+        assert_eq!(shown("99999.7"), "100000·");
+        assert_eq!(shown("1234567.891"), "1234568·");
+        // Nothing is cut where what goes is noughts.
+        assert_eq!(shown("12675.000"), "12675");
+        assert_eq!(shown("1234.5"), "1234.5");
     }
 
     #[test]
