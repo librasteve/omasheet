@@ -4950,8 +4950,14 @@ impl<'p> Engine<'p> {
             }
             Func::ToUnit => {
                 let unit = self.eval(&args[1], fr)?;
+                // A `Duration` is a quantity of time here, so `PT1H.to('min')`
+                // and `(b - a).to('yr')` convert as `3600s` does.
                 let one = |v: &Value| -> R {
-                    crate::quantity::to_unit(v, &unit).or_else(|m| fail(args[0].span, m))
+                    let v = match v {
+                        Value::Duration(us) => crate::quantity::from_duration(*us),
+                        other => other.clone(),
+                    };
+                    crate::quantity::to_unit(&v, &unit).or_else(|m| fail(args[0].span, m))
                 };
                 match self.eval(&args[0], fr)? {
                     Value::Vector(items) => Ok(Value::Vector(Rc::new(
@@ -5761,6 +5767,10 @@ impl<'p> Engine<'p> {
             },
             Some(Format::Quantity(f)) => match v {
                 Value::Quantity(q) => Some(crate::quantity::show_in(q, f, &style)),
+                // `general` shows a duration as hours, minutes and seconds.
+                Value::Duration(us) if f.number == Some(Default::default()) => {
+                    Some(duration::format_clock(*us))
+                }
                 Value::Duration(us) => crate::quantity::show_duration_in(*us, f, &style),
                 // `general` on a column of quantities rounds its other
                 // values too, such as a `Complex` beside them.

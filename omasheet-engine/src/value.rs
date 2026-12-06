@@ -1607,10 +1607,10 @@ fn cut_places(plain: &str) -> Option<String> {
 }
 
 /// A number below this, other than zero, is small, and is shown in e notation.
-const SMALL: f64 = 1e-9;
+const SMALL: f64 = 1e-13;
 
 /// A number of this or more is large, and is shown in e notation.
-const LARGE: f64 = 1e10;
+const LARGE: f64 = 1e13;
 
 /// How many digits after the point a `Percent` is rounded to.
 pub const PERCENT_DIGITS: usize = 2;
@@ -1734,7 +1734,7 @@ fn shown_decimal(r: &Dec, sep: Option<char>) -> String {
     if r.is_zero() {
         return "0".into();
     }
-    if !(-9..10).contains(&r.magnitude()) {
+    if !(-13..13).contains(&r.magnitude()) {
         return scientific(r);
     }
     let full = r.to_plain_string();
@@ -1754,7 +1754,7 @@ pub fn long_decimal(v: &Value) -> Option<String> {
     };
     let r = r.guarded();
     let plain = r.to_plain_string();
-    let medium = (-9..10).contains(&r.magnitude());
+    let medium = (-13..13).contains(&r.magnitude());
     (medium && cut_places(&plain).is_some()).then_some(plain)
 }
 
@@ -1814,7 +1814,7 @@ fn shown_percent(r: &Dec, exact: bool, sep: Option<char>) -> String {
 /// A `Num` as Raku writes one, with the fewest digits that give the same
 /// `Num` back: a whole number as `100`, one with a fraction as `1.5`, and a
 /// very large or very small one with an exponent, `1e+21` or `1.5e-07`.
-/// Shown, it is plain from `1e-9` up to, not including, `1e10`, cut to
+/// Shown, it is plain from `1e-13` up to, not including, `1e13`, cut to
 /// [`SHOWN_DIGITS`] and
 /// marked [`MORE`]; in full, as when `exact`, from `1e-4` to `1e15`.
 pub fn format_float(f: f64, exact: bool) -> String {
@@ -2306,6 +2306,8 @@ pub fn format_general(v: &Value, quoted: bool, style: &Style) -> String {
             };
             localised(text, style)
         }
+        // Hours, minutes and seconds, `+01:30:00`, not ISO `PT1H30M`.
+        Value::Duration(t) => duration::format_clock(*t),
         other => format_value(other, quoted, style, false),
     }
 }
@@ -2599,17 +2601,18 @@ mod tests {
     }
 
     #[test]
-    fn general_breaks_at_nine_places() {
+    fn general_breaks_at_thirteen_places() {
         let shown = |s: &str| {
             let v = Value::Decimal(Dec::parse(s).expect("parses"));
             format_general(&v, false, &Style::ISO)
         };
-        assert_eq!(shown("9999999999"), "9999999999");
-        assert_eq!(shown("10000000000"), "1e10");
-        assert_eq!(shown("9999999999.123"), "9999999999.123");
-        assert_eq!(shown("0.000000001"), "0.000000001");
-        assert_eq!(shown("0.000000000999"), "9.99e-10");
-        assert_eq!(shown("0.0000000012345"), "0.00000000123·");
+        assert_eq!(shown("1000000000000"), "1000000000000");
+        assert_eq!(shown("9999999999999"), "9999999999999");
+        assert_eq!(shown("10000000000000"), "1e13");
+        assert_eq!(shown("9999999999999.123"), "9999999999999.123");
+        assert_eq!(shown("0.0000000000001"), "0.0000000000001");
+        assert_eq!(shown("0.0000000000000999"), "9.99e-14");
+        assert_eq!(shown("0.00000000000012345"), "0.000000000000123·");
         assert_eq!(shown("0.00009999000099990001"), "0.000100·");
         assert_eq!(shown("0.099999"), "0.100·");
         assert_eq!(shown("0.0012345"), "0.00123·");

@@ -1,18 +1,21 @@
 sheet Planets
 
-Value    : Fraction[general]
+Value : [general]
 
-| Item                         | Value                                 | Units |
-| ---------------------------- | ------------------------------------- | ----- |
-| Planets on our galaxy        | 3_200_000_000_000/1                   |       |
-| Count duration (one per sec) | =([*; *-1].Duration() / 1yr).Fraction() | years |
-| Total galaxies               | 2_000_000_000_000/1                   |       |
-| Total planets                | =[*; *-3]*[*; *-1]                    |       |
-| Total count duration         | =[*; *-3]*[*; *-2]                    | years |
-|                              |                                       |       |
-| Total Humans                 | =8.33e9.Fraction()                    |       |
-| Planets per human (galaxy)   | =([*; *-7]/[*; *-1]).round().Fraction() |     |
-| Planets per human            | =([*; *-5]/[*; *-2]).round().Fraction() |     |
+| Item                         | Value                                   | Units | Units_001         |
+| ---------------------------- | -------------------------------------   | ----- | ----------------- |
+| Stars in our galaxy          | 2e11                                    |       |                   |
+| Planets per Star             | 2                                       |       |                   |
+| Planets in our galaxy        | =[*; *-2]*[*; *-1]                      |       | =[*-2; *].Float() |
+| Count duration (one per sec) | =([*; *-1].Duration())                  | years |                   |
+|                              |                                         |       |                   |
+| Total galaxies               | 2e12                                    |       | =[*-2; *].Float() |
+| Total planets                | =[*; *-4]*[*; *-1]                      |       |                   |
+| Total count duration         | =[*; *-4]*[*; *-2]                      | years |                   |
+|                              |                                         |       |                   |
+| Total Humans                 | =8.33e9.Fraction()                      |       |                   |
+| Planets per human (galaxy)   | =([*; *-7]/[*; *-1]).round().Fraction() |       |                   |
+| Planets per human (universe) | =([*; *-5]/[*; *-2]).round().Fraction() |       |                   |
 
 sheet Caesium
 

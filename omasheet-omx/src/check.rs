@@ -5820,6 +5820,9 @@ impl<'a> Checker<'a> {
                     Ty::Any | Ty::Scalar(S::Any) => Ty::Any,
                     Ty::Scalar(q @ S::Quantity(_)) => Ty::Scalar(q),
                     Ty::Vector(q @ S::Quantity(_), n) => Ty::Vector(q, n),
+                    // A `Duration` is a quantity of time, whose kind is its unit's.
+                    Ty::Scalar(S::Duration) => Ty::Any,
+                    Ty::Vector(S::Duration, n) => Ty::Vector(S::Any, n),
                     other => {
                         if !matches!(arg.kind, Ir::Error) {
                             self.err_help(

@@ -192,7 +192,9 @@ Back     := Decimal * N
 Exact    := Fraction * N
 
 // A power of whole numbers is an exact Fraction, so 10**100 is not an error and
-// 10**-100 is 1/10**100, whole where it is whole.
+// 10**-100 is 1/10**100, whole where it is whole. `general` shows a number plain
+// from 1e-13 up to, not including, 1e13, so the rows 12, 13 and 14 are where it
+// turns to e notation.
 sheet Googol
 
 Big : [general]
@@ -205,6 +207,9 @@ MinusOne : [general]
 
 | Power | Big | Tiny | Product | PlusOne | MinusOne | Same |
 | ----- | --- | ---- | ------- | ------- | -------- | ---- |
+| 12    | *   | *    | *       | *       | *        | *    |
+| 13    | *   | *    | *       | *       | *        | *    |
+| 14    | *   | *    | *       | *       | *        | *    |
 | 100   | *   | *    | *       | *       | *        | *    |
 | 1000  | *   | *    | *       | *       | *        | *    |
 
