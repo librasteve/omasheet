@@ -6102,6 +6102,7 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     active: headCell.renaming
                                     sourceComponent: TextField {
+                                        id: nameEditor
                                         font.family: win.font.family
                                         font.features: win.font.features
                                         font.pixelSize: win.fontSize
@@ -6139,6 +6140,20 @@ ApplicationWindow {
                                         onAccepted: finish(true)
                                         Keys.onEscapePressed: finish(false)
                                         onActiveFocusChanged: if (!activeFocus) finish(true)
+                                        // Any click outside the field commits, whatever it lands on,
+                                        // and still goes on to what it landed on.
+                                        MouseArea {
+                                            parent: win.contentItem
+                                            anchors.fill: parent
+                                            z: 100000
+                                            acceptedButtons: Qt.AllButtons
+                                            onPressed: function(mouse) {
+                                                mouse.accepted = false;
+                                                var p = mapToItem(nameEditor, mouse.x, mouse.y);
+                                                if (!nameEditor.contains(p))
+                                                    nameEditor.finish(true);
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -7248,6 +7263,7 @@ ApplicationWindow {
                                     height: parent.height
                                     active: win.renamingTab === tabButton.index
                                     sourceComponent: TextField {
+                                        id: tabEditor
                                         font.family: win.font.family
                                         font.features: win.font.features
                                         font.pixelSize: win.smallSize
@@ -7287,6 +7303,20 @@ ApplicationWindow {
                                         onAccepted: finish(true)
                                         Keys.onEscapePressed: finish(false)
                                         onActiveFocusChanged: if (!activeFocus) finish(true)
+                                        // Any click outside the field commits, whatever it lands on,
+                                        // and still goes on to what it landed on.
+                                        MouseArea {
+                                            parent: win.contentItem
+                                            anchors.fill: parent
+                                            z: 100000
+                                            acceptedButtons: Qt.AllButtons
+                                            onPressed: function(mouse) {
+                                                mouse.accepted = false;
+                                                var p = mapToItem(tabEditor, mouse.x, mouse.y);
+                                                if (!tabEditor.contains(p))
+                                                    tabEditor.finish(true);
+                                            }
+                                        }
                                     }
                                 }
                             }

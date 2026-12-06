@@ -164,6 +164,7 @@ vector is converted value by value.
 | `x.Percent()` | the same number as a percentage: `0.4` gives `40%`, `5/12` gives `41.67%` |
 | `x.Float()` | a floating-point number; of a `Complex`, its real part, where its imaginary part is zero, and otherwise an error |
 | `x.Complex()`, `Complex(re, im)` | a complex number from a real one, or from two |
+| `x.GPS()`, `GPS(lat, lon)` | a `GPS` point from text such as `'51.5,-0.1'`, or from a latitude and a longitude, as numbers or angles in degrees; see the `GPS` type in [the file format](format.md) |
 | `x.String()` | any value as text, written the way a file writes it |
 | `x.Boolean()` | `false` for zero, `true` for any other number |
 | `x.Date()`, `x.Time()` | that half of a `Datetime` |

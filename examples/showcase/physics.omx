@@ -20,12 +20,12 @@ Meeting_Length : Duration[%H:%M]
 Frequency      : Frequency[*Hz; .2f]
 Period         : Duration[*s]
 
-| Item               | Meeting_Length       | Hyperfine_transition_emission_periods | Frequency                | Period      |
-| ------------------ | -------------------- | ------------------------------------- | ------------------------ | ----------- |
-| Caesium properties |                      |                                       | =([*-1; *+2]/[*-2; *+2]) | =1/[*-1; *] |
-|                    |                      |                                       |                          |             |
-| Plenary session    | 60min                | 66_186_948_744_000                    |                          |             |
-| Lunch break        | =[*+1; *]/[*+2; *-3] | 49_640_211_558_000                    |                          | =1/[*-1; *] |
+| Item               | Frequency                | Period      | _   | Meetings        | Meeting_Length       | Hyperfine_transition_emission_periods |
+| ------------------ | ------------------------ | ----------- | --- | --------------- | -------------------- | ------------------------------------- |
+| Caesium properties | =([*+5; *+2]/[*+4; *+2]) | =1/[*-1; *] |     |                 |                      |                                       |
+|                    |                          |             |     |                 |                      |                                       |
+|                    |                          |             |     | Plenary session | 60min                | 66_186_948_744_000                    |
+|                    |                          | =1/[*-1; *] |     | Lunch break     | =[*+1; *]/[*-4; *-3] | 49_640_211_558_000                    |
 
 sheet NumberFormats
 
