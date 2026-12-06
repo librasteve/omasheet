@@ -68,6 +68,7 @@ The trend:
 
 - `{{ Name }}`, where `Name` is a plot, is replaced by its SVG, where it is written.
 - A plot declared in a fenced `omx` block is drawn in the block, after the sheets before it and before those after it, in the order written.
+- `omasheet plot plots.omx Trend -o trend.svg` draws one plot of a file on its own, printing the SVG if there is no `-o`.
 - The SVG is in the page itself, in both the Markdown and the HTML, with no other files. Its ink is the page's text colour and its background is clear, so it follows a light or dark theme.
 - A mistake in a plot is reported at its line, in the document or in the file it is in.
 

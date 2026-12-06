@@ -278,6 +278,7 @@ const LOGIC: &str = "Logic";
 const COMPARE: &str = "Compare";
 const TEXT: &str = "Text";
 const WINDOW: &str = "Window";
+const GEO: &str = "GPS";
 
 /// What the function directory says first: how a function is written.
 pub const INTRO: &str = "Functions are written =sum(x), many can also be used a method applied to an object e.g. \
@@ -309,6 +310,10 @@ pub const ABOUT: &[(&str, &str)] = &[
     (
         COMPLEX,
         "Takes: a complex number such as 3+4i, or a real one, which has no imaginary part.",
+    ),
+    (
+        GEO,
+        "Object: a GPS point such as 51.5074,-0.1278: latitude then longitude, in decimal degrees.",
     ),
     (TIME, "Object: Date, Time, Datetime or Duration."),
     (
@@ -871,6 +876,27 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "arg(z)",
         "The angle of a complex number, in radians from -pi to pi.",
         MathFn::Arg,
+    ),
+    doc(
+        GEO,
+        "GPS",
+        "GPS(lat, lon)",
+        "A point from its latitude and longitude in decimal degrees, or from text: x.GPS().",
+    ),
+    doc(GEO, "lat", "Here.lat()", "The latitude of a point, in degrees."),
+    doc(GEO, "lon", "Here.lon()", "The longitude of a point, in degrees."),
+    doc(
+        GEO,
+        "distance",
+        "Here.distance(There)",
+        "The great-circle distance between two points, as a length (haversine, on a sphere of \
+         radius 6371.0088 km).",
+    ),
+    doc(
+        GEO,
+        "bearing",
+        "Here.bearing(There)",
+        "The initial bearing from one point to another, in degrees from north, 0 to 360.",
     ),
     doc(
         TEXT,

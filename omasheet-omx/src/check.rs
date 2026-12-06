@@ -3566,7 +3566,8 @@ impl<'a> Checker<'a> {
             },
             // A narrower kind of text is the text itself, once it reads as
             // one. Quoted text is read as what it holds.
-            (parsed, S::Url | S::Email | S::Uuid) => {
+            (parsed, S::Url | S::Email | S::Uuid | S::Gps) => {
+                let mut gps = None;
                 let held = match parsed {
                     Some(Lit::String(s)) => s,
                     _ => text.to_string(),
@@ -3574,9 +3575,17 @@ impl<'a> Checker<'a> {
                 let reads = match want {
                     S::Url => crate::text::is_url(&held),
                     S::Email => crate::text::is_email(&held),
+                    S::Gps => {
+                        // Held as `lat,lon`, the space taken out.
+                        gps = crate::text::parse_gps(&held).map(|g| g.0);
+                        gps.is_some()
+                    }
                     _ => crate::text::is_uuid(&held),
                 };
-                reads.then_some(Lit::String(held))
+                match gps {
+                    Some(text) => Some(Lit::String(text)),
+                    None => reads.then_some(Lit::String(held)),
+                }
             }
             _ => None,
         };
@@ -3646,6 +3655,7 @@ impl<'a> Checker<'a> {
                     S::Url => "enter a web address such as `https://example.com`, or start the cell with `=` for a formula",
                     S::Email => "enter an email address such as `name@example.com`, or start the cell with `=` for a formula",
                     S::Uuid => "enter a UUID such as `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`, or start the cell with `=` for a formula",
+                    S::Gps => "enter a latitude and longitude in decimal degrees such as `51.5074,-0.1278`, or start the cell with `=` for a formula",
                     _ => "a formula cell starts with `=`",
                 },
             );
@@ -6200,6 +6210,88 @@ impl<'a> Checker<'a> {
                     Node::new(Ir::Call(Func::Complex, nodes), span),
                     Ty::Scalar(S::Complex),
                 )
+            }
+            // A point on the Earth: `GPS(lat, lon)`, its parts, and the way
+            // from one to another.
+            "GPS" if args.len() == 2 => {
+                let mut nodes = Vec::new();
+                for a in args {
+                    let (node, ty) = self.lower(a, sc);
+                    if !matches!(
+                        ty,
+                        Ty::Any
+                            | Ty::Scalar(
+                                S::Any
+                                    | S::Int
+                                    | S::Decimal
+                                    | S::Fraction
+                                    | S::Float
+                            )
+                    ) {
+                        self.err(
+                            a.span,
+                            format!(
+                                "`GPS` needs a latitude and a longitude in degrees, but this is {}",
+                                ty.describe()
+                            ),
+                        );
+                        return fail;
+                    }
+                    nodes.push(node);
+                }
+                (
+                    Node::new(Ir::Call(Func::GpsNew, nodes), span),
+                    Ty::Scalar(S::Gps),
+                )
+            }
+            "lat" | "lon" | "distance" | "bearing" => {
+                let two = matches!(name, "distance" | "bearing");
+                let usage = match name {
+                    "lat" => "Here.lat()",
+                    "lon" => "Here.lon()",
+                    "distance" => "Here.distance(There)",
+                    _ => "Here.bearing(There)",
+                };
+                if !arity(self, if two { 2 } else { 1 }, usage) {
+                    return fail;
+                }
+                let mut nodes = Vec::new();
+                let mut vector = None;
+                for a in args {
+                    let (node, ty) = self.lower(a, sc);
+                    match ty {
+                        Ty::Any | Ty::Scalar(S::Any | S::Gps | S::String) => {}
+                        Ty::Vector(S::Any | S::Gps | S::String, n) if !two => vector = Some(n),
+                        other => {
+                            self.err_help(
+                                a.span,
+                                format!("`{name}` takes a GPS point, found {}", other.describe()),
+                                "a point is written `51.5074,-0.1278`, or made with `GPS(lat, lon)`",
+                            );
+                            return fail;
+                        }
+                    }
+                    nodes.push(node);
+                }
+                let func = match name {
+                    "lat" => Func::Lat,
+                    "lon" => Func::Lon,
+                    "distance" => Func::Distance,
+                    _ => Func::Bearing,
+                };
+                let part = match name {
+                    "lat" | "lon" => S::Decimal,
+                    "distance" => match crate::types::QId::from_name("Length") {
+                        Some(q) => S::Quantity(q),
+                        None => S::Float,
+                    },
+                    _ => S::Float,
+                };
+                let ty = match vector {
+                    Some(n) => Ty::Vector(part, n),
+                    None => Ty::Scalar(part),
+                };
+                (Node::new(Ir::Call(func, nodes), span), ty)
             }
             // `type(x)`: the name of the type of a value, `'Length'`.
             "type" => {

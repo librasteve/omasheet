@@ -10744,7 +10744,7 @@ ApplicationWindow {
             ["Numbers", [["Integer", false], ["Binary", true], ["Octal", true], ["Hex", true],
                 ["Fraction", false], ["Decimal", false], ["Percent", true], ["Float", false],
                 ["Scientific", false], ["Complex", false]]],
-            ["Text", [["String", false], ["Email", true], ["Url", true], ["Uuid", true]]],
+            ["Text", [["String", false], ["Email", true], ["Url", true], ["Uuid", true], ["GPS", true]]],
             ["Dates and times", [["Datetime", false], ["Date", true], ["Time", true], ["Duration", true]]],
             ["Other", [["Boolean", false], ["Quantity", false], ["Currency", false]]]
         ]

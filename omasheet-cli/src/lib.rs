@@ -219,6 +219,26 @@ enum Command {
         #[command(flatten)]
         env: Env,
     },
+
+    /// Draw one plot of a file as an SVG
+    ///
+    /// The plot is the `plot Name` declared in the file. The SVG is printed,
+    /// or written to a file; its ink is the page's text colour on a clear
+    /// background, as it is in a report.
+    Plot {
+        /// The .omx file that declares the plot
+        file: PathBuf,
+
+        /// The name of the plot
+        name: String,
+
+        /// Write to this file rather than printing
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+
+        #[command(flatten)]
+        env: Env,
+    },
 }
 
 fn read(path: &Path) -> Result<String, ExitCode> {
@@ -384,6 +404,39 @@ fn render(
     Ok(finish(outcome))
 }
 
+/// The SVG of one plot of a file: a report of the one plot, less its front
+/// matter.
+fn plot(
+    file: &Path,
+    name: &str,
+    output: Option<&Path>,
+    options: Options,
+) -> Result<ExitCode, ExitCode> {
+    let text = read(file)?;
+    if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        eprintln!("omasheet: {name:?} is not the name of a plot");
+        return Err(ExitCode::from(2));
+    }
+    let shown = file.to_string_lossy().into_owned();
+    let load = |_: &str| Ok((shown.clone(), text.clone()));
+    let document = format!("---\nfiles: [plot.omx]\n---\n\n{{{{ {name} }}}}\n");
+    let mut outcome = omasheet_md::render("plot.md", &document, &load, omasheet_md::Format::Markdown, options);
+    if outcome.ok() {
+        let svg = outcome.output.trim();
+        let svg = svg.find("<svg").map(|i| &svg[i..]).unwrap_or(svg);
+        if !svg.starts_with("<svg") {
+            eprintln!("omasheet: {shown} declares no plot named {name}");
+            return Err(ExitCode::FAILURE);
+        }
+        outcome.output = format!("{svg}\n");
+    }
+    match output.filter(|_| outcome.ok()) {
+        Some(path) => write(path, std::mem::take(&mut outcome.output).as_bytes())?,
+        None => {}
+    }
+    Ok(finish(outcome))
+}
+
 fn finish(outcome: Outcome) -> ExitCode {
     print!("{}", outcome.output);
     for (i, error) in outcome.errors.iter().enumerate() {
@@ -512,6 +565,16 @@ fn run(cli: Cli, open: impl FnOnce(Option<&Path>) -> ExitCode) -> Result<ExitCod
             // this went unnoticed, the base being used for nothing here.
             options.base = Some(beside(&file));
             render(&file, html, output.as_deref(), options)
+        }
+        Some(Command::Plot {
+            file,
+            name,
+            output,
+            env,
+        }) => {
+            let mut options = env.options()?;
+            options.base = Some(beside(&file));
+            plot(&file, &name, output.as_deref(), options)
         }
         None => Ok(open(cli.file.as_deref())),
         Some(Command::Print { file, env }) => {

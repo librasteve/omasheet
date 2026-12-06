@@ -225,6 +225,15 @@ pub enum Func {
     TypeOf,
     /// `Complex(re, im)`: a complex number from its two parts.
     Complex,
+    /// `GPS(lat, lon)`: a point on the Earth from its two parts.
+    GpsNew,
+    /// The latitude and the longitude of a point, in degrees.
+    Lat,
+    Lon,
+    /// The great-circle distance between two points, as a length, and the
+    /// bearing from the first to the second, in degrees.
+    Distance,
+    Bearing,
     /// The next value after this one: a number plus one, or the next text
     /// in the way letters and digits count up, `AZ` to `BA`.
     Succ,

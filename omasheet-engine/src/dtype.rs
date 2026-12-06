@@ -225,7 +225,7 @@ pub fn dtype(ty: S, scale: u32) -> Option<DataType> {
         S::Float => DataType::Float64,
         S::Complex => complex_dtype(),
         S::Scientific => uncertain_dtype(),
-        S::String | S::Url | S::Email | S::Uuid => DataType::String,
+        S::String | S::Url | S::Email | S::Uuid | S::Gps => DataType::String,
         S::Boolean => DataType::Boolean,
         S::Date => DataType::Date,
         S::Time => DataType::Time,
@@ -436,7 +436,7 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
                 .collect::<Option<_>>()?;
             Series::new(name, v)
         }
-        S::String | S::Url | S::Email | S::Uuid => {
+        S::String | S::Url | S::Email | S::Uuid | S::Gps => {
             let v: Vec<Option<&str>> = values
                 .iter()
                 .map(|v| match v {

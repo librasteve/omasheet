@@ -1,0 +1,55 @@
+// A GPS point is text read as a latitude and a longitude in decimal degrees,
+// within 90 and 180, written `51.5074,-0.1278`. A space after the comma is
+// allowed and not kept. It has no arithmetic and no order, but `lat` and `lon`
+// give its parts as exact decimals, `GPS(lat, lon)` makes one, and `distance`
+// and `bearing` give the way from one point to another: the great-circle
+// length (haversine, on a sphere of radius 6371.0088 km, so a few tenths of a
+// percent from the distance over the ellipsoid), and the initial direction in
+// degrees from north.
+sheet Cities
+
+Where    : GPS
+
+Distance : Length[km; .0f]
+
+Bearing  : Float[.0f]
+
+| City      | Where              | Lat | Lon | Distance | Bearing |
+| --------- | ------------------ | --- | --- | -------- | ------- |
+| London    | 51.5074,-0.1278    | *   | *   | *        | *       |
+| Paris     | 48.8566, 2.3522    | *   | *   | *        | *       |
+| New York  | 40.7128,-74.0060   | *   | *   | *        | *       |
+| Cape Town | -33.9249, 18.4241  | *   | *   | *        | *       |
+| Sydney    | -33.8688,151.2093  | *   | *   | *        | *       |
+| Tokyo     | 35.6762,139.6503   | *   | *   | *        | *       |
+
+Lat      := Where.lat()
+Lon      := Where.lon()
+Distance := Cities[Where; 0].distance(Where)
+Bearing  := Cities[Where; 0].bearing(Where)
+
+// A point made from its parts, and one read from text. A point out of range,
+// or that does not read, is an error, so `'91,0'.GPS()` is refused.
+sheet Made
+
+Nearest : Length[km; .1f]
+
+Far     : Length[km; .0f]
+
+| Name   | Lat     | Lon     | Point | Back | Nearest | Far |
+| ------ | ------- | ------- | ----- | ---- | ------- | --- |
+| Kew    | 51.4787 | -0.2956 | *     | *    | *       | *   |
+| Eiffel | 48.8584 | 2.2945  | *     | *    | *       | *   |
+
+Point   := GPS(Lat, Lon)
+Back    := Point.lat() == Lat and Point.lon() == Lon
+Nearest := Point.distance(Cities[Where; 0])
+Far     := Point.distance(Cities[Where; 4])
+
+sheet Summary
+
+| Label          | Value                                                         |
+| -------------- | ------------------------------------------------------------- |
+| Furthest       | = Cities[; Distance == Cities.Distance.max()].City            |
+| Within 1000 km | = Cities[; Distance < 1000km].City.count()                    |
+| Mean bearing   | = Cities.Bearing.mean().round(0)                              |

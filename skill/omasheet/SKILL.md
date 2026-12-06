@@ -143,7 +143,7 @@ sheet Summary
 ## Types
 
 `Integer`, `Decimal`, `Fraction`, `Percent`, `Float`, `Scientific`, `Complex`, `String`, `Boolean`,
-`Date`, `Time`, `Datetime`, `Duration`, `Url`, `Email`, `Uuid`, and `Quantity` or a kind of it
+`Date`, `Time`, `Datetime`, `Duration`, `Url`, `Email`, `Uuid`, `GPS`, and `Quantity` or a kind of it
 (`Length`, `Mass`, `Force`, `Energy`, `Pressure`, ...).
 A column with no type line takes its type from its cells, which may mix
 types, each shown as itself; this is usually what you want. **A declared type
@@ -173,9 +173,9 @@ type line at all.
 | `Date`, `Time`, `Datetime` | `2025-01-31`, `09:30`, `2025-01-31T09:30` — always ISO. A fraction of a second goes after the seconds, `09:30:15.5`: nine digits for a `Time`, six for a `Datetime` |
 | `Duration` | `PT1H30M`, `P2D`, `-PT30M` (ISO 8601, weeks to seconds only: no `Y`, no calendar `M`), `139s`, or `+11:30` / `-0:00:30.5` (a sign, then `hh:mm:ss`; an unsigned `11:30` is a `Time`). A kind of `Quantity` for time: `Duration` is `Duration[s]`, its head shows the unit and its cells are numbers; `Duration[h; .2f]`, `Duration[iso]`, `Duration[%H:%M:%S]` or any of `%H`, `%M`, `%S` (`Duration[%M:%S]`), rounded to the smallest, change that; `%S%.f` or `%S%.3f` shows a fraction of a second. `10.5(3)s` gives it an uncertainty (held as seconds, and it cannot move a date). Two dates or times subtract to one; `Duration / Duration` is a number; `Duration(x)` takes a quantity of time, or a number in seconds or the unit given, `Duration(2.5, 'ms')`, and there is no `.Quantity()`; get a number with `.total_hours()` and the like |
 | `Currency` | `$5`, `5€`, `£100`, `5USD`, `0.001BTC` — money, a kind of `Quantity` with the US dollar for its unit, its amount a `Decimal` (`$5 / $4` is `1.25`): any code of currency-api (about 340, crypto too: `BTC`) written after the number, or its sign (`$ € £ ¥ ￥ ₹ ₩ ฿`) before or after it; `-$5` for a negative. A sum converts by the rates in use (`omasheet rates`, `omasheet rates update`). A column `Price : Currency[EUR]` holds and shows euros to two places; `Currency[EUR; $]` shows `€4.50` in each row. `$>` puts the sign after, `Currency[JPY; $>.0f]` shows `144¥`, and `$>_` a space between, `144 ¥`. `Currency[GBP; $p]` shows pence, `24.5p`, and `$c` cents, `3.5¢`; a price for each of something is a plain `Quantity[GBP.kWh^-1; $p]`, shown `24.5p⋅kWh⁻¹`, and a plot draws such a column in pence too. `$-1` is still a sequence's term before |
-| `Url`, `Email`, `Uuid` | `https://example.com`, `name@example.com`, `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f` — text read as something narrower |
+| `Url`, `Email`, `Uuid`, `GPS` | `https://example.com`, `name@example.com`, `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`, `51.5074,-0.1278` (latitude, longitude in decimal degrees; `p.lat()`, `p.lon()`, `GPS(lat, lon)`, `a.distance(b)` a `Length`, `a.bearing(b)` in degrees) — text read as something narrower |
 
-`Url`, `Email` and `Uuid` are never taken from the cells: declare one, or
+`Url`, `Email`, `Uuid` and `GPS` are never taken from the cells: declare one, or
 read text as one by name — `Checked := Written.Email()`, which marks the cells
 that do not read as one and leaves the rest of the file calculating. A
 declared one stops the file until every cell reads, so for data that came in

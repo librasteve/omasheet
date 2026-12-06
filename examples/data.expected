@@ -1,44 +1,44 @@
 sheet Literals
 
 Name     | Value
----------|------------
-byte     | 5e0B
-bit      | 4e1b
-kilobyte | 1e0kB
-kibibyte | 1e0KiB
-memory   | 1.6e1GiB
-speed    | 1e2Mib.s^-1
+---------|-----------
+byte     | 5B
+bit      | 40b
+kilobyte | 1kB
+kibibyte | 1KiB
+memory   | 16GiB
+speed    | 100Mib⋅s⁻¹
 scale    | 1024
-mebi     | 1572864.0
+mebi     | 1572864
 
 sheet Arithmetic
 
 Name        | Value
-------------|----------
-sum         | 4.5e0GiB
-decimal     | 2.024e0kB
-in bytes    | 1.024e3B
-in bits     | 8e3b
-mebibits    | 1e0Mib
-downloaded  | 3e1MiB
-time to get | 2.048e1s
+------------|--------
+sum         | 4.5GiB
+decimal     | 2.024kB
+in bytes    | 1024B
+in bits     | 8000b
+mebibits    | 1Mib
+downloaded  | 30MiB
+time to get | 20.48s
 ordered     | true
 equal       | true
 
 sheet Disks
 
-Disk   | Size [GiB] | Free [GiB]
--------|------------|-----------
-system | 5.12e2     | 1.2e2
-data   | 2.048e3    | 1.536e3
-backup | 4e3        | 3.5e3
+Disk   | Size    | Free
+-------|---------|--------
+system | 512GiB  | 120GiB
+data   | 2048GiB | 1536GiB
+backup | 4000GiB | 3500GiB
 
 sheet Totals
 
 Name | Value
------|-----------
-size | 6.56e3GiB
-free | 5.156e3GiB
+-----|--------
+size | 6560GiB
+free | 5156GiB
 
 sheet Prefixed
 

@@ -985,10 +985,6 @@ fn rational_arith(op: BinOp, x: &N, y: &N) -> Result<Value, String> {
     }
 }
 
-fn abs_f64(r: &Rat) -> f64 {
-    r.abs().to_f64()
-}
-
 /// A rational as it is shown: a fraction (`2 3/4`) where its denominator is
 /// small, a whole number in full, and the nearest decimal, cut and marked,
 /// otherwise.
@@ -996,8 +992,9 @@ fn shown_rational(r: &Rat, style: &Style) -> String {
     let text = if r.is_integer() {
         match r.to_dec(0) {
             Some(d) => shown_decimal(&d.checked_abs().unwrap_or(d), group(style)),
-            // Past 38 digits: in e notation, as any large number is.
-            None => shown_float(abs_f64(r), false, group(style)),
+            // Past 38 digits: in e notation, as any large number is, from
+            // its own digits, so that what is cut is marked.
+            None => rational_e(r),
         }
     } else if r.small_denominator(MAX_DENOMINATOR as u64) {
         r.abs().mixed_text()
@@ -1010,10 +1007,32 @@ fn shown_rational(r: &Rat, style: &Style) -> String {
             .filter(|d| !d.is_zero())
         {
             Some(d) => shown_decimal(&d, group(style)),
-            None => shown_float(abs.to_f64(), false, group(style)),
+            None => rational_e(&abs),
         }
     };
     localised(signed(r.is_negative(), text), style)
+}
+
+/// The size of a fraction too large or too small for a decimal, in e
+/// notation cut to [`SHOWN_DIGITS`] places and marked where it is cut:
+/// `10**50` is `1e50`, and `10**50 + 1` is `1.000e50·`.
+fn rational_e(r: &Rat) -> String {
+    let Some((digits, e, more)) = r.significant(SHOWN_DIGITS + 2) else {
+        return "0".into();
+    };
+    let (first, rest) = digits.split_at(1);
+    // A digit left over stands for all of them, so that rounding sees it.
+    let rest = if more {
+        format!("{rest}1")
+    } else {
+        rest.trim_end_matches('0').to_string()
+    };
+    let mantissa = if rest.is_empty() {
+        first.to_string()
+    } else {
+        format!("{first}.{rest}")
+    };
+    e_notation(&mantissa, e, true)
 }
 
 /// `+ - * / % **` of two exact numbers, exactly: in a decimal where the

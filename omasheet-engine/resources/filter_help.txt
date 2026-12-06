@@ -1,7 +1,7 @@
 # The legend in the Operators panel, opened from the Set filter… box.
 #
 # A section starts `== Title | Families`, and says which columns it is shown
-# for: Any, Number (numbers, quantities), Text (String, Email, Url, Uuid), Date
+# for: Any, Number (numbers, quantities), Text (String, Email, Url, Uuid, GPS), Date
 # (Date, Datetime), Time (Time, Datetime), Span (Duration). The lines under it are `what you write |
 # what it does | an example`. A line starting `: ` is a note, shown across the
 # panel and wrapped. In an example, `{v}` and `{w}` are two sample values of the

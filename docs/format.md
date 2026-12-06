@@ -311,7 +311,7 @@ sheet's rows were derived.
 
 `Integer`, `Hex`, `Octal`, `Binary`, `Decimal`, `Fraction`, `Percent`,
 `Float`, `String`, `Boolean`, `Date`, `Time`, `Datetime`, `Duration`, `Url`,
-`Email`, `Uuid`.
+`Email`, `Uuid`, `GPS`.
 A column with no `Name : Type` line takes its type from its cells.
 A `Name : Type` line makes the column strict: a cell written in it, an imported value and a formula's result must be of that type ([Law 4](https://omasheet.org/type-laws/#law-4-typed-columns-are-strict)). Nothing is converted for you: `1` is not a `Decimal`, which is written `1.0`, and a formula that gives another type needs the conversion written, `(Profit / Revenue).Percent()`. Setting a type in the app writes the line and leaves the cells as they are, so one that does not fit is an error to put right. A column with no type line takes the narrowest type that holds all its cells, each shown as its own contents give it ([Law 4](https://omasheet.org/type-laws/#law-4-typed-columns-are-strict)). The file keeps each cell as it was entered.
 `Integer` was called `Int` before, and a column declared that way is still
@@ -339,6 +339,7 @@ read as one; `Integer` is what is written.
 | `Url` | `https://example.com`, `mailto:name@example.com` |
 | `Email` | `name@example.com` |
 | `Uuid` | `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f` |
+| `GPS` | `51.5074,-0.1278` — a point on the Earth, latitude then longitude in decimal degrees, within 90 and 180; space after the comma is allowed and not kept |
 
 A division by zero is `Inf`, `-Inf` or `NaN`, which are `Float`s. A column
 left to its cells is as wide as they are, so one that holds such a value is a
@@ -392,7 +393,7 @@ Text written bare may hold Markdown: `a **slow** start`,
 quotes there (a cell's text is in double quotes and code's in single); a value read from a cell is Markdown or not as that cell is.
 `omasheet print` shows every cell as it is written.
 
-A `Url`, an `Email` and a `Uuid` are text read as something narrower. A
+A `Url`, an `Email`, a `Uuid` and a `GPS` are text read as something narrower. A
 column of one keeps the text that was written and takes only text that reads
 as one, so a cell that is not an address says so where it is. No cell carries
 one of these by its written form, so a column is one only where the line says
@@ -406,7 +407,7 @@ and bare `example.com` is not. An `Email` needs one `@`, a name before it,
 and a domain carrying a dot after it; nothing else about the name is read
 into, so `a.b+tag@example.co.uk` is one. A `Uuid` is the thirty-six character
 form, `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`, in either case. None of them
-may hold a space. Only `.omx` keeps which one a column is: through CSV, an
+may hold a space, except that a `GPS` may have one after its comma. A `GPS` has `lat()` and `lon()`, which give its parts as exact decimals, `GPS(lat, lon)`, which makes one, and `a.distance(b)` and `a.bearing(b)`, the great-circle distance between two points as a `Length` and the initial bearing from `a` to `b` in degrees from north. The distance is the haversine on a sphere of radius 6371.0088 km, so it is a few tenths of a percent from the distance over the ellipsoid. A point has no arithmetic and no order. Only `.omx` keeps which one a column is: through CSV, an
 XLSX Workbook, JSON or Parquet the text goes out and comes back as text.
 
 A few columns read more than their own literal. A column of a [kind of quantity](https://omasheet.org/type-laws/#lemma-quantity-units) reads a bare number in its unit, as a `Duration` or a `Currency` column does, and a `Boolean` column reads the symbols described below. A column of numbers and text is of any type, and each cell is as it was written. What a file keeps of a cell is the text that was entered: a number as it was written, or the text of a formula.

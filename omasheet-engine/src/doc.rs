@@ -785,7 +785,7 @@ pub fn format_help(ty: &str) -> String {
 /// for every column.
 pub fn filter_help(ty: &str) -> String {
     let (families, samples): (&[&str], _) = match S::from_name(ty) {
-        Some(S::String | S::Email | S::Url | S::Uuid) => (&["Text"], ("'a'", "'m'")),
+        Some(S::String | S::Email | S::Url | S::Uuid | S::Gps) => (&["Text"], ("'a'", "'m'")),
         Some(S::Date) => (&["Date"], ("2025-01-01", "2025-12-31")),
         Some(S::Time) => (&["Time"], ("08:00", "17:30")),
         Some(S::Datetime) => (&["Date", "Time"], ("2025-01-01T08:00", "2025-12-31T17:30")),
@@ -10196,6 +10196,7 @@ mod tests {
         assert!(omasheet_omx::text::is_url(&example("Url")));
         assert!(omasheet_omx::text::is_email(&example("Email")));
         assert!(omasheet_omx::text::is_uuid(&example("Uuid")));
+        assert!(omasheet_omx::text::is_gps(&example("GPS")));
     }
 
     #[test]

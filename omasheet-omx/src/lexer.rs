@@ -1409,6 +1409,7 @@ mod tests {
             "Url",
             "Email",
             "Uuid",
+            "GPS",
             "Quantity",
         ] {
             assert!(

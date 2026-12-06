@@ -356,8 +356,14 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
     Ok(match (lit, to) {
         // A narrower kind of text is the text itself, once it reads as one.
         // Surrounding space goes, as it does when text is read as a number.
-        (Lit::String(s), S::Url | S::Email | S::Uuid) => {
+        (Lit::String(s), S::Url | S::Email | S::Uuid | S::Gps) => {
             let s = s.trim();
+            if to == S::Gps {
+                return match crate::text::parse_gps(s) {
+                    Some((text, ..)) => Ok(Lit::String(text)),
+                    None => Err(format!("`{s}` is not {}", a(to))),
+                };
+            }
             let reads = match to {
                 S::Url => crate::text::is_url(s),
                 S::Email => crate::text::is_email(s),
@@ -453,7 +459,7 @@ mod tests {
         assert_eq!(parse_literal("'x'"), None);
     }
 
-    const TYPES: [S; 16] = [
+    const TYPES: [S; 17] = [
         S::Int,
         S::Hex,
         S::Octal,
@@ -470,6 +476,7 @@ mod tests {
         S::Url,
         S::Email,
         S::Uuid,
+        S::Gps,
     ];
 
     fn lit(text: &str) -> Lit {

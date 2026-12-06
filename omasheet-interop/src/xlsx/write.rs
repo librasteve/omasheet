@@ -166,7 +166,7 @@ fn kind_of(s: S) -> Kind {
         | S::Percent
         | S::Float
         | S::Scientific => Kind::Number,
-        S::String | S::Url | S::Email | S::Uuid => Kind::Text,
+        S::String | S::Url | S::Email | S::Uuid | S::Gps => Kind::Text,
         S::Boolean => Kind::Bool,
         S::Date => Kind::Date,
         S::Time => Kind::Time,

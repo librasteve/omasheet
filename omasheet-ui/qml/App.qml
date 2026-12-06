@@ -202,6 +202,16 @@ QtObject {
     // does once it is running: the command line has it only at launch.
     function openExternal(path) {
         if (path.length > 0) {
+            // A double click in the Finder starts the app with no file and
+            // sends this one after it: the blank window it opened is where
+            // the file goes, not a second window beside it.
+            var blank = docs.length === 1 ? docs[0] : null;
+            if (blank && blank.windows.length === 1 && blank.file.filePath === ""
+                    && !blank.file.modified && blank.file.openPath(path)) {
+                blank.windows[0].raise();
+                blank.windows[0].requestActivate();
+                return;
+            }
             openDocument(path, 0);
             return;
         }

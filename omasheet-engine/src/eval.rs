@@ -2840,7 +2840,7 @@ impl<'p> Engine<'p> {
                     | (Value::Complex(..), S::Complex)
                     | (Value::Scientific(..), S::Scientific)
                     | (Value::Quantity(_), S::Quantity(_))
-                    | (Value::String(..), S::String | S::Url | S::Email | S::Uuid)
+                    | (Value::String(..), S::String | S::Url | S::Email | S::Uuid | S::Gps)
                     | (Value::Boolean(_), S::Boolean)
                     | (Value::Date(_), S::Date)
                     | (Value::Time(_), S::Time)
@@ -4086,6 +4086,93 @@ impl<'p> Engine<'p> {
     }
 
     /// `x.fmt(spec)`: a value, or each of a column's, as text in a format.
+    /// `GPS(lat, lon)`, `lat`, `lon`, `distance` and `bearing`: a point is
+    /// text, `lat,lon`, in decimal degrees. A point that does not read is an
+    /// error, and an empty one gives an empty answer.
+    fn gps(&self, func: Func, args: &[Node], span: Span, fr: &mut Frames) -> R {
+        use omasheet_omx::decimal::Dec;
+        let point = |v: &Value, at: Span| -> R<Option<(Dec, Dec)>> {
+            match v {
+                Value::Null => Ok(None),
+                Value::String(s, _) => match omasheet_omx::text::parse_gps(s.trim()) {
+                    Some((_, lat, lon)) => Ok(Some((lat, lon))),
+                    None => fail(
+                        at,
+                        format!("`{s}` is not a GPS point such as `51.5074,-0.1278`"),
+                    ),
+                },
+                other => fail(at, format!("expected a GPS point, found {}", other.kind())),
+            }
+        };
+        if func == Func::GpsNew {
+            let mut parts = [Dec::from_i64(0); 2];
+            for (part, arg) in parts.iter_mut().zip(args) {
+                *part = match self.eval(arg, fr)? {
+                    Value::Null => return Ok(Value::Null),
+                    Value::Int(n, _) => Dec::from_i64(n),
+                    Value::Decimal(d) => d,
+                    Value::Fraction(r) => Dec::from_f64(r.to_f64()).unwrap_or(Dec::from_i64(0)),
+                    Value::Float(f) => match Dec::from_f64(f) {
+                        Some(d) => d,
+                        None => return fail(arg.span, "a GPS point needs finite degrees"),
+                    },
+                    other => {
+                        return fail(
+                            arg.span,
+                            format!("`GPS` needs numbers of degrees, found {}", other.kind()),
+                        );
+                    }
+                };
+            }
+            let text = format!(
+                "{},{}",
+                parts[0].trimmed().to_plain_string(),
+                parts[1].trimmed().to_plain_string()
+            );
+            return match omasheet_omx::text::parse_gps(&text) {
+                Some((text, ..)) => Ok(Value::text(&text)),
+                None => fail(
+                    span,
+                    "a latitude is within 90 degrees and a longitude within 180",
+                ),
+            };
+        }
+        if matches!(func, Func::Lat | Func::Lon) {
+            let part = |v: &Value| -> R {
+                Ok(match point(v, args[0].span)? {
+                    Some((lat, lon)) => Value::Decimal(if func == Func::Lat { lat } else { lon }),
+                    None => Value::Null,
+                })
+            };
+            return match self.eval(&args[0], fr)? {
+                Value::Vector(items) => Ok(Value::Vector(Rc::new(
+                    items.iter().map(part).collect::<R<Vec<_>>>()?,
+                ))),
+                single => part(&single),
+            };
+        }
+        let (a, b) = (self.eval(&args[0], fr)?, self.eval(&args[1], fr)?);
+        let (Some(a), Some(b)) = (point(&a, args[0].span)?, point(&b, args[1].span)?) else {
+            return Ok(Value::Null);
+        };
+        let (p1, l1) = (a.0.to_f64().to_radians(), a.1.to_f64().to_radians());
+        let (p2, l2) = (b.0.to_f64().to_radians(), b.1.to_f64().to_radians());
+        let dl = l2 - l1;
+        if func == Func::Bearing {
+            let y = dl.sin() * p2.cos();
+            let x = p1.cos() * p2.sin() - p1.sin() * p2.cos() * dl.cos();
+            return Ok(Value::Float(y.atan2(x).to_degrees().rem_euclid(360.0)));
+        }
+        // Haversine, on the mean radius of the Earth.
+        const EARTH: f64 = 6_371_008.8;
+        let h = ((p2 - p1) / 2.0).sin().powi(2) + p1.cos() * p2.cos() * (dl / 2.0).sin().powi(2);
+        let metres = 2.0 * EARTH * h.sqrt().min(1.0).asin();
+        match siquant::Unit::parse("m", siquant::Scope::Live) {
+            Ok(unit) => Ok(crate::quantity::from_lit(metres, 0.0, &unit)),
+            Err(_) => Ok(Value::Float(metres)),
+        }
+    }
+
     fn fmt(&self, args: &[Node], fr: &mut Frames) -> R {
         let spec = match self.eval(&args[1], fr)? {
             Value::String(s, _) => s,
@@ -4703,6 +4790,9 @@ impl<'p> Engine<'p> {
             }
             Func::Today => Ok(Value::Date(date::split_datetime(self.now).0)),
             Func::Now => Ok(Value::Datetime(self.now, None)),
+            Func::GpsNew | Func::Lat | Func::Lon | Func::Distance | Func::Bearing => {
+                self.gps(func, args, span, fr)
+            }
             Func::Complex => {
                 let mut parts = [0.0; 2];
                 for (part, arg) in parts.iter_mut().zip(args) {

@@ -240,6 +240,40 @@ impl Rat {
         }
     }
 
+    /// The first `n` significant digits of the size, cut and not rounded,
+    /// with the power of ten of the first and whether any digit is left
+    /// after them: `(10**50 + 1)` to four is `("1000", 50, true)`. `None`
+    /// for nought.
+    pub fn significant(&self, n: usize) -> Option<(String, i64, bool)> {
+        if self.is_zero() || n == 0 {
+            return None;
+        }
+        let (num, den) = (self.0.numer().abs(), self.0.denom().clone());
+        let len = |b: &BigInt| b.to_string().len() as i64;
+        let ten = |k: i64| num_traits::pow(BigInt::from(10), k as usize);
+        // 10**e <= num/den < 10**(e + 1).
+        let mut e = len(&num) - len(&den);
+        let below = |e: i64| {
+            if e >= 0 {
+                num < &den * ten(e)
+            } else {
+                &num * ten(-e) < den
+            }
+        };
+        if below(e) {
+            e -= 1;
+        }
+        // The digits are num * 10**(n - 1 - e) / den.
+        let shift = n as i64 - 1 - e;
+        let (top, bottom) = if shift >= 0 {
+            (&num * ten(shift), den)
+        } else {
+            (num, &den * ten(-shift))
+        };
+        let (digits, rest) = top.div_rem(&bottom);
+        Some((digits.to_string(), e, !rest.is_zero()))
+    }
+
     /// Whether the denominator is at most `limit`: a fraction a person reads.
     pub fn small_denominator(&self, limit: u64) -> bool {
         self.0.denom().to_u64().is_some_and(|d| d <= limit)
