@@ -312,7 +312,7 @@ impl Dec {
         }
     }
 
-    /// To the nearest whole number, a tie to the even one.
+    /// To the nearest whole number, a tie to the even one, as Polars rounds.
     pub fn round(self) -> Dec {
         self.rescale(0).unwrap_or_else(|| self.trunc())
     }
@@ -947,6 +947,8 @@ mod tests {
             ("2.75", "2", "2", "3", "3"),
             ("-2.75", "-2", "-3", "-2", "-3"),
             ("2.25", "2", "2", "3", "2"),
+            ("2.5", "2", "2", "3", "2"),
+            ("-2.5", "-2", "-3", "-2", "-2"),
             ("-7", "-7", "-7", "-7", "-7"),
         ] {
             assert_eq!(d(s).trunc().to_plain_string(), trunc, "trunc {s}");

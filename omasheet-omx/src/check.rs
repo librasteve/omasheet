@@ -3564,10 +3564,19 @@ impl<'a> Checker<'a> {
                     }
                 }),
             },
+            // A point is read from its text, `lat,lon`, the space round the
+            // comma allowed. Quoted text is read as what it holds.
+            (parsed, S::Gps) => {
+                let held = match parsed {
+                    Some(Lit::Gps(lat, lon)) => return Some(Lit::Gps(lat, lon)),
+                    Some(Lit::String(s)) => s,
+                    _ => text.to_string(),
+                };
+                crate::text::parse_gps(&held).map(|(_, lat, lon)| Lit::Gps(lat, lon))
+            }
             // A narrower kind of text is the text itself, once it reads as
             // one. Quoted text is read as what it holds.
-            (parsed, S::Url | S::Email | S::Uuid | S::Gps) => {
-                let mut gps = None;
+            (parsed, S::Url | S::Email | S::Uuid) => {
                 let held = match parsed {
                     Some(Lit::String(s)) => s,
                     _ => text.to_string(),
@@ -3575,17 +3584,9 @@ impl<'a> Checker<'a> {
                 let reads = match want {
                     S::Url => crate::text::is_url(&held),
                     S::Email => crate::text::is_email(&held),
-                    S::Gps => {
-                        // Held as `lat,lon`, the space taken out.
-                        gps = crate::text::parse_gps(&held).map(|g| g.0);
-                        gps.is_some()
-                    }
                     _ => crate::text::is_uuid(&held),
                 };
-                match gps {
-                    Some(text) => Some(Lit::String(text)),
-                    None => reads.then_some(Lit::String(held)),
-                }
+                reads.then_some(Lit::String(held))
             }
             _ => None,
         };
@@ -6226,6 +6227,7 @@ impl<'a> Checker<'a> {
                                     | S::Decimal
                                     | S::Fraction
                                     | S::Float
+                                    | S::Quantity(_)
                             )
                     ) {
                         self.err(
@@ -6280,7 +6282,10 @@ impl<'a> Checker<'a> {
                     _ => Func::Bearing,
                 };
                 let part = match name {
-                    "lat" | "lon" => S::Decimal,
+                    "lat" | "lon" => match crate::types::QId::from_name("Angle") {
+                        Some(q) => S::Quantity(q),
+                        None => S::Decimal,
+                    },
                     "distance" => match crate::types::QId::from_name("Length") {
                         Some(q) => S::Quantity(q),
                         None => S::Float,

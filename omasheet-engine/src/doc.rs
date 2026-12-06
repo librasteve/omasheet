@@ -759,6 +759,7 @@ pub fn format_help(ty: &str) -> String {
         Some(S::Date | S::Time | S::Datetime) => "Date",
         Some(S::Boolean) => "Boolean",
         Some(S::String | S::Email | S::Url) => "Text",
+        Some(S::Gps) => "GPS",
         Some(_) => "Number",
         None => return String::new(),
     };
@@ -785,12 +786,12 @@ pub fn format_help(ty: &str) -> String {
 /// for every column.
 pub fn filter_help(ty: &str) -> String {
     let (families, samples): (&[&str], _) = match S::from_name(ty) {
-        Some(S::String | S::Email | S::Url | S::Uuid | S::Gps) => (&["Text"], ("'a'", "'m'")),
+        Some(S::String | S::Email | S::Url | S::Uuid) => (&["Text"], ("'a'", "'m'")),
         Some(S::Date) => (&["Date"], ("2025-01-01", "2025-12-31")),
         Some(S::Time) => (&["Time"], ("08:00", "17:30")),
         Some(S::Datetime) => (&["Date", "Time"], ("2025-01-01T08:00", "2025-12-31T17:30")),
         Some(S::Duration) => (&["Span"], ("PT1H", "P1D")),
-        Some(S::Boolean) | None => (&[], ("1", "10")),
+        Some(S::Boolean | S::Gps) | None => (&[], ("1", "10")),
         Some(_) => (&["Number"], ("1", "10")),
     };
     legend(
@@ -10124,6 +10125,40 @@ mod tests {
         let problems = &doc.snapshot().problems;
         let cells: Vec<_> = problems.iter().map(|p| p.cell).collect();
         assert_eq!(cells, [Some((0, 1, 1)), Some((0, 2, 1))]);
+    }
+
+    #[test]
+    fn a_gps_point_is_a_value_of_its_own() {
+        // Both parts with a point read as one in a column with no type; a
+        // pair of whole numbers or a number with a comma in it stays text.
+        let text = "sheet T\n\n\
+             Where | Other | Kind\n\
+             51.5074,-0.1278 | 1,000 | *\n\
+             48.8566, 2.3522 | 3,4 | *\n\n\
+             Kind := Where.type()\n";
+        let doc = Document::from_text(text);
+        let sheet = &doc.snapshot().sheets[0];
+        let types: Vec<&str> = sheet.columns.iter().map(|c| c.ty.as_str()).collect();
+        assert_eq!(types, ["GPS", "String", "String"]);
+        assert_eq!(sheet.rows[1][0].display, "48.8566,2.3522");
+        assert_eq!(sheet.rows[0][2].display, "GPS");
+        // Its parts are angles in degrees, held exact.
+        let doc = Document::from_text(
+            "sheet T\n\nWhere | Lat | Back\n51.5074,-0.1278 | * | *\n\nLat := Where.lat() + 1°\nBack := Lat - 1° == Where.lat()\n",
+        );
+        let row = &doc.snapshot().sheets[0].rows[0];
+        assert_eq!(row[1].display, "52.5074°");
+        assert_eq!(row[2].display, "true");
+        // A declared column takes whole numbers, and refuses a point out of
+        // range.
+        let doc = Document::from_text("sheet T\n\nWhere : GPS\n\n| Where |\n| ----- |\n| 51,0 |\n| 91.0,0.0 |\n");
+        let rows = &doc.snapshot().sheets[0].rows;
+        assert_eq!(rows[0][0].display, "51,0");
+        assert!(!doc.snapshot().problems.is_empty());
+        // It is stored as a struct of two decimals.
+        let dtype = crate::dtype::gps_dtype();
+        assert!(crate::dtype::is_gps(&dtype));
+        assert_eq!(crate::dtype::type_of(&dtype), Some(S::Gps));
     }
 
     #[test]

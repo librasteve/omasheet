@@ -151,6 +151,19 @@ impl Rat {
         Rat(self.0.round())
     }
 
+    /// The nearest whole number, a half to the even one.
+    pub fn round_ties_even(&self) -> Rat {
+        let floor = self.0.floor();
+        let rest = &self.0 - &floor;
+        let half = BigRational::new(BigInt::one(), BigInt::from(2));
+        let up = match rest.cmp(&half) {
+            Ordering::Less => false,
+            Ordering::Greater => true,
+            Ordering::Equal => !floor.to_integer().is_even(),
+        };
+        Rat(if up { floor + BigRational::one() } else { floor })
+    }
+
     pub fn to_i64(&self) -> Option<i64> {
         self.0
             .is_integer()
@@ -386,6 +399,10 @@ mod tests {
         assert!(rat(1, 3) < rat(1, 2));
         assert_eq!(rat(5, 2).round(), Rat::from_i64(3));
         assert_eq!(rat(-5, 2).round(), Rat::from_i64(-3));
+        assert_eq!(rat(5, 2).round_ties_even(), Rat::from_i64(2));
+        assert_eq!(rat(7, 2).round_ties_even(), Rat::from_i64(4));
+        assert_eq!(rat(-5, 2).round_ties_even(), Rat::from_i64(-2));
+        assert_eq!(rat(8, 3).round_ties_even(), Rat::from_i64(3));
         assert_eq!(rat(7, 2).floor(), Rat::from_i64(3));
         assert_eq!(rat(7, 2).ceil(), Rat::from_i64(4));
     }

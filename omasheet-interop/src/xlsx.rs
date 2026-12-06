@@ -540,6 +540,8 @@ fn shown<'f>(
             Shown::Number(*v, None)
         }
         Value::String(s, _) => Shown::Text(s.to_string()),
+        // A workbook has no points: the text they are written as.
+        Value::Gps(lat, lon) => Shown::Text(omasheet_engine::omx::convert::gps_text(lat, lon)),
         Value::Boolean(b) => Shown::Bool(*b),
         Value::Date(d) => Shown::Number((*d as i64 + EPOCH) as f64, Some(&formats.date)),
         Value::Time(t) => {

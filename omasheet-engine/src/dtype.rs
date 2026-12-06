@@ -37,6 +37,8 @@ pub fn type_of(dtype: &DataType) -> Option<S> {
         DataType::Null => S::Any,
         // The one struct a sheet can render: a `Complex` (D199).
         d if is_complex(d) => S::Complex,
+        // A `GPS` point: a struct of two decimals, `lat` and `lon`.
+        d if is_gps(d) => S::Gps,
         // And the other: a `Scientific`, a value and its uncertainty.
         d if is_uncertain(d) => S::Scientific,
         _ => return None,
@@ -119,6 +121,19 @@ pub fn cell_of(value: AnyValue<'_>, ty: S) -> Cell {
         value @ (AnyValue::Struct(..) | AnyValue::StructOwned(_)) if ty == S::Complex => {
             match complex_parts(value) {
                 Some((Some(re), Some(im))) => Cell::Lit(Lit::Complex(re, im)),
+                Some((None, None)) => Cell::Empty,
+                _ => Cell::Invalid,
+            }
+        }
+        // A `GPS` point is a struct of two decimals. Both null is a null; one
+        // is not a point.
+        value @ (AnyValue::Struct(..) | AnyValue::StructOwned(_)) if ty == S::Gps => {
+            match gps_parts(value) {
+                Some((Some(lat), Some(lon)))
+                    if lat.to_f64().abs() <= 90.0 && lon.to_f64().abs() <= 180.0 =>
+                {
+                    Cell::Lit(Lit::Gps(lat, lon))
+                }
                 Some((None, None)) => Cell::Empty,
                 _ => Cell::Invalid,
             }
@@ -224,8 +239,9 @@ pub fn dtype(ty: S, scale: u32) -> Option<DataType> {
         S::Decimal | S::Fraction | S::Percent => decimal(scale),
         S::Float => DataType::Float64,
         S::Complex => complex_dtype(),
+        S::Gps => gps_dtype(),
         S::Scientific => uncertain_dtype(),
-        S::String | S::Url | S::Email | S::Uuid | S::Gps => DataType::String,
+        S::String | S::Url | S::Email | S::Uuid => DataType::String,
         S::Boolean => DataType::Boolean,
         S::Date => DataType::Date,
         S::Time => DataType::Time,
@@ -244,6 +260,39 @@ pub fn complex_dtype() -> DataType {
         Field::new("re".into(), DataType::Float64),
         Field::new("im".into(), DataType::Float64),
     ])
+}
+
+/// The dtype a `GPS` point is stored as: a struct of two `Decimal(38, 18)`s,
+/// `lat` and `lon`, in degrees.
+pub fn gps_dtype() -> DataType {
+    DataType::Struct(vec![
+        Field::new("lat".into(), decimal(18)),
+        Field::new("lon".into(), decimal(18)),
+    ])
+}
+
+/// Whether a dtype is exactly the struct a `GPS` point is stored as.
+pub fn is_gps(dtype: &DataType) -> bool {
+    *dtype == gps_dtype()
+}
+
+/// The latitude and longitude of one value of a [`gps_dtype`] column, each
+/// `None` where it is null. `None` if the value is not such a struct.
+pub fn gps_parts(value: AnyValue<'_>) -> Option<(Option<Dec>, Option<Dec>)> {
+    let AnyValue::StructOwned(parts) = value.into_static() else {
+        return None;
+    };
+    let part = |v: &AnyValue<'_>| match v {
+        AnyValue::Decimal(unscaled, _, scale) => {
+            Dec::new(*unscaled, *scale as i32).map(Some)
+        }
+        AnyValue::Null => Some(None),
+        _ => None,
+    };
+    match parts.0.as_slice() {
+        [lat, lon] => Some((part(lat)?, part(lon)?)),
+        _ => None,
+    }
 }
 
 /// The dtype a `Scientific` is stored as: a struct of two `Float64`s, `value`
@@ -436,7 +485,7 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
                 .collect::<Option<_>>()?;
             Series::new(name, v)
         }
-        S::String | S::Url | S::Email | S::Uuid | S::Gps => {
+        S::String | S::Url | S::Email | S::Uuid => {
             let v: Vec<Option<&str>> = values
                 .iter()
                 .map(|v| match v {
@@ -504,6 +553,8 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
         // Polars has no arithmetic for a struct, so a `Complex` column is
         // the engine's to calculate and is never handed over (D200).
         S::Complex => return None,
+        // Nor for a `GPS` point, a struct of two decimals.
+        S::Gps => return None,
         // Nor for a `Scientific`, nor for a quantity.
         S::Scientific | S::Quantity(_) => return None,
         // A column of anything: there is no one dtype to hold it as.

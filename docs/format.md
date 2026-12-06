@@ -339,7 +339,7 @@ read as one; `Integer` is what is written.
 | `Url` | `https://example.com`, `mailto:name@example.com` |
 | `Email` | `name@example.com` |
 | `Uuid` | `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f` |
-| `GPS` | `51.5074,-0.1278` — a point on the Earth, latitude then longitude in decimal degrees, within 90 and 180; space after the comma is allowed and not kept |
+| `GPS` | `51.5074,-0.1278`, and `<51.5074,-0.1278>` in a formula — a point on the Earth: latitude then longitude in decimal degrees, each an exact `Decimal`, within 90 and 180. A cell is read as one when both parts have a decimal point (so `1,000` and `3,4` stay what they were); in a column declared `GPS` a whole number is a part too, `51,0`, and a space after the comma is allowed and not kept. It is a value of its own, not text: it has no arithmetic or order, and is equal to another at the same place. A Parquet file holds it as a struct of two `Decimal`s, `lat` and `lon`. Its format, in brackets, is `dms`, which shows degrees, minutes and seconds, `GPS[dms]`: `51°30′27″N 0°7′40″W`, and `dms.1` gives places of a second, `51°30′26.6″N 0°7′40.1″W` |
 
 A division by zero is `Inf`, `-Inf` or `NaN`, which are `Float`s. A column
 left to its cells is as wide as they are, so one that holds such a value is a
@@ -393,7 +393,7 @@ Text written bare may hold Markdown: `a **slow** start`,
 quotes there (a cell's text is in double quotes and code's in single); a value read from a cell is Markdown or not as that cell is.
 `omasheet print` shows every cell as it is written.
 
-A `Url`, an `Email`, a `Uuid` and a `GPS` are text read as something narrower. A
+A `Url`, an `Email` and a `Uuid` are text read as something narrower. A
 column of one keeps the text that was written and takes only text that reads
 as one, so a cell that is not an address says so where it is. No cell carries
 one of these by its written form, so a column is one only where the line says
@@ -407,8 +407,10 @@ and bare `example.com` is not. An `Email` needs one `@`, a name before it,
 and a domain carrying a dot after it; nothing else about the name is read
 into, so `a.b+tag@example.co.uk` is one. A `Uuid` is the thirty-six character
 form, `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`, in either case. None of them
-may hold a space, except that a `GPS` may have one after its comma. A `GPS` has `lat()` and `lon()`, which give its parts as exact decimals, `GPS(lat, lon)`, which makes one, and `a.distance(b)` and `a.bearing(b)`, the great-circle distance between two points as a `Length` and the initial bearing from `a` to `b` in degrees from north. The distance is the haversine on a sphere of radius 6371.0088 km, so it is a few tenths of a percent from the distance over the ellipsoid. A point has no arithmetic and no order. Only `.omx` keeps which one a column is: through CSV, an
+may hold a space. Only `.omx` keeps which one a column is: through CSV, an
 XLSX Workbook, JSON or Parquet the text goes out and comes back as text.
+
+A `GPS` point is a value of its own, not text. `p.lat()` and `p.lon()` give its parts as angles in degrees, held exact as a `Decimal` is, so `p.lat() == 51.5074°` and `p.lat() + 1°` are exact and `sin(p.lat())` and `dms(p.lat(), 1)` work on them, `GPS(lat, lon)` makes one, and `<51.5074,-0.1278>` is one written out in a formula. `a.distance(b)` is the great-circle distance between two points as a `Length`, by the haversine on a sphere of radius 6371.0088 km, so a few tenths of a percent from the distance over the ellipsoid, and `a.bearing(b)` is the initial bearing from `a` to `b` in degrees from north, 0 to 360. A point is read from text with `.GPS()`: `'51.5,-0.1'.GPS()`. A CSV, an XLSX workbook or JSON has it as the text it is written as; Parquet keeps the struct.
 
 A few columns read more than their own literal. A column of a [kind of quantity](https://omasheet.org/type-laws/#lemma-quantity-units) reads a bare number in its unit, as a `Duration` or a `Currency` column does, and a `Boolean` column reads the symbols described below. A column of numbers and text is of any type, and each cell is as it was written. What a file keeps of a cell is the text that was entered: a number as it was written, or the text of a formula.
 

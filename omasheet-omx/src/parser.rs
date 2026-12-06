@@ -7,6 +7,7 @@
 //! unary `-`, `**`, then postfix `[ ]`, `.Name` and calls.
 
 use crate::ast::{BinOp, Expr, ExprKind, Lit, UnOp, reads_back};
+use crate::decimal::Dec;
 use crate::diag::{Diagnostic, Span};
 use crate::lexer::{Tok, Token, lex};
 use crate::rational::Rat;
@@ -612,6 +613,16 @@ impl Parser {
     /// `1/10` is a quotient.
     fn fraction(&mut self) -> R<Expr> {
         let start = self.span();
+        // A comma before the closing `>` makes it a point, `<51.5074,-0.1278>`,
+        // which no fraction has.
+        let point = self.toks[self.pos + 1..]
+            .iter()
+            .map(|t| &t.tok)
+            .take_while(|t| !matches!(t, Tok::Gt | Tok::Eof))
+            .any(|t| matches!(t, Tok::Comma));
+        if point {
+            return self.gps_literal(start);
+        }
         self.bump();
         let negative = self.eat(&Tok::Minus);
         let whole = |t: &Tok| match t {
@@ -651,6 +662,63 @@ impl Parser {
             Some(Rat::from_i64(first))
         };
         self.fraction_of(start, negative, value)
+    }
+
+    /// `<51.5074,-0.1278>`: a point on the Earth, which is `GPS(lat, lon)`
+    /// of the two numbers.
+    fn gps_literal(&mut self, start: Span) -> R<Expr> {
+        self.bump();
+        let bad = |p: &Self| {
+            Err(p.unexpected("a point such as `<51.5074,-0.1278>`: a latitude and a longitude"))
+        };
+        let mut parts = Vec::new();
+        for i in 0..2 {
+            let negative = self.eat(&Tok::Minus);
+            let from = self.span();
+            let lit = match self.peek().clone() {
+                Tok::Int(n, crate::types::Base::Dec) => Lit::Int(if negative { -n } else { n }, crate::types::Base::Dec),
+                Tok::Decimal(r) => match if negative { r.checked_neg() } else { Some(r) } {
+                    Some(r) => Lit::Decimal(r),
+                    None => return bad(self),
+                },
+                _ => return bad(self),
+            };
+            let span = from.to(self.bump().span);
+            parts.push(Expr {
+                kind: ExprKind::Lit(lit),
+                span,
+            });
+            if i == 0 && !self.eat(&Tok::Comma) {
+                return bad(self);
+            }
+        }
+        if self.peek() != &Tok::Gt {
+            return Err(self.unexpected("`>` to close the point"));
+        }
+        let span = start.to(self.bump().span);
+        let (Some(Expr { kind: ExprKind::Lit(lat), .. }), Some(Expr { kind: ExprKind::Lit(lon), .. })) =
+            (parts.first().cloned(), parts.get(1).cloned())
+        else {
+            return bad(self);
+        };
+        let dec = |l: Lit| match l {
+            Lit::Int(n, _) => Some(Dec::from_i64(n)),
+            Lit::Decimal(r) => Some(r),
+            _ => None,
+        };
+        let (Some(lat), Some(lon)) = (dec(lat), dec(lon)) else {
+            return bad(self);
+        };
+        if lat.to_f64().abs() > 90.0 || lon.to_f64().abs() > 180.0 {
+            return Err(Diagnostic::new(
+                span,
+                "a latitude is within 90 degrees and a longitude within 180",
+            ));
+        }
+        Ok(Expr {
+            kind: ExprKind::Lit(Lit::Gps(lat, lon)),
+            span,
+        })
     }
 
     /// `n/d` as an exact rational, or the error of a zero denominator.
@@ -855,6 +923,24 @@ mod tests {
 
     fn parse(s: &str) -> R<Expr> {
         parse_expr(s, 0, 0)
+    }
+
+    #[test]
+    fn a_point_is_written_in_angle_brackets() {
+        // `<lat,lon>` is a point, and a fraction has no comma.
+        let point = |s: &str| match parse(s).unwrap().kind {
+            ExprKind::Lit(Lit::Gps(lat, lon)) => Some((lat.to_f64(), lon.to_f64())),
+            _ => None,
+        };
+        assert_eq!(point("<51.5074,-0.1278>"), Some((51.5074, -0.1278)));
+        assert_eq!(point("<-33, 151>"), Some((-33.0, 151.0)));
+        assert_eq!(point("<1/3>"), None);
+        assert!(parse("<51.5074,>").is_err());
+        assert!(parse("<1,2,3>").is_err());
+        assert!(parse("<a,b>").is_err());
+        assert!(parse("<95,0>").is_err());
+        // Comparison is still comparison.
+        assert!(parse("f(a < b, c > d)").is_ok());
     }
 
     #[test]

@@ -739,15 +739,15 @@ fn an_angle_is_written_in_degrees_minutes_and_seconds() {
     assert_eq!(shown("45°30′30″.to('″')"), "1.6383e5″");
     assert_eq!(shown("45°30′ == 45.5°"), "true");
     assert_eq!(shown("45º30'30\" == 45°30′30″"), "true");
-    assert_eq!(shown("-12°30′ + 12.5°"), "0e0°");
-    assert_eq!(shown("90° + 1°"), "9.1e1°");
+    assert_eq!(shown("-12°30′ + 12.5°"), "0°");
+    assert_eq!(shown("90° + 1°"), "91°");
     assert_eq!(shown("1000mrad == 1rad"), "true");
 }
 
 #[test]
 fn a_degree_is_not_degrees_celsius() {
     assert_eq!(shown("20°C"), "2e1°C");
-    assert_eq!(shown("20°"), "2e1°");
+    assert_eq!(shown("20°"), "20°");
     assert!(fails("20° + 20°C").contains("cannot add"));
 }
 
@@ -777,8 +777,8 @@ fn a_column_of_angles_keeps_its_unit() {
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(out.output.contains("Bearing [°]"), "{}", out.output);
-    assert!(out.output.contains("4.55e1"), "{}", out.output);
-    assert!(out.output.contains("2.864788975654116e1"), "{}", out.output);
+    assert!(out.output.contains("45.5"), "{}", out.output);
+    assert!(out.output.contains("28.64788975654116"), "{}", out.output);
 }
 
 #[test]

@@ -223,6 +223,26 @@ fn frame(
                     .map_err(|e| e.to_string())?
                     .into_series()
             }
+            // A struct of two `Decimal(38, 18)`s, `lat` and `lon`. A null cell
+            // has both parts null.
+            S::Gps => {
+                let part = |pick: fn(&Dec, &Dec) -> Dec, name: &str| {
+                    let v: Vec<Option<i128>> = cells
+                        .iter()
+                        .map(|v| match v {
+                            Value::Gps(lat, lon) => pick(lat, lon).rescale(18).map(|d| d.unscaled()),
+                            _ => None,
+                        })
+                        .collect();
+                    let ca: Int128Chunked = v.into_iter().collect_ca(name.into());
+                    ca.into_decimal_unchecked(MAX_PRECISION as usize, 18)
+                        .into_series()
+                };
+                let (lat, lon) = (part(|a, _| *a, "lat"), part(|_, b| *b, "lon"));
+                StructChunked::from_series(name, cells.len(), [lat, lon].iter())
+                    .map_err(|e| e.to_string())?
+                    .into_series()
+            }
             // A struct of two `Float64`s, `value` and `sigma`. A null cell
             // has both parts null.
             S::Scientific => {
@@ -720,6 +740,16 @@ fn cell(value: AnyValue<'_>, ty: S) -> Datum {
                     )
                 }
                 Some((None, None)) => Datum::Empty,
+                _ => Datum::Empty,
+            }
+        }
+        // A `GPS` point: a struct of `lat` and `lon`, written as `lat,lon`.
+        value @ (AnyValue::Struct(..) | AnyValue::StructOwned(_)) if ty == S::Gps => {
+            match omasheet_engine::dtype::gps_parts(value) {
+                Some((Some(lat), Some(lon))) => Datum::Lit(
+                    omasheet_engine::omx::convert::gps_text(&lat, &lon),
+                    S::Gps,
+                ),
                 _ => Datum::Empty,
             }
         }

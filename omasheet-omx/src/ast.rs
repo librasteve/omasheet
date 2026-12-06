@@ -26,6 +26,9 @@ pub enum Lit {
     Quantity(f64, f64, siquant::Unit),
     /// Real and imaginary parts: `3+4i`.
     Complex(f64, f64),
+    /// A point on the Earth, latitude then longitude in degrees:
+    /// `51.5074,-0.1278`, `<51.5074,-0.1278>`.
+    Gps(Dec, Dec),
     String(String),
     Boolean(bool),
     /// Days since 1970-01-01.

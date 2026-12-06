@@ -65,6 +65,15 @@ pub fn complex_text(re: f64, im: f64) -> String {
     format!("{re}{sign}{}{i}", im.abs())
 }
 
+/// A point as it is written, `51.5074,-0.1278`.
+pub fn gps_text(lat: &Dec, lon: &Dec) -> String {
+    format!(
+        "{},{}",
+        lat.trimmed().to_plain_string(),
+        lon.trimmed().to_plain_string()
+    )
+}
+
 /// A value written on its own, such as `42`, `-1/7`, `2 3/4`, `3+4i` or
 /// `2025-01-31`. `None` if the text is anything else.
 ///
@@ -78,6 +87,13 @@ pub fn parse_literal(text: &str) -> Option<Lit> {
 /// As [`parse_literal`]; where `units` is true a number may be followed by an
 /// SI unit or a scale: `5kg` is a quantity and `1k.` is 1000.
 pub fn parse_literal_with(text: &str, units: bool) -> Option<Lit> {
+    // A point, `51.5074,-0.1278`: both parts have a decimal point, so that
+    // `1,000` and `3,4` stay what they were.
+    if let Some((_, lat, lon)) = crate::text::parse_gps(text.trim())
+        && text.split(',').all(|p| p.contains('.'))
+    {
+        return Some(Lit::Gps(lat, lon));
+    }
     if let Some(r) = parse_big_fraction(text) {
         return Some(Lit::Fraction(Arc::new(r)));
     }
@@ -171,6 +187,7 @@ pub fn lit_type(l: &Lit) -> S {
         Lit::Float(_) => S::Float,
         Lit::Scientific(..) => S::Scientific,
         Lit::Complex(..) => S::Complex,
+        Lit::Gps(..) => S::Gps,
         // Money has a type of its own, as a duration does; the rest are
         // a `Quantity`, whatever their kind.
         Lit::Quantity(_, _, unit) if unit.dims() == money() => {
@@ -356,14 +373,13 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
     Ok(match (lit, to) {
         // A narrower kind of text is the text itself, once it reads as one.
         // Surrounding space goes, as it does when text is read as a number.
-        (Lit::String(s), S::Url | S::Email | S::Uuid | S::Gps) => {
+        (Lit::String(s), S::Gps) => match crate::text::parse_gps(s.trim()) {
+            Some((_, lat, lon)) => Lit::Gps(lat, lon),
+            None => return Err(format!("`{}` is not {}", s.trim(), a(to))),
+        },
+        (Lit::Gps(lat, lon), S::String) => Lit::String(gps_text(lat, lon)),
+        (Lit::String(s), S::Url | S::Email | S::Uuid) => {
             let s = s.trim();
-            if to == S::Gps {
-                return match crate::text::parse_gps(s) {
-                    Some((text, ..)) => Ok(Lit::String(text)),
-                    None => Err(format!("`{s}` is not {}", a(to))),
-                };
-            }
             let reads = match to {
                 S::Url => crate::text::is_url(s),
                 S::Email => crate::text::is_email(s),

@@ -2840,7 +2840,8 @@ impl<'p> Engine<'p> {
                     | (Value::Complex(..), S::Complex)
                     | (Value::Scientific(..), S::Scientific)
                     | (Value::Quantity(_), S::Quantity(_))
-                    | (Value::String(..), S::String | S::Url | S::Email | S::Uuid | S::Gps)
+                    | (Value::String(..), S::String | S::Url | S::Email | S::Uuid)
+                    | (Value::Gps(..), S::Gps)
                     | (Value::Boolean(_), S::Boolean)
                     | (Value::Date(_), S::Date)
                     | (Value::Time(_), S::Time)
@@ -4094,6 +4095,8 @@ impl<'p> Engine<'p> {
         let point = |v: &Value, at: Span| -> R<Option<(Dec, Dec)>> {
             match v {
                 Value::Null => Ok(None),
+                Value::Gps(lat, lon) => Ok(Some((*lat, *lon))),
+                // Text is read as a point, as `'51.5,-0.1'.GPS()` does.
                 Value::String(s, _) => match omasheet_omx::text::parse_gps(s.trim()) {
                     Some((_, lat, lon)) => Ok(Some((lat, lon))),
                     None => fail(
@@ -4109,6 +4112,16 @@ impl<'p> Engine<'p> {
             for (part, arg) in parts.iter_mut().zip(args) {
                 *part = match self.eval(arg, fr)? {
                     Value::Null => return Ok(Value::Null),
+                    // An angle is in degrees, whatever it was written in.
+                    v @ Value::Quantity(_) => match crate::quantity::in_degrees(&v) {
+                        Some(d) => d,
+                        None => {
+                            return fail(
+                                arg.span,
+                                format!("`GPS` needs angles or degrees, found {}", v.kind()),
+                            );
+                        }
+                    },
                     Value::Int(n, _) => Dec::from_i64(n),
                     Value::Decimal(d) => d,
                     Value::Fraction(r) => Dec::from_f64(r.to_f64()).unwrap_or(Dec::from_i64(0)),
@@ -4124,23 +4137,20 @@ impl<'p> Engine<'p> {
                     }
                 };
             }
-            let text = format!(
-                "{},{}",
-                parts[0].trimmed().to_plain_string(),
-                parts[1].trimmed().to_plain_string()
-            );
-            return match omasheet_omx::text::parse_gps(&text) {
-                Some((text, ..)) => Ok(Value::text(&text)),
-                None => fail(
+            if parts[0].to_f64().abs() > 90.0 || parts[1].to_f64().abs() > 180.0 {
+                return fail(
                     span,
                     "a latitude is within 90 degrees and a longitude within 180",
-                ),
-            };
+                );
+            }
+            return Ok(Value::Gps(parts[0], parts[1]));
         }
         if matches!(func, Func::Lat | Func::Lon) {
             let part = |v: &Value| -> R {
                 Ok(match point(v, args[0].span)? {
-                    Some((lat, lon)) => Value::Decimal(if func == Func::Lat { lat } else { lon }),
+                    Some((lat, lon)) => {
+                        crate::quantity::degrees(if func == Func::Lat { lat } else { lon })
+                    }
                     None => Value::Null,
                 })
             };
@@ -5770,6 +5780,7 @@ impl<'p> Engine<'p> {
             },
             Some(Format::Dms(places)) => match v {
                 Value::Quantity(q) => q.to_dms(*places).ok(),
+                Value::Gps(lat, lon) => Some(crate::value::gps_dms(lat, lon, *places)),
                 _ => None,
             },
             Some(Format::Boolean(f)) => match v {

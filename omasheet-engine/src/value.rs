@@ -48,6 +48,9 @@ pub enum Value {
     Quantity(Rc<crate::quantity::Qty>),
     /// A real and an imaginary part, each a `Float`: `3+4i`.
     Complex(f64, f64),
+    /// A point on the Earth: a latitude and a longitude in degrees, each an
+    /// exact `Decimal`. It has no arithmetic and no order.
+    Gps(Dec, Dec),
     /// Text, and whether it was written bare in a cell, to be read as
     /// Markdown where a file is shown as a document. Text written in quotes,
     /// or made by a formula, is as it is.
@@ -175,6 +178,7 @@ impl Value {
             Lit::Scientific(v, s) => Value::Scientific(*v, *s),
             Lit::Quantity(v, s, u) => crate::quantity::from_lit(*v, *s, u),
             Lit::Complex(re, im) => Value::Complex(*re, *im),
+            Lit::Gps(lat, lon) => Value::Gps(*lat, *lon),
             Lit::String(s) => Value::text(s),
             Lit::Boolean(b) => Value::Boolean(*b),
             Lit::Date(d) => Value::Date(*d),
@@ -202,6 +206,7 @@ impl Value {
             Value::Scientific(..) => "Scientific",
             Value::Quantity(_) => "Quantity",
             Value::Complex(..) => "Complex",
+            Value::Gps(..) => "GPS",
             Value::String(..) => "String",
             Value::Boolean(_) => "Boolean",
             Value::Date(_) => "Date",
@@ -245,6 +250,7 @@ impl Value {
             Value::Scientific(v, s) => Lit::Scientific(*v, *s),
             Value::Quantity(q) => crate::quantity::to_lit(q),
             Value::Complex(re, im) => Lit::Complex(*re, *im),
+            Value::Gps(lat, lon) => Lit::Gps(*lat, *lon),
             Value::String(s, _) => Lit::String(s.to_string()),
             Value::Boolean(b) => Lit::Boolean(*b),
             Value::Date(d) => Lit::Date(*d),
@@ -1179,12 +1185,17 @@ fn math_of(m: MathFn, v: &Value) -> Result<Value, String> {
         }
         (Value::Fraction(r), MathFn::Sign) => return Ok(Value::int(i64::from(r.signum()))),
         (Value::Decimal(r), MathFn::Round) => return Ok(whole(r.round())),
+        (Value::Decimal(r), MathFn::RoundTiesEven) => return Ok(whole(r.round())),
         (Value::Decimal(r), MathFn::Floor) => return Ok(whole(r.floor())),
         (Value::Decimal(r), MathFn::Ceil) => return Ok(whole(r.ceil())),
         // A whole number of a fraction: an `Integer` where it fits one.
-        (Value::Fraction(r), MathFn::Round | MathFn::Floor | MathFn::Ceil) => {
+        (
+            Value::Fraction(r),
+            MathFn::Round | MathFn::RoundTiesEven | MathFn::Floor | MathFn::Ceil,
+        ) => {
             let n = match m {
                 MathFn::Round => r.round(),
+                MathFn::RoundTiesEven => r.round_ties_even(),
                 MathFn::Floor => r.floor(),
                 _ => r.ceil(),
             };
@@ -1336,7 +1347,12 @@ fn complex_math(m: MathFn, re: f64, im: f64) -> Result<Value, String> {
         MathFn::Arcsinh => c_asinh(z),
         MathFn::Arccosh => c_acosh(z),
         MathFn::Arctanh => c_atanh(z),
-        MathFn::Round | MathFn::Floor | MathFn::Ceil | MathFn::Radians | MathFn::Degrees => {
+        MathFn::Round
+        | MathFn::RoundTiesEven
+        | MathFn::Floor
+        | MathFn::Ceil
+        | MathFn::Radians
+        | MathFn::Degrees => {
             return Err(format!("`{}` is not defined for Complex", m.name()));
         }
     };
@@ -1464,6 +1480,10 @@ pub fn sort_order(a: &Value, b: &Value) -> Result<Ordering, String> {
 
 /// Equality of two single values. `None` if either is empty.
 pub fn equal(a: &Value, b: &Value) -> Result<Option<bool>, String> {
+    // A point has no order, but is equal to another at the same place.
+    if let (Value::Gps(a, b), Value::Gps(c, d)) = (a, b) {
+        return Ok(Some(a == c && b == d));
+    }
     // A `Complex` has no order but is equal to another when both of its
     // parts are, exactly (D202).
     if let (Some(x), Some(y)) = (number(a), number(b))
@@ -2231,6 +2251,32 @@ pub(crate) fn scientific_literal(v: f64, s: f64) -> String {
     format_uncertain(v, s, &f, None)
 }
 
+/// A point in degrees, minutes and seconds, with `places` of a second:
+/// `51°30′26.6″N 0°7′40.1″W`. The seconds are rounded once, so one that
+/// rounds up to 60 carries into the minute.
+pub fn gps_dms(lat: &Dec, lon: &Dec, places: usize) -> String {
+    let part = |d: &Dec, pos: char, neg: char| {
+        let scale = Rat::from_i64(10).powi(places as i32).unwrap_or_else(|| Rat::from_i64(1));
+        let total = Rat::from_dec(d.checked_abs().unwrap_or(*d))
+            .mul(&Rat::from_i64(3600))
+            .mul(&scale)
+            .round()
+            .to_i64()
+            .unwrap_or(0);
+        let unit = 10_i64.pow(places as u32);
+        let (deg, rest) = (total / (3600 * unit), total % (3600 * unit));
+        let (min, sec) = (rest / (60 * unit), rest % (60 * unit));
+        let secs = if places == 0 {
+            sec.to_string()
+        } else {
+            format!("{}.{:0width$}", sec / unit, sec % unit, width = places)
+        };
+        let hemisphere = if d.is_negative() { neg } else { pos };
+        format!("{deg}°{min}′{secs}″{hemisphere}")
+    };
+    format!("{} {}", part(lat, 'N', 'S'), part(lon, 'E', 'W'))
+}
+
 /// type-spike: a value as the `general` format shows it, by the rules for
 /// breaking and rounding numbers; any other value as with no format.
 pub fn format_general(v: &Value, quoted: bool, style: &Style) -> String {
@@ -2312,6 +2358,7 @@ pub(crate) fn format_value(v: &Value, quoted: bool, style: &Style, exact: bool) 
         Value::Quantity(q) => crate::quantity::format(q, &SciFormat::default(), style, true),
         Value::Complex(re, im) if exact => format_complex(*re, *im, true, None),
         Value::Complex(re, im) => complex_literal(*re, *im),
+        Value::Gps(lat, lon) => omasheet_omx::convert::gps_text(lat, lon),
         Value::String(s, _) if quoted => omasheet_omx::lexer::quoted(s),
         Value::String(s, _) => s.to_string(),
         Value::Boolean(b) => b.to_string(),
@@ -2430,6 +2477,20 @@ mod tests {
             bitwise(BinOp::BitAnd, &Value::Null, &Value::int(6)),
             Ok(Value::Null)
         ));
+    }
+
+    #[test]
+    fn a_point_in_degrees_minutes_and_seconds() {
+        let d = |s: &str| Dec::parse(s).unwrap();
+        assert_eq!(gps_dms(&d("51.5074"), &d("-0.1278"), 0), "51°30′27″N 0°7′40″W");
+        assert_eq!(
+            gps_dms(&d("51.5074"), &d("-0.1278"), 1),
+            "51°30′26.6″N 0°7′40.1″W"
+        );
+        assert_eq!(gps_dms(&d("-33.8688"), &d("151.2093"), 0), "33°52′8″S 151°12′33″E");
+        assert_eq!(gps_dms(&d("0"), &d("0"), 2), "0°0′0.00″N 0°0′0.00″E");
+        // Seconds that round up to sixty carry into the minute and the degree.
+        assert_eq!(gps_dms(&d("10.99999"), &d("-10.99999"), 0), "11°0′0″N 11°0′0″W");
     }
 
     #[test]

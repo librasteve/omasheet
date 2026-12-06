@@ -107,9 +107,9 @@ pub enum S {
     /// Text that reads as a UUID: `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`.
     /// It holds whatever a `String` does.
     Uuid,
-    /// Text that reads as a point on the Earth: `51.5074,-0.1278`, the
-    /// latitude then the longitude in decimal degrees. It holds whatever a
-    /// `String` does.
+    /// A point on the Earth: `51.5074,-0.1278`, the latitude then the
+    /// longitude in decimal degrees, each an exact `Decimal`. It is a value
+    /// of its own, not text, and has no arithmetic or order.
     Gps,
 }
 
@@ -188,7 +188,7 @@ impl S {
 
     /// Text, or one of the kinds of text that read as something narrower.
     pub fn is_text(self) -> bool {
-        matches!(self, S::String | S::Url | S::Email | S::Uuid | S::Gps)
+        matches!(self, S::String | S::Url | S::Email | S::Uuid)
     }
 
     /// The type of `self + other`, or of `self - other` when `minus`, where

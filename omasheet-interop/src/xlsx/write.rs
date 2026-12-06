@@ -11,6 +11,7 @@
 
 use omasheet_engine::omx::ast::{BinOp, Lit, UnOp};
 use omasheet_engine::omx::check::Program;
+use omasheet_engine::omx::convert;
 use omasheet_engine::omx::date;
 use omasheet_engine::omx::funcs::MathFn;
 use omasheet_engine::omx::ir::{Bound, ColSel, Func, Ir, Node, Offset, RowSel};
@@ -166,12 +167,13 @@ fn kind_of(s: S) -> Kind {
         | S::Percent
         | S::Float
         | S::Scientific => Kind::Number,
-        S::String | S::Url | S::Email | S::Uuid | S::Gps => Kind::Text,
+        S::String | S::Url | S::Email | S::Uuid => Kind::Text,
         S::Boolean => Kind::Bool,
         S::Date => Kind::Date,
         S::Time => Kind::Time,
         S::Datetime => Kind::Datetime,
         S::Duration => Kind::Duration,
+        S::Gps => Kind::Text,
         S::Complex | S::Any | S::Quantity(_) => Kind::Unknown,
     }
 }
@@ -258,7 +260,7 @@ impl Writer<'_> {
             | Value::Percent(_)
             | Value::Float(_)
             | Value::Scientific(..) => Kind::Number,
-            Value::String(..) => Kind::Text,
+            Value::String(..) | Value::Gps(..) => Kind::Text,
             Value::Boolean(_) => Kind::Bool,
             Value::Date(_) => Kind::Date,
             Value::Time(_) => Kind::Time,
@@ -545,6 +547,10 @@ impl Writer<'_> {
             }
             Lit::Float(_) => return Err(LITERAL),
             Lit::Complex(..) => return Err(COMPLEX),
+            // A workbook has no points: it is the text it is written as.
+            Lit::Gps(lat, lon) => {
+                return self.literal(&Lit::String(convert::gps_text(lat, lon)));
+            }
             Lit::Scientific(..) => return Err(UNCERTAIN),
             Lit::Quantity(..) => return Err(UNITS),
             Lit::String(s) if s.chars().count() <= LONGEST_TEXT => {
@@ -719,6 +725,8 @@ impl Writer<'_> {
                             Kind::Number,
                         )));
                     }
+                    // A file has no round to even.
+                    MathFn::RoundTiesEven => return Ok(None),
                     // `INT` goes down, whatever the sign.
                     MathFn::Floor => "INT",
                     MathFn::Ceil => {

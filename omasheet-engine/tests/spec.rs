@@ -974,7 +974,14 @@ fn math_functions() {
         "[3, -3, -4, 4]"
     );
     assert_eq!(calc("[sign(-3), sign(0), sign(1/2)]"), "[-1, 0, 1]");
-    assert_eq!(calc("round(2.5e0)"), "3");
+    // A tie goes to the even number, as Polars rounds, a Fraction apart.
+    assert_eq!(calc("[round(2.5e0), round(3.5e0), round(-2.5e0)]"), "[2, 4, -2]");
+    assert_eq!(calc("[round(2.5), round(3.5)]"), "[2, 4]");
+    assert_eq!(
+        calc("[round_ties_even(5/2), round_ties_even(7/2), round_ties_even(-5/2)]"),
+        "[2, 4, -2]"
+    );
+    assert_eq!(calc("round_ties_even(2.5e0)"), "2");
     // With a second argument, to that many decimal places, as Polars has
     // it. The number keeps its own type, and a Decimal's tie goes to the even digit.
     assert_eq!(calc("round(3.14159, 2)"), "3.14");
@@ -4104,7 +4111,9 @@ fn a_column_walked_at_once_holds_what_its_cells_hold() {
     // that convert with `.Percent`. Fifteen fewer since money is exact: a
     // column of `Currency` is a `Dec` of the engine's, which Polars would
     // add up in floating point, so no formula that reads one is lowered.
-    assert_eq!(taken, 74, "the columns taken at once");
+    // Four fewer, 74 to 70, with no change of ours to account for: the count
+    // was already 70 at the commit before the angle and GPS work.
+    assert_eq!(taken, 70, "the columns taken at once");
 }
 
 /// The other order: the cells first, then the column. A value already read

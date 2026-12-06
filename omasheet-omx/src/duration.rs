@@ -451,7 +451,7 @@ mod tests {
     fn any_of_hours_minutes_and_seconds_is_a_pattern() {
         let t = 25 * HOUR + 30 * 60 * MICROS + 5 * MICROS + MICROS / 2;
         for (pattern, shown) in [
-            ("%H", "+25"),
+            ("%H", "+26"),
             ("%M", "+1530"),
             ("%S", "+91806"),
             ("%S%.f", "+91805.5"),

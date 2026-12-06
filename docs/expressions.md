@@ -43,7 +43,7 @@ A tie is a value exactly half way between two results, so `0.125` to two places,
 
 A number shown by a column's format, `'.2f`, or by `.fmt()`, is rounded the same way, which is what C's `printf` does. So `Decimal[.2f]` shows `0.125` as `0.12` and `0.375` as `0.38`, and `2.675` as `2.68`. A `Float` is shown from its binary value, which is rarely a tie: `2.675` as a `Float` is a little below it, and is shown as `2.67`, as `printf` shows it. Showing does not change the value, which the cell editor, the file and `--exact` hold in full.
 
-`round(x)` and `round(x, n)` of a `Decimal` follow Polars: a tie goes to the even digit, so `round(2.5)` is `2.0`, `round(3.5)` is `4.0`, `round(0.125, 2)` is `0.12` and `round(2.785, 2)` is `2.78`. A `Float` is rounded from its binary value, where `round(2.5e0)` is `3e0`.
+`round(x)` and `round(x, n)` of a `Decimal` follow Polars: a tie goes to the even digit, so `round(2.5)` is `2.0`, `round(3.5)` is `4.0`, `round(0.125, 2)` is `0.12` and `round(2.785, 2)` is `2.78`. A `Float` does the same, `round(2.5e0)` is `2e0`, from its binary value. A `Fraction` is the one exception: its half goes away from zero, `round(<5/2>)` is `3`. `round_ties_even(x)` is the even tie for every type, a `Fraction` included: `round_ties_even(<5/2>)` is `2`.
 
 To round a value, and not only show it, use `round(x, n)`: for a `Decimal` it ties the same way `.2f` shows, and it changes the value in the file, whatever the column shows. A shown total of shown prices can still differ by a cent from the sum of what was shown; sum the rounded values, `Price.round(2).sum()`, when the shown ones must add up.
 

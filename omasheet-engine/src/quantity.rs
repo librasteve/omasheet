@@ -11,7 +11,8 @@
 //!
 //! An amount of money in one currency is exact: a [`Qty`] holds its amount
 //! as a `Dec`, and adds, takes away, and multiplies and divides by an exact
-//! number as a `Decimal` does. It has no uncertainty.
+//! number as a `Decimal` does. It has no uncertainty. So is an angle in
+//! degrees with none, which is what the latitude of a `GPS` point is.
 
 use crate::value::Value;
 use omasheet_omx::ast::{BinOp, Lit};
@@ -45,7 +46,7 @@ impl std::ops::Deref for Qty {
 /// its `f64` is, which is the one it was written as or converted to.
 impl From<Quantity> for Qty {
     fn from(q: Quantity) -> Qty {
-        let amount = currency_code(&q)
+        let amount = exact_unit(&q)
             .filter(|_| q.sigma() == 0.0)
             .and_then(|_| Dec::from_f64(q.value()))
             .map(|d| d.trimmed());
@@ -54,7 +55,7 @@ impl From<Quantity> for Qty {
 }
 
 impl Qty {
-    /// An exact amount of the currency `unit`.
+    /// An exact amount of the currency or of degrees `unit`.
     pub fn money(amount: Dec, unit: Unit) -> Qty {
         Qty {
             q: Quantity::exact(amount.to_f64(), unit),
@@ -947,6 +948,46 @@ fn with_best_prefix(q: &Quantity, base: &Unit) -> Quantity {
         .unwrap_or(in_base)
 }
 
+/// Whether a quantity is one that is held exact: an amount of money in one
+/// currency, or an angle in degrees.
+fn exact_unit(q: &Quantity) -> Option<()> {
+    (currency_code(q).is_some() || is_degrees(q)).then_some(())
+}
+
+/// Whether a quantity is an angle in degrees, `51.5°`.
+fn is_degrees(q: &Quantity) -> bool {
+    q.unit().to_string() == "°"
+}
+
+/// An angle of `d` degrees, exact: the latitude of a point.
+pub fn degrees(d: Dec) -> Value {
+    match Unit::parse("°", Scope::Live) {
+        Ok(unit) => Value::Quantity(Rc::new(Qty::money(d, unit))),
+        Err(_) => Value::Decimal(d),
+    }
+}
+
+/// The degrees of an angle, or of a plain number taken as degrees: exact
+/// where the angle is in degrees, as near as an `f64` of it where it is in
+/// radians or another unit. `None` for anything else.
+pub fn in_degrees(v: &Value) -> Option<Dec> {
+    match v {
+        Value::Quantity(q) => {
+            if q.unit().dims() != siquant::Dim::of(siquant::Base::Angle) {
+                return None;
+            }
+            match q.amount().filter(|_| is_degrees(q)) {
+                Some(d) => Some(d),
+                None => {
+                    let unit = Unit::parse("°", Scope::Live).ok()?;
+                    Dec::from_f64(q.convert(&unit).ok()?.value()).map(|d| d.trimmed())
+                }
+            }
+        }
+        other => exact_number(other),
+    }
+}
+
 /// The code of a quantity of money in one currency, `EUR`: not a price a
 /// kilogram, and not a quantity of anything else.
 fn currency_code(q: &Quantity) -> Option<String> {
@@ -1029,6 +1070,10 @@ pub(crate) fn literal(q: &Quantity, with_unit: bool) -> String {
         Some(code) => {
             let places = money_places(&code) as usize;
             format!("{:.places$}", q.value())
+        }
+        // Degrees are held exact, so they are shown as the decimal they are.
+        None if is_degrees(q) && q.sigma() == 0.0 && Dec::from_f64(q.value()).is_some() => {
+            Dec::from_f64(q.value()).map_or_else(String::new, |d| d.trimmed().to_plain_string())
         }
         None => crate::value::scientific_literal(q.value(), q.sigma()),
     };

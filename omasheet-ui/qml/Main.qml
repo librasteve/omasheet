@@ -10744,9 +10744,9 @@ ApplicationWindow {
             ["Numbers", [["Integer", false], ["Binary", true], ["Octal", true], ["Hex", true],
                 ["Fraction", false], ["Decimal", false], ["Percent", true], ["Float", false],
                 ["Scientific", false], ["Complex", false]]],
-            ["Text", [["String", false], ["Email", true], ["Url", true], ["Uuid", true], ["GPS", true]]],
+            ["Text", [["String", false], ["Email", true], ["Url", true], ["Uuid", true]]],
             ["Dates and times", [["Datetime", false], ["Date", true], ["Time", true], ["Duration", true]]],
-            ["Other", [["Boolean", false], ["Quantity", false], ["Currency", false]]]
+            ["Other", [["Boolean", false], ["Quantity", false], ["Currency", false], ["GPS", false]]]
         ]
         provider: function(text) {
             var out = [];
