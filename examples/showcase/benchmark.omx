@@ -15,8 +15,8 @@ sheet Benchmark
 Run    : String
 FileSize : Data[MiB; v_'.0f]
 Rows   : Integer
-Warm   : Duration[ms; v_.1f]
-Cold   : Duration[ms; v_.1f]
+Warm   : Time[ms; v_.1f]
+Cold   : Time[ms; v_.1f]
 Change : Percent
 Beats_50ms  : Boolean[✓✗]
 

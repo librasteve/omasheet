@@ -7,7 +7,7 @@ Value : [general]
 | Stars in our galaxy          | 2e11                                    |
 | Planets per Star             | 2                                       |
 | Planets in our galaxy        | =[*; *-2]*[*; *-1]                      |
-| Count duration (one per sec) | =([*; *-1].Duration()).to('yr')         |
+| Count duration (one per sec) | =([*; *-1].Time()).to('yr')             |
 |                              |                                         |
 | Total galaxies               | 2e12                                    |
 | Total planets                | =[*; *-4]*[*; *-1]                      |
@@ -19,59 +19,16 @@ Value : [general]
 
 sheet Caesium
 
-Meeting_Length : Duration[%H:%M]
+Meeting_Length : Time[%H:%M]
 Frequency      : Frequency[*Hz; .2f]
-Period         : Duration[*s]
+Period         : Time[*s]
 
 | Item               | Frequency                | Period      | _   | Meetings        | Meeting_Length       | Hyperfine_transition_emission_periods |
 | ------------------ | ------------------------ | ----------- | --- | --------------- | -------------------- | ------------------------------------- |
 | Caesium properties | =([*+5; *+2]/[*+4; *+2]) | =1/[*-1; *] |     |                 |                      |                                       |
 |                    |                          |             |     |                 |                      |                                       |
-|                    |                          |             |     | Plenary session | 60min                | 66_186_948_744_000                    |
+|                    |                          |             |     | Plenary session | +01:00               | 66_186_948_744_000                    |
 |                    |                          | =1/[*-1; *] |     | Lunch break     | =[*+1; *]/[*-4; *-3] | 49_640_211_558_000                    |
-
-sheet NumberFormats
-
-B_001 : Integer
-E_001 : Fraction
-C_001 : Decimal
-D_001 : Float
-
-| A                                                                                             | A_001   | B                             | B_001   | E                                                                                                                | E_001                   | C                                | C_001              | D                                                           | D_001                | F   | G   | H   |
-| --------------------------------------------------------------------------------------------- | ------- | ----------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------- | ----------------------- | -------------------------------- | ------------------ | ----------------------------------------------------------- | -------------------- | --- | --- | --- |
-| Rule                                                                                          |         | Integer                       |         | Fraction                                                                                                         |                         | Decimal                          |                    | Float                                                       |                      |     |     |     |
-| Ordinary size                                                                                 | 1234567 | all digits: 1234567           | 1234567 | denominator ≤ 10000: 2 3/4; otherwise as Decimal                                                                 | =[*-2; *].Fraction()    | up to 3 places: 0.667·           | =[*-6; *].Decimal()| up to 3 places: 0.333·                                      | =[*-8; *].Float()    |     |     |     |
-| Below 1                                                                                       | 1/3     | n/a                           |         | 1/3; otherwise as Decimal                                                                                        | 1/3                     | 3 significant digits: 0.0000333· | 0.3333333333333333 | same as Decimal                                             | 0.3333333333333333e0 |     |     |     |
-| Very small                                                                                    | 2.5e-16 | n/a                           |         | small denominator stays n/d; otherwise as Decimal                                                                | 1/4_000_000_000_000_000 | below 1e-15, e notation: 1e-17   | 0.0000000000000003 | "rounded to a fixed number of places, \nso 2.5e-16 shows 0" | 2.5e-16              |     |     |     |
-| Large (≥ 1e15)                                                                                | 1e+30   | e notation: 1e+30, 1.235e+17· |         | whole or large denominator: same; small denominator stays mixed: 3333333333333333 1/3                            |                         | same                             |                    | same: 1.235e+20·                                            |                      |     |     |     |
-| Cut marker ·                                                                                  |         | when digits are dropped       |         | on decimal form only                                                                                             |                         | same                             |                    | same                                                        |                      |     |     |     |
-| Digit grouping (app)                                                                          |         | 5+ digits: 12,345             |         | decimal form and whole numbers only, not n/d                                                                     |                         | same, before the point           |                    | same                                                        |                      |     |     |     |
-| Footer, when cut                                                                              |         | full value                    |         | exact n/d                                                                                                        |                         | full value                       |                    | full value                                                  |                      |     |     |     |
-|                                                                                               |         |                               |         |                                                                                                                  |                         |                                  |                    |                                                             |                      |     |     |     |
-|                                                                                               |         |                               |         |                                                                                                                  |                         |                                  |                    |                                                             |                      |     |     |     |
-|                                                                                               |         |                               |         |                                                                                                                  |                         |                                  |                    |                                                             |                      |     |     |     |
-|                                                                                               |         |                               |         |                                                                                                                  |                         |                                  |                    |                                                             |                      |     |     |     |
-| Issues                                                                                        |         |                               |         |                                                                                                                  |                         |                                  |                    |                                                             |                      |     |     |     |
-| confusion between undeclared and :Integer - need to decide is 1e30 id ok literal for :Integer |         |                               |         | a declared col holds only literals of its type, so 1e+30 is an error in :Integer                                 |                         |                                  |                    |                                                             |                      |     |     |     |
-|                                                                                               |         |                               |         |                                                                                                                  |                         |                                  |                    |                                                             |                      |     |     |     |
-
-sheet NumberFormatsP
-
-Integer : Integer
-Fraction : Fraction
-Decimal : Decimal
-Float : Float
-
-| Item       | InputStr  | Undeclared | UInteger | Integer | UFraction | Fraction           | UDecimal | Decimal            | UFloat  | Float                | K   | L   | M   | N   | O   | P   | Q   | R   |
-| ---------- | --------- | ---------- | -------- | ------- | --------- | --------           | -------- | -------            | ------- | -------              | --- | --- | --- | --- | --- | --- | --- | --- |
-|      | "123456" |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
-| Ordinary   | "1234567" | 1234567    | 1234567  | 1234567 |           | 1234567/1          |          | 1234567.0          |         | 1234567e0            |     |     |     |     |     |     |     |     |
-|            |           |            |          |         |           |                    |          |                    |         |                      |     |     |     |     |     |     |     |     |
-| Small (<1) | "1/3"     | 1/3        |          |         | 1/3       | 1/3                |          | 0.3333333333333333 |         | 0.3333333333333333e0 |     |     |     |     |     |     |     |     |
-|            |           |            |          |         |           |                    |          |                    |         |                      |     |     |     |     |     |     |     |     |
-| Very small | "2.5e-15" | 2.5e-15    |          |         | 2.5e-16   | 1/4000000000000000 | 2.5e-16  |                    | 2.5e-16 | 2.5e-16              |     |     |     |     |     |     |     |     |
-| Very small | "2.5e-16" | 2.5e-16    |          |         | 2.5e-16   | 1/4000000000000000 | 2.5e-16  |                    | 2.5e-16 | 2.5e-16              |     |     |     |     |     |     |     |     |
-|            |           |            |          |         |           |                    |          |                    |         |                      |     |     |     |     |     |     |     |     |
 
 sheet Constants
 

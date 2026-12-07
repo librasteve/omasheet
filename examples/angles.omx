@@ -52,7 +52,6 @@ Value : [general]
 // larger side, is true. Converting to radians and back comes home too.
 sheet Trigonometry
 
-
 Value : [general]
 
 | Name                           | Value                                 |

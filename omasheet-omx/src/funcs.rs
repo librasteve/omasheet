@@ -322,7 +322,7 @@ pub const ABOUT: &[(&str, &str)] = &[
         GEO,
         "Object: a GPS point such as 51.5074,-0.1278: latitude then longitude, in decimal degrees.",
     ),
-    (TIME, "Object: Date, Time, Datetime or Duration."),
+    (TIME, "Object: Date, Clock, Datetime or Duration."),
     (
         WINDOW,
         "Object: a Column. A value for every row, read from the rows around it: in file order, or \
@@ -723,9 +723,21 @@ pub const FUNCTIONS: &[FuncDoc] = &[
     ),
     doc(
         CONVERT,
+        "Clock",
+        ".Clock()",
+        "The Clock (time of day) of a Datetime, or of text such as '09:30'.",
+    ),
+    doc(
+        CONVERT,
+        "Duration",
+        ".Duration()",
+        "A Time, or a number of seconds, as an exact Duration: (90min).Duration() is PT1H30M.",
+    ),
+    doc(
+        CONVERT,
         "Time",
         ".Time()",
-        "The Time of a Datetime, or of text such as '09:30'.",
+        "A Duration as a Time of seconds, or a number given a unit of time: PT1H.Time() is 3600s.",
     ),
     doc(
         CONVERT,

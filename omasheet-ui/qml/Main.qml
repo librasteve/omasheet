@@ -10778,7 +10778,7 @@ ApplicationWindow {
                 ["Fraction", false], ["Decimal", false], ["Percent", true], ["Float", false],
                 ["Scientific", false], ["Complex", false]]],
             ["Text", [["String", false], ["Email", true], ["Url", true], ["Uuid", true]]],
-            ["Dates and times", [["Datetime", false], ["Date", true], ["Time", true], ["Duration", true]]],
+            ["Dates and times", [["Datetime", false], ["Date", true], ["Clock", true], ["Duration", true]]],
             ["Other", [["Boolean", false], ["Quantity", false], ["Currency", false], ["GPS", false]]]
         ]
         provider: function(text) {
@@ -11457,13 +11457,21 @@ ApplicationWindow {
             field.selectAll();
         }
         function check() {
-            fault = win.checkFormatOf(field.text);
+            fault = win.checkFormatOf(file.unitWords(type, field.text));
         }
         // Apply what is in the field and stay open.
         function apply() {
             check();
             if (fault.length > 0 || !changed)
                 return;
+            // A unit named in words turns into its symbol, with the cursor
+            // after it for a `; .0f` to follow.
+            var words = file.unitWords(type, field.text);
+            if (words !== field.text) {
+                field.text = words;
+                field.cursorPosition = words.length;
+                field.forceActiveFocus();
+            }
             var problem = win.setFormatOf(field.text);
             if (problem.length > 0) {
                 fault = problem;

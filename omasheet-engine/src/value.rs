@@ -58,7 +58,7 @@ pub enum Value {
     Boolean(bool),
     Date(i32),
     /// Nanoseconds since midnight, as Polars holds a `Time`.
-    Time(i64),
+    Clock(i64),
     /// Microseconds since the start of 1970-01-01 on the clocks it is
     /// shown on, as Polars holds a `Datetime`. With no zone, those are the
     /// clocks of the file's own zone; with one, the clocks of that zone,
@@ -182,7 +182,7 @@ impl Value {
             Lit::String(s) => Value::text(s),
             Lit::Boolean(b) => Value::Boolean(*b),
             Lit::Date(d) => Value::Date(*d),
-            Lit::Time(t) => Value::Time(*t),
+            Lit::Clock(t) => Value::Clock(*t),
             Lit::Datetime(t) => Value::Datetime(*t, None),
             Lit::Duration(t) => Value::Duration(*t),
         }
@@ -210,7 +210,7 @@ impl Value {
             Value::String(..) => "String",
             Value::Boolean(_) => "Boolean",
             Value::Date(_) => "Date",
-            Value::Time(_) => "Time",
+            Value::Clock(_) => "Clock",
             Value::Datetime(_, None) | Value::Datetime(_, Some(_)) => "Datetime",
             Value::Duration(_) => "Duration",
             Value::Range { .. } => "a range",
@@ -254,7 +254,7 @@ impl Value {
             Value::String(s, _) => Lit::String(s.to_string()),
             Value::Boolean(b) => Lit::Boolean(*b),
             Value::Date(d) => Lit::Date(*d),
-            Value::Time(t) => Lit::Time(*t),
+            Value::Clock(t) => Lit::Clock(*t),
             Value::Datetime(t, None) => Lit::Datetime(*t),
             Value::Datetime(_, Some(z)) => Lit::Datetime(z.wall),
             Value::Duration(t) => Lit::Duration(*t),
@@ -283,7 +283,7 @@ impl Value {
         }
         // A number or text as a quantity kind, a quantity of time as a
         // `Duration`, and a text `Duration` such as `PT90M`.
-        if matches!(to, S::Quantity(_) | S::Duration) && !matches!(self, Value::Duration(_)) {
+        if matches!(to, S::Quantity(_)) || (to == S::Duration && !matches!(self, Value::Duration(_))) {
             let iso = matches!((self, to), (Value::String(..), S::Duration))
                 .then(|| self.to_lit().and_then(|l| convert::convert(&l, to).ok()))
                 .flatten();
@@ -552,54 +552,6 @@ pub fn arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
     if matches!(a, Value::Null) || matches!(b, Value::Null) {
         return Ok(Value::Null);
     }
-    // A quantity of time beside a date, a time or a duration is a duration.
-    let spanned = crate::quantity::as_span(op, a, b);
-    let (a, b) = match &spanned {
-        Some(Ok((x, y))) => (x, y),
-        Some(Err(e)) => return Err(e.clone()),
-        None => (a, b),
-    };
-    // Two durations multiplied, or one raised to a whole power, are a
-    // quantity of seconds to that power: a synthetic type, as `5s * 5s` is.
-    // A root of it is a quantity of time. A number over a duration is a rate,
-    // so much per second, as `10 / 2s` is.
-    let to_the_power =
-        matches!(op, BinOp::Pow) && matches!(a, Value::Duration(_)) && matches!(b, Value::Int(..));
-    let product = op == BinOp::Mul && matches!((a, b), (Value::Duration(_), Value::Duration(_)));
-    let rate = op == BinOp::Div
-        && matches!(b, Value::Duration(_))
-        && matches!(
-            a,
-            Value::Int(..)
-                | Value::Decimal(_)
-                | Value::Fraction(_)
-                | Value::Percent(_)
-                | Value::Float(_)
-                | Value::Scientific(..)
-        );
-    if to_the_power || product || rate {
-        let lift = |v: &Value| match v {
-            Value::Duration(us) => crate::quantity::from_duration(*us),
-            other => other.clone(),
-        };
-        return crate::quantity::arith(op, &lift(a), &lift(b))
-            .unwrap_or(Err("cannot multiply or divide durations".to_string()));
-    }
-    // A duration scaled by a number with an uncertainty is a quantity of
-    // seconds, as the number is a quantity with no dimension.
-    let scaled_by_uncertain = matches!(op, BinOp::Mul | BinOp::Div)
-        && matches!(
-            (a, b),
-            (Value::Duration(_), Value::Scientific(_, s)) | (Value::Scientific(_, s), Value::Duration(_)) if *s != 0.0
-        );
-    if scaled_by_uncertain {
-        let lift = |v: &Value| match v {
-            Value::Duration(us) => crate::quantity::from_duration(*us),
-            other => other.clone(),
-        };
-        return crate::quantity::arith(op, &lift(a), &lift(b))
-            .unwrap_or(Err("cannot scale a duration".to_string()));
-    }
     if let Some(done) = crate::quantity::arith(op, a, b) {
         return done;
     }
@@ -792,7 +744,7 @@ fn shift(op: BinOp, a: &Value, b: &Value) -> Option<Result<Value, String>> {
     let time = |t: i64, n: &i64| {
         let n = (n % date::DAY) * date::NANOS;
         let n = if minus { -n } else { n };
-        Ok(Value::Time((t + n).rem_euclid(date::DAY_NANOS)))
+        Ok(Value::Clock((t + n).rem_euclid(date::DAY_NANOS)))
     };
     // A `Duration` beside a date is whole days of it, and beside a time of
     // day wraps round midnight as a whole number does.
@@ -816,7 +768,7 @@ fn shift(op: BinOp, a: &Value, b: &Value) -> Option<Result<Value, String>> {
     };
     let on_time = |t: i64, n: &i64| {
         let n = by(n)?.rem_euclid(date::DAY_MICROS) * date::NANOS_PER_MICRO;
-        Ok(Value::Time((t + n).rem_euclid(date::DAY_NANOS)))
+        Ok(Value::Clock((t + n).rem_euclid(date::DAY_NANOS)))
     };
     let span = |n: Option<i64>| match n {
         Some(n) => Ok(Value::Duration(n)),
@@ -826,12 +778,12 @@ fn shift(op: BinOp, a: &Value, b: &Value) -> Option<Result<Value, String>> {
         (Value::Date(d), Value::Int(n, _)) => date(*d, n),
         (Value::Datetime(t, None), Value::Int(n, _)) => datetime(*t, n),
         (Value::Datetime(_, Some(z)), Value::Int(n, _)) => zoned(z, n),
-        (Value::Time(t), Value::Int(n, _)) => time(*t, n),
+        (Value::Clock(t), Value::Int(n, _)) => time(*t, n),
         (Value::Int(n, _), Value::Date(d)) if !minus => date(*d, n),
         (Value::Int(n, _), Value::Datetime(t, None)) if !minus => datetime(*t, n),
         (Value::Int(n, _), Value::Datetime(_, Some(z))) if !minus => zoned(z, n),
-        (Value::Int(n, _), Value::Time(t)) if !minus => time(*t, n),
-        (Value::Date(d), Value::Time(t)) | (Value::Time(t), Value::Date(d)) if !minus => {
+        (Value::Int(n, _), Value::Clock(t)) if !minus => time(*t, n),
+        (Value::Date(d), Value::Clock(t)) | (Value::Clock(t), Value::Date(d)) if !minus => {
             Ok(Value::Datetime(
                 *d as i64 * date::DAY_MICROS + t / date::NANOS_PER_MICRO,
                 None,
@@ -840,18 +792,18 @@ fn shift(op: BinOp, a: &Value, b: &Value) -> Option<Result<Value, String>> {
         (Value::Date(d), Value::Duration(n)) => on_date(*d, n),
         (Value::Datetime(t, None), Value::Duration(n)) => on_datetime(*t, n),
         (Value::Datetime(_, Some(z)), Value::Duration(n)) => on_zoned(z, n),
-        (Value::Time(t), Value::Duration(n)) => on_time(*t, n),
+        (Value::Clock(t), Value::Duration(n)) => on_time(*t, n),
         (Value::Duration(n), Value::Date(d)) if !minus => on_date(*d, n),
         (Value::Duration(n), Value::Datetime(t, None)) if !minus => on_datetime(*t, n),
         (Value::Duration(n), Value::Datetime(_, Some(z))) if !minus => on_zoned(z, n),
-        (Value::Duration(n), Value::Time(t)) if !minus => on_time(*t, n),
+        (Value::Duration(n), Value::Clock(t)) if !minus => on_time(*t, n),
         (Value::Duration(x), Value::Duration(y)) => span(signed(*y).and_then(|y| x.checked_add(y))),
         // A difference is a `Duration`, in microseconds whatever the two are
         // held in.
         (Value::Date(x), Value::Date(y)) if minus => {
             span((*x as i64 - *y as i64).checked_mul(date::DAY_MICROS))
         }
-        (Value::Time(x), Value::Time(y)) if minus => span(Some((x - y) / date::NANOS_PER_MICRO)),
+        (Value::Clock(x), Value::Clock(y)) if minus => span(Some((x - y) / date::NANOS_PER_MICRO)),
         (Value::Datetime(x, None), Value::Datetime(y, None)) if minus => span(x.checked_sub(*y)),
         (Value::Datetime(_, Some(x)), Value::Datetime(_, Some(y))) if minus => {
             span(x.utc.checked_sub(y.utc))
@@ -1431,7 +1383,7 @@ fn compare_exact(a: &Value, b: &Value) -> Result<Option<Ordering>, String> {
         (Value::Null, _) | (_, Value::Null) => return Ok(None),
         (Value::String(x, _), Value::String(y, _)) => x.cmp(y),
         (Value::Date(x), Value::Date(y)) => x.cmp(y),
-        (Value::Time(x), Value::Time(y)) => x.cmp(y),
+        (Value::Clock(x), Value::Clock(y)) => x.cmp(y),
         (Value::Datetime(x, None), Value::Datetime(y, None)) => x.cmp(y),
         (Value::Duration(x), Value::Duration(y)) => x.cmp(y),
         // Across time zones it is the instant that counts.
@@ -2316,8 +2268,6 @@ pub fn format_general(v: &Value, quoted: bool, style: &Style) -> String {
             };
             localised(text, style)
         }
-        // Hours, minutes and seconds, `+01:30:00`, not ISO `PT1H30M`.
-        Value::Duration(t) => duration::format_clock(*t),
         other => format_value(other, quoted, style, false),
     }
 }
@@ -2375,7 +2325,7 @@ pub(crate) fn format_value(v: &Value, quoted: bool, style: &Style, exact: bool) 
         Value::String(s, _) => s.to_string(),
         Value::Boolean(b) => b.to_string(),
         Value::Date(d) => style.date(*d),
-        Value::Time(t) => style.time(*t),
+        Value::Clock(t) => style.time(*t),
         Value::Datetime(t, None) => style.datetime(*t),
         Value::Duration(t) => duration::format(*t),
         // `2025-01-31T09:30+09:00`, to tell it from the file's own zone.
@@ -2902,7 +2852,7 @@ mod tests {
 
     #[test]
     fn two_of_a_kind_differ_by_a_duration() {
-        let at = |h: i64, m: i64| Value::Time(date::time_from(h, m, 0).unwrap());
+        let at = |h: i64, m: i64| Value::Clock(date::time_from(h, m, 0).unwrap());
         let ymd = |y, m, d| Value::Date(date::from_ymd(y, m, d).unwrap());
         let shown = |op, a: &Value, b: &Value| format_scalar(&arith(op, a, b).unwrap(), false);
         let year = arith(BinOp::Sub, &ymd(2025, 3, 1), &ymd(2024, 3, 1)).unwrap();
@@ -2939,21 +2889,21 @@ mod tests {
             "P20119D"
         );
         assert_eq!(
-            shown(BinOp::Sub, &Value::Time(60 * date::NANOS), &int(120)),
+            shown(BinOp::Sub, &Value::Clock(60 * date::NANOS), &int(120)),
             "23:59"
         );
         assert_eq!(
             shown(
                 BinOp::Add,
                 &Value::Date(day),
-                &Value::Time(34_200 * date::NANOS)
+                &Value::Clock(34_200 * date::NANOS)
             ),
             "2025-01-31T09:30"
         );
         let noon = arith(
             BinOp::Add,
             &Value::Date(day),
-            &Value::Time(43_200 * date::NANOS),
+            &Value::Clock(43_200 * date::NANOS),
         )
         .unwrap();
         assert_eq!(shown(BinOp::Add, &noon, &int(86_400)), "2025-02-01T12:00");

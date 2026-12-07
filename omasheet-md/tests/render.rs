@@ -21,7 +21,7 @@ fn load(path: &str) -> Result<(String, String), String> {
         "Sales.omx" => Ok((path.to_string(), SALES.to_string())),
         "Runs.omx" => Ok((
             path.to_string(),
-            "sheet Runs\n\nBurn : Duration[s; .0f]\nLap : Duration[h; .1f]\n\n| Burn | Lap |\n| - | - |\n| 139s | 90min |\n"
+            "sheet Runs\n\nBurn : Time[s; .0f]\nLap : Time[h; .1f]\n\n| Burn | Lap |\n| - | - |\n| 139s | 90min |\n"
                 .to_string(),
         )),
         "London.omx" => Ok((
@@ -348,7 +348,7 @@ fn a_cell_of_a_date_column_is_shown_by_its_format() {
 }
 
 #[test]
-fn a_cell_of_a_duration_column_is_shown_in_its_unit() {
+fn a_cell_of_a_time_column_is_shown_in_its_unit() {
     let out = markdown(
         "---\nfiles: [Runs.omx]\n---\n\nBurn {{ Runs[Burn; 0] }}, lap {{ Runs[Lap; 0] }}.\n",
     );

@@ -163,7 +163,7 @@ pub fn parse_literal_with(text: &str, units: bool) -> Option<Lit> {
         // with its apostrophes, as it is written (D168).
         [Tok::Text(s), Tok::Eof] => Lit::String(s.clone()),
         [Tok::Date(d), Tok::Eof] => Lit::Date(*d),
-        [Tok::Time(t), Tok::Eof] => Lit::Time(*t),
+        [Tok::Clock(t), Tok::Eof] => Lit::Clock(*t),
         [Tok::Datetime(t), Tok::Eof] => Lit::Datetime(*t),
         [Tok::Duration(t), Tok::Eof] => Lit::Duration(*t),
         [Tok::Minus, Tok::Duration(t), Tok::Eof] => Lit::Duration(t.checked_neg()?),
@@ -197,7 +197,7 @@ pub fn lit_type(l: &Lit) -> S {
         Lit::String(_) => S::String,
         Lit::Boolean(_) => S::Boolean,
         Lit::Date(_) => S::Date,
-        Lit::Time(_) => S::Time,
+        Lit::Clock(_) => S::Clock,
         Lit::Datetime(_) => S::Datetime,
         Lit::Duration(_) => S::Duration,
     }
@@ -455,7 +455,7 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
         (Lit::Decimal(r), S::Boolean) => Lit::Boolean(!r.is_zero()),
         (Lit::Float(f), S::Boolean) => Lit::Boolean(*f != 0.0),
         (Lit::Datetime(t), S::Date) => Lit::Date(crate::date::split_datetime(*t).0),
-        (Lit::Datetime(t), S::Time) => Lit::Time(crate::date::split_datetime(*t).1),
+        (Lit::Datetime(t), S::Clock) => Lit::Clock(crate::date::split_datetime(*t).1),
         (Lit::Date(d), S::Datetime) => Lit::Datetime(*d as i64 * crate::date::DAY_MICROS),
         _ => return no(),
     })
@@ -487,7 +487,7 @@ mod tests {
         S::String,
         S::Boolean,
         S::Date,
-        S::Time,
+        S::Clock,
         S::Datetime,
         S::Url,
         S::Email,
@@ -571,7 +571,7 @@ mod tests {
         assert_eq!(convert(&text("19.99"), S::Int), Ok(lit("19")));
         assert_eq!(convert(&text("20%"), S::Decimal), Ok(lit("0.2")));
         assert_eq!(convert(&text("20%"), S::Fraction), Ok(lit("1/5")));
-        assert_eq!(convert(&text("16:10"), S::Time), Ok(lit("16:10")));
+        assert_eq!(convert(&text("16:10"), S::Clock), Ok(lit("16:10")));
         assert_eq!(convert(&text("2025-01-31"), S::Date), Ok(lit("2025-01-31")));
         assert_eq!(
             convert(&text("abc"), S::Int),
@@ -614,14 +614,14 @@ mod tests {
     fn dates_and_times() {
         let moment = lit("2025-01-31T09:30");
         assert_eq!(convert(&moment, S::Date), Ok(lit("2025-01-31")));
-        assert_eq!(convert(&moment, S::Time), Ok(lit("09:30")));
+        assert_eq!(convert(&moment, S::Clock), Ok(lit("09:30")));
         assert_eq!(
             convert(&lit("2025-01-31"), S::Datetime),
             Ok(lit("2025-01-31T00:00"))
         );
         assert_eq!(
             convert(&lit("09:30"), S::Date),
-            Err("Time cannot be made a Date".to_string())
+            Err("Clock cannot be made a Date".to_string())
         );
     }
 

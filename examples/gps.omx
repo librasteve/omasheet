@@ -10,10 +10,8 @@
 // is Markdown, so each link opens that place on OpenStreetMap.
 sheet Cities
 
-
 Where       : GPS
 Distance    : Length[km; .0f]
-
 Bearing     : Angle[°; .0f]
 Shown       : GPS[dms.1]
 
@@ -31,7 +29,10 @@ Lon      := Where.lon()
 Distance := <51.5074,-0.1278>.distance(Where)
 Bearing  := Cities[Where; 0].bearing(Where)
 Shown    := Where
-Map      := `[map](https://www.openstreetmap.org/?mlat={Where.lat().value()}&mlon={Where.lon().value()}#map=10/{Where.lat() / 1°}/{Where.lon() / 1°})`
+Map      := `[map](https://www.openstreetmap.org/
+    ?mlat={Where.lat().value()}
+    &mlon={Where.lon().value()}
+    #map=10/{Where.lat().value()}/{Where.lon().value()})`
 
 // A point made from its parts, and one read from text. `lat` and `lon` give
 // exact angles in degrees, and a bare number in an `Angle` column is degrees.
@@ -40,11 +41,8 @@ Map      := `[map](https://www.openstreetmap.org/?mlat={Where.lat().value()}&mlo
 sheet Made
 
 Lat     : Angle
-
 Lon     : Angle
-
 Nearest : Length[km; .1f]
-
 Far     : Length[km; .0f]
 
 | Name   | Lat     | Lon     | Point | Back | Nearest | Far |

@@ -75,59 +75,24 @@ impl fmt::Display for TextFlow {
     }
 }
 
-/// A `Duration` shown as a whole, rather than as a number in a unit.
+/// A span or a time shown as a whole, rather than as a number in a unit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DurationStyle {
-    /// An ISO 8601 duration, `PT1H30M`.
+    /// An ISO 8601 duration, `PT1H30M`: how a `Duration` is shown.
     Iso,
     /// Signed hours, minutes and seconds, `+01:30:00`, with a fraction of a
-    /// second where there is one, so that it reads back as the duration; the
-    /// hours are not capped at 24. Only ever inferred: a written
-    /// `%H:%M:%S` is a [`DurationStyle::Pattern`], in whole seconds.
+    /// second where there is one, so that it reads back as the time; the
+    /// hours are not capped at 24. A `Time` whose cells are written so is
+    /// shown so; a written `%H:%M:%S` is a [`DurationStyle::Pattern`].
     Clock,
     /// Any choice of `%H`, `%M` and `%S`, with the text between them and
     /// perhaps a fraction of a second, `%.f` or `%.3f`: `%H:%M`, `%Mm %Ss`,
-    /// `%H:%M:%S%.3f`. Signed as the clock is; see
+    /// `%H:%M:%S%.3f`, for a `Time`; see
     /// [`crate::duration::format_pattern`].
     Pattern(String),
-    /// A count of seconds with its unit, `30s`. Only ever inferred.
-    Seconds,
-    /// Left to the cells: a column that declares no format shows a duration
-    /// in the form its literals are written in, by the kinds of them it holds
-    /// (`KIND_*`). The signed clock form is the most favoured, then seconds,
-    /// and ISO the least.
-    Auto(u8),
 }
 
-/// A duration written as `+17:04:10`.
-pub const KIND_CLOCK: u8 = 1;
-/// A duration written as a quantity of time, `10s`.
-pub const KIND_SECONDS: u8 = 2;
-/// A duration written as ISO 8601, `PT17H4M`.
-pub const KIND_ISO: u8 = 4;
-
 impl DurationStyle {
-    /// The style that shows `micros`: itself, or for `Auto` the most
-    /// favoured of the forms the column's literals are written in. Seconds
-    /// beside ISO are shown as seconds only while under a minute, where a
-    /// count of seconds still reads; past that, as the clock.
-    pub fn resolve(&self, micros: i64) -> DurationStyle {
-        let &DurationStyle::Auto(kinds) = self else {
-            return self.clone();
-        };
-        if kinds & KIND_CLOCK != 0 {
-            DurationStyle::Clock
-        } else if kinds & KIND_SECONDS != 0 {
-            if kinds & KIND_ISO != 0 && micros.unsigned_abs() >= 60_000_000 {
-                DurationStyle::Clock
-            } else {
-                DurationStyle::Seconds
-            }
-        } else {
-            DurationStyle::Iso
-        }
-    }
-
     fn parse(text: &str) -> Option<DurationStyle> {
         match text.trim() {
             "iso" => Some(DurationStyle::Iso),
@@ -143,8 +108,6 @@ impl fmt::Display for DurationStyle {
             DurationStyle::Iso => "iso",
             DurationStyle::Clock => "%H:%M:%S",
             DurationStyle::Pattern(p) => p,
-            DurationStyle::Seconds => "s",
-            DurationStyle::Auto(_) => "auto",
         })
     }
 }
@@ -710,24 +673,27 @@ impl Format {
             S::Quantity(id) if is_angle(id) && let Some(places) = dms_places(text) => {
                 places.map(Format::Dms)
             }
+            S::Quantity(id) if is_time(id) && text.contains('%') => {
+                match DurationStyle::parse(text) {
+                    Some(style @ DurationStyle::Pattern(_)) => Ok(Format::Duration(style)),
+                    _ => Err(FormatError {
+                        at: 0,
+                        len: text.chars().count(),
+                        message: "a `Time` takes `%H`, `%M` and `%S`, each once, and after `%S` a fraction of a second, `%.f` or `%.3f`".to_string(),
+                    }),
+                }
+            }
             S::Quantity(id) => QuantityFormat::parse(text, id).map(Format::Quantity),
             S::Duration => match DurationStyle::parse(text) {
-                Some(style) => Ok(Format::Duration(style)),
-                None if text.contains('%') => Err(FormatError {
+                Some(DurationStyle::Iso) => Ok(Format::Duration(DurationStyle::Iso)),
+                _ => Err(FormatError {
                     at: 0,
-                    len: text.chars().count(),
-                    message: "a `Duration` takes `%H`, `%M` and `%S`, each once, and after `%S` a fraction of a second, `%.f` or `%.3f`".to_string(),
+                    len: text.chars().count().max(1),
+                    message: "a `Duration` format is `iso`; `%H`, `%M` and `%S` are a `Time`'s"
+                        .to_string(),
                 }),
-                None => match QId::from_name("Duration") {
-                    Some(id) => QuantityFormat::parse(text, id).map(Format::Quantity),
-                    None => Err(FormatError {
-                        at: 0,
-                        len: 1,
-                        message: "a `Duration` format is a unit of time".to_string(),
-                    }),
-                },
             },
-            S::Date | S::Time | S::Datetime => DateFormat::parse(text).map(Format::Date),
+            S::Date | S::Clock | S::Datetime => DateFormat::parse(text).map(Format::Date),
             S::Boolean => BoolFormat::parse(text).map(Format::Boolean),
             // A point takes `dms` as an angle does: `51°30′26″N 0°7′40″W`.
             S::Gps => match dms_places(text) {
@@ -779,13 +745,10 @@ impl Format {
             Format::Scientific(_) => ty == S::Scientific,
             Format::Boolean(_) => ty == S::Boolean,
             Format::Text(_) => matches!(ty, S::String | S::Email | S::Url),
-            Format::Duration(_) => ty == S::Duration,
+            Format::Duration(DurationStyle::Iso) => ty == S::Duration,
+            Format::Duration(_) => matches!(ty, S::Quantity(id) if is_time(id)),
             Format::Dms(_) => ty == S::Gps || matches!(ty, S::Quantity(id) if is_angle(id)),
             Format::Quantity(q) => match ty {
-                S::Duration => q
-                    .unit
-                    .as_ref()
-                    .is_none_or(|u| u.dims() == siquant::Dim::of(siquant::Base::Time)),
                 S::Quantity(id) => id
                     .named()
                     .is_none_or(|t| q.unit.as_ref().is_none_or(|u| t.admits(u))),
@@ -799,17 +762,18 @@ impl Format {
     pub fn conversions_of(ty: S) -> Option<&'static str> {
         match ty {
             S::Scientific => Some("`e`, `f`, `g` or `s`, with `±` first"),
+            S::Quantity(id) if is_time(id) => Some(
+                "a unit of time, as `h`, then `;` and a number format; or any of `%H`, `%M` and `%S`, as `%H:%M`",
+            ),
             S::Quantity(_) => Some(
                 "a unit of its dimension, as `g`, then `;` and a number format, or `;` and a number format alone; an `Angle` also `dms`",
             ),
-            S::Duration => Some(
-                "a unit of time, as `h`, then `;` and a number format; or `iso`; or any of `%H`, `%M` and `%S`, as `%H:%M`",
-            ),
+            S::Duration => Some("`iso`"),
             S::Date => Some("the conversions of a date, as `%d %b %Y`"),
             S::Boolean => Some("two different characters, as `10`, `xo` or `✓✗`"),
             S::Gps => Some("`dms`, or `dms.1` with places of a second"),
             S::String | S::Email | S::Url => Some("`clip` or `wrap`"),
-            S::Time => Some("the conversions of a time, as `%H:%M`"),
+            S::Clock => Some("the conversions of a time, as `%H:%M`"),
             S::Datetime => Some("the conversions of a date and a time, as `%d %b %Y %H:%M`"),
             _ => NumFormat::conversions_of(ty),
         }
@@ -825,7 +789,7 @@ impl Format {
                 "a quantity format is a unit, as `g`, which may be followed by `;` and a number format, as `g; ±.3e-3`; an `Angle` also takes `dms`, or `dms.1` with places of a second"
             }
             S::Duration => {
-                "a `Duration` format is a unit of time, as `h`, which may be followed by `;` and a number format, or `iso`, or any of `%H`, `%M` and `%S`, as `%H:%M:%S`, which is whole seconds, or `%H:%M:%S%.3f` for places of a second"
+                "a `Duration` format is `iso`"
             }
             S::Gps => {
                 "a `GPS` format is `dms`, which shows degrees, minutes and seconds, `51°30′26″N 0°7′40″W`, or `dms.1` with places of a second"
@@ -836,12 +800,17 @@ impl Format {
             S::String | S::Email | S::Url => {
                 "a text format is `clip`, to cut a long cell off at its column, or `wrap`, to carry it on to more lines; with neither it spills over the empty cells to its right"
             }
-            S::Date | S::Time | S::Datetime => {
+            S::Date | S::Clock | S::Datetime => {
                 "a date or time format is a C `strftime` format, as `%d %b %Y`"
             }
             _ => "a format is a C `printf` conversion without its `%`, as `'.2f`",
         }
     }
+}
+
+/// Whether `id` is the kind `Time`, which takes `%H`, `%M` and `%S`.
+pub fn is_time(id: QId) -> bool {
+    id.named().is_some_and(|t| t.name() == "Time")
 }
 
 /// Whether `id` is the kind `Angle`, which takes `dms`.

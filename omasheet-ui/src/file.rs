@@ -563,6 +563,10 @@ pub mod qobject {
         /// the format, a tab, what it shows.
         #[qinvokable]
         fn format_choices(self: &File, ty: &QString, unit: &QString) -> QString;
+        /// The format with each unit named in words, `week`, as its symbol,
+        /// `wk`.
+        #[qinvokable]
+        fn unit_words(self: &File, ty: &QString, format: &QString) -> QString;
         /// What is wrong with this as the format of these columns, or empty if
         /// it reads (or is empty, for none); nothing is changed.
         #[qinvokable]
@@ -2197,6 +2201,13 @@ impl qobject::File {
             Some(format).filter(|f| !f.is_empty()),
         );
         QString::from(&found.err().unwrap_or_default())
+    }
+
+    fn unit_words(&self, ty: &QString, format: &QString) -> QString {
+        QString::from(&omasheet_engine::doc::unit_words(
+            &ty.to_string(),
+            &format.to_string(),
+        ))
     }
 
     fn format_choices(&self, ty: &QString, unit: &QString) -> QString {

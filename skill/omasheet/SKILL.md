@@ -143,19 +143,19 @@ sheet Summary
 ## Types
 
 `Integer`, `Decimal`, `Fraction`, `Percent`, `Float`, `Scientific`, `Complex`, `String`, `Boolean`,
-`Date`, `Time`, `Datetime`, `Duration`, `Url`, `Email`, `Uuid`, `GPS`, and `Quantity` or a kind of it
-(`Length`, `Mass`, `Force`, `Energy`, `Pressure`, ...).
+`Date`, `Clock`, `Datetime`, `Duration`, `Url`, `Email`, `Uuid`, `GPS`, and `Quantity` or a kind of it
+(`Length`, `Mass`, `Time`, `Force`, `Energy`, `Pressure`, ...).
 A column with no type line takes its type from its cells, which may mix
 types, each shown as itself; this is usually what you want. **A declared type
 is strict**: every cell, import and formula result must be of that type, and
 nothing is converted for you. `1` is not a `Decimal` (write `1.0`) nor a
 `Float` (write `1e0`), and a formula of another type needs the conversion,
-`(Profit / Revenue).Percent()`. A column of a kind of quantity, `Duration` or
+`(Profit / Revenue).Percent()`. A column of a kind of quantity, `Time` or
 `Currency` does read a bare number in its unit. A formula
 column needs no type line either: it takes the type of its formula, so
 `Ratio := Cold / Warm` is enough. Declare one only to choose a type or a
-format (`Cold_est : Duration[ms; v_.1f]`), and then the formula must give
-something that fits it: a quotient of two durations or quantities is a
+format (`Cold_est : Time[ms; v_.1f]`), and then the formula must give
+something that fits it: a quotient of two times or quantities is a
 `Float`, so `Ratio : Decimal` needs `Ratio := (Cold / Warm).Decimal()`, or no
 type line at all.
 
@@ -170,8 +170,9 @@ type line at all.
 | `Quantity` and its kinds | `5kg`, `300cm`, `9.81m.s^-2`, `10.5(3)e-3kg`, `20°C` — a number and an SI unit with no space, `.` between terms, `^` and a whole exponent, no `/`; only metric units in a cell (prefixes `q`..`Q`, and `g m s A K mol cd`, `b B`, `Hz N Pa J W C V F Ω S Wb T H Bq Gy Sv kat`, `°C`, and the non-SI metric units `l`/`L` `t` `kt` `Mt` `ct` `ha` `are` `barn` `bar` `atm` `torr` `eV` `cal` `Wh` `mhp` (metric horsepower) `gsm` `Da`, `nit` (cd per m²; kind `Luminance`), computing `tok` `flop` `op` `px` with rates `tok.s^-1` `FLOPS` `OPS` `IOPS` `bps` (`PFLOPS`, `Mtok`; kinds `Tokens` `TokenRate` `Flops` `FlopRate` `Operations` `OperationRate` `Pixels`), time `min` `h` `d` `wk` `yr`, length `au` `ly` `ld` `pc` `Å` `nmi`, `kn` `gon` `rev` `rpm`, `rem` `Ci` `R` `Jy` `tog` `sverdrup`, `Bel` `dB` (kind `Level`: a logarithmic ratio, added and subtracted; `100.dB()` is `20dB`, `x.dB('amplitude')` uses 20 log10, `L.ratio()` goes back; a level is written `5dB` with no dot, and `B` is the byte, so the bel is spelled `Bel`), `u` is the prefix `μ`; and the imperial and US units `in` `ft` `yd` `mi` `lb` `oz` `st` `ton` `ac` `gal` `qt` `pt` `cup` `floz` `psi` `btu` `hp` (mechanical) `mph` `°F` `°R` and the like, which take no prefix; no cgs units). `5kg + 300g` is `5.3kg`; a sum needs one dimension and converts the right side to the left's unit; a product or quotient combines units; a result with no dimension is a plain number; `x.to('g')` converts, `x.unit()` is its unit as text and `x.value()` its number as a `Float` without the uncertainty (a plain number is accepted too: a `Scientific` gives its base number, others are unchanged) and `x.uncertainty()` its uncertainty as a `Float` in that unit, `0` where there is none; `1k.` is a scale, the number 1000, and `5m.` is 0.005 while `5m` is five metres. A column `Load : Mass` holds a cell in the preferred unit, `kg`, or the one in brackets, `Mass[g]`, and reads a bare number in it; its head shows the unit once, `Mass[kg]`, and its cells are numbers, and `v` puts the unit in each row too, `Mass[g; v]`; a cell of another dimension is an error; `std` and `var` are not taken. A kind is also a function or method that gives a value of it: `Length(2.5)` is `2.5m`, `Length(2.5, 'km')` and `Length('5km')` are `2.5km` and `5km`, `(5km).Length('mi')` converts, `Mass(5km)` is an error, and `Quantity` needs a unit given; `x.type()` is the name of x's type as text |
 | `Complex` | `3+4i`, `-1.5-2i`, `2i` — two `Float` parts, the most infectious number type; no order, so no `<` or sort. `re im conj arg` and every math function but `round round_ties_even floor ceil radians degrees` take one; a real past a domain gives one (`sqrt(-4)` is `0+2i`, so a column declared `Float` holding it is an error); `z.Float()` works only where the imaginary part is zero |
 | `Boolean` | `true`, `false`; a declared column also reads `1`, `0`, `x`, `o`, `X`, `O`, and shows them by a format of any two characters: `Boolean[10]`, `[xo]`, `[✓✗]` |
-| `Date`, `Time`, `Datetime` | `2025-01-31`, `09:30`, `2025-01-31T09:30` — always ISO. A fraction of a second goes after the seconds, `09:30:15.5`: nine digits for a `Time`, six for a `Datetime` |
-| `Duration` | `PT1H30M`, `P2D`, `-PT30M` (ISO 8601, weeks to seconds only: no `Y`, no calendar `M`), `139s`, or `+11:30` / `-0:00:30.5` (a sign, then `hh:mm:ss`; an unsigned `11:30` is a `Time`). A kind of `Quantity` for time: `Duration` is `Duration[s]`, its head shows the unit and its cells are numbers; `Duration[h; .2f]`, `Duration[iso]`, `Duration[%H:%M:%S]` or any of `%H`, `%M`, `%S` (`Duration[%M:%S]`), rounded to the smallest, change that; `%S%.f` or `%S%.3f` shows a fraction of a second. `10.5(3)s` gives it an uncertainty (held as seconds, and it cannot move a date). Two dates or times subtract to one; `Duration / Duration` is a number; `Duration(x)` takes a quantity of time, or a number in seconds or the unit given, `Duration(2.5, 'ms')`, and there is no `.Quantity()`; get a number with `.total_hours()` and the like |
+| `Date`, `Clock`, `Datetime` | `2025-01-31`, `09:30`, `2025-01-31T09:30` — always ISO; a `Clock` is a time of day. A fraction of a second goes after the seconds, `09:30:15.5`: nine digits for a `Clock`, six for a `Datetime` |
+| `Duration` | `PT1H30M`, `P2D`, `-PT30M` (ISO 8601 only, weeks to seconds: no `Y`, no calendar `M`) — the exact span between two moments, to the microsecond, written and shown as ISO, with no unit: `139s` and `+11:30` are a `Time`, not a `Duration`. Its only format is `Duration[iso]`. Two dates or clocks subtract to one; it adds to a date or a clock, scales by a number, and `Duration / Duration` is a number; no product, power or number over it. `.Time()` casts it to a `Time` and `.Duration()` casts a `Time` to it (an error where finer than a microsecond or with an uncertainty); get a number with `.total_hours()` and the like |
+| `Time` | `90min`, `1.5h`, `139s`, `250ns`, `10.5(3)s`, or a signed clock `+11:30` / `-0:00:30.5` (an unsigned `11:30` is a `Clock`) — a quantity of time, a kind of `Quantity` as `Length` is, with every unit from `fs` to `yr`, a float with an uncertainty; `Time` is `Time[s]`, its head shows the unit and its cells are numbers; `Time[h; .2f]` shows hours; `Time[%H:%M:%S]` or any of `%H`, `%M`, `%S` (`Time[%M:%S]`), rounded to the smallest, shows a clock, and `%S%.f` or `%S%.3f` a fraction of a second; `Time(2.5, 'ms')` makes one; it is never added to a date until `.Duration()` casts it |
 | `Currency` | `$5`, `5€`, `£100`, `5USD`, `0.001BTC` — money, a kind of `Quantity` with the US dollar for its unit, its amount a `Decimal` (`$5 / $4` is `1.25`): any code of currency-api (about 340, crypto too: `BTC`) written after the number, or its sign (`$ € £ ¥ ￥ ₹ ₩ ฿`) before or after it; `-$5` for a negative. A sum converts by the rates in use (`omasheet rates`, `omasheet rates update`). A column `Price : Currency[EUR]` holds and shows euros to two places; `Currency[EUR; $]` shows `€4.50` in each row. `$>` puts the sign after, `Currency[JPY; $>.0f]` shows `144¥`, and `$>_` a space between, `144 ¥`. `Currency[GBP; $p]` shows pence, `24.5p`, and `$c` cents, `3.5¢`; a price for each of something is a plain `Quantity[GBP.kWh^-1; $p]`, shown `24.5p⋅kWh⁻¹`, and a plot draws such a column in pence too. `$-1` is still a sequence's term before |
 | `Url`, `Email`, `Uuid` | `https://example.com`, `name@example.com`, `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f` — text read as something narrower |
 | `GPS` | `51.5074,-0.1278` in a cell, `<51.5074,-0.1278>` in code — a point: latitude, longitude in decimal degrees, each an exact `Decimal`; not text, no arithmetic or order; `GPS[dms]` or `GPS[dms.1]` shows it as degrees, minutes, seconds. `p.lat()`, `p.lon()` (exact `Angle`s in degrees), `GPS(lat, lon)` (numbers or angles), `a.distance(b)` a `Length` (haversine), `a.bearing(b)` an `Angle` in degrees |
@@ -303,6 +304,8 @@ value in full.
   empty. Write `a // false` where the answer should be false.
 - A lookup that finds one row fills a cell with its value; none gives empty,
   so add `// 'none'`; several is an error.
+
+Row and column numbers are not rewritten when you edit the text yourself: after removing a row or a column from a table, fix every `[A; 2]`-style number and range that counted past it. The app does this itself when rows or columns are deleted there.
 
 ## Plots
 

@@ -94,7 +94,7 @@ pub enum S {
     String,
     Boolean,
     Date,
-    Time,
+    Clock,
     Datetime,
     /// A length of time, in microseconds: `PT1H30M`.
     Duration,
@@ -137,7 +137,7 @@ impl S {
             "Complex" => S::Complex,
             "String" => S::String,
             "Date" => S::Date,
-            "Time" => S::Time,
+            "Clock" => S::Clock,
             "Datetime" => S::Datetime,
             "Duration" => S::Duration,
             "Boolean" => S::Boolean,
@@ -183,7 +183,7 @@ impl S {
 
     /// A date, a time of day, or both.
     pub fn is_temporal(self) -> bool {
-        matches!(self, S::Date | S::Time | S::Datetime)
+        matches!(self, S::Date | S::Clock | S::Datetime)
     }
 
     /// Text, or one of the kinds of text that read as something narrower.
@@ -202,7 +202,7 @@ impl S {
             (S::Any, t) | (t, S::Any) if timed(t) => S::Any,
             (t, i) if t.is_temporal() && i.is_int() => t,
             (i, t) if t.is_temporal() && i.is_int() && !minus => t,
-            (S::Date, S::Time) | (S::Time, S::Date) if !minus => S::Datetime,
+            (S::Date, S::Clock) | (S::Clock, S::Date) if !minus => S::Datetime,
             (a, b) if a == b && a.is_temporal() && minus => S::Duration,
             (t, S::Duration) if timed(t) => t,
             (S::Duration, t) if t.is_temporal() && !minus => t,
@@ -298,12 +298,13 @@ impl S {
                 }
                 // A number takes the kind's unit, or the one given: `Length(2.5)`,
                 // `Length(2.5, 'km')`.
-                S::Quantity(_) => quantity || number,
+                // A `Duration` is cast to a `Time`: `.Time()`.
+                S::Quantity(id) => quantity || number || (self == S::Duration && id != QId::ANY),
                 S::Percent | S::Boolean => number,
-                S::Date | S::Time => self == S::Datetime,
+                S::Date | S::Clock => self == S::Datetime,
                 S::Datetime => self == S::Date,
                 // A quantity of time, or a number of the unit given (seconds
-                // by default).
+                // by default): `.Duration()`.
                 S::Duration => quantity || number,
             }
     }
@@ -317,10 +318,6 @@ impl S {
             // A `Length` is a `Quantity`, and a `Quantity` may be a `Length`:
             // the dimension is checked when the value is.
             || (self.is_quantity() && to.is_quantity())
-            // A quantity of time may be a `Duration`, which holds it as
-            // seconds where it has an uncertainty: its dimension is checked
-            // when the value is.
-            || (self.is_quantity() && to == S::Duration)
     }
 
     /// Whether data a file holds as `self` may be read into a column declared
@@ -353,7 +350,7 @@ impl fmt::Display for S {
             S::String => "String",
             S::Boolean => "Boolean",
             S::Date => "Date",
-            S::Time => "Time",
+            S::Clock => "Clock",
             S::Datetime => "Datetime",
             S::Duration => "Duration",
             S::Url => "Url",

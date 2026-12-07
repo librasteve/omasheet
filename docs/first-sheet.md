@@ -74,5 +74,5 @@ omasheet eval benchmark.omx 'Benchmark[Run; Cold > 50]'     # ['CSV, large']
 ## Where next
 
 - Giving columns a type, with units and formats, is in [the file format](format.md#types), and a tour of the number types is in [Choosing a number type](number-types.md).
-- Numbers with units, such as `Duration[ms]` for the times above, are in [Units and dimensions](units.md).
+- Numbers with units, such as `Time[ms]` for the times above, are in [Units and dimensions](units.md).
 - Putting the sheet in a report is in [Markdown reports](reports.md).

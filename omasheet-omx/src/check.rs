@@ -153,7 +153,7 @@ impl Column {
         // format, and asks for a number format, the usual one, so that the
         // number is rounded rather than shown in full.
         if matches!(self.format, Some(Format::General))
-            && matches!(self.ty, S::Quantity(_) | S::Duration)
+            && matches!(self.ty, S::Quantity(_))
         {
             let unit = match self.format_as(None).as_deref() {
                 Some(Format::Quantity(q)) => q.unit.clone(),
@@ -184,20 +184,10 @@ impl Column {
                     number: q.number,
                 })))
             }
-            // A bare `Duration` is `Duration[s]`.
-            (None, S::Duration) if self.duration_kinds != 0 && !self.declared => Some(Cow::Owned(
-                Format::Duration(crate::colfmt::DurationStyle::Auto(self.duration_kinds)),
+            // A `Time` left to cells written as a clock is shown as one.
+            (None, S::Quantity(_)) if self.clock_cells && !self.declared => Some(Cow::Owned(
+                Format::Duration(crate::colfmt::DurationStyle::Clock),
             )),
-            (None, S::Duration) => Some(Cow::Owned(Format::Quantity(QuantityFormat {
-                unit: siquant::Unit::parse("s", siquant::Scope::Any).ok(),
-                number: None,
-            }))),
-            (Some(Format::Quantity(q)), S::Duration) if q.unit.is_none() => {
-                Some(Cow::Owned(Format::Quantity(QuantityFormat {
-                    unit: siquant::Unit::parse("s", siquant::Scope::Any).ok(),
-                    number: q.number,
-                })))
-            }
             (Some(f), _) => Some(Cow::Borrowed(f)),
             (None, S::Quantity(id)) if self.declared && id.named().is_some() => {
                 let unit = crate::units::preferred(id)?;
@@ -288,10 +278,9 @@ pub struct Column {
     /// columns, as an elementwise one is. It is never calculated for a
     /// window of the rows, which would restart the running total.
     pub framewise: bool,
-    /// For a `Duration` column that declares no format: the forms its
-    /// literals are written in (`colfmt::KIND_*`), which choose how it is
-    /// shown. Nothing for any other column.
-    pub duration_kinds: u8,
+    /// For a column of times that declares no type: whether a cell is written
+    /// as a signed clock, `+17:04`, and so shows each that way.
+    pub clock_cells: bool,
 }
 
 #[derive(Debug)]
@@ -501,8 +490,8 @@ struct Checker<'a> {
     elementwise: Vec<Vec<bool>>,
     /// And [`Column::framewise`].
     framewise: Vec<Vec<bool>>,
-    /// And [`Column::duration_kinds`], by sheet and column.
-    duration_kinds: std::collections::HashMap<(usize, usize), u8>,
+    /// And [`Column::clock_cells`], by sheet and column.
+    clock_cells: std::collections::HashSet<(usize, usize)>,
     /// The format of a column whose formula ends in `fmt`, by sheet and
     /// column.
     fmt_formats: std::collections::HashMap<(usize, usize), Format>,
@@ -1045,7 +1034,7 @@ fn quantity_rule(seeds: &[Expr], span: Span) -> Option<Rule> {
 fn seed_time(e: &Expr) -> Option<i64> {
     match &e.kind {
         ExprKind::Lit(Lit::Date(d)) => Some(*d as i64),
-        ExprKind::Lit(Lit::Time(t)) => Some(t.div_euclid(date::NANOS)),
+        ExprKind::Lit(Lit::Clock(t)) => Some(t.div_euclid(date::NANOS)),
         ExprKind::Lit(Lit::Datetime(t)) => Some(t.div_euclid(date::MICROS)),
         _ => None,
     }
@@ -1251,7 +1240,7 @@ impl<'a> Checker<'a> {
             cells_forward: Vec::new(),
             elementwise: Vec::new(),
             framewise: Vec::new(),
-            duration_kinds: std::collections::HashMap::new(),
+            clock_cells: std::collections::HashSet::new(),
             fmt_formats: std::collections::HashMap::new(),
             last_fmt: None,
             origin: std::collections::HashMap::new(),
@@ -2612,16 +2601,6 @@ impl<'a> Checker<'a> {
                             _ => None,
                         })
                         .or_else(|| crate::units::preferred(id)),
-                    // A bare number in a `Duration` column is in its unit.
-                    Some(S::Duration) => decl
-                        .schema
-                        .iter()
-                        .find(|l| l.name == self.sheets[t].cols[c].name)
-                        .and_then(|l| match &l.format {
-                            Some(Format::Quantity(q)) => q.unit.clone(),
-                            _ => None,
-                        })
-                        .or_else(|| siquant::Unit::parse("s", siquant::Scope::Any).ok()),
                     _ => None,
                 };
                 // A column of pence or cents reads a bare number as a hundredth.
@@ -2654,18 +2633,10 @@ impl<'a> Checker<'a> {
                 let mut cells = Vec::with_capacity(decl.rows.len());
                 let mut formulas = Vec::new();
                 let mut inferred: Option<S> = None;
-                // The same, were a quantity of time (`10s`) left a quantity:
-                // it is a duration only where the whole column is durations.
-                let mut as_quantity: Option<S> = None;
-                let mut time_cells: Vec<usize> = Vec::new();
-                let mut widen = |s: S, q: S| {
+                let mut widen = |s: S| {
                     inferred = Some(match inferred {
                         None => s,
                         Some(prev) => prev.join(s).unwrap_or(S::Any),
-                    });
-                    as_quantity = Some(match as_quantity {
-                        None => q,
-                        Some(prev) => prev.join(q).unwrap_or(S::Any),
                     });
                 };
                 for (r, row) in decl.rows.iter().enumerate() {
@@ -2685,21 +2656,7 @@ impl<'a> Checker<'a> {
                             symbols,
                         ) {
                             Some(lit) => {
-                                let seconds = declared.is_none()
-                                    && matches!(lit, Lit::Duration(_))
-                                    && crate::duration::kinds(&cell.text)
-                                        == crate::colfmt::KIND_SECONDS;
-                                if seconds {
-                                    time_cells.push(r);
-                                }
-                                widen(
-                                    lit_type(&lit),
-                                    if seconds {
-                                        S::Quantity(QId::ANY)
-                                    } else {
-                                        lit_type(&lit)
-                                    },
-                                );
+                                widen(lit_type(&lit));
                                 cells.push(match lit {
                                     // In quotes it is text as it is.
                                     Lit::String(s) if !quoted(&cell.text) => Cell::Markdown(s),
@@ -2709,14 +2666,6 @@ impl<'a> Checker<'a> {
                             None => cells.push(Cell::Invalid),
                         }
                     }
-                }
-                if inferred != Some(S::Duration) && !time_cells.is_empty() {
-                    for &r in &time_cells {
-                        if let Some(q) = parse_literal_with(&decl.rows[r][h].text, true) {
-                            cells[r] = Cell::Lit(q);
-                        }
-                    }
-                    inferred = as_quantity;
                 }
                 self.col_state[t][c] = St::Busy(declared.or(inferred).unwrap_or(S::Any));
                 let name = self.sheets[t].cols[c].name.clone();
@@ -2745,15 +2694,22 @@ impl<'a> Checker<'a> {
                         Err(d) => self.cur.push(d),
                     }
                 }
-                // A `Duration` column left to its cells is shown in the forms
-                // its literals are written in.
-                if declared.is_none() && inferred == Some(S::Duration) {
-                    let kinds = decl
+                // A column of times left to its cells, one of them written as a
+                // clock, is shown as clocks.
+                let time = siquant::Dim::of(siquant::Base::Time);
+                if declared.is_none()
+                    && matches!(inferred, Some(S::Quantity(_)))
+                    && cells.iter().all(|cell| match cell {
+                        Cell::Lit(Lit::Quantity(_, _, u)) => u.dims() == time,
+                        Cell::Lit(_) | Cell::Markdown(_) => false,
+                        _ => true,
+                    })
+                    && decl
                         .rows
                         .iter()
-                        .map(|row| crate::duration::kinds(&row[h].text))
-                        .fold(0, |a, b| a | b);
-                    self.duration_kinds.insert((t, c), kinds);
+                        .any(|row| crate::duration::writes_clock(&row[h].text))
+                {
+                    self.clock_cells.insert((t, c));
                 }
                 (
                     ColKind::Data(cells),
@@ -3088,9 +3044,6 @@ impl<'a> Checker<'a> {
         for seed in seeds {
             let (node, s) = self.lower(seed, sc);
             ty = match (&ty, &s) {
-                // Seconds written as a quantity and a duration are both time.
-                (Ty::Scalar(S::Duration), Ty::Scalar(S::Quantity(_)))
-                | (Ty::Scalar(S::Quantity(_)), Ty::Scalar(S::Duration)) => Ty::Scalar(S::Duration),
                 (Ty::Scalar(x), Ty::Scalar(y)) => match x.join(*y) {
                     Some(j) => Ty::Scalar(j),
                     None => {
@@ -3275,7 +3228,7 @@ impl<'a> Checker<'a> {
             Ty::Scalar(s) => {
                 s.is_numeric()
                     || s.is_quantity()
-                    || matches!(s, S::Any | S::Date | S::Time | S::Datetime | S::Duration)
+                    || matches!(s, S::Any | S::Date | S::Clock | S::Datetime | S::Duration)
             }
             _ => false,
         };
@@ -3386,29 +3339,6 @@ impl<'a> Checker<'a> {
         want
     }
 
-    /// A length of time of `v` in `unit`, with an uncertainty of `sigma`, as
-    /// a literal: whole microseconds, or where they cannot hold it, with an
-    /// uncertainty or a part finer than one, seconds.
-    fn time_literal(
-        &mut self,
-        span: Span,
-        v: f64,
-        sigma: f64,
-        unit: &siquant::Unit,
-    ) -> Option<Lit> {
-        if sigma != 0.0 || crate::duration::finer_than_micro(v * unit.factor() * 1e6) {
-            return siquant::Unit::parse("s", siquant::Scope::Any)
-                .ok()
-                .map(|sec| Lit::Quantity(v * unit.factor(), sigma * unit.factor(), sec));
-        }
-        let micros = (v * unit.factor() * 1e6).round();
-        if !micros.is_finite() || micros.abs() >= 9.0e18 {
-            self.err(span, "the duration is out of range");
-            return None;
-        }
-        Some(Lit::Duration(micros as i64))
-    }
-
     /// A cell without a leading `=`: a literal, never an expression.
     fn literal_cell(
         &mut self,
@@ -3422,14 +3352,6 @@ impl<'a> Checker<'a> {
         // A cell of an `.omx` file may hold a quantity or a scale (D229).
         let parsed = parse_literal_with(text, true);
         let Some(want) = declared else {
-            // A quantity of time, `10s`, is a duration like `PT10S` and
-            // `+00:00:10`, so that a column of them is one.
-            if let Some(Lit::Quantity(v, sigma, unit)) = &parsed
-                && *sigma == 0.0
-                && unit.dims() == siquant::Dim::of(siquant::Base::Time)
-            {
-                return self.time_literal(span, *v, 0.0, unit);
-            }
             return Some(
                 parsed
                     .map(inferred)
@@ -3511,43 +3433,19 @@ impl<'a> Checker<'a> {
             // of quantities of any kind it is a `Scientific`.
             (Some(l @ Lit::Scientific(..)), S::Quantity(q)) if q == QId::ANY => Some(l),
             (Some(l @ Lit::Date(_)), S::Date) => Some(l),
-            (Some(l @ Lit::Time(_)), S::Time) => Some(l),
+            (Some(l @ Lit::Clock(_)), S::Clock) => Some(l),
             (Some(l @ Lit::Datetime(_)), S::Datetime) => Some(l),
             (Some(l @ Lit::Duration(_)), S::Duration) => Some(l),
-            // A bare number is read in the column's unit.
-            (
-                Some(
-                    l @ (Lit::Int(..)
-                    | Lit::Decimal(_)
-                    | Lit::Fraction(_)
-                    | Lit::Float(_)
-                    | Lit::Scientific(..)),
-                ),
-                S::Duration,
-            ) if column.is_some() => {
-                let unit = column?;
-                let (v, sigma) = match l {
-                    Lit::Scientific(v, s) => (v, s),
-                    other => match crate::convert::convert(&other, S::Float) {
-                        Ok(Lit::Float(f)) => (f, 0.0),
-                        _ => return None,
-                    },
-                };
-                return self.time_literal(span, v, sigma, unit);
-            }
-            // A quantity of time, `139s`, is a duration.
-            (Some(Lit::Quantity(v, sigma, unit)), S::Duration) => {
-                if unit.dims() != siquant::Dim::of(siquant::Base::Time) {
-                    self.err(
-                        span,
-                        format!(
-                            "a {} is not a length of time: only a quantity of time, as `139s`, can be one",
-                            crate::units::kind_of(unit.dims())
-                        ),
-                    );
-                    return None;
-                }
-                return self.time_literal(span, v, sigma, &unit);
+            // A quantity of time, `139s`, is a `Time`, which `.Duration()` casts.
+            (Some(Lit::Quantity(_, _, unit)), S::Duration)
+                if unit.dims() == siquant::Dim::of(siquant::Base::Time) =>
+            {
+                self.err_help(
+                    span,
+                    format!("`{text}` is a `Time`, not a `Duration`"),
+                    "write a `Duration` as `PT1H30M`, or change the column to `Time`",
+                );
+                return None;
             }
             (Some(l @ Lit::Boolean(_)), S::Boolean) => Some(l),
             // A `Boolean` column also reads `1` and `0`, `x` and `o`, `X`
@@ -3650,9 +3548,9 @@ impl<'a> Checker<'a> {
                     S::Quantity(_) => "enter a number with an SI unit such as `5kg` or `9.81m.s^-2`, or start the cell with `=` for a formula",
                     S::Boolean => "enter `true`, `false`, `1`, `0`, `x` or `o`, or the column's own symbols, or start the cell with `=` for a formula",
                     S::Date => "enter a date such as `2025-01-31`, or start the cell with `=` for a formula",
-                    S::Time => "enter a time such as `09:30` or `09:30:15`, or start the cell with `=` for a formula",
+                    S::Clock => "enter a time such as `09:30` or `09:30:15`, or start the cell with `=` for a formula",
                     S::Datetime => "enter a date-time such as `2025-01-31T09:30`, or start the cell with `=` for a formula",
-                    S::Duration => "enter a duration such as `PT1H30M`, `139s` or `+11:30` (a time of day with no sign is a `Time`), or start the cell with `=` for a formula",
+                    S::Duration => "enter a duration such as `PT1H30M`, or start the cell with `=` for a formula",
                     S::Url => "enter a web address such as `https://example.com`, or start the cell with `=` for a formula",
                     S::Email => "enter an email address such as `name@example.com`, or start the cell with `=` for a formula",
                     S::Uuid => "enter a UUID such as `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`, or start the cell with `=` for a formula",
@@ -4196,43 +4094,12 @@ impl<'a> Checker<'a> {
         let ((a, av), (b, bv)) = (parts[0], parts[1]);
         let unknown = a == S::Any || b == S::Any;
         let timed = |s: S| s.is_temporal() || s == S::Duration;
-        // A quantity of time, `10s`, beside a date, a time or a duration in a
-        // sum or a difference is the `Duration` it stands for; whether it
-        // measures time is found when it is worked out.
-        let (a, b) = if matches!(op, BinOp::Add | BinOp::Sub) {
-            let span = |s: S, other: S| {
-                if s.is_quantity() && timed(other) {
-                    S::Duration
-                } else {
-                    s
-                }
-            };
-            (span(a, b), span(b, a))
-        } else {
-            (a, b)
-        };
-        // A quantity times or over a duration is a quantity, of what the
-        // product or quotient measures.
-        let quantity_and_span = matches!(op, BinOp::Mul | BinOp::Div)
-            && ((a.is_quantity() && b == S::Duration) || (a == S::Duration && b.is_quantity()));
-        // A real number over a duration is a rate, a quantity per second.
-        let rate = op == BinOp::Div
-            && b == S::Duration
-            && a.is_numeric()
-            && !matches!(a, S::Any | S::Complex);
-        // Two durations multiplied, or one raised to a power, are a quantity
-        // of seconds to that power: worked out with the value, as a
-        // quantity's dimension is.
-        let duration_power = (op == BinOp::Mul && a == S::Duration && b == S::Duration)
-            || (op == BinOp::Pow && a == S::Duration && (b.is_int() || b == S::Any))
-            // What is not known yet, beside a duration, is worked out with the value.
-            || (matches!(op, BinOp::Mul | BinOp::Div)
-                && ((a == S::Any && b == S::Duration) || (a == S::Duration && b == S::Any)));
-        let elem = if duration_power {
+        // What is not known yet, beside a duration, is worked out with the value.
+        let unknown_span = matches!(op, BinOp::Mul | BinOp::Div)
+            && ((a == S::Any && b == S::Duration) || (a == S::Duration && b == S::Any));
+        let elem = if unknown_span {
             S::Any
-        } else if rate {
-            S::Quantity(QId::from_name("Frequency").unwrap_or(QId::ANY))
-        } else if op.is_arithmetic() && (timed(a) || timed(b)) && !quantity_and_span {
+        } else if op.is_arithmetic() && (timed(a) || timed(b)) {
             // A duration is scaled by a number: `PT1H * 3`, `P1D / 2`.
             let scaled = |d: S, n: S| d == S::Duration && n.is_numeric();
             let shifted = match op {
@@ -4248,9 +4115,14 @@ impl<'a> Checker<'a> {
                 self.err_help(
                     span,
                     format!("cannot apply `{sym}` to {a} and {b}"),
-                    "add or subtract a Duration, whole days with a Date, or whole seconds with a \
-                     Time or Datetime; subtract two of the same kind; add a Date and a Time; \
-                     multiply or divide a Duration by a number, or divide a number by one",
+                    if a.is_quantity() || b.is_quantity() {
+                        "a quantity of time, `3h`, is a `Time`: cast it with `.Duration()` first, \
+                         or a `Duration` with `.Time()`"
+                    } else {
+                        "add or subtract a Duration, whole days with a Date, or whole seconds with a \
+                         Clock or Datetime; subtract two of the same kind; add a Date and a Clock; \
+                         multiply or divide a Duration by a number"
+                    },
                 );
                 return fail;
             };
@@ -4270,7 +4142,6 @@ impl<'a> Checker<'a> {
                     BinOp::Add | BinOp::Sub if qa && qb => {
                         Some(if a == b { a } else { S::Quantity(QId::ANY) })
                     }
-                    BinOp::Mul | BinOp::Div if quantity_and_span => Some(S::Any),
                     BinOp::Mul | BinOp::Div if qa && qb => Some(match (a, b) {
                         (S::Quantity(x), S::Quantity(y)) => {
                             crate::units::product_type(x, y, op == BinOp::Div)
@@ -4392,12 +4263,7 @@ impl<'a> Checker<'a> {
             }
         } else if op.is_comparison() {
             let equality = matches!(op, BinOp::Eq | BinOp::Ne | BinOp::Approx);
-            // A duration is a quantity of time beside one; the dimension is
-            // checked when the values are.
-            let timed =
-                (a == S::Duration && b.is_quantity()) || (a.is_quantity() && b == S::Duration);
             let ok = unknown
-                || timed
                 || match a.join(b) {
                     Some(S::Boolean | S::Complex) => equality,
                     Some(_) => true,
@@ -5750,16 +5616,16 @@ impl<'a> Checker<'a> {
                     "quarter" => (Func::Quarter, S::Date, S::Int),
                     "week" => (Func::Week, S::Date, S::Int),
                     "ordinal_day" => (Func::OrdinalDay, S::Date, S::Int),
-                    "hour" => (Func::Hour, S::Time, S::Int),
-                    "minute" => (Func::Minute, S::Time, S::Int),
-                    "second" => (Func::Second, S::Time, S::Int),
+                    "hour" => (Func::Hour, S::Clock, S::Int),
+                    "minute" => (Func::Minute, S::Clock, S::Int),
+                    "second" => (Func::Second, S::Clock, S::Int),
                     // The fraction of a second, each as a whole number of
                     // its own unit: `09:30:00.5` is 500 milliseconds.
-                    "millisecond" => (Func::Millisecond, S::Time, S::Int),
-                    "microsecond" => (Func::Microsecond, S::Time, S::Int),
-                    "nanosecond" => (Func::Nanosecond, S::Time, S::Int),
+                    "millisecond" => (Func::Millisecond, S::Clock, S::Int),
+                    "microsecond" => (Func::Microsecond, S::Clock, S::Int),
+                    "nanosecond" => (Func::Nanosecond, S::Clock, S::Int),
                     "date" => (Func::DateOf, S::Date, S::Date),
-                    _ => (Func::TimeOf, S::Time, S::Time),
+                    _ => (Func::TimeOf, S::Clock, S::Clock),
                 };
                 let (arg, aty) = self.lower(&args[0], sc);
                 let fits = |s: S| matches!(s, S::Any | S::Datetime) || s == from;
@@ -5820,15 +5686,12 @@ impl<'a> Checker<'a> {
                     Ty::Any | Ty::Scalar(S::Any) => Ty::Any,
                     Ty::Scalar(q @ S::Quantity(_)) => Ty::Scalar(q),
                     Ty::Vector(q @ S::Quantity(_), n) => Ty::Vector(q, n),
-                    // A `Duration` is a quantity of time, whose kind is its unit's.
-                    Ty::Scalar(S::Duration) => Ty::Any,
-                    Ty::Vector(S::Duration, n) => Ty::Vector(S::Any, n),
                     other => {
                         if !matches!(arg.kind, Ir::Error) {
                             self.err_help(
                                 args[0].span,
                                 format!("`to` needs a quantity, but this is {}", other.describe()),
-                                "a quantity is a number with an SI unit, `5kg`",
+                                "a quantity is a number with an SI unit, `5kg`; a `Duration` is one after `.Time()`",
                             );
                         }
                         return fail;
@@ -7325,7 +7188,7 @@ impl<'a> Checker<'a> {
                     // the cells' own formulas read.
                     elementwise: matches!(kind, ColKind::Computed(_)) && self.elementwise[t][c],
                     framewise: matches!(kind, ColKind::Computed(_)) && self.framewise[t][c],
-                    duration_kinds: self.duration_kinds.get(&(t, c)).copied().unwrap_or(0),
+                    clock_cells: self.clock_cells.contains(&(t, c)),
                     kind,
                 });
             }

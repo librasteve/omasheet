@@ -70,7 +70,6 @@ _0xfs : Hex
 
 sheet StringSubtypes
 
-
 just_text_s : String
 an_email_s  : Email
 a_url_s     : Url

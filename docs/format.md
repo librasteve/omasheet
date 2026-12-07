@@ -310,8 +310,8 @@ sheet's rows were derived.
 ## Types
 
 `Integer`, `Hex`, `Octal`, `Binary`, `Decimal`, `Fraction`, `Percent`,
-`Float`, `String`, `Boolean`, `Date`, `Time`, `Datetime`, `Duration`, `Url`,
-`Email`, `Uuid`, `GPS`.
+`Float`, `String`, `Boolean`, `Date`, `Clock`, `Datetime`, `Duration`, `Url`,
+`Email`, `Uuid`, `GPS`, and `Quantity` or a kind of it, `Time` among them.
 A column with no `Name : Type` line takes its type from its cells.
 A `Name : Type` line makes the column strict: a cell written in it, an imported value and a formula's result must be of that type ([Law 4](https://omasheet.org/type-laws/#law-4-typed-columns-are-strict)). Nothing is converted for you: `1` is not a `Decimal`, which is written `1.0`, and a formula that gives another type needs the conversion written, `(Profit / Revenue).Percent()`. Setting a type in the app writes the line and leaves the cells as they are, so one that does not fit is an error to put right. A column with no type line takes the narrowest type that holds all its cells, each shown as its own contents give it ([Law 4](https://omasheet.org/type-laws/#law-4-typed-columns-are-strict)). The file keeps each cell as it was entered.
 `Integer` was called `Int` before, and a column declared that way is still
@@ -333,9 +333,10 @@ read as one; `Integer` is what is written.
 | `String` | `hi` or `"hi"`  (escape \|). Its format, in brackets, says what a cell wider than its column does: nothing said, the text spills over the empty cells to its right; `String[clip]` cuts it off at the column's edge; `String[wrap]` carries it on to more lines inside the column. `Url` and `Email` take them too |
 | `Boolean` | `true`, `false`; a `Boolean` column also reads `1` and `0`, `x` and `o`, `X` and `O`. Its format, in brackets, is any two different characters, the symbol for true and then for false: `Boolean[10]`, `Boolean[xo]`, `Boolean[XO]`, `Boolean[✓✗]` (not a space, `]` or `%`), and the column reads its own two as well; with none it shows `true` and `false` |
 | `Date` | `2025-01-31` |
-| `Time` | `09:30`, `09:30:15`, `09:30:15.5` |
+| `Clock` | `09:30`, `09:30:15`, `09:30:15.5` — a time of day |
 | `Datetime` | `2025-01-31T09:30`, `2025-01-31T09:30:15.123456` |
-| `Duration` | `PT1H30M`, `P1DT6H`, `-PT30M` (ISO 8601), `139s` (a quantity of time) or `+11:30`, `-0:00:30.5`, `+128:04:15` (a sign, then hours, minutes and perhaps seconds) — a kind of `Quantity` for time. Its head shows the unit, `Duration[s]`, and the cells are numbers, `5400`; `Duration[h; .2f]` shows hours, `Duration[iso]` shows `PT1H30M` and `Duration[%H:%M:%S]` shows `+01:30:00`, with hours past 24; any of `%H`, `%M` and `%S` may be used, as `%H:%M` or `%M:%S`, rounded to the smallest, and `%.f` or `%.3f` after `%S` shows a fraction of a second, `%H:%M:%S%.3f` |
+| `Duration` | `PT1H30M`, `P1DT6H`, `-PT30M` (ISO 8601 only) — the exact span between two moments, held to the microsecond, and shown as ISO 8601. It has no unit and takes no number format; a quantity of time is a `Time`, and `.Duration()` and `.Time()` cast between them |
+| `Time` | `139s`, `90min`, `1.5h`, `250ns`, `10.5(3)s`, or `+11:30`, `-0:00:30.5`, `+128:04:15` (a sign, then hours, minutes and perhaps seconds) — a quantity of time, a kind of `Quantity` as `Length` is, held as a float with its uncertainty. Its head shows the unit, `Time[s]`, and the cells are numbers; `Time[h; .2f]` shows hours, and `Time[%H:%M:%S]` shows `+01:30:00` |
 | `Url` | `https://example.com`, `mailto:name@example.com` |
 | `Email` | `name@example.com` |
 | `Uuid` | `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f` |
@@ -366,21 +367,23 @@ shows the number by its conversion instead: `Hex[08X]` shows 255 as
 `000000FF`. `Hex(x)`, `Octal(x)` and `Binary(x)` convert as `Integer(x)`
 does.
 
-A `Time` and a `Datetime` may carry a fraction of a second after the
+A `Clock` and a `Datetime` may carry a fraction of a second after the
 seconds: `09:30:15.5`, `2025-01-31T09:30:15.123456`. The fraction always
 goes with the seconds, since `09:30.5` would say which of minutes or seconds
-it belonged to only by convention. A `Time` is held in nanoseconds and takes
+it belonged to only by convention. A `Clock` is held in nanoseconds and takes
 up to nine digits; a `Datetime` is held in microseconds and takes six, and a
 seventh is reported rather than quietly dropped. What is shown is the digits
 held and no more, so `09:30:15.5` comes back as it was written.
 `millisecond`, `microsecond` and `nanosecond` give what is left after the
 second.
 
-A `Duration` is a length of time and a kind of `Quantity`, of the dimension of time, with the unit `s`. It is written three ways: in ISO 8601, `P`, then weeks and days, then `T` and hours, minutes and seconds, each number before its letter; as a quantity of time, `139s`, `90min`, `2h`, `1.5d`; or with a sign and a colon, `+hh:mm:ss.x`, where the sign is what makes it a duration and not a time of day, `+11:30` is 11 hours 30 minutes and `-0:00:30.5` is minus half a minute and a half; the hours may pass 24, `+128:04:15`, but minutes and seconds are below 60. `min`, `h`, `d` and `wk` are units of 60, 3600, 86400 and 604800 seconds. In ISO only those units are taken; `P1Y` and `P1M` are refused, since a year and a month are not a fixed length. Only the seconds take a fraction, to six digits. It is held in microseconds, as a Polars `Duration`, whatever unit the column shows it in. A value may have an uncertainty, `10.5(3)s`, or a part finer than a microsecond, `54ps`, neither of which a whole number of microseconds can hold, so it is held as a quantity of seconds, to the precision of floating point, and the column is calculated by the engine rather than Polars; it cannot move a date or a time. Scaling a `Duration` by a plain number, `PT1S / 3`, still gives whole microseconds. A Parquet file holds a `Duration` as a Parquet duration, and one with an uncertainty as the numbers of its unit with a `sigma`, as a quantity is; a bare number in a `Duration` column is read in its unit. A bare `Duration` column is `Duration[s]`: its head says `Duration[s]` and its cells are numbers of seconds. `Duration[h; .2f]` shows hours to two places, `Duration[iso]` shows `P1DT10H5M30S` (days and the time after them; none is `PT0S`) and `Duration[%H:%M:%S]` shows `+34:05:30`. A format may have any of `%H`, `%M` and `%S`, each once, with any text between them: `%H:%M`, `%M:%S`, `%Hh %Mm`. The largest one it has is not capped, so `%M:%S` shows 90 minutes as `+90:00`, and the duration is rounded to the smallest, so `%H:%M:%S` is whole seconds and `%H:%M` whole minutes. A fraction of a second is shown by `%.f` after `%S`, in as many digits as it needs and none for a whole second, or by `%.3f`, in three (one to six): `%H:%M:%S%.3f` shows `+00:00:30.500`. Such a format is for showing only: a cell is still written in one of the forms above, and a copy of one takes the whole `+hh:mm:ss`. A name shaped as an ISO duration, such as `P1D`, is read as one.
+A `Duration` is the exact span between two moments, held in microseconds as a Polars `Duration`. It is written and shown in ISO 8601 only: `P`, then weeks and days, then `T` and hours, minutes and seconds, each number before its letter. Only weeks, days, hours, minutes and seconds are taken; `P1Y` and `P1M` are refused, since a year and a month are not a fixed length. Only the seconds take a fraction, to six digits. A `Duration` has no unit, so `139s` is not one: it is a `Time`, and the cell says so. Scaling a `Duration` by a plain number, `PT1S / 3`, still gives whole microseconds. A Parquet file holds it as a Parquet duration. A name shaped as an ISO duration, such as `P1D`, is read as one.
+
+A `Time` is a quantity of time: a number and a unit of time, `s`, `min`, `h`, `d`, `wk`, `yr` and every prefix of the second, `ms`, `μs`, `ns`, `ps`, `fs`, or a signed clock, `+hh:mm:ss.x`, where the sign is what makes it a time and not a time of day: `+11:30` is 11 hours 30 minutes and `-0:00:30.5` is minus half a minute and a half; the hours may pass 24, `+128:04:15`, but minutes and seconds are below 60. It is a kind of `Quantity` of the dimension of time, with the unit `s`, and is handled as a `Length` is: a bare `Time` column is `Time[s]`, with its head saying so and its cells numbers; `Time[h; .2f]` shows hours to two places; a bare number in a `Time[min]` column is read in minutes; and a value may have an uncertainty, `10.5(3)s`. `Time[%H:%M:%S]` shows `+34:05:30`. A format may have any of `%H`, `%M` and `%S`, each once, with any text between them: `%H:%M`, `%M:%S`, `%Hh %Mm`. The largest one it has is not capped, so `%M:%S` shows 90 minutes as `+90:00`, and the time is rounded to the smallest, so `%H:%M:%S` is whole seconds and `%H:%M` whole minutes. A fraction of a second is shown by `%.f` after `%S`, in as many digits as it needs and none for a whole second, or by `%.3f`, in three (one to six): `%H:%M:%S%.3f` shows `+00:00:30.500`. Such a format is for showing only, and a copy of a cell takes the whole `+hh:mm:ss`. A column left to its cells, one of them written as a clock, is shown as clocks. It is held as a float, so it has no limit but a float's, and it is calculated by the engine rather than Polars. `.Duration()` makes a `Duration` of a `Time` where it is exact to the microsecond and has no uncertainty, and `.Time()` makes a `Time` of seconds of a `Duration`; the two are not added or compared until one is cast.
 
 A cell's written form says its type: `true`, `42`, `19.99`, `1/7`, `1.5e3`,
 `20%`, `2025-01-31` and `09:30` read as a `Boolean`, an `Integer`, a
-`Decimal`, a `Fraction`, a `Float`, a `Percent`, a `Date` and a `Time`
+`Decimal`, a `Fraction`, a `Float`, a `Percent`, a `Date` and a `Clock`
 wherever they stand. A `Name : Type` line is what holds the whole column to one
 type, and gives it a format. The app shows a type
 [muted](app.md#the-app) where it comes from the cells and plain where it is
@@ -412,7 +415,7 @@ XLSX Workbook, JSON or Parquet the text goes out and comes back as text.
 
 A `GPS` point is a value of its own, not text. `p.lat()` and `p.lon()` give its parts as angles in degrees, held exact as a `Decimal` is, so `p.lat() == 51.5074°` and `p.lat() + 1°` are exact and `sin(p.lat())` and `dms(p.lat(), 1)` work on them, `GPS(lat, lon)` makes one, and `<51.5074,-0.1278>` is one written out in a formula. `a.distance(b)` is the great-circle distance between two points as a `Length`, by the haversine on a sphere of radius 6371.0088 km, so a few tenths of a percent from the distance over the ellipsoid, and `a.bearing(b)` is the initial bearing from `a` to `b` as an `Angle` in degrees from north, 0 to 360. A point is read from text with `.GPS()`: `'51.5,-0.1'.GPS()`. A CSV, an XLSX workbook or JSON has it as the text it is written as; Parquet keeps the struct.
 
-A few columns read more than their own literal. A column of a [kind of quantity](https://omasheet.org/type-laws/#lemma-quantity-units) reads a bare number in its unit, as a `Duration` or a `Currency` column does, and a `Boolean` column reads the symbols described below. A column of numbers and text is of any type, and each cell is as it was written. What a file keeps of a cell is the text that was entered: a number as it was written, or the text of a formula.
+A few columns read more than their own literal. A column of a [kind of quantity](https://omasheet.org/type-laws/#lemma-quantity-units) reads a bare number in its unit, as a `Time` or a `Currency` column does, and a `Boolean` column reads the symbols described below. A column of numbers and text is of any type, and each cell is as it was written. What a file keeps of a cell is the text that was entered: a number as it was written, or the text of a formula.
 
 How the number types relate, and what a mix of them gives, is in [Choosing a number type](number-types.md#when-types-meet).
 
@@ -473,12 +476,12 @@ does not take, is an error where it is written.
 
 A `Boolean` column takes two characters (see `examples/booleans.omx`). It reads `1`, `0`, `x`, `o`, `X`, `O` and the format's own two as well as `true` and `false`, in a declared column only: a bare `1` elsewhere is an `Integer`. The value is unchanged, and the file keeps the cell as it was entered.
 
-A `Date`, `Time` or `Datetime` column may say how it is shown too, after
+A `Date`, `Clock` or `Datetime` column may say how it is shown too, after
 its type in brackets, as a C `strftime` format, `%` and all:
 
 ```omx
 Due   : Date[%a %-d %b %Y]
-Start : Time[%-I:%M %p]
+Start : Clock[%-I:%M %p]
 At    : Datetime[%d/%m/%Y %H:%M %Z]
 ```
 
@@ -505,7 +508,7 @@ are your locale's.
 Between the `%` and its letter, `-` leaves a number unpadded (`%-d` is
 `5`), `_` pads it with spaces, `0` with zeros, `^` puts a name in capitals,
 and a number is the width, at least. A `Date` takes no time of day and a
-`Time` no day; `%c`, `%z`, `%Z` and `%s` are a `Datetime`'s alone, in the
+`Clock` no day; `%c`, `%z`, `%Z` and `%s` are a `Datetime`'s alone, in the
 file's zone. A format that does not read, or that the column's type does
 not take, is an error where it is written.
 

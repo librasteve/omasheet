@@ -191,6 +191,10 @@ Click a column's header to select it, then drag the header to move it: a mark sh
 
 ⌘-click (Ctrl-click off the Mac) on row numbers or column headers picks rows or columns one by one, as in Excel: each is added to the selection, one already in it is taken out, and ⌘⇧-click runs the latest pick on to where it lands. Copy takes them together, in order, as one block, which pastes as rows or columns that run on; Clear and Delete act on all of them, in one step to undo. Cut, paste onto them, and the other edits are refused, since they would act on only some of them. A plain click, an arrow key or Esc goes back to one selection.
 
+### Deleting rows and columns
+
+Deleting rows or columns keeps formulas reading what they read. A row or column picked by its number moves with it: delete the second row and `[A; 2]` becomes `[A; 1]`. A range closes up on what is left, so `[A; 0..3]` becomes `[A; 0..2]`, whether the row that went was inside it or at an end of it. A formula that reads only what was deleted is shown as an error. A `*` offset in a formula column is left as written, since one formula serves every row: `[A; *-1]` still means the row before.
+
 ### A sheet to another file
 
 Right-click a sheet's tab and choose **Copy sheet**; in the tab of a sheet in another file, or the same one, choose **Paste sheet**. The sheet goes on the clipboard as its own text, the `sheet` line, its column types, its rows and its formula lines, so it can also be pasted into a text editor, or from one. The pasted sheet is added after the one whose tab you used, as one step to undo, under its own name, or `Name_001`, `Name_002` and so on if a sheet, a constant or a function of that name is there already.

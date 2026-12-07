@@ -7,7 +7,7 @@
 
 sheet Oscillator
 
-Time : Duration[s; .1f]
+Time : Time[s; .1f]
 Amplitude : Length[mm; general]
 
 | Time | Amplitude |
@@ -224,7 +224,7 @@ sheet Tariff
 
 // A price for each kWh, entered in pence: the unit is in the head, once, and
 // a bare number is pence, kept as a hundredth of a pound.
-Hour : Time
+Hour : Clock
 Rate : Quantity[GBP.kWh^-1; p.0f]
 
 | Hour  | Rate |
@@ -360,9 +360,9 @@ title: Body mass (kg) before and after, counts per bin
 sheet Trials
 
 Run : Integer
-Control : Duration[s; .1f]
-DoseA : Duration[s; .1f]
-DoseB : Duration[s; .1f]
+Control : Time[s; .1f]
+DoseA : Time[s; .1f]
+DoseB : Time[s; .1f]
 
 | Run | Control | DoseA | DoseB |
 | --- | ------- | ----- | ----- |

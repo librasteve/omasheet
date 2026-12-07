@@ -643,53 +643,54 @@ fn a_column_of_data_is_held_in_its_unit() {
 }
 
 #[test]
-fn a_quantity_of_time_is_a_duration_beside_a_date_or_a_time() {
-    assert_eq!(shown("17:05:00 + 10s"), "17:05:10");
-    assert_eq!(shown("17:05:00 - 10s"), "17:04:50");
-    assert_eq!(shown("10s + 17:05:00"), "17:05:10");
-    assert_eq!(shown("23:59:55 + 10s"), "00:00:05");
-    assert_eq!(shown("17:05:00 + 1.5s"), "17:05:01.5");
-    assert_eq!(shown("17:05:00 + 1ms"), "17:05:00.001");
-    // A date moves by whole days of it.
-    assert_eq!(shown("2025-01-31 + 86400s"), "2025-02-01");
-    assert_eq!(shown("2025-01-31 + 10s"), "2025-01-31");
-    assert_eq!(shown("2025-01-31T17:05:00 + 3600s"), "2025-01-31T18:05");
-    // Beside a Duration it is a Duration.
-    assert_eq!(shown("PT1H + 30s"), "PT1H30S");
-    assert_eq!(shown("17:05:00 + PT1H30M - 600s"), "18:25");
-    // Only time can be added: a mass is not a length of time.
-    assert!(fails("17:05:00 + 5kg").contains("not a length of time"));
+fn a_date_or_a_clock_is_moved_by_a_duration_and_not_by_a_time() {
+    assert_eq!(shown("17:05:00 + PT10S"), "17:05:10");
+    assert_eq!(shown("17:05:00 - PT10S"), "17:04:50");
+    assert_eq!(shown("PT10S + 17:05:00"), "17:05:10");
+    assert_eq!(shown("23:59:55 + PT10S"), "00:00:05");
+    assert_eq!(shown("17:05:00 + PT1.5S"), "17:05:01.5");
+    assert_eq!(shown("2025-01-31 + PT24H"), "2025-02-01");
+    assert_eq!(shown("2025-01-31T17:05:00 + PT1H"), "2025-01-31T18:05");
+    assert_eq!(shown("PT1H + PT30S"), "PT1H30S");
+    assert_eq!(shown("17:05:00 + PT1H30M - PT10M"), "18:25");
+    // A quantity of time is cast first.
+    assert_eq!(shown("17:05:00 + (10s).Duration()"), "17:05:10");
+    let said = fails("17:05:00 + 10s");
+    assert!(said.contains("`.Duration()`"), "{said}");
+    assert!(fails("17:05:00 + 5kg").contains("cannot apply"));
 }
 
 #[test]
-fn a_distance_over_a_duration_is_a_speed() {
-    assert_eq!(shown("(7200km / PT2H).to('m.s^-1')"), "1e3m.s^-1");
-    assert_eq!(shown("36km / PT1H"), "1e-2km.s^-1");
+fn a_distance_over_a_time_is_a_speed() {
+    assert_eq!(shown("(7200km / 2h).to('m.s^-1')"), "1e3m.s^-1");
+    assert_eq!(shown("(36km / PT1H.Time()).to('m.s^-1')"), "1e1m.s^-1");
+    let said = fails("36km / PT1H");
+    assert!(said.contains("`.Time()`"), "{said}");
 }
 
 #[test]
-fn a_duration_is_a_quantity_of_time_with_nothing_to_convert() {
-    // A duration is not made a `Quantity`, but `Duration(x)` takes a
-    // quantity of time, and a number in the unit given.
+fn a_duration_and_a_time_are_cast_one_to_the_other() {
+    // `Quantity` is not a cast of a duration; `.Time()` is.
     assert!(fails("PT90M.Quantity()").contains("cannot be applied"));
+    assert_eq!(shown("PT90M.Time()"), "5.4e3s");
     assert_eq!(shown("5400s.Duration()"), "PT1H30M");
-    // A quantity of time beside a duration is a duration.
-    assert_eq!(shown("PT1H + 30min"), "PT1H30M");
-    assert_eq!(shown("PT90M - 1h"), "PT30M");
+    assert_eq!(shown("PT1H + (30min).Duration()"), "PT1H30M");
+    assert_eq!(shown("PT90M - PT1H"), "PT30M");
     // Two durations over each other are a number.
     assert_eq!(shown("PT1H / PT30M"), "2e0");
-    // The signed colon form, and a second sign after an operand.
-    assert_eq!(shown("+11:30"), "PT11H30M");
-    assert_eq!(shown("-0:00:30.5"), "-PT30.5S");
-    assert_eq!(shown("+128:04:15"), "P5DT8H4M15S");
-    assert_eq!(shown("09:00 + +01:30"), "10:30");
+    // The signed colon form is a `Time`, and so is cast like one.
+    assert_eq!(shown("+11:30.type()"), "Time");
+    assert_eq!(shown("+11:30.Duration()"), "PT11H30M");
+    assert_eq!(shown("-0:00:30.5.Duration()"), "-PT30.5S");
+    assert_eq!(shown("+128:04:15.Duration()"), "P5DT8H4M15S");
+    assert_eq!(shown("09:00 + (+01:30).Duration()"), "10:30");
     assert_eq!(shown("2025-03-01 - 2024-03-01"), "P365D");
     assert!(fails("+11:75").contains("below 60"));
 }
 
 #[test]
-fn a_duration_may_have_an_uncertainty() {
-    let file = "sheet S\n\nT : Duration[s; ±.1f]\nU : Duration[s; ±.1f]\n\n| T | U |\n| - | - |\n| 10.5(3)s | * |\n| PT1M | * |\n\nU := T + PT10S\n";
+fn a_time_may_have_an_uncertainty_and_a_duration_may_not() {
+    let file = "sheet S\n\nT : Time[s; ±.1f]\nU : Time[s; ±.1f]\n\n| T | U |\n| - | - |\n| 10.5(3)s | * |\n| 1min | * |\n\nU := T + 10s\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(
@@ -699,16 +700,13 @@ fn a_duration_may_have_an_uncertainty() {
     );
     // An exact duration stays a whole number of microseconds.
     assert_eq!(shown("PT1M * 2"), "PT2M");
-    assert!(fails("09:00 + 10.5(3)s").contains("uncertainty"));
-    assert!(
-        fails("PT1H + 5kg").contains("not a length of time")
-            || fails("PT1H + 5kg").contains("cannot")
-    );
+    assert!(fails("(10.5(3)s).Duration()").contains("exact"));
+    assert!(fails("PT1H + 5kg").contains("cannot"));
 }
 
 #[test]
-fn a_bare_number_in_a_duration_column_is_in_its_unit() {
-    let file = "sheet S\n\nM : Duration[min]\nH : Duration[h]\nU : Duration[min; ±.1f]\n\n| M | H | U |\n| - | - | - |\n| 90 | 1.5 | 2(1) |\n";
+fn a_bare_number_in_a_time_column_is_in_its_unit() {
+    let file = "sheet S\n\nM : Time[min]\nH : Time[h]\nU : Time[min; ±.1f]\n\n| M | H | U |\n| - | - | - |\n| 90 | 1.5 | 2(1) |\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     // `1.5` hours is 90 minutes, and `2(1)` is 2 minutes, plus or minus 1.
@@ -720,8 +718,8 @@ fn a_bare_number_in_a_duration_column_is_in_its_unit() {
 }
 
 #[test]
-fn a_duration_column_shows_its_unit_in_the_head() {
-    let file = "sheet S\n\nA : Duration\nB : Duration[h; .2f]\nC : Duration[%H:%M:%S]\nD : Duration[iso]\nE : Duration[min; v.1f]\n\n| A | B | C | D | E |\n| - | - | - | - | - |\n| PT1H30M | 5400s | +128:04:15 | -PT30M | 139s |\n";
+fn a_time_column_shows_its_unit_in_the_head_and_a_duration_column_its_form() {
+    let file = "sheet S\n\nA : Time\nB : Time[h; .2f]\nC : Time[%H:%M:%S]\nD : Duration[iso]\nE : Time[min; v.1f]\n\n| A | B | C | D | E |\n| - | - | - | - | - |\n| 5400s | 5400s | +128:04:15 | -PT30M | 139s |\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     let o = &out.output;
@@ -956,14 +954,17 @@ fn a_quantity_takes_a_power_to_four_and_a_root_to_four() {
 }
 
 #[test]
-fn a_duration_compares_with_a_quantity_of_time() {
-    assert_eq!(shown("PT90M > 1h"), "true");
-    assert_eq!(shown("90min > PT1H"), "true");
-    assert_eq!(shown("PT90M == 5400s"), "true");
-    assert_eq!(shown("PT90M =~= 1.5h"), "true");
-    assert!(fails("PT90M > 5kg").contains("they measure Duration and Mass"));
+fn a_duration_compares_with_a_duration_and_a_time_with_a_time() {
+    assert_eq!(shown("PT90M > PT1H"), "true");
+    assert_eq!(shown("PT90M == PT1H30M"), "true");
+    assert_eq!(shown("90min > 1h"), "true");
+    assert_eq!(shown("PT90M.Time() == 5400s"), "true");
+    assert_eq!(shown("PT90M.Time() =~= 1.5h"), "true");
+    // A duration is not compared with a time until one is cast.
+    assert!(fails("PT90M > 1h").contains("cannot compare"));
+    assert!(fails("PT90M > 5kg").contains("cannot compare"));
     // As a column test, which is what a filter is.
-    let file = "sheet L\n\nTook : Duration[h; .2f]\nSlow : Boolean\n\n| Took | Slow |\n| - | - |\n| PT30M | * |\n| PT90M | * |\n| 2h | * |\n\nSlow := Took > 1h\n";
+    let file = "sheet L\n\nTook : Time[h; .2f]\nSlow : Boolean\n\n| Took | Slow |\n| - | - |\n| 30min | * |\n| 90min | * |\n| 2h | * |\n\nSlow := Took > 1h\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert_eq!(out.output.matches("true").count(), 2, "{}", out.output);
@@ -980,7 +981,7 @@ fn durations_total_and_run() {
     );
     assert_eq!(shown("[PT1H, PT30M].sum()"), "PT1H30M");
     // A running total of a column in another unit shows in the column's.
-    let file = "sheet L\n\nTook : Duration[min]\nSoFar : Duration[min]\n\n| Took | SoFar |\n| - | - |\n| 30min | * |\n| PT45M | * |\n\nSoFar := Took.cum_sum()\n";
+    let file = "sheet L\n\nTook : Time[min]\nSoFar : Time[min]\n\n| Took | SoFar |\n| - | - |\n| 30min | * |\n| 45min | * |\n\nSoFar := Took.cum_sum()\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(

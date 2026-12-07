@@ -8,7 +8,7 @@
 == SI Base
 m | Length (metre)
 kg | Mass (kilogram)
-s | Duration (second)
+s | Time (second)
 A | Current (ampere)
 K | Temperature (kelvin)
 mol | AmountOfSubstance (mole)
@@ -40,11 +40,11 @@ gon | Angle (gon)
 sr | SolidAngle (steradian)
 
 == Timespan
-min | Duration (minute)
-h | Duration (hour)
-d | Duration (day)
-wk | Duration (week)
-yr | Duration (year)
+min | Time (minute)
+h | Time (hour)
+d | Time (day)
+wk | Time (week)
+yr | Time (year)
 
 == Magnitude
 g | Mass (gram)

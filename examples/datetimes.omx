@@ -1,15 +1,16 @@
 // Dates, times, durations and time zones.
 //
-//   Shifts  Date, Time, Datetime and Duration: their arithmetic and parts
+//   Shifts  Date, Clock, Datetime and Duration: their arithmetic and parts
 //   Totals  aggregates of dates and durations
 //   Diary   date and time formats
 //   Calls   one instant on other clocks
 //   Clocks  wall time and elapsed time over daylight saving
 //   Logs    a column in a zone of its own
 //
-// A whole number beside a Date counts days, and beside a Time or a Datetime
-// seconds; two of a kind differ by a Duration, shown in the unit its column
-// names, or as `PT8H30M` under `Duration[iso]`. A file always writes dates
+// A whole number beside a Date counts days, and beside a Clock or a Datetime
+// seconds; two of a kind differ by a Duration, shown as `PT8H30M` under
+// `Duration[iso]`; `.Time()` makes a Time of it, shown `+08:30:00` under
+// `Time[%H:%M:%S]`. A file always writes dates
 // and times the ISO way.
 //
 // This file is in New York. Open it in the app anywhere else and the grid
@@ -26,11 +27,11 @@ const Day = P1D
 sheet Shifts
 
 On     : Date
-Start  : Time
-End    : Time
+Start  : Clock
+End    : Clock
 Logged : Datetime
 Shift  : Duration[iso]
-Delay  : Duration[%H:%M:%S]
+Delay  : Time[%H:%M:%S]
 
 | Who   | On         | Start | End   | Logged              | Begins | Shift | Hours | Due | Weekday | Delay | Late |
 | ----- | ---------- | ----- | ----- | ------------------- | ------ | ----- | ----- | --- | ------- | ----- | ---- |
@@ -49,24 +50,27 @@ Hours   := Shift.total_hours()
 Due     := On + 30
 // A part of a date.
 Weekday := On.weekday()
-// Two date-times differ by a Duration, here shown as a clock.
-Delay   := Logged - Begins
+// Two date-times differ by a Duration, here a Time shown as a clock.
+Delay   := (Logged - Begins).Time()
 // The date of a date-time.
 Late    := Logged.date() > On
 
 sheet Totals
 
-Worked : Duration[h; .2f]
-Span   : Duration[d; .0f]
+Worked : Time[h; .2f]
+Period : Duration
+Days   : Time[d; .0f]
+Weeks  : Time[wk; general]
 
-| Label | Worked | First | Span |
-| ----- | ------ | ----- | ---- |
-| All   | *      | *     | *    |
+| Label | Worked | First | Period                                | Days | Weeks                                        |
+| ----- | ------ | ----- | ------------------------------------- | ---- | -------------------------------------------- |
+| All   | *      | *     | = (Shifts.On.max() - Shifts.On.min()) | *    | = (Shifts.On.max() - Shifts.On.min()).Time() |
 
-// Durations sum, dates have a least, and two dates differ by days.
-Worked := Shifts.Shift.sum()
+// Durations sum, and `.Time()` makes the sum a quantity of time to be shown
+// in hours; dates have a least, and two dates differ by days.
+Worked := Shifts.Shift.sum().Time()
 First  := Shifts.On.min()
-Span   := Shifts.On.max() - Shifts.On.min()
+Days   := (Shifts.On.max() - Shifts.On.min()).Time()
 
 // A column of dates or times shown by a C `strftime` format after its type in
 // brackets, with `%f` for a fraction of a second, glibc's flags, `%-d`, and
@@ -77,8 +81,8 @@ sheet Diary
 
 Day    : Date[%a %-d %b %Y]
 Week   : Date[%G-W%V-%u]
-Starts : Time[%-I:%M %p]
-Lap    : Time[%M:%S.%3f]
+Starts : Clock[%-I:%M %p]
+Lap    : Clock[%M:%S.%3f]
 At     : Datetime[%d/%m/%Y %H:%M %Z]
 Stamp  : Datetime[[%F %T %z%]]
 

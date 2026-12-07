@@ -244,7 +244,7 @@ fn csv_types_its_columns() {
     let out = csv::import("log", data.as_bytes()).unwrap();
     assert!(
         out.source
-            .contains("\n\nWhen : Date\nOk   : Boolean\nAt   : Time\n\n"),
+            .contains("\n\nWhen : Date\nOk   : Boolean\nAt   : Clock\n\n"),
         "{}",
         out.source
     );
@@ -430,7 +430,7 @@ b    | 7.5
 sheet T
 
 On : Date
-At : Time
+At : Clock
 
 Code | On         | At    | N  | Prev | Run | Fee | Net | First | Next | Late | Hits | Paid | Odd
 a    | 2025-01-31 | 09:00 | 10 | *    | *   | *   | *   | *     | *    | *    | *    | *    | *
@@ -923,7 +923,7 @@ fn parquet_keeps_a_division_by_zero_in_a_column_left_to_its_cells() {
 fn parquet_takes_each_column_type_from_the_schema() {
     let file = "sheet T\n\n\
                 N : Int\nP : Decimal\nR : Percent\nF : Float\nS : String\n\
-                B : Boolean\nD : Date\nA : Time\nW : Datetime\n\n\
+                B : Boolean\nD : Date\nA : Clock\nW : Datetime\n\n\
                 N | P | R | F | S | B | D | A | W\n\
                 7 | 19.99 | 20% | 1.5e3 | hi | true | 2025-01-31 | 09:30 | 2025-01-31T09:30\n\
                 -3 | 0.125 | 12.5% | Inf | \"42\" | false | 2025-02-01 | 17:05 | 2025-02-01T17:05\n";
@@ -939,7 +939,7 @@ fn parquet_takes_each_column_type_from_the_schema() {
         "F : Float",
         "B : Boolean",
         "D : Date",
-        "A : Time",
+        "A : Clock",
         "W : Datetime",
     ] {
         assert!(
@@ -1104,12 +1104,11 @@ fn parquet_holds_a_quantity_uncertainty_as_a_struct() {
 }
 
 #[test]
-fn parquet_holds_a_duration_uncertainty_as_a_struct() {
+fn parquet_holds_a_time_as_a_struct_and_a_duration_as_a_duration() {
     use polars::prelude::*;
-    // A whole number of microseconds has no room for an uncertainty, so a
-    // column with one is written as the numbers of its unit and a `sigma`,
-    // and a column without is a Parquet duration as it was.
-    let file = "sheet T\n\nRun : Duration[s; ±.1f]\nPlain : Duration[min]\n\n| Run | Plain |\n| --- | ----- |\n| 10.5(3)s | 90s |\n| PT1M | 2h |\n";
+    // A `Time` is a quantity: the numbers of its unit and a `sigma`. A
+    // `Duration` is a Parquet duration, exact to the microsecond.
+    let file = "sheet T\n\nRun : Time[s; ±.1f]\nSpan : Duration\n\n| Run | Span |\n| --- | ---- |\n| 10.5(3)s | PT1H30M |\n| 1min | PT2H |\n";
     let out = parquet_of(file, None);
     let df = ParquetReader::new(std::io::Cursor::new(out.files[0].bytes.clone()))
         .finish()
@@ -1122,12 +1121,13 @@ fn parquet_holds_a_duration_uncertainty_as_a_struct() {
         ])
     );
     assert_eq!(
-        df.column("Plain").unwrap().dtype(),
+        df.column("Span").unwrap().dtype(),
         &DataType::Duration(TimeUnit::Microseconds)
     );
     let back = parquet::import("t", &out.files[0].bytes).expect("imports");
     lints(&back.source);
-    assert!(back.source.contains("Run   : Duration"), "{}", back.source);
+    assert!(back.source.contains("Run  : Time"), "{}", back.source);
+    assert!(back.source.contains("Span : Duration"), "{}", back.source);
     assert_eq!(eval(&back.source, "t[Run; 0]"), "10.5 ± 0.3s");
 }
 
@@ -2170,7 +2170,7 @@ fn a_workbook_sheet_with_offsets_gaps_and_every_kind_of_cell_reads_as_an_import_
     assert_eq!(
         types,
         [
-            "String", "Datetime", "Time", "Duration", "Boolean", "Decimal"
+            "String", "Datetime", "Clock", "Duration", "Boolean", "Decimal"
         ]
     );
     let read = declared_as_first_read(
@@ -2182,12 +2182,12 @@ fn a_workbook_sheet_with_offsets_gaps_and_every_kind_of_cell_reads_as_an_import_
     assert_eq!(rows.len(), 4, "the empty row between is a row");
     assert_eq!(
         rows[0],
-        ["a", "2024-03-05T00:00", "10:30", "5.4e3", "true", "3"]
+        ["a", "2024-03-05T00:00", "10:30", "PT1H30M", "true", "3"]
     );
     assert_eq!(rows[1], ["", "", "", "", "", ""]);
     assert_eq!(
         rows[2],
-        ["b", "2024-03-06T12:00", "00:15", "4.32e4", "false", "2.5"]
+        ["b", "2024-03-06T12:00", "00:15", "PT12H", "false", "2.5"]
     );
     assert_eq!(rows[3], ["", "2024-03-07T00:00", "", "", "", "4"]);
     // And an import of it is the same, cell for cell.

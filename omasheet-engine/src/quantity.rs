@@ -223,40 +223,40 @@ pub fn to_lit(q: &Quantity) -> Lit {
     Lit::Quantity(q.value(), q.sigma(), q.unit().clone())
 }
 
-/// A quantity of time held in a `Duration` column: a whole number of
-/// microseconds, or where that cannot hold it, with an uncertainty or a part
-/// finer than one, a quantity of seconds. An error says what else it
-/// measures.
+/// A quantity of time as a `Duration`: a whole number of microseconds. A part
+/// finer than a microsecond, an uncertainty, or another dimension is an error
+/// that says so, as a `Duration` is exact.
 pub fn into_duration(q: &Quantity) -> Result<Value, String> {
-    if q.sigma() == 0.0 && !finer(q) {
-        return as_duration(q);
+    if q.unit().dims() == siquant::Dim::of(siquant::Base::Time) {
+        if q.sigma() != 0.0 {
+            return Err(
+                "a `Duration` is exact: a time with an uncertainty stays a `Time`".to_string(),
+            );
+        }
+        if finer(q) {
+            return Err(
+                "a `Duration` is exact to the microsecond: a finer time stays a `Time`".to_string(),
+            );
+        }
     }
-    let seconds = Unit::parse("s", Scope::Live).map_err(said)?;
-    let (v, s, f) = (q.value(), q.sigma(), q.unit().factor());
-    if q.unit().dims() != siquant::Dim::of(siquant::Base::Time) {
-        return as_duration(q);
-    }
-    Quantity::new(v * f, s * f, seconds).map(held).map_err(said)
+    as_duration(q)
+}
+
+/// A quantity of time as the microseconds a clock form shows: `None` for
+/// another dimension, one with an uncertainty, or one out of range.
+pub fn clock_micros(q: &Quantity) -> Option<i64> {
+    let micros = (q.value() * q.unit().factor() * 1e6).round();
+    (q.unit().dims() == siquant::Dim::of(siquant::Base::Time)
+        && q.sigma() == 0.0
+        && micros.is_finite()
+        && micros.abs() < 9.0e18)
+        .then_some(micros as i64)
 }
 
 /// Whether a quantity of time has a part finer than a microsecond.
 fn finer(q: &Quantity) -> bool {
     q.unit().dims() == siquant::Dim::of(siquant::Base::Time)
         && omasheet_omx::duration::finer_than_micro(q.value() * q.unit().factor() * 1e6)
-}
-
-/// A `Duration` of `us` microseconds as a column of the format `f` shows it:
-/// a number of its unit. `None` if the format names a unit that is not one
-/// of time.
-pub fn show_duration_in(
-    us: i64,
-    f: &omasheet_omx::colfmt::QuantityFormat,
-    style: &Style,
-) -> Option<String> {
-    match from_duration(us) {
-        Value::Quantity(q) => Some(show_in(&q, f, style)),
-        _ => None,
-    }
 }
 
 /// A `Duration` as the quantity of seconds it stands for: `PT90M` is `5400s`.
@@ -284,49 +284,6 @@ pub fn as_duration(q: &Quantity) -> Result<Value, String> {
         return Err("the duration is out of range".to_string());
     }
     Ok(Value::Duration(micros as i64))
-}
-
-/// `+` and `-` of a quantity of time and a date, a time, a date-time or a
-/// `Duration`: the quantity is taken as the `Duration` it stands for, so
-/// `17:05:00 + 10s` is `17:05:10`. `None` where that is not what is asked.
-pub fn as_span(op: BinOp, a: &Value, b: &Value) -> Option<Result<(Value, Value), String>> {
-    if !matches!(op, BinOp::Add | BinOp::Sub) {
-        return None;
-    }
-    let timed = |v: &Value| {
-        matches!(
-            v,
-            Value::Date(_) | Value::Time(_) | Value::Datetime(..) | Value::Duration(_)
-        )
-    };
-    let side = |v: &Value| match v {
-        Value::Quantity(q) => as_duration(q),
-        other => Ok(other.clone()),
-    };
-    // A duration with an uncertainty, or a part finer than a microsecond, is
-    // a quantity of seconds, which can be added to another, but cannot move
-    // a date or a time.
-    let fine = |v: &Value| matches!(v, Value::Quantity(q) if finer(q));
-    let uncertain = |v: &Value| matches!(v, Value::Quantity(q) if q.sigma() != 0.0);
-    match (a, b) {
-        (q, t) | (t, q)
-            if (uncertain(q) || fine(q))
-                && matches!(t, Value::Duration(_) | Value::Quantity(_)) =>
-        {
-            None
-        }
-        (q, _) | (_, q) if uncertain(q) => Some(Err(
-            "a duration with an uncertainty cannot move a date or a time, which are exact"
-                .to_string(),
-        )),
-        (q, t) | (t, q) if fine(q) && timed(t) => Some(Err(
-            "a duration finer than a microsecond cannot move a date or a time".to_string(),
-        )),
-        (Value::Quantity(_), t) | (t, Value::Quantity(_)) if timed(t) => {
-            Some(side(a).and_then(|x| side(b).map(|y| (x, y))))
-        }
-        _ => None,
-    }
 }
 
 /// `a op b` where one side is a quantity; `None` where neither is, so the

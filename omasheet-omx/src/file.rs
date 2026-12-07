@@ -394,7 +394,7 @@ fn read_format(text: &str, ty: S, span: Span, diags: &mut Vec<Diagnostic>) -> Op
     let Some(takes) = Format::conversions_of(ty) else {
         diags.push(
             Diagnostic::new(span, format!("{ty} does not take a format")).with_help(
-                "only Integer, Decimal, Float, Scientific, Quantity types, Boolean, Date, Time and Datetime take a format",
+                "only Integer, Decimal, Float, Scientific, Quantity types, Boolean, Date, Clock, Time and Datetime take a format",
             ),
         );
         return None;
@@ -950,7 +950,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                         format!("unknown type `{ty_text}`"),
                     )
                     .with_help(
-                        "the types are Int, Decimal, Fraction, Percent, Float, Scientific, Complex, String, Date, Time, Datetime, Duration and Boolean, and Quantity or a kind of quantity such as Length, Mass or Force",
+                        "the types are Int, Decimal, Fraction, Percent, Float, Scientific, Complex, String, Date, Clock, Datetime, Duration, Time and Boolean, and Quantity or a kind of quantity such as Length, Mass or Force",
                     ),
                 ),
             }
@@ -1256,13 +1256,13 @@ mod tests {
         let (at, message) = one("A : Date[%d %-H:%M]");
         assert_eq!(at, "%-H");
         assert!(message.contains("Date"), "{message}");
-        assert!(one("A : Time[%d]").1.contains("Time"));
+        assert!(one("A : Clock[%d]").1.contains("Clock"));
     }
 
     #[test]
     fn parses_a_date_format() {
         let mut diags = Vec::new();
-        let src = "sheet T\n\nDue : Date[%d %b %Y]\nAt : Datetime[%]%H%] %z]\nT : Time[%I:%M %p]\n\nDue\n2025-01-31\n";
+        let src = "sheet T\n\nDue : Date[%d %b %Y]\nAt : Datetime[%]%H%] %z]\nT : Clock[%I:%M %p]\n\nDue\n2025-01-31\n";
         let ast = parse_file(src, 0, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         let schema = &ast.sheets[0].schema;

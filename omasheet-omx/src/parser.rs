@@ -782,7 +782,7 @@ impl Parser {
                     )));
             }
             Tok::Date(d) => lit(Lit::Date(d)),
-            Tok::Time(t) => lit(Lit::Time(t)),
+            Tok::Clock(t) => lit(Lit::Clock(t)),
             Tok::Datetime(t) => lit(Lit::Datetime(t)),
             Tok::Duration(t) => lit(Lit::Duration(t)),
             Tok::True => lit(Lit::Boolean(true)),

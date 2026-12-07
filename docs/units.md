@@ -51,7 +51,7 @@ A quantity to a whole power has its unit to that power, `2m ** 3` is `8e0m^3`. A
 
 ## Kinds
 
-Some dimensions have a name, a *kind*: `Length`, `Mass`, `Area`, `Force`, `Energy`, `Speed`, `Duration` and more. A column can declare one, `Load : Mass`, and then admits only a unit of that dimension, converting whatever is written to the column's unit. The product or quotient of two quantities takes the kind that has the dimension of the result: `Force * Length` is an `Energy`, and `Length / Speed` a `Duration`.
+Some dimensions have a name, a *kind*: `Length`, `Mass`, `Area`, `Force`, `Energy`, `Speed`, `Time` and more. A column can declare one, `Load : Mass`, and then admits only a unit of that dimension, converting whatever is written to the column's unit. The product or quotient of two quantities takes the kind that has the dimension of the result: `Force * Length` is an `Energy`, and `Length / Speed` a `Time`.
 
 ## Data
 
@@ -87,7 +87,7 @@ A named rate stays as it is written in a product or quotient, so ask for the uni
 
 ## Angles, temperature and time
 
-Angles have the radian `rad`, the steradian `sr` and the degree, minute and second of arc, written together as `45°30′30″`; `sin`, `cos` and `tan` take an angle in any unit. `20°C` is Celsius, and an interval of two temperatures keeps the unit: `20°C - 10°C` is `1e1°C`. Light has the candela `cd`, the lumen `lm`, the lux `lx` and, for the brightness of a screen, the `nit`, a candela per square metre (`1000nit`, kind `Luminance`). Time has `s`, `min`, `h`, `d`, `wk` and `yr`, and a `Duration` column holds a length of time with its own display format, as in the benchmark sheet's `Duration[ms; v_.1f]`.
+Angles have the radian `rad`, the steradian `sr` and the degree, minute and second of arc, written together as `45°30′30″`; `sin`, `cos` and `tan` take an angle in any unit. `20°C` is Celsius, and an interval of two temperatures keeps the unit: `20°C - 10°C` is `1e1°C`. Light has the candela `cd`, the lumen `lm`, the lux `lx` and, for the brightness of a screen, the `nit`, a candela per square metre (`1000nit`, kind `Luminance`). Time has `s`, `min`, `h`, `d`, `wk` and `yr`, with every prefix of the second down to `fs`, and a `Time` column holds a length of time with its own display format, as in the benchmark sheet's `Time[ms; v_.1f]`. A `Duration` is the exact span between two moments, `PT1H30M`, and `.Duration()` and `.Time()` cast between them.
 
 ## Money
 

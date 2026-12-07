@@ -49,15 +49,10 @@ Checked : Boolean
 sheet Arithmetic
 
 Split : [general]
-
 Scaled : [general]
-
 Root : [general]
-
 Measured : [general]
-
 Size : [general]
-
 Turned : [general]
 
 | Name  | Square | Inverse | Whole | Taxed | Split | Raised | Part | Scaled | Root | Measured | Size | Turned | Likely |
@@ -109,7 +104,6 @@ Likely  := Numbers[Checked; *] and Numbers[Share; *] < Half
 sheet Limits
 
 Root : [general]
-
 Log : [general]
 
 | Top | Over | Root | Log | Limit | Same | Word   | Add           | Multiply      |
@@ -156,7 +150,6 @@ AsText    := Value.String()
 sheet Joined
 
 Weight : Mass[g]
-
 Tolerance : Mass[g]
 
 | Value | Sigma | Weight | Tolerance | Measure | Weighed | Doubled |
@@ -198,11 +191,8 @@ Exact    := Fraction * N
 sheet Googol
 
 Big : [general]
-
 Tiny : [general]
-
 PlusOne : [general]
-
 MinusOne : [general]
 
 | Power | Big | Tiny | Product | PlusOne | MinusOne | Same |

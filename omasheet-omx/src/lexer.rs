@@ -46,7 +46,7 @@ pub enum Tok {
     /// Days since 1970-01-01.
     Date(i32),
     /// Nanoseconds since midnight, as Polars holds a `Time`.
-    Time(i64),
+    Clock(i64),
     /// Microseconds since the start of 1970-01-01, on the clocks of the
     /// file's own zone, as Polars holds a `Datetime`.
     Datetime(i64),
@@ -133,7 +133,7 @@ impl Tok {
             Tok::Quantity(..) => "a quantity".into(),
             Tok::Str(_) | Tok::Text(_) | Tok::Template(_) => "a string".into(),
             Tok::Date(_) => "a date".into(),
-            Tok::Time(_) => "a time".into(),
+            Tok::Clock(_) => "a time".into(),
             Tok::Datetime(_) => "a date-time".into(),
             Tok::Duration(_) => "a duration".into(),
             Tok::Ident(name) => format!("`{name}`"),
@@ -308,7 +308,7 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
             continue;
         }
         // A `+` or `-` after an operand is the operator, so `09:00 + +01:30`
-        // is a time plus a duration; anywhere else it signs a duration.
+        // adds a time to what is before it; anywhere else it signs one.
         if (c == b'+' || c == b'-')
             && !out.last().is_some_and(|t| ends_operand(&t.tok))
             && let Some(found) = clock_duration(text, i)
@@ -671,7 +671,7 @@ fn ends_operand(t: &Tok) -> bool {
             | Tok::Template(_)
             | Tok::Text(_)
             | Tok::Date(_)
-            | Tok::Time(_)
+            | Tok::Clock(_)
             | Tok::Datetime(_)
             | Tok::Duration(_)
             | Tok::Ident(_)
@@ -682,7 +682,7 @@ fn ends_operand(t: &Tok) -> bool {
     )
 }
 
-/// Lex a duration in the signed colon form, `+11:30` or `-0:00:30.5`, if one
+/// Lex a time in the signed colon form, `+11:30` or `-0:00:30.5`, if one
 /// starts at `i`, which is a `+` or `-`.
 fn clock_duration(text: &str, i: usize) -> Option<Result<(Tok, usize), NumErr>> {
     let b = text.as_bytes();
@@ -706,11 +706,10 @@ fn clock_duration(text: &str, i: usize) -> Option<Result<(Tok, usize), NumErr>> 
         if !run(&mut end) {
             return None;
         }
-        if b.get(end) == Some(&b'.') {
+        // A point with no digit after it begins a method, `.Duration()`.
+        if b.get(end) == Some(&b'.') && b.get(end + 1).is_some_and(u8::is_ascii_digit) {
             end += 1;
-            if !run(&mut end) {
-                return None;
-            }
+            run(&mut end);
         }
     }
     // Followed by a letter or digit it is something else.
@@ -720,7 +719,11 @@ fn clock_duration(text: &str, i: usize) -> Option<Result<(Tok, usize), NumErr>> 
         return None;
     }
     match duration::parse_clock(&text[i..end]) {
-        Ok(micros) => Some(Ok((Tok::Duration(micros), end))),
+        // The signed clock form is a quantity of time, a `Time`.
+        Ok(micros) => {
+            let seconds = siquant::Unit::parse("s", siquant::Scope::Any).ok()?;
+            Some(Ok((Tok::Quantity(micros as f64 / 1e6, 0.0, seconds), end)))
+        }
         Err(NotDuration::Says(msg)) => Some(Err((msg, i, end))),
         Err(NotDuration::Shape) => None,
     }
@@ -845,7 +848,7 @@ fn number(text: &str, i: usize, units: bool) -> Result<(Tok, usize), NumErr> {
             let part = |s: usize| text[i + s..i + s + 2].parse::<i64>().unwrap();
             let secs = if seconds { part(6) } else { 0 };
             return match date::time_from(part(0), part(3), secs) {
-                Some(t) => Ok((Tok::Time(t + frac), end)),
+                Some(t) => Ok((Tok::Clock(t + frac), end)),
                 None => Err((format!("`{}` is not a real time", &text[i..end]), i, end)),
             };
         }
@@ -1149,9 +1152,9 @@ mod tests {
         // A time is nanoseconds of day, so nine digits of a second.
         assert_eq!(
             toks("09:30:00.5")[0],
-            Tok::Time(date::time_from(9, 30, 0).unwrap() + 500_000_000)
+            Tok::Clock(date::time_from(9, 30, 0).unwrap() + 500_000_000)
         );
-        assert_eq!(toks("00:00:00.000000001")[0], Tok::Time(1));
+        assert_eq!(toks("00:00:00.000000001")[0], Tok::Clock(1));
         // A date-time is microseconds, so six.
         let day = date::from_ymd(2025, 1, 31).unwrap();
         let noon = date::datetime_from(day, 12, 0, 0).unwrap();
@@ -1300,9 +1303,9 @@ mod tests {
         assert!(lex("2025-01-01T09:30:1", 0, 0).is_err());
         assert_eq!(
             toks("09:30")[0],
-            Tok::Time((9 * 3600 + 30 * 60) * date::NANOS)
+            Tok::Clock((9 * 3600 + 30 * 60) * date::NANOS)
         );
-        assert_eq!(toks("23:59:59")[0], Tok::Time(86_399 * date::NANOS));
+        assert_eq!(toks("23:59:59")[0], Tok::Clock(86_399 * date::NANOS));
         assert!(lex("24:00", 0, 0).is_err());
         assert!(lex("9:30", 0, 0).is_err());
         assert!(lex("09:30:1", 0, 0).is_err());
@@ -1534,6 +1537,7 @@ mod tests {
             "String",
             "Date",
             "Time",
+            "Clock",
             "Datetime",
             "Duration",
             "Boolean",

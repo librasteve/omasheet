@@ -1876,30 +1876,21 @@ mod tests {
     }
 
     #[test]
-    fn a_clock_duration_is_copied_with_its_sign() {
+    fn a_clock_time_is_copied_with_its_sign() {
         let doc = Document::from_text(
-            "sheet T\n\n| A | B |\n| - | - |\n| +17:04 | = 10s + PT17H4M |\n| -00:00:30 | = A * 2 |\n| PT1H | = A |\n",
-        );
-        for values in [false, true] {
-            let text = block_text(&doc, 0, (0, 0), (2, 1), values);
-            for cell in text.split(['\t', '\n']) {
-                if cell.contains(':') {
-                    assert!(cell.starts_with(['+', '-']), "{values}: {text:?}");
-                }
-            }
-        }
-        let out = block_text(&doc, 0, (0, 0), (2, 1), true);
-        assert_eq!(
-            out,
-            "+17:04:00\t+17:04:10\n-00:00:30\t-00:01:00\n+01:00:00\t+01:00:00"
-        );
-        // Declared, the same.
-        let doc = Document::from_text(
-            "sheet T\n\nA : Duration[%H:%M:%S]\nB : Duration[%H:%M:%S]\n\n| A | B |\n| - | - |\n| PT1H | = A / 2 |\n| -PT30S | = A |\n",
+            "sheet T\n\n| A | B |\n| - | - |\n| +17:04 | = PT10S + PT17H4M |\n| -00:00:30 | = A + +00:00:10 |\n",
         );
         assert_eq!(
             block_text(&doc, 0, (0, 0), (1, 1), true),
-            "+01:00:00\t+00:30:00\n-00:00:30\t-00:00:30"
+            "+17:04:00\tPT17H4M10S\n-00:00:30\t-00:00:20"
+        );
+        // Declared, the same.
+        let doc = Document::from_text(
+            "sheet T\n\nA : Time[%H:%M]\nB : Time[%H:%M:%S]\n\n| A | B |\n| - | - |\n| 1h | = A / 2 |\n| -30min | = A |\n",
+        );
+        assert_eq!(
+            block_text(&doc, 0, (0, 0), (1, 1), true),
+            "+01:00:00\t+00:30:00\n-00:30:00\t-00:30:00"
         );
     }
 

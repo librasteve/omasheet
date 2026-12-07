@@ -8,14 +8,14 @@
 # The heading a menu files a type under is that of its preferred unit in
 # `menu.txt`; a type with no unit is filed under `Other`.
 #
-# `Duration` is the type for time: a `Quantity` whose unit is of the dimension
-# of time, `s` unless the column says another (add-duration-kind).
+# `Time` is the type for time: a `Quantity` whose unit is of the dimension
+# of time, `s` unless the column says another (add-clock-duration-time).
 
 - {name: Dimensionless,     dims: {}}
 
 - {name: Length,            dims: {Length: 1},             unit: m}
 - {name: Mass,              dims: {Mass: 1},               unit: kg}
-- {name: Duration,          dims: {Time: 1},               unit: s}
+- {name: Time,              dims: {Time: 1},               unit: s}
 - {name: Current,           dims: {Current: 1},            unit: A}
 - {name: Temperature,       dims: {Temperature: 1},        unit: K}
 - {name: AmountOfSubstance, dims: {Amount: 1},             unit: mol}

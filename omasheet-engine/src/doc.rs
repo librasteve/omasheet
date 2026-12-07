@@ -44,7 +44,7 @@ pub const PAGED_ROWS: usize = 10_000;
 const SUMMARY_ROWS: usize = if cfg!(test) { 100 } else { 16_384 };
 
 /// A fresh file: one small empty sheet to type into.
-pub const BLANK: &str = "sheet Sheet1\n\n| A   | B   | C   |\n| --- | --- | --- |\n|     |     |     |\n|     |     |     |\n|     |     |     |\n|     |     |     |\n|     |     |     |\n";
+pub const BLANK: &str = "sheet Sheet1\n\n| A   | B   | C   | D   | E   |\n| --- | --- | --- | --- | --- |\n|     |     |     |     |     |\n|     |     |     |     |     |\n|     |     |     |     |     |\n|     |     |     |     |     |\n|     |     |     |     |     |\n";
 
 #[derive(Debug, Default, Clone)]
 pub struct Snapshot {
@@ -550,17 +550,16 @@ fn cell_snap(
     warning: Option<&str>,
 ) -> CellSnap {
     let failed = matches!(value, Value::Error);
-    // A duration worked out by a formula in a column that says nothing of
-    // how durations are shown is shown in the form its literals are written
-    // in: `PT1H + 30s` is `+01:00:30`.
+    // A time worked out by a formula that writes a clock, in a column that
+    // says nothing of how it is shown, is shown as one: `+01:00 + 30s` is
+    // `+01:00:30`.
     let own = match (&value, format) {
-        (Value::Duration(_), None) if source.starts_with('=') => {
-            match omasheet_omx::duration::kinds(&source) {
-                0 => None,
-                kinds => Some(Format::Duration(omasheet_omx::colfmt::DurationStyle::Auto(
-                    kinds,
-                ))),
-            }
+        (Value::Quantity(q), None)
+            if source.starts_with('=')
+                && omasheet_omx::duration::writes_clock(&source)
+                && crate::quantity::clock_micros(q).is_some() =>
+        {
+            Some(Format::Duration(DurationStyle::Clock))
         }
         _ => None,
     };
@@ -574,8 +573,8 @@ fn cell_snap(
     let full = match (&value, format) {
         // A pattern may leave part out, and `%M:%S` reads back as hours, so
         // what is copied is the whole clock.
-        (Value::Duration(us), Some(Format::Duration(DurationStyle::Pattern(_)))) => {
-            Some(omasheet_omx::duration::format_clock(*us))
+        (Value::Quantity(q), Some(Format::Duration(_))) => {
+            crate::quantity::clock_micros(q).map(omasheet_omx::duration::format_clock)
         }
         _ => exact_text(&value, false, &display, style),
     };
@@ -644,7 +643,7 @@ fn iso_entry(style: &Style, ty: &str, input: &str, year: Option<i64>) -> Option<
     let datetime = || style.parse_datetime(text).map(date::format_datetime);
     match ty {
         "Date" => date(),
-        "Time" => time(),
+        "Clock" => time(),
         // A date alone is the start of that day.
         "Datetime" => datetime().or_else(|| Some(format!("{}T00:00", date()?))),
         // With no type to go by, only what cannot be anything else: a date
@@ -756,7 +755,7 @@ pub fn format_help(ty: &str) -> String {
         Some(S::Scientific) => "Scientific",
         Some(S::Quantity(_)) => "Quantity",
         Some(S::Duration) => "Duration",
-        Some(S::Date | S::Time | S::Datetime) => "Date",
+        Some(S::Date | S::Clock | S::Datetime) => "Date",
         Some(S::Boolean) => "Boolean",
         Some(S::String | S::Email | S::Url) => "Text",
         Some(S::Gps) => "GPS",
@@ -788,7 +787,7 @@ pub fn filter_help(ty: &str) -> String {
     let (families, samples): (&[&str], _) = match S::from_name(ty) {
         Some(S::String | S::Email | S::Url | S::Uuid) => (&["Text"], ("'a'", "'m'")),
         Some(S::Date) => (&["Date"], ("2025-01-01", "2025-12-31")),
-        Some(S::Time) => (&["Time"], ("08:00", "17:30")),
+        Some(S::Clock) => (&["Time"], ("08:00", "17:30")),
         Some(S::Datetime) => (&["Date", "Time"], ("2025-01-01T08:00", "2025-12-31T17:30")),
         Some(S::Duration) => (&["Span"], ("PT1H", "P1D")),
         Some(S::Boolean | S::Gps) | None => (&[], ("1", "10")),
@@ -799,6 +798,81 @@ pub fn filter_help(ty: &str) -> String {
         families,
         samples,
     )
+}
+
+/// A format for a column of type `ty` with each unit named in words written as
+/// its symbol: `week` is `wk`, `kilometres.hour^-1; .0f` is `km.h^-1; .0f`.
+/// Only the units of a quantity or a `Duration` format are read this way, and
+/// a term that is a symbol already, or names no unit, is left as it is.
+pub fn unit_words(ty: &str, format: &str) -> String {
+    if !S::from_name(ty).is_some_and(|s| s.is_quantity() || s == S::Duration) {
+        return format.to_string();
+    }
+    let (head, rest) = match format.find(';') {
+        Some(at) => format.split_at(at),
+        None => (format, ""),
+    };
+    let mut changed = false;
+    let (star, units) = match head.trim().strip_prefix('*') {
+        Some(units) => ("*", units),
+        None => ("", head.trim()),
+    };
+    let terms: Vec<String> = units
+        .split('.')
+        .map(|term| {
+            let (name, exp) = match term.find('^') {
+                Some(at) => term.split_at(at),
+                None => (term, ""),
+            };
+            match unit_named(name.trim()) {
+                Some(symbol) => {
+                    changed = true;
+                    format!("{symbol}{exp}")
+                }
+                None => term.to_string(),
+            }
+        })
+        .collect();
+    if !changed {
+        return format.to_string();
+    }
+    format!("{star}{}{rest}", terms.join("."))
+}
+
+/// The symbol of the unit `word` names, singular or plural, with a prefix's
+/// name or without. `None` for a symbol, which needs no change.
+fn unit_named(word: &str) -> Option<String> {
+    let parses = |s: &str| siquant::Unit::parse(s, siquant::Scope::Live).is_ok();
+    if word.is_empty() || parses(word) {
+        return None;
+    }
+    let word = word
+        .to_lowercase()
+        .replace("meter", "metre")
+        .replace("liter", "litre")
+        .replace("feet", "foot");
+    let reg = siquant::Registry::builtin();
+    let named = |name: &str| {
+        let name = match name {
+            "celsius" => "degree celsius",
+            "fahrenheit" => "degree fahrenheit",
+            other => other,
+        };
+        reg.units()
+            .find(|u| u.name.to_lowercase() == name)
+            .map(|u| u.symbol.to_string())
+    };
+    [Some(word.as_str()), word.strip_suffix('s'), word.strip_suffix("es")]
+        .into_iter()
+        .flatten()
+        .find_map(|w| {
+            named(w).or_else(|| {
+                reg.prefixes().find_map(|p| {
+                    let symbol = format!("{}{}", p.symbol, named(w.strip_prefix(p.name)?)?);
+                    parses(&symbol).then_some(symbol)
+                })
+            })
+        })
 }
 
 /// Formats to offer a column of type `ty`, `(format, what it shows)`, for the
@@ -866,7 +940,7 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
             ("%d/%m/%Y".into(), "31/01/2025"),
             ("%x".into(), "as the locale writes it"),
         ],
-        S::Time => vec![
+        S::Clock => vec![
             ("%H:%M".into(), "17:05"),
             ("%H:%M:%S".into(), "17:05:00"),
             ("%-I:%M %p".into(), "5:05 PM"),
@@ -879,16 +953,12 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
             ("%a %-d %b %H:%M".into(), "Fri 31 Jan 17:05"),
             ("%c".into(), "as the locale writes it"),
         ],
-        S::Duration => vec![
-            ("s".into(), "seconds, unit in head"),
-            ("min".into(), "minutes"),
-            ("h; .2f".into(), "hours, 2 places"),
-            ("d; .1f".into(), "days, 1 place"),
-            ("h; v.1f".into(), "the unit in each row"),
+        S::Duration => vec![("iso".into(), "PT1H30M")],
+        S::Quantity(id) if omasheet_omx::colfmt::is_time(id) => vec![
+            (unit.to_string(), "the unit in the head"),
             ("%H:%M:%S".into(), "+01:30:00, may pass 24h"),
             ("%H:%M".into(), "+01:30"),
             ("%M:%S".into(), "+90:00"),
-            ("iso".into(), "PT1H30M"),
         ],
         // Money: the places it is spent in by default, and a sign to show it by.
         S::Quantity(_) if siquant::Registry::builtin().rate(unit).is_some() => vec![
@@ -926,7 +996,7 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
         _ => Vec::new(),
     };
     // Money takes no prefix; the other quantities have it after the plain unit.
-    if let (S::Quantity(_) | S::Duration, Some(star)) = (s, star)
+    if let (S::Quantity(_), Some(star)) = (s, star)
         && siquant::Registry::builtin().rate(unit).is_none()
     {
         list.insert(1, (star, "the prefix that suits each"));
@@ -1324,9 +1394,17 @@ fn follow_slot(
             .at(own, n)
             .map(|k| k + skip)
             .zip(last.at(own, n).map(|k| k - past));
-        let Some((a, b)) = ends.filter(|(a, b)| a <= b) else {
+        let Some((mut a, mut b)) = ends.filter(|(a, b)| a <= b) else {
             return;
         };
+        // A range that loses an end to a deletion closes up on what is left.
+        let gone = |k: i64| moved(k).is_some_and(|to| to >= count);
+        while a < b && gone(a) {
+            a += 1;
+        }
+        while b > a && gone(b) {
+            b -= 1;
+        }
         let (Some(a), Some(b)) = (moved(a), moved(b)) else {
             return;
         };
@@ -2691,22 +2769,30 @@ fn retyped(text: &str, decl: &SheetDecl, name: &str, ty: Option<S>) -> String {
         type_text(ty, None),
         width = offset - 1
     );
-    // In the order of the header row; with no type lines yet, above it.
+    // In the order of the header row; with no type lines yet, above it. A
+    // `[general]` line is one of them, so that no blank line comes between.
     let place = |n: &str| decl.header.iter().position(|h| h.0 == n);
     let here = place(name).unwrap_or(usize::MAX);
-    let next = decl
+    let mut lines: Vec<(&str, usize, usize)> = decl
         .schema
         .iter()
-        .find(|l| place(&l.name).unwrap_or(usize::MAX) > here);
-    match (next, decl.schema.last()) {
-        (Some(l), _) => edits.push((line_start(l.span.start as usize), line)),
-        (None, Some(l)) => {
-            let end = l.span.end as usize;
-            match text[end..].find('\n') {
-                Some(k) => edits.push((end + k + 1, line)),
-                None => edits.push((text.len(), format!("\n{}", line.trim_end()))),
-            }
-        }
+        .map(|l| (l.name.as_str(), l.span.start as usize, l.span.end as usize))
+        .chain(
+            decl.general
+                .iter()
+                .map(|(n, s)| (n.as_str(), s.start as usize, s.end as usize)),
+        )
+        .collect();
+    lines.sort_by_key(|l| l.1);
+    let next = lines
+        .iter()
+        .find(|l| place(l.0).unwrap_or(usize::MAX) > here);
+    match (next, lines.last()) {
+        (Some(l), _) => edits.push((line_start(l.1), line)),
+        (None, Some(&(_, _, end))) => match text[end..].find('\n') {
+            Some(k) => edits.push((end + k + 1, line)),
+            None => edits.push((text.len(), format!("\n{}", line.trim_end()))),
+        },
         (None, None) => edits.push((
             line_start(decl.header_line.start as usize),
             format!("{line}\n"),
@@ -4124,7 +4210,7 @@ impl Document {
                 (S::String, DataType::String)
                 | (S::Boolean, DataType::Boolean)
                 | (S::Date, DataType::Date)
-                | (S::Time, DataType::Time)
+                | (S::Clock, DataType::Time)
                 | (S::Datetime, DataType::Datetime(_, None)) => Kind::Counted,
                 _ => return None,
             };
@@ -4341,23 +4427,68 @@ impl Document {
         !offered.is_empty() && offered.iter().all(|(_, now, _, _)| *now)
     }
 
-    /// Show every column of a sheet that takes it by `general`, keeping
-    /// the unit a column's format names, `Length[mm; general]`; or, with
-    /// `on` false, take it off each, leaving the unit, `Length[mm]`. One
-    /// step to undo.
+    /// With `on`, show every column of a sheet that takes it by `general`,
+    /// keeping the unit a column's format names, `Length[mm; general]`, and
+    /// take the format off every other, so that no earlier one is left. With
+    /// `on` false, delete the sheet's column declarations, types and formats
+    /// alike; a view keeps them, as they name its file's columns, and loses
+    /// only the formats. One step to undo.
     pub fn set_sheet_general(&mut self, sheet: usize, on: bool) -> Result<(), String> {
-        let each: Vec<(usize, Option<String>)> = self
-            .general_offers(sheet)
-            .into_iter()
-            .filter(|(_, now, _, _)| *now != on)
-            .map(|(c, _, set, clear)| (c, if on { Some(set) } else { clear }))
-            .collect();
+        if !on && self.read_only(sheet).is_none() {
+            return self.delete_declarations(sheet);
+        }
+        let offered = if on {
+            self.general_offers(sheet)
+        } else {
+            Vec::new()
+        };
+        let Some(snap) = self.snapshot.sheets.get(sheet) else {
+            return Ok(());
+        };
+        let mut each: Vec<(usize, Option<String>)> = Vec::new();
+        for (c, column) in snap.columns.iter().enumerate() {
+            match offered.iter().find(|o| o.0 == c) {
+                Some((_, false, set, _)) => each.push((c, Some(set.clone()))),
+                Some(_) => {}
+                None if column.format.is_some() => each.push((c, None)),
+                None => {}
+            }
+        }
         if each.is_empty() {
             return Ok(());
         }
         let each: Vec<(usize, Option<&str>)> =
             each.iter().map(|(c, f)| (*c, f.as_deref())).collect();
         self.set_column_formats(sheet, &each)
+    }
+
+    /// Take every `Name : Type` line off a sheet.
+    fn delete_declarations(&mut self, sheet: usize) -> Result<(), String> {
+        let ast = self.ast();
+        let decl = self.sheet_decl(&ast, sheet).ok_or_else(String::new)?;
+        let mut starts: Vec<usize> = decl
+            .schema
+            .iter()
+            .map(|l| l.span.start as usize)
+            .chain(decl.general.iter().map(|g| g.1.start as usize))
+            .map(|at| self.text[..at].rfind('\n').map_or(0, |k| k + 1))
+            .collect();
+        starts.sort_unstable();
+        starts.dedup();
+        let Some(&first) = starts.first() else {
+            return Ok(());
+        };
+        let mut text = self.text.clone();
+        for &start in starts.iter().rev() {
+            let end = text[start..].find('\n').map_or(text.len(), |k| start + k + 1);
+            text.replace_range(start..end, "");
+        }
+        // One blank line is left where they were, not two.
+        while text[..first].ends_with("\n\n") && text[first..].starts_with('\n') {
+            text.remove(first);
+        }
+        self.commit(text);
+        Ok(())
     }
 
     /// For each column of a sheet that takes `general`: its index, whether
@@ -4375,7 +4506,7 @@ impl Document {
             let format = column.format.as_deref().map(str::trim).unwrap_or("");
             // The unit a quantity's format names: what is before its `;`, or
             // all of it with none.
-            let unit = (ty.is_quantity() || ty == S::Duration)
+            let unit = ty.is_quantity()
                 .then(|| format.split(';').next().unwrap_or("").trim())
                 .filter(|u| !u.is_empty() && !omasheet_omx::colfmt::is_general(u));
             let now = omasheet_omx::colfmt::is_general(format)
@@ -4533,13 +4664,33 @@ impl Document {
         })
     }
 
+    /// Delete rows. A row that a formula picks by counting is still the row
+    /// it was; a formula that reads a deleted row is left to be shown as an
+    /// error.
     pub fn delete_rows(&mut self, sheet: usize, first: usize, count: usize) -> bool {
-        self.edit_grid(sheet, |grid| {
-            let end = (first + count).min(grid.rows.len());
-            if first < end {
-                grid.rows.drain(first..end);
-            }
-        })
+        let ast = self.ast();
+        let n = self.sheet_decl(&ast, sheet).map_or(0, |d| d.rows.len());
+        let end = first.saturating_add(count).min(n);
+        if first >= end {
+            return false;
+        }
+        let count = end - first;
+        // Those that stay close up; those that go are past the end.
+        let place: Vec<usize> = (0..n)
+            .map(|k| match k {
+                k if k < first => k,
+                k if k < end => n - count + (k - first),
+                k => k - count,
+            })
+            .collect();
+        let followed = self.followed_to(sheet, true, &place, n - count);
+        let text = self.grid_edited(&followed, sheet, |grid| {
+            grid.rows.drain(first..end.min(grid.rows.len()));
+        });
+        match text {
+            Some(text) => self.commit(text),
+            None => false,
+        }
     }
 
     /// Delete `count` columns starting at `first`, with their cells or
@@ -4737,7 +4888,13 @@ impl Document {
                 snap.name
             ));
         }
-        let taken = self.snapshot.consts.iter().any(|c| c.name == new)
+        // A built-in constant is no obstacle: a column may be named `G`, and
+        // a formula that reads the constant is caught below.
+        let taken = self
+            .snapshot
+            .consts
+            .iter()
+            .any(|c| !c.builtin && c.name == new)
             || self.snapshot.sheets.iter().any(|t| t.name == new);
         if taken {
             return Err(format!("`{new}` is already a constant or a sheet"));
@@ -5944,7 +6101,7 @@ impl Document {
         let block = match formula.map(str::trim).filter(|f| !f.is_empty()) {
             Some(formula) => format!("sheet {name} := {formula}\n"),
             None => format!(
-                "sheet {name}\n\n| A   | B   | C   |\n| --- | --- | --- |\n|     |     |     |\n|     |     |     |\n|     |     |     |\n"
+                "sheet {name}\n\n| A   | B   | C   | D   | E   |\n| --- | --- | --- | --- | --- |\n|     |     |     |     |     |\n|     |     |     |     |     |\n|     |     |     |     |     |\n"
             ),
         };
         self.insert_block(at, &name, block)
@@ -6735,7 +6892,7 @@ impl Document {
                     lifted: col.head_unit().is_some(),
                     unit: match (col.ty, col.shown_format().as_deref()) {
                         (
-                            S::Quantity(_) | S::Duration,
+                            S::Quantity(_),
                             Some(omasheet_omx::colfmt::Format::Quantity(
                                 omasheet_omx::colfmt::QuantityFormat { unit: Some(u), .. },
                             )),
@@ -6888,6 +7045,27 @@ impl Document {
                     .any(|row| matches!(row[c].value, Value::Complex(..)))
                 {
                     column.ty = S::Complex.to_string();
+                }
+            }
+            // Where a function may leave its real domain the checker gives
+            // the formula no type, so a computed column of nothing but floats
+            // and complex numbers is named by them.
+            for (c, column) in columns.iter_mut().enumerate() {
+                if column.declared || column.formula.is_none() || sheet.cols[c].ty != S::Any {
+                    continue;
+                }
+                let (mut float, mut complex, mut other) = (false, false, false);
+                for row in &rows {
+                    match row[c].value {
+                        Value::Float(_) => float = true,
+                        Value::Complex(..) => complex = true,
+                        Value::Null | Value::Error => {}
+                        _ => other = true,
+                    }
+                }
+                if !other && (float || complex) {
+                    let ty = if complex { S::Complex } else { S::Float };
+                    column.ty = ty.to_string();
                 }
             }
             // And for a number column holding a `Fraction`: a result too big
@@ -7148,39 +7326,23 @@ mod tests {
     }
 
     #[test]
-    fn a_duration_shows_in_the_form_its_literals_are_written_in() {
+    fn a_time_written_as_a_clock_is_shown_as_one() {
         let shown = |text: &str| col(&Document::from_text(text), 0, 0);
         // The clock form always carries its sign, zero too.
         assert_eq!(
             shown("sheet T\n\n| A |\n| - |\n| +17:04 |\n| -00:00:30 |\n| +00:00:00 |\n"),
             ["+17:04:00", "-00:00:30", "+00:00:00"]
         );
-        let declared = "sheet T\n\nA : Duration[%H:%M:%S]\n\n| A | B |\n| - | - |\n| PT1H | * |\n| -PT30S | * |\n| 0s | * |\n\nB := A - A\n";
-        let doc = Document::from_text(declared);
-        assert_eq!(col(&doc, 0, 0), ["+01:00:00", "-00:00:30", "+00:00:00"]);
-        // Seconds beside a clock literal show as the clock; beside ISO, seconds.
         assert_eq!(
-            shown("sheet T\n\n| A |\n| - |\n| +17:04 |\n| 10s |\n"),
-            ["+17:04:00", "+00:00:10"]
+            shown("sheet T\n\nA : Time[%H:%M:%S]\n\n| A |\n| - |\n| 1h |\n| -30s |\n"),
+            ["+01:00:00", "-00:00:30"]
         );
-        assert_eq!(
-            shown("sheet T\n\n| A |\n| - |\n| 10s |\n| PT20S |\n"),
-            ["10s", "20s"]
-        );
-        assert_eq!(
-            shown("sheet T\n\n| A |\n| - |\n| = 10s + PT17H4M |\n"),
-            ["+17:04:10"]
-        );
-        assert_eq!(
-            shown("sheet T\n\n| A |\n| - |\n| = PT10S + PT17H4M |\n"),
-            ["PT17H4M10S"]
-        );
-        // The same cell by cell where the column holds other things too.
+        // A `Duration` is ISO, however it was worked out.
         assert_eq!(
             shown(
-                "sheet T\n\n| A |\n| - |\n| = PT1H + 30s |\n| = PT90M + 5s |\n| = 2025-03-01 - 2024-03-01 |\n| = 17:05:00 + 10s |\n"
+                "sheet T\n\n| A |\n| - |\n| = PT1H + PT30S |\n| = 2025-03-01 - 2024-03-01 |\n| = 17:05:00 + PT10S |\n"
             ),
-            ["+01:00:30", "+01:30:05", "P365D", "17:05:10"]
+            ["PT1H30S", "P365D", "17:05:10"]
         );
     }
 
@@ -7330,9 +7492,8 @@ mod tests {
         for cells in [
             "+17:04",
             "-00:00:30",
-            "10s",
             "PT20S",
-            "= 10s + PT20S",
+            "= PT10S + PT20S",
             "= 17:05:10 - 17:05:00",
             "= 2025-03-01 - 2024-03-01",
         ] {
@@ -7343,7 +7504,7 @@ mod tests {
             "17:05:00",
             "2025-01-31",
             "2025-01-31T09:30",
-            "= 17:05:00 + 10s",
+            "= 17:05:00 + PT10S",
         ] {
             let text = format!("sheet T\n\n| A |\n| - |\n| {cells} |\n");
             assert_eq!(numeric(&text), [false], "{cells}");
@@ -9239,6 +9400,25 @@ mod tests {
     }
 
     #[test]
+    fn deleting_rows_and_columns_keeps_what_formulas_count_to() {
+        let text = "sheet T\n\n| A | B | C |\n| - | - | - |\n| 1 | = [A; 2] |  |\n| 2 | = [A; 0..3].sum() |  |\n| 3 | = [A; 1..3].sum() |  |\n| 4 | = [2; 0] |  |\n";
+        let mut doc = Document::from_text(text);
+        assert!(doc.delete_rows(0, 1, 1));
+        let out = doc.text();
+        assert!(out.contains("= [A; 1] "), "{out}");
+        assert!(out.contains("= [A; 1..2].sum()"), "{out}");
+        let mut doc = Document::from_text(text);
+        assert!(doc.delete_rows(0, 3, 1));
+        let out = doc.text();
+        assert!(out.contains("= [A; 0..2].sum()"), "{out}");
+        assert!(out.contains("= [A; 1..2].sum()"), "{out}");
+        let mut doc = Document::from_text(text);
+        doc.delete_columns(0, 0, 1).unwrap();
+        let out = doc.text();
+        assert!(out.contains("= [1; 0] "), "{out}");
+    }
+
+    #[test]
     fn a_formula_past_its_domain_makes_the_column_complex() {
         let doc = Document::from_text("sheet T\n\nX | R\n--|--\n-4 | *\n4 | *\n\nR := sqrt(X)\n");
         assert_eq!(doc.snapshot().sheets[0].columns[1].ty, "Complex");
@@ -9391,10 +9571,9 @@ mod tests {
         assert!(!text.contains("T :"), "{text}");
         assert!(doc.sheet_general(0));
         assert_eq!(doc.set_sheet_general(0, false), Ok(()));
+        // Cleared, the declarations go.
         let text = doc.text().to_string();
-        assert!(text.contains("L : Length[mm]\n"), "{text}");
-        assert!(text.contains("M : Mass\n"), "{text}");
-        assert!(text.contains("N : Decimal\n"), "{text}");
+        assert!(text.starts_with("sheet S\n\n| L"), "{text}");
         assert!(!doc.sheet_general(0));
         // One step each.
         assert!(doc.undo());
@@ -9407,8 +9586,8 @@ mod tests {
             ("Length", "m", Some("*m")),
             ("Mass", "kg", Some("*g")),
             ("Data", "GiB", Some("*B")),
-            ("Duration", "s", Some("*s")),
-            ("Duration", "min", None),
+            ("Time", "s", Some("*s")),
+            ("Time", "min", None),
             ("Temperature", "°C", None),
             ("Currency", "EUR", None),
         ] {
@@ -9489,7 +9668,7 @@ mod tests {
             ("Scientific", "", 3),
             ("Boolean", "", 4),
             ("Date", "", 5),
-            ("Time", "", 3),
+            ("Clock", "", 3),
             ("Datetime", "", 4),
             ("Mass", "kg", 4),
         ] {
@@ -9610,7 +9789,7 @@ mod tests {
 
     #[test]
     fn a_date_column_shows_its_format() {
-        let src = "sheet T\n\nDue : Date[%a %d %b %Y]\nAt : Time[%I:%M %p]\nWhen : Datetime[%d/%m %H:%M %%]\n\nDue        | At    | When\n2025-01-31 | 17:05 | 2025-01-31T09:30:15\n";
+        let src = "sheet T\n\nDue : Date[%a %d %b %Y]\nAt : Clock[%I:%M %p]\nWhen : Datetime[%d/%m %H:%M %%]\n\nDue        | At    | When\n2025-01-31 | 17:05 | 2025-01-31T09:30:15\n";
         let doc = Document::from_text(src);
         let snap = doc.snapshot();
         assert!(snap.problems.is_empty(), "{:?}", snap.problems);
@@ -9650,15 +9829,15 @@ mod tests {
             doc.text()
         );
         assert_eq!(col(&doc, 0, 0), ["31 Jan 2025 ]"]);
-        // A `Datetime` takes what a `Date` does; a `Time` does not.
+        // A `Datetime` takes what a `Date` does; a `Clock` does not.
         assert!(doc.set_column_types(0, &[0], Some("Datetime")));
         assert!(
             doc.text().contains("Due : Datetime[%d %b %Y %]]\n"),
             "{}",
             doc.text()
         );
-        assert!(doc.set_column_types(0, &[0], Some("Time")));
-        assert!(doc.text().contains("Due : Time\n"), "{}", doc.text());
+        assert!(doc.set_column_types(0, &[0], Some("Clock")));
+        assert!(doc.text().contains("Due : Clock\n"), "{}", doc.text());
     }
 
     #[test]
@@ -10245,7 +10424,7 @@ mod tests {
     #[test]
     fn dates_follow_the_style_but_the_text_stays_iso() {
         use omasheet_omx::date::Order;
-        let text = "sheet Log\n\nDay : Date\nAt : Time\nSeen : Datetime\n\n\
+        let text = "sheet Log\n\nDay : Date\nAt : Clock\nSeen : Datetime\n\n\
                     Day | At | Seen | Note\n2026-10-08 | 17:47 | 2026-10-08T17:47 | a\n";
         let mut doc = Document::from_text(text);
         let row = |doc: &Document, r: usize| -> Vec<String> {
@@ -10410,7 +10589,7 @@ mod tests {
             entry_hint(&us, "Date"),
             "Date: MM/DD/YYYY, e.g. 01/31/2025 or ISO"
         );
-        assert_eq!(entry_hint(&us, "Time"), "Time: e.g. 5:05 PM");
+        assert_eq!(entry_hint(&us, "Clock"), "Clock: e.g. 5:05 PM");
         assert_eq!(
             entry_hint(&us, "Datetime"),
             "Datetime: e.g. 01/31/2025 5:05 PM or ISO"
@@ -10421,7 +10600,7 @@ mod tests {
         );
         assert_eq!(
             entry_hint(&us, "Duration"),
-            "Duration: a timespan, e.g. 2.0ms or +2:00:00"
+            "Duration: a timespan, e.g. PT1H30M"
         );
         assert_eq!(entry_hint(&us, ""), "");
         assert_eq!(entry_hint(&us, "Decimal[.2f]"), entry_hint(&us, "Decimal"));
@@ -10445,7 +10624,7 @@ mod tests {
                 .contains("column `On` is `Date`")
         );
         // Every example is accepted as an entry for its type.
-        for ty in ["Date", "Time", "Datetime"] {
+        for ty in ["Date", "Clock", "Datetime"] {
             let hint = entry_hint(&us, ty);
             let example = hint
                 .split("e.g. ")
@@ -10519,13 +10698,13 @@ mod tests {
 
     #[test]
     fn every_filter_example_is_a_filter_the_column_takes() {
-        let text = "sheet T\n\nS : String\nF : Float\nD : Date\nT : Time\nDT : Datetime\nU : Duration\n\n| S | F | D | T | DT | U |\n| - | - | - | - | - | - |\n| a | 1 | 2025-01-31 | 08:00 | 2025-01-31T08:00 | PT1H |\n";
+        let text = "sheet T\n\nS : String\nF : Float\nD : Date\nT : Clock\nDT : Datetime\nU : Duration\n\n| S | F | D | T | DT | U |\n| - | - | - | - | - | - |\n| a | 1 | 2025-01-31 | 08:00 | 2025-01-31T08:00 | PT1H |\n";
         let doc = Document::from_text(text);
         for (col, ty) in [
             (0, "String"),
             (1, "Float"),
             (2, "Date"),
-            (3, "Time"),
+            (3, "Clock"),
             (4, "Datetime"),
             (5, "Duration"),
         ] {
@@ -10597,7 +10776,7 @@ mod tests {
         let doc = Document::from_text(concat!(
             "sheet T\n\n| Mass | Money | Span | Mixed | Plain | Len | Odd |\n| - | - | - | - | - | - | - |\n",
             "| 5kg | $5 | 10s | 5kg | 1 | 5in | 1m.s |\n",
-            "| 300g | $3 | PT20S | 2m | 2 | 2m | 1km.s |\n",
+            "| 300g | $3 | 20s | 2m | 2 | 2m | 1km.s |\n",
         ));
         let glance = |col| doc.summary(0, (0, col), (1, col)).unwrap();
         let of = |col| glance(col).numbers;
@@ -10605,7 +10784,7 @@ mod tests {
         // In the unit of the first, to two places.
         assert_eq!(of(0), pair("5.30kg", "2.65kg"));
         assert_eq!(of(1), pair("8.00USD", "4.00USD"));
-        assert_eq!(of(2), pair("30s", "15s"));
+        assert_eq!(of(2), pair("30.00s", "15.00s"));
         // Two kinds make no sum, and plain numbers still do.
         assert_eq!(of(3), None);
         assert_eq!(glance(3).count, 2);
@@ -11621,5 +11800,53 @@ mod declare_view_columns_tests {
         assert!(doc.delete_rows(0, 0, 2));
         assert!(doc.text().contains("| *   | *   |\n"), "{}", doc.text());
         assert!(!doc.text().contains("xx"), "{}", doc.text());
+    }
+
+    #[test]
+    fn a_unit_named_in_words_is_written_as_its_symbol() {
+        let words = super::unit_words;
+        assert_eq!(words("Duration", "week"), "wk");
+        assert_eq!(words("Duration", "weeks; .0f"), "wk; .0f");
+        assert_eq!(words("Length", "kilometers"), "km");
+        assert_eq!(words("Speed", "metre.second^-1"), "m.s^-1");
+        assert_eq!(words("Level", "decibel"), "dB");
+        assert_eq!(words("Length", "feet"), "ft");
+        // A symbol, a word that names no unit, and another type's format.
+        assert_eq!(words("Duration", "min"), "min");
+        assert_eq!(words("Duration", "iso"), "iso");
+        assert_eq!(words("String", "week"), "week");
+    }
+
+    #[test]
+    fn declarations_are_written_with_no_blank_line_between() {
+        let mut doc = super::Document::from_text(
+            "sheet T\n\n| A | B | C |\n| - | - | - |\n| 1 | 2 | 3 |\n",
+        );
+        for col in [1, 0, 2] {
+            doc.set_column_format(0, &[col], Some("general")).unwrap();
+        }
+        assert!(
+            doc.text()
+                .starts_with("sheet T\n\nA : [general]\nB : [general]\nC : [general]\n\n|"),
+            "{}",
+            doc.text()
+        );
+    }
+
+    #[test]
+    fn a_column_may_take_the_name_of_a_built_in_constant() {
+        let mut doc = super::Document::from_text("sheet T\n\n| Gi |\n| -- |\n| 1  |\n");
+        doc.rename_column(0, 0, "G").unwrap();
+        assert!(doc.text().contains("| G "), "{}", doc.text());
+    }
+
+    #[test]
+    fn setting_a_sheet_general_leaves_no_earlier_format() {
+        let src = "sheet S\n\nD : Date[%d %b %Y]\nN : Decimal[.2f]\n\n| D | N |\n| - | - |\n| 2025-01-31 | 1.5 |\n";
+        let mut doc = Document::from_text(src);
+        doc.set_sheet_general(0, true).unwrap();
+        let text = doc.text().to_string();
+        assert!(text.contains("D : Date\n"), "{text}");
+        assert!(text.contains("N : Decimal[general]"), "{text}");
     }
 }

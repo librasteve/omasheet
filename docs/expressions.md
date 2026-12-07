@@ -167,7 +167,7 @@ vector is converted value by value.
 | `x.GPS()`, `GPS(lat, lon)` | a `GPS` point from text such as `'51.5,-0.1'`, or from a latitude and a longitude, as numbers or angles in degrees; see the `GPS` type in [the file format](format.md) |
 | `x.String()` | any value as text, written the way a file writes it |
 | `x.Boolean()` | `false` for zero, `true` for any other number |
-| `x.Date()`, `x.Time()` | that half of a `Datetime` |
+| `x.Date()`, `x.Clock()` | that half of a `Datetime` |
 | `x.Datetime()` | a `Date` at midnight |
 
 Text is read the way a cell is: `'42'.Integer()` is `42`, `'20%'.Decimal()` is `0.2`,
@@ -296,9 +296,9 @@ uncertainty that `value()` leaves behind, as a `Float` in the same unit:
 `10.5(3)kg.uncertainty()` is `3e-1`, and a number with none gives `0`. Together they take a quantity
 apart, and `x.to('g').value()` is its number of grams.
 
-A kind of quantity, such as `Length`, `Mass` or `Energy`, and `Duration` are also
-functions that give a value of that kind, in a call or as a method. A number, or
-text that reads as one, takes the kind's own unit, seconds for a `Duration`, or
+A kind of quantity, such as `Length`, `Mass`, `Time` or `Energy`, is also a
+function that gives a value of that kind, in a call or as a method. A number, or
+text that reads as one, takes the kind's own unit, seconds for a `Time`, or
 the unit given as a second argument: `Length(2.5)` is `2.5e0m`, `Length(2.5, 'km')`
 is `2.5e0km` and `Length('5km')` is `5e0km`. A quantity of that kind is converted to
 the unit given, `(5km).Length('mi')` is `3.1068559611866697e0mi`, and otherwise kept in its own
@@ -676,11 +676,11 @@ A function is always called with brackets, even with no argument: `x.sum()`, `5.
   and stay `Complex`; a real argument past the domain gives one (`sqrt(-4)`)
 - Complex: `re im conj arg sign`, with `abs` and every function above except `round floor ceil radians degrees` for a `Complex` too
 - Counting up: `succ` — a number plus one, or the next text, `AZ` to `BA`
-- Converting: `Integer Decimal Percent Float String Boolean Date Time Datetime
-  Duration`,
+- Converting: `Integer Decimal Percent Float String Boolean Date Clock Datetime
+  Duration Time`,
   each also written `cast(x, Integer)`
 - Dates: `today() now() year month day weekday quarter week ordinal_day
-  hour minute second millisecond microsecond nanosecond date time
+  hour minute second millisecond microsecond nanosecond date clock
   is_leap_year`
 - Durations: `total_days total_hours total_minutes total_seconds`, each an
   exact number: `PT1H30M.total_hours()` is `1.5`
@@ -697,25 +697,31 @@ The app lists them all under `fn()` (F1).
 
 ## Dates and times
 
-- A whole number is days next to a `Date`, seconds next to a `Time` or
+There are three kinds of time. A `Clock` is a time of day, `09:30`. A `Duration` is the exact span between two moments, held to the microsecond and written in ISO 8601, `PT1H30M`. A `Time` is a quantity of time, as a `Length` is of distance: `90min`, `1.5h`, `250ns` or a signed clock `+01:30`, with a unit, an uncertainty if it has one, and no limit but a float's.
+
+- A whole number is days next to a `Date`, seconds next to a `Clock` or
   `Datetime`: `2025-01-31 + 1` is `2025-02-01`.
 - Two of a kind subtract to a `Duration`: `2025-03-01 - 2024-03-01` is
   `P365D`, and `09:00 - 10:30` is `-PT1H30M`.
-- A `Duration` adds to and subtracts from a date or a time, `09:00 + PT1H30M`
+- A `Duration` adds to and subtracts from a date or a clock, `09:00 + PT1H30M`
   is `10:30`; beside a `Date` only its whole days count. Two add up, and one
   is multiplied or divided by a number, `PT1H * 3` is `PT3H`. `sum`, `mean`
-  and `median` of them are durations.
-- A quantity of time is a `Duration` beside a date, a time or a `Duration`:
-  `17:05:00 + 10s` is `17:05:10`, `10s + 17:05:00` is the same, and `PT1H + 30s`
-  is `PT1H30S`. Any other unit is an error, `17:05:00 + 5kg`. A distance over a
-  `Duration` is a speed, `8610km / PT11H10M`, in `km.s^-1` until it is `.to('m.s^-1')`.
-  A `Duration` is itself a quantity of time, so there is nothing to convert
-  between them. Two durations over each other are a number, `PT1H / PT30M` is `2`.
-  Two durations multiplied, `PT1M * PT1M`, or one raised to a whole power, `PT1M ** 2`, are a quantity of seconds to that power, `3600s²`; the root takes it back, `(PT1M ** 2) ** (1/2)` is `60s`, and so do `1/3` and `1/4` for the cube and the fourth power. Any whole power is taken, `PT2S ** -1` being `0.5s⁻¹`, and a real number over a duration is a rate per second, a `Frequency`: `10 / PT2S` is `5s⁻¹`, and `(10 / PT2S).to('Hz')` is `5Hz`. A quantity of time works wherever a `Duration` does.
-- A duration may be written with a sign and a colon, `+01:30` or `-0:00:30.5`.
-  After an operand a `+` or `-` is the operator, so `09:00 + +01:30` is `10:30`,
-  and `09:00 +01:30` is two times added. See `examples/durations.omx`.
-- `Date + Time` is a `Datetime`.
+  and `median` of them are durations. Two durations over each other are a
+  number, `PT1H / PT30M` is `2`. A product of two, a power, or a number over
+  one is an error: it is a quantity, so take `.Time()` first.
+- `.Duration()` casts a `Time` to a `Duration`, and `.Time()` a `Duration` to a
+  `Time` of seconds: `(90min).Duration()` is `PT1H30M` and `PT1H30M.Time()` is
+  `5400s`. `.Duration()` of a time finer than a microsecond, `(1ns).Duration()`,
+  or with an uncertainty, is an error, a `Duration` being exact.
+- A `Time` is not added to a date, a clock or a `Duration` until it is cast:
+  `17:05:00 + (10s).Duration()` is `17:05:10`, and `17:05:00 + 10s` is an error
+  whose help says so. A distance over a `Time` is a speed, `8610km / 11h`, and
+  `(8610km / PT11H10M.Time()).to('m.s^-1')` is the same over a `Duration`. A
+  `Time` converts, `x.to('h')`, and multiplies and divides as any quantity does.
+- A `Time` may be written with a sign and a colon, `+01:30` or `-0:00:30.5`.
+  After an operand a `+` or `-` is the operator, so `+01:30 + +00:30` is a
+  `Time` of two hours. See `examples/units.omx`.
+- `Date + Clock` is a `Datetime`.
 - Across time zones, comparison and subtraction use the instant.
 
 ---

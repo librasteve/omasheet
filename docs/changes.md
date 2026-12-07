@@ -22,9 +22,7 @@ A file written for an older version may need the changes below. `omasheet lint f
 
 - **A comment line is `//`, not `#`.** A `#` line is a heading in Markdown, so an `.omx` read as Markdown showed its comments as headings. There is no compatibility form: change `# note` to `// note`.
 - **`Decimal` has one scale**, eighteen places with twenty digits before the point. A product or a quotient is rounded once to eighteen places, a tie to even. A format only shows places, `Decimal[.2f]`; round a value with `round(x, 2)`. A cell that does not fit is refused in a `Decimal` column and is a `Fraction` in an undeclared one.
-- **`Duration` is a kind of `Quantity`, for time.** A bare `Duration` column now shows seconds, `Duration[s]`, where it showed `PT1H30M`. Ask for the old look with `Duration[iso]`.
-- **`.Quantity` and `.Duration` are gone.** A `Duration` is already a quantity of time, so there is nothing to convert. There is no compatibility form.
-- **An uncertainty on a `Duration`** (`10.5(3)s`) is held as seconds and the column is calculated by the engine.
+- **A time of day is a `Clock`, a quantity of time is a `Time`, and a `Duration` is only the exact span.** The type that was `Time`, `09:30`, is now `Clock`: change `At : Time` to `At : Clock`. A `Duration` is held to the microsecond and written in ISO 8601 only, `PT1H30M`, with no unit: `139s` and the signed clock `+01:30` are a `Time`, a kind of `Quantity` as a `Length` is, so a column that said `Duration[h; .2f]` or `Duration[%H:%M]` says `Time[h; .2f]` or `Time[%H:%M]`. `.Duration()` casts a `Time` to a `Duration`, and `.Time()` a `Duration` to a `Time`; a date or a `Duration` beside a `Time` is an error until it is cast. A time of day was read with `.Time()`; it is `.Clock()` now. There is no compatibility form.
 
 ### In 0.1.6
 

@@ -170,7 +170,7 @@ fn kind_of(s: S) -> Kind {
         S::String | S::Url | S::Email | S::Uuid => Kind::Text,
         S::Boolean => Kind::Bool,
         S::Date => Kind::Date,
-        S::Time => Kind::Time,
+        S::Clock => Kind::Time,
         S::Datetime => Kind::Datetime,
         S::Duration => Kind::Duration,
         S::Gps => Kind::Text,
@@ -263,7 +263,7 @@ impl Writer<'_> {
             Value::String(..) | Value::Gps(..) => Kind::Text,
             Value::Boolean(_) => Kind::Bool,
             Value::Date(_) => Kind::Date,
-            Value::Time(_) => Kind::Time,
+            Value::Clock(_) => Kind::Time,
             Value::Datetime(_, None) | Value::Datetime(_, Some(_)) => Kind::Datetime,
             Value::Duration(_) => Kind::Duration,
             Value::Null => kind_of(sheet.cols[c].ty),
@@ -559,7 +559,7 @@ impl Writer<'_> {
             Lit::String(_) => return Err(LITERAL),
             Lit::Boolean(b) => Expr::atom(if *b { "TRUE" } else { "FALSE" }.into(), Kind::Bool),
             Lit::Date(d) => Expr::atom(ymd(*d), Kind::Date),
-            Lit::Time(t) => Expr::atom(hms(*t), Kind::Time),
+            Lit::Clock(t) => Expr::atom(hms(*t), Kind::Time),
             Lit::Duration(t) => {
                 let days = *t as f64 / date::DAY_MICROS as f64;
                 let prec = if days < 0.0 { NEG } else { ATOM };
@@ -681,7 +681,7 @@ impl Writer<'_> {
             Func::Minute if timed => of("MINUTE", Kind::Number),
             Func::Second if timed => of("SECOND", Kind::Number),
             Func::DateOf | Func::To(S::Date) if x.kind == Kind::Datetime => of("INT", Kind::Date),
-            Func::TimeOf | Func::To(S::Time) if x.kind == Kind::Datetime => {
+            Func::TimeOf | Func::To(S::Clock) if x.kind == Kind::Datetime => {
                 Expr::atom(format!("MOD({},1)", x.text), Kind::Time)
             }
             Func::To(S::Datetime) if x.kind == Kind::Date => Expr {

@@ -31,7 +31,7 @@ pub fn type_of(dtype: &DataType) -> Option<S> {
         DataType::Decimal(..) => S::Decimal,
         DataType::String => S::String,
         DataType::Date => S::Date,
-        DataType::Time => S::Time,
+        DataType::Time => S::Clock,
         DataType::Datetime(..) => S::Datetime,
         DataType::Duration(_) => S::Duration,
         DataType::Null => S::Any,
@@ -106,7 +106,7 @@ pub fn cell_of(value: AnyValue<'_>, ty: S) -> Cell {
             }
         }
         // A time of day is nanoseconds, which is what Polars holds too.
-        AnyValue::Time(ns) => Cell::Lit(Lit::Time(ns)),
+        AnyValue::Time(ns) => Cell::Lit(Lit::Clock(ns)),
         // A duration is held to the microsecond, as a date-time is.
         AnyValue::Duration(n, unit) => {
             let micros = match unit {
@@ -244,7 +244,7 @@ pub fn dtype(ty: S, scale: u32) -> Option<DataType> {
         S::String | S::Url | S::Email | S::Uuid => DataType::String,
         S::Boolean => DataType::Boolean,
         S::Date => DataType::Date,
-        S::Time => DataType::Time,
+        S::Clock => DataType::Time,
         S::Datetime => DataType::Datetime(TimeUnit::Microseconds, None),
         S::Duration => DataType::Duration(TimeUnit::Microseconds),
         // A quantity has no dtype of its own yet.
@@ -520,10 +520,10 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
         }
         // A `Time` and a `Datetime` are held in the units Polars holds them
         // in, so neither is scaled on the way across.
-        S::Time => Series::new(
+        S::Clock => Series::new(
             name,
             all(&|v| match v {
-                Value::Time(ns) => Some(Some(*ns)),
+                Value::Clock(ns) => Some(Some(*ns)),
                 v if null(v) => Some(None),
                 _ => None,
             })?,

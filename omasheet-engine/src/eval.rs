@@ -359,7 +359,7 @@ impl Scalar {
             Value::Float(f) => Scalar::Float(*f),
             Value::Boolean(b) => Scalar::Boolean(*b),
             Value::Date(d) => Scalar::Date(*d),
-            Value::Time(t) => Scalar::Time(*t),
+            Value::Clock(t) => Scalar::Time(*t),
             Value::Datetime(us, None) => Scalar::Datetime(*us),
             Value::Duration(us) => Scalar::Duration(*us),
             Value::String(s, bare) => Scalar::Text(s.to_string(), *bare),
@@ -377,7 +377,7 @@ impl Scalar {
             Scalar::Float(f) => Value::Float(*f),
             Scalar::Boolean(b) => Value::Boolean(*b),
             Scalar::Date(d) => Value::Date(*d),
-            Scalar::Time(t) => Value::Time(*t),
+            Scalar::Time(t) => Value::Clock(*t),
             Scalar::Datetime(us) => Value::Datetime(*us, None),
             Scalar::Duration(us) => Value::Duration(*us),
             Scalar::Text(s, bare) => Value::String(Rc::from(s.as_str()), *bare),
@@ -2798,14 +2798,6 @@ impl<'p> Engine<'p> {
                 };
                 crate::quantity::dress(v, id, unit.as_ref()).or_else(|m| fail(span, m))?
             }
-            // A `Duration` column holds a quantity of time as microseconds,
-            // or with an uncertainty as seconds.
-            S::Duration => match &v {
-                Value::Quantity(q) => {
-                    crate::quantity::into_duration(q).or_else(|m| fail(span, m))?
-                }
-                _ => v,
-            },
             _ => v,
         };
         // A column with a zone shows an instant on that zone's clocks.
@@ -2844,9 +2836,8 @@ impl<'p> Engine<'p> {
                     | (Value::Gps(..), S::Gps)
                     | (Value::Boolean(_), S::Boolean)
                     | (Value::Date(_), S::Date)
-                    | (Value::Time(_), S::Time)
+                    | (Value::Clock(_), S::Clock)
                     | (Value::Duration(_), S::Duration)
-                    | (Value::Quantity(_), S::Duration)
                     | (
                         Value::Datetime(_, None) | Value::Datetime(_, Some(_)),
                         S::Datetime
@@ -4212,7 +4203,7 @@ impl<'p> Engine<'p> {
                 Value::Quantity(_) => S::Quantity(omasheet_omx::types::QId::ANY),
                 Value::Boolean(_) => S::Boolean,
                 Value::Date(_) => S::Date,
-                Value::Time(_) => S::Time,
+                Value::Clock(_) => S::Clock,
                 Value::Datetime(..) => S::Datetime,
                 Value::Duration(_) => S::Duration,
                 other => {
@@ -4663,7 +4654,7 @@ impl<'p> Engine<'p> {
                         Value::Date(d) => Ok(Value::Date(d + 1)),
                         // The next second, which is what it was before
                         // either was held any finer.
-                        Value::Time(t) => Ok(Value::Time(t + date::NANOS)),
+                        Value::Clock(t) => Ok(Value::Clock(t + date::NANOS)),
                         Value::Datetime(t, None) => Ok(Value::Datetime(t + date::MICROS, None)),
                         v if v.is_numeric() => {
                             let one = match v {
@@ -5012,14 +5003,8 @@ impl<'p> Engine<'p> {
             }
             Func::ToUnit => {
                 let unit = self.eval(&args[1], fr)?;
-                // A `Duration` is a quantity of time here, so `PT1H.to('min')`
-                // and `(b - a).to('yr')` convert as `3600s` does.
                 let one = |v: &Value| -> R {
-                    let v = match v {
-                        Value::Duration(us) => crate::quantity::from_duration(*us),
-                        other => other.clone(),
-                    };
-                    crate::quantity::to_unit(&v, &unit).or_else(|m| fail(args[0].span, m))
+                    crate::quantity::to_unit(v, &unit).or_else(|m| fail(args[0].span, m))
                 };
                 match self.eval(&args[0], fr)? {
                     Value::Vector(items) => Ok(Value::Vector(Rc::new(
@@ -5067,7 +5052,7 @@ impl<'p> Engine<'p> {
                     let (days, time) = match v {
                         Value::Null => return Ok(Value::Null),
                         Value::Date(d) => (Some(*d), None),
-                        Value::Time(t) => (None, Some(*t)),
+                        Value::Clock(t) => (None, Some(*t)),
                         Value::Datetime(t, None) => {
                             let (days, time) = date::split_datetime(*t);
                             (Some(days), Some(time))
@@ -5112,7 +5097,7 @@ impl<'p> Engine<'p> {
                         }
                         _ => {
                             return time
-                                .map(Value::Time)
+                                .map(Value::Clock)
                                 .ok_or(())
                                 .or_else(|_| fail(args[0].span, "a Date has no time"));
                         }
@@ -5829,11 +5814,6 @@ impl<'p> Engine<'p> {
             },
             Some(Format::Quantity(f)) => match v {
                 Value::Quantity(q) => Some(crate::quantity::show_in(q, f, &style)),
-                // `general` shows a duration as hours, minutes and seconds.
-                Value::Duration(us) if f.number == Some(Default::default()) => {
-                    Some(duration::format_clock(*us))
-                }
-                Value::Duration(us) => crate::quantity::show_duration_in(*us, f, &style),
                 // `general` on a column of quantities rounds its other
                 // values too, such as a `Complex` beside them.
                 other if f.number == Some(Default::default()) => Some(
@@ -5841,12 +5821,12 @@ impl<'p> Engine<'p> {
                 ),
                 _ => None,
             },
-            Some(Format::Duration(d)) => match v {
-                Value::Duration(us) => Some(match d.resolve(*us) {
-                    DurationStyle::Clock => duration::format_clock(*us),
-                    DurationStyle::Pattern(p) => duration::format_pattern(*us, &p),
-                    DurationStyle::Seconds => duration::format_seconds(*us),
-                    _ => duration::format(*us),
+            // `iso` is a `Duration`'s; the clock forms show an exact `Time`.
+            Some(Format::Duration(d)) => match (v, d) {
+                (Value::Duration(us), DurationStyle::Iso) => Some(duration::format(*us)),
+                (Value::Quantity(q), d) => crate::quantity::clock_micros(q).map(|us| match d {
+                    DurationStyle::Pattern(p) => duration::format_pattern(us, p),
+                    _ => duration::format_clock(us),
                 }),
                 _ => None,
             },
@@ -5884,7 +5864,7 @@ impl<'p> Engine<'p> {
         };
         Some(match v {
             Value::Date(d) => Moment::date(*d),
-            Value::Time(t) => Moment::time(*t),
+            Value::Clock(t) => Moment::time(*t),
             Value::Datetime(t, None) => {
                 let (wall, zone) = match self.localised(v) {
                     Some(Value::Datetime(local, None)) => (local, &self.local),
