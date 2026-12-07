@@ -12,6 +12,14 @@ use crate::units::{self, Tail};
 /// Why an amount of money cannot have an uncertainty: it is exact.
 pub const MONEY_EXACT: &str = "an amount of money is exact, so it takes no uncertainty";
 
+/// A part of a template string: its text, or the source of an expression
+/// and the byte it starts at in the file, to be parsed where it stands.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TPart {
+    Text(String),
+    Expr(String, usize),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
     /// A whole number, and the base it was written in.
@@ -30,6 +38,8 @@ pub enum Tok {
     Quantity(f64, f64, siquant::Unit),
     /// `'…'`, a string in code (D168).
     Str(String),
+    /// `` `…{expr}…` ``, a string with expressions in it, `{}` marking each.
+    Template(Vec<TPart>),
     /// `"…"`, text as a table cell writes it. Code does not take it: the
     /// parser says to use single quotes, and a cell takes only this.
     Text(String),
@@ -121,7 +131,7 @@ impl Tok {
             | Tok::Imag(_)
             | Tok::Scientific(..) => "a number".into(),
             Tok::Quantity(..) => "a quantity".into(),
-            Tok::Str(_) | Tok::Text(_) => "a string".into(),
+            Tok::Str(_) | Tok::Text(_) | Tok::Template(_) => "a string".into(),
             Tok::Date(_) => "a date".into(),
             Tok::Time(_) => "a time".into(),
             Tok::Datetime(_) => "a date-time".into(),
@@ -365,6 +375,101 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
             });
             continue;
         }
+        if c == b'`' {
+            // `` `text {expr} text` ``: the text up to a `{`, the source up to
+            // its `}` (a string or a pair of braces in it is skipped over),
+            // and so on to the closing backtick. `\{` and `\}` are braces.
+            let mut parts: Vec<TPart> = Vec::new();
+            let mut s = String::new();
+            i += 1;
+            loop {
+                let Some(ch) = text[i..].chars().next() else {
+                    return Err(Diagnostic::new(
+                        span(start, b.len()),
+                        "this string is never closed",
+                    ));
+                };
+                i += ch.len_utf8();
+                match ch {
+                    '`' => break,
+                    '\\' => {
+                        let Some(esc) = text[i..].chars().next() else {
+                            continue;
+                        };
+                        i += esc.len_utf8();
+                        s.push(match esc {
+                            'n' => '\n',
+                            't' => '\t',
+                            '\\' | '`' | '{' | '}' => esc,
+                            other => {
+                                return Err(Diagnostic::new(
+                                    span(i - other.len_utf8() - 1, i),
+                                    format!("unknown escape `\\{other}`"),
+                                )
+                                .with_help("the escapes are \\` \\\\ \\{ \\} \\n and \\t"));
+                            }
+                        });
+                    }
+                    '{' => {
+                        let open = i - 1;
+                        let from = i;
+                        let (mut depth, mut quote) = (1, None);
+                        loop {
+                            let Some(ch) = text[i..].chars().next() else {
+                                return Err(Diagnostic::new(
+                                    span(open, b.len()),
+                                    "this `{` is never closed",
+                                )
+                                .with_help("write \\{ for a brace that is only text"));
+                            };
+                            i += ch.len_utf8();
+                            match (quote, ch) {
+                                (Some(q), '\\') => {
+                                    let _ = q;
+                                    i += text[i..].chars().next().map_or(0, char::len_utf8);
+                                }
+                                (Some(q), c) if c == q => quote = None,
+                                (Some(_), _) => {}
+                                (None, '\'' | '"') => quote = Some(ch),
+                                (None, '{') => depth += 1,
+                                (None, '}') => {
+                                    depth -= 1;
+                                    if depth == 0 {
+                                        break;
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        if !s.is_empty() {
+                            parts.push(TPart::Text(std::mem::take(&mut s)));
+                        }
+                        parts.push(TPart::Expr(text[from..i - 1].to_string(), base + from));
+                    }
+                    '}' => {
+                        return Err(Diagnostic::new(span(i - 1, i), "a `}` with no `{` before it")
+                            .with_help("write \\} for a brace that is only text"));
+                    }
+                    // A line break is layout, with the indent after it: a
+                    // long template can be laid out over lines, and `\n` is
+                    // the way to write a newline that is text.
+                    '\n' | '\r' => {
+                        while let Some(w) = text[i..].chars().next().filter(|c| c.is_whitespace()) {
+                            i += w.len_utf8();
+                        }
+                    }
+                    other => s.push(other),
+                }
+            }
+            if !s.is_empty() || parts.is_empty() {
+                parts.push(TPart::Text(s));
+            }
+            out.push(Token {
+                tok: Tok::Template(parts),
+                span: span(start, i),
+            });
+            continue;
+        }
         if c == b'\'' || c == b'"' {
             // `'…'` in code, `"…"` in a cell (D168); each escapes its own
             // quote, and either may stand in the other unescaped.
@@ -563,6 +668,7 @@ fn ends_operand(t: &Tok) -> bool {
             | Tok::Scientific(..)
             | Tok::Quantity(..)
             | Tok::Str(_)
+            | Tok::Template(_)
             | Tok::Text(_)
             | Tok::Date(_)
             | Tok::Time(_)
@@ -966,6 +1072,29 @@ mod tests {
 
     fn toks(s: &str) -> Vec<Tok> {
         lex(s, 0, 0).unwrap().into_iter().map(|t| t.tok).collect()
+    }
+
+    #[test]
+    fn a_template_string_is_its_text_and_the_source_of_its_expressions() {
+        use super::TPart::{Expr, Text};
+        assert_eq!(
+            toks("`hi {x + 1}!`")[0],
+            Tok::Template(vec![Text("hi ".into()), Expr("x + 1".into(), 5), Text("!".into())])
+        );
+        assert_eq!(toks("``")[0], Tok::Template(vec![Text(String::new())]));
+        // A brace, a quote and a string in an expression do not end it.
+        assert_eq!(
+            toks("`{f('}')}`")[0],
+            Tok::Template(vec![Expr("f('}')".into(), 2)])
+        );
+        // Escaped braces and a backtick are only text.
+        assert_eq!(
+            toks("`\\{a\\} \\``")[0],
+            Tok::Template(vec![Text("{a} `".into())])
+        );
+        for bad in ["`a {b", "`a } b`", "`a \\q`", "`never"] {
+            assert!(lex(bad, 0, 0).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -1379,7 +1508,9 @@ mod tests {
             // `min` is the minute too. A function is called with brackets, and
             // after a number `.` continues a unit only where no `(` follows
             // (D237): `5kg.min()` is the call, `5kg.min` kilogram minutes.
-            if f.name == "min" {
+            // `dB` and `Bel` are the same: `100.dB()` makes a level, and after
+            // a unit `5m.dB` would be metre decibels.
+            if matches!(f.name, "min" | "dB" | "Bel") {
                 continue;
             }
             assert!(

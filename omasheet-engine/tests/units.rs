@@ -823,6 +823,13 @@ fn a_quantity_gives_its_unit_and_its_value() {
     // The uncertainty is left behind.
     assert_eq!(full("(10.5(3)kg).value()"), "10.5");
     assert_eq!(full("(10.5(3)).value()"), "10.5");
+    // And the uncertainty is what it left behind, in the same unit.
+    assert_eq!(shown("(10.5(3)kg).uncertainty()"), "3e-1");
+    assert_eq!(shown("(10.5(3)e-3kg).uncertainty()"), "3e-4");
+    assert_eq!(shown("(5kg).uncertainty()"), "0e0");
+    assert_eq!(shown("10.5(3).uncertainty()"), "3e-1");
+    assert_eq!(shown("2.uncertainty()"), "0e0");
+    assert_eq!(shown("[10.5(3), 2(1)].uncertainty()"), "[3e-1, 1e0]");
     // A plain number is its own value.
     assert_eq!(shown("3.value()"), "3");
     assert_eq!(shown("(1/3).value() * 3"), "1/1");
@@ -981,4 +988,29 @@ fn durations_total_and_run() {
         "{}",
         out.output
     );
+}
+
+#[test]
+fn a_level_is_added_and_converted() {
+    assert_eq!(shown("3dB + 3dB"), "6e0dB");
+    assert_eq!(shown("(5dB).to('Bel')"), "5e-1Bel");
+    assert_eq!(shown("1.5Bel + 5dB"), "2e0Bel");
+    assert_eq!(shown("(5dB).type()"), "Level");
+    // `B` is the byte, and the byte takes no prefix below kilo.
+    assert_eq!(shown("(1kB).to('B')"), "1e3B");
+    assert!(fails("5mB").contains("unit"));
+}
+
+#[test]
+fn a_ratio_is_a_level_and_back() {
+    assert_eq!(shown("100.dB()"), "2e1dB");
+    assert_eq!(shown("100.Bel()"), "2e0Bel");
+    assert_eq!(shown("10.dB('amplitude')"), "2e1dB");
+    assert_eq!(shown("20dB.ratio()"), "1e2");
+    assert_eq!(shown("20dB.ratio('amplitude')"), "1e1");
+    assert_eq!(shown("2Bel.ratio()"), "1e2");
+    assert!(fails("0.dB()").contains("above zero"));
+    assert!(fails("5.ratio()").contains("needs a level"));
+    assert!(fails("5m.dB()").contains("needs a ratio"));
+    assert!(fails("10.dB('volts')").contains("'power' or 'amplitude'"));
 }

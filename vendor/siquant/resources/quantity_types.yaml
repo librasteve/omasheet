@@ -78,6 +78,7 @@
 - {name: AngularSpeed,      dims: {Angle: 1, Time: -1},                unit: "rad.s^-1"}
 - {name: LuminousFlux,      dims: {LuminousIntensity: 1, Angle: 2},    unit: lm}
 - {name: Illuminance,       dims: {LuminousIntensity: 1, Angle: 2, Length: -2}, unit: lx}
+- {name: Level,             dims: {Level: 1},                          unit: dB}
 - {name: Luminance,         dims: {LuminousIntensity: 1, Length: -2},          unit: nit}
 
 # Money: the US dollar, `$`, is the base unit; the rest are worth what the rates say.

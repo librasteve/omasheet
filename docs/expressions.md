@@ -154,7 +154,7 @@ A cell holds one value, so in a cell a vector made this way is aggregated, `(1 x
 
 ## Converting
 
-The name of a type converts to it, written `x.Integer()` or `Integer(x)`. A
+The name of a type converts to it, written `x.Integer()` or `Integer(x)`, with the brackets: `x.Integer` is an error. A
 vector is converted value by value.
 
 | Written | Gives |
@@ -175,6 +175,12 @@ Text is read the way a cell is: `'42'.Integer()` is `42`, `'20%'.Decimal()` is `
 `1`. To round rather than drop the fraction, use `round(x)`; `round(x, 2)`
 rounds to two decimal places. For the nearest hundred, divide, round and
 multiply back: `round(x / 100) * 100`.
+
+## Template strings
+
+A string in backticks, `` `hi I am {Name}` ``, writes the value of an expression into its text where `{}` is. What is between the braces is any expression, in the context of the formula: in a column's formula a column is this row's value, and a template may hold another. A text goes in as it is, without quotes, and any other value as `String()` writes it, exact and the same wherever it is read: `` `{5kg} {1/3} {<1.5,2.5>}` `` is `5kg 1/3 1.5,2.5`. Nothing is rounded or put in a locale, so a format is asked for with `fmt`, `` `{Price.fmt('.2f')} each` ``. An empty value is no text, and an error in a part is an error in the cell. A part that is a column makes a column of text, and a scalar beside it is repeated.
+
+`\{` and `\}` are braces that are only text, and `\`` a backtick, with `\\`, `\n` and `\t` as in a string in single quotes. A line break in a template, and the indent after it, is layout and not text, so a long one can be laid out over lines; `\n` is a newline that is text. A single-quoted string takes `{` as it is, so nothing already written changes. A template is the function `concat`, which takes its parts as arguments and writes them the same way: `concat('n=', 5)` is `n=5`. Because a quantity is written with its unit, a bare number of an angle is `(Where.lat() / 1°)`: `` `mlat={Where.lat() / 1°}` ``. Unlike other text a formula makes, a template's text is read as Markdown where it is shown, so it can build a link: `` `[map](https://www.openstreetmap.org/?mlat={Where.lat() / 1°}&mlon={Where.lon() / 1°})` ``.
 
 ## Scientific numbers
 
@@ -242,6 +248,8 @@ A quantity to a whole power, `3m ** 2` or `2m ** 4`, has its unit to that power.
 
 An angle has the radian `rad`, the steradian `sr` (a radian squared) and the degree `°`, the minute `′` and the second `″` of arc, and the lumen `lm` and the lux `lx` that need it. Degrees, minutes and seconds are written together, `45°30′30″` or `-12°30′`, and `º`, `'` and `"` do for the marks; minutes and seconds are under 60 and only the last part may have a point. `45°` is a degree and `20°C` is Celsius. `sin`, `cos` and `tan` take an angle in any unit (a plain number is in radians), and `arcsin`, `arccos` and `arctan` give one back in `rad`, so `arcsin(0.5).to('°') =~= 30°` and `sin(arcsin(0.5)) =~= 0.5` is true; `degrees(x)` takes such an angle too, and gives the number of degrees. An `arcsin` of a number beyond -1 to 1 is a `Complex`, with no unit. `dms` writes an angle out: `45.5°.dms()` is `45°30′0″`, and `dms(x, 2)` keeps two places of seconds.
 
+A level has the bel `Bel` and the decibel `dB`, a tenth of a bel, of the kind `Level`. A level is the logarithm of a ratio, so it is a dimension of its own: `3dB + 3dB` is `6dB`, `5dB * 2` is `10dB`, and a level is never a plain number. `B` is the byte, so the bel is spelled out and `dB` is a unit of its own; the byte takes the SI prefixes from `k` up, so there is no deci-byte to read it as. `x.dB()` and `x.Bel()` make a level from a ratio of powers, `10 log10`, or with `'amplitude'` from a ratio of amplitudes, a voltage or a pressure, `20 log10`: `100.dB()` is `20dB` and `10.dB('amplitude')` is `20dB`. `L.ratio()` and `L.ratio('amplitude')` go back: `20dB.ratio()` is `100`. A ratio at or below zero is an error. A level against a reference, `dBm` or `dBV`, is not a unit yet.
+
 Data has two units, the bit `b` and the byte `B` (eight bits). Each takes the SI
 prefixes, where `kB` is 1000 B, and the binary ones `Ki Mi Gi Ti Pi Ei Zi Yi Ri
 Qi`, where `KiB` is 1024 B: `4GiB`, `100Mb`. A rate needs no unit of its own,
@@ -283,7 +291,9 @@ dimension. `x.unit()` gives the unit as text, `5kg.unit()` is `kg`, and
 `x.value()` gives the number in that unit without its uncertainty, as a
 `Float`: `10.5(3)kg.value()` is `1.05e1`. It takes a plain number too: a
 `Scientific` gives its base number, `10.5(3).value()` is `1.05e1`, and any other
-is unchanged. Together they take a quantity
+is unchanged. `x.uncertainty()` gives the
+uncertainty that `value()` leaves behind, as a `Float` in the same unit:
+`10.5(3)kg.uncertainty()` is `3e-1`, and a number with none gives `0`. Together they take a quantity
 apart, and `x.to('g').value()` is its number of grams.
 
 A kind of quantity, such as `Length`, `Mass` or `Energy`, and `Duration` are also
@@ -610,6 +620,8 @@ which gives the last day of a date's month:
 ## Functions
 
 Called as `sum(x)`, `x.sum()` or `x |> sum()`.
+
+A function is always called with brackets, even with no argument: `x.sum()`, `5.5.Integer()`, `100.dB()`. A name after a `.` with no brackets is never a function. It is a column or field of a sheet or a row, `Sales.Revenue` and `.Revenue`, or, straight after a number and a unit, the next term of the unit, `9.81m.s^-2` and `5kg.min` (kilogram minutes), where `5kg.min()` is the call. Anything else, `5.5.Integer` or `[1, 2].sum`, is an error that says to write `()`. A level is `100dB`, with no dot, and `100.dB()` is the ratio 100 as a level.
 
 - Vectors: `sum mean min max count len median product first last`, of one
   vector or several taken together, with single values among them:

@@ -58,6 +58,10 @@ pub enum Prefixable {
     Si,
     Binary,
     Both,
+    /// The prefixes of a count of data: the binary ones and the powers of
+    /// ten from kilo up, so `kB` and `GiB` but not a deci-byte, which leaves
+    /// `dB` for the decibel.
+    Data,
 }
 
 /// Where two types share a dimension, the one a calculated result is given
@@ -73,13 +77,14 @@ pub enum PrefixKind {
 }
 
 impl Prefixable {
-    pub(crate) fn allows(self, kind: PrefixKind) -> bool {
+    pub(crate) fn allows(self, kind: PrefixKind, exp: i16) -> bool {
         matches!(
             (self, kind),
             (Prefixable::Both, _)
                 | (Prefixable::Si, PrefixKind::Si)
                 | (Prefixable::Binary, PrefixKind::Binary)
-        )
+                | (Prefixable::Data, PrefixKind::Binary)
+        ) || (self == Prefixable::Data && kind == PrefixKind::Si && exp >= 3)
     }
 }
 
@@ -458,7 +463,7 @@ impl Inner {
             .collect();
         for p in &self.prefixes {
             for u in &self.units {
-                if !u.prefixable.allows(p.kind) {
+                if !u.prefixable.allows(p.kind, p.exp) {
                     continue;
                 }
                 for ps in p.all_symbols() {

@@ -122,6 +122,8 @@ target  | 1.2e1barn     | 1.2e3fm^2
 scan    | 5e1rem        | 5e2mSv
 source  | 3e0Ci         | 1.11e2GBq
 current | 1.5e1sverdrup | 1.5e1hm^3.s^-1
+sound   | 8.5e1dB       | 8.5e0Bel
+gain    | 2e0Bel        | 2e1dB
 
 sheet Durations
 
@@ -172,3 +174,11 @@ Sample | Lead    | Limit | Over
 A      |  5.0ppm | 10ppm | false
 B      | 12.5ppm | 10ppm | true
 C      |  0.5ppm | 10ppm | false
+
+sheet Levels
+
+Stage     | In  | Out  | Gain [dB] | Back
+----------|-----|------|-----------|------
+filter    | 1.0 |  0.5 | -3.01     |  0.50
+amplifier | 1.0 | 40.0 | 16.02     | 40.00
+cable     | 1.0 |  0.8 | -0.97     |  0.80

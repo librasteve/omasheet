@@ -62,6 +62,8 @@ N.m | Torque
 W.m^-2 | Irradiance
 kg.m^-2 | ArealDensity
 kg.m^-3 | Density
+Bel | Level (bel)
+dB | Level (decibel)
 
 == Thermal
 °C | Temperature (Celsius)

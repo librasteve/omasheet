@@ -5097,7 +5097,9 @@ ApplicationWindow {
                 // box grows downwards and would cover one on the right.
                 Text {
                     text: win.formulaOpen ? "\u2303" : "\u2304"
-                    color: win.mutedColor
+                    // Lit while the box is shut on a formula of several lines.
+                    color: !win.formulaOpen && formulaField.source.indexOf("\n") >= 0
+                        ? win.accentColor : win.mutedColor
                     font.family: win.font.family
                     font.pixelSize: win.fontSize
                     Layout.alignment: Qt.AlignVCenter
@@ -7343,7 +7345,8 @@ ApplicationWindow {
                 FooterButton { id: addRowButton; label: "+ Row"; quiet: true; visible: !footerBar.narrow; enabled: !win.sheet.isConsts && win.tabs.length > 0; onClicked: win.appendRow() }
                 FooterButton { id: addColumnButton; label: "+ Column"; quiet: true; visible: !footerBar.narrow; enabled: !win.sheet.isConsts && win.tabs.length > 0; onClicked: promptDialog.ask("column") }
                 FooterButton { id: addConstantButton; label: "+ Constant"; quiet: true; visible: !footerBar.narrow; onClicked: promptDialog.ask("const") }
-                FooterButton { id: fnButton; label: "fn()"; quiet: true; onClicked: functionsDialog.open() }
+                // Lit while the file defines functions of its own, as `plot` is while it has plots.
+                FooterButton { id: fnButton; label: "fn()"; quiet: true; lit: file.revision >= 0 && file.hasCustomFunctions(); tip: "The functions, and the ones this file defines (F1)"; onClicked: functionsDialog.open() }
                 FooterButton { id: plotButton; label: "plot"; bars: true; quiet: true; active: win.showPlot; lit: win.plotNames.length > 0; tip: "Show the plots of the file (F7)"; onClicked: win.showPlot = !win.showPlot }
                 FooterButton { id: sourceButton; label: "</>"; quiet: true; active: win.showSource; onClicked: win.viewSource(!win.showSource) }
                 FooterButton { id: helpButton; label: "?"; quiet: true; onClicked: helpDialog.open() }

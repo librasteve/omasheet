@@ -550,6 +550,9 @@ pub mod qobject {
         /// The function directory as JSON.
         #[qinvokable]
         fn functions_json(self: &File) -> QString;
+        /// Whether the file defines functions of its own.
+        #[qinvokable]
+        fn has_custom_functions(self: &File) -> bool;
         /// What the function directory says first.
         #[qinvokable]
         fn functions_intro(self: &File) -> QString;
@@ -2108,6 +2111,10 @@ impl qobject::File {
             omasheet_engine::omx::funcs::FUNCTIONS,
             omasheet_engine::omx::funcs::ABOUT,
         ))
+    }
+
+    fn has_custom_functions(&self) -> bool {
+        !self.rust().doc.snapshot().funcs.is_empty()
     }
 
     fn functions_intro(&self) -> QString {

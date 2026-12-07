@@ -53,7 +53,7 @@ pub enum Value {
     Gps(Dec, Dec),
     /// Text, and whether it was written bare in a cell, to be read as
     /// Markdown where a file is shown as a document. Text written in quotes,
-    /// or made by a formula, is as it is.
+    /// or made by a formula, is as it is; a template string is the one formula text read as Markdown.
     String(Rc<str>, bool),
     Boolean(bool),
     Date(i32),

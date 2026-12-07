@@ -4171,7 +4171,11 @@ impl<'p> Engine<'p> {
         if func == Func::Bearing {
             let y = dl.sin() * p2.cos();
             let x = p1.cos() * p2.sin() - p1.sin() * p2.cos() * dl.cos();
-            return Ok(Value::Float(y.atan2(x).to_degrees().rem_euclid(360.0)));
+            let deg = y.atan2(x).to_degrees().rem_euclid(360.0);
+            return match siquant::Unit::parse("°", siquant::Scope::Live) {
+                Ok(unit) => Ok(crate::quantity::from_lit(deg, 0.0, &unit)),
+                Err(_) => Ok(Value::Float(deg)),
+            };
         }
         // Haversine, on the mean radius of the Earth.
         const EARTH: f64 = 6_371_008.8;
@@ -4936,10 +4940,68 @@ impl<'p> Engine<'p> {
                     single => one(&single),
                 }
             }
-            Func::UnitOf | Func::ValueOf => {
-                let unit = matches!(func, Func::UnitOf);
+            Func::Db | Func::Bel | Func::Ratio => {
+                let amplitude = match args.get(1) {
+                    Some(a) => {
+                        let v = self.eval(a, fr)?;
+                        crate::quantity::is_amplitude(&v).or_else(|m| fail(a.span, m))?
+                    }
+                    None => false,
+                };
                 let one = |v: &Value| -> R {
-                    crate::quantity::part(v, unit).or_else(|m| fail(args[0].span, m))
+                    match func {
+                        Func::Db => crate::quantity::level(v, "dB", amplitude),
+                        Func::Bel => crate::quantity::level(v, "Bel", amplitude),
+                        _ => crate::quantity::ratio(v, amplitude),
+                    }
+                    .or_else(|m| fail(args[0].span, m))
+                };
+                match self.eval(&args[0], fr)? {
+                    Value::Vector(items) => Ok(Value::Vector(Rc::new(
+                        items.iter().map(one).collect::<R<Vec<_>>>()?,
+                    ))),
+                    single => one(&single),
+                }
+            }
+            Func::Interpolate => {
+                let mut parts = Vec::with_capacity(args.len());
+                for a in args {
+                    parts.push(self.eval(a, fr)?);
+                }
+                let len = parts.iter().find_map(|p| match p {
+                    Value::Vector(items) => Some(items.len()),
+                    _ => None,
+                });
+                let text = |p: &Value, row: usize| -> String {
+                    let p = match p {
+                        Value::Vector(items) => items.get(row).unwrap_or(&Value::Null),
+                        scalar => scalar,
+                    };
+                    match p {
+                        Value::Null => String::new(),
+                        Value::String(s, _) => s.to_string(),
+                        other => crate::value::format_exact(other, false, &omasheet_omx::date::Style::ISO),
+                    }
+                };
+                match len {
+                    Some(n) => Ok(Value::Vector(Rc::new(
+                        (0..n)
+                            .map(|row| Value::String(parts.iter().map(|p| text(p, row)).collect::<String>().into(), true))
+                            .collect(),
+                    ))),
+                    None => Ok(Value::String(parts.iter().map(|p| text(p, 0)).collect::<String>().into(), true)),
+                }
+            }
+            Func::UnitOf | Func::ValueOf | Func::UncertaintyOf => {
+                let unit = matches!(func, Func::UnitOf);
+                let sigma = matches!(func, Func::UncertaintyOf);
+                let one = |v: &Value| -> R {
+                    let part = if sigma {
+                        crate::quantity::uncertainty(v)
+                    } else {
+                        crate::quantity::part(v, unit)
+                    };
+                    part.or_else(|m| fail(args[0].span, m))
                 };
                 match self.eval(&args[0], fr)? {
                     Value::Vector(items) => Ok(Value::Vector(Rc::new(

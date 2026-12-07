@@ -361,7 +361,7 @@ fn takes_si_prefixes(symbol: &str) -> bool {
         u.symbol == symbol
             && matches!(
                 u.prefixable,
-                siquant::Prefixable::Si | siquant::Prefixable::Both
+                siquant::Prefixable::Si | siquant::Prefixable::Both | siquant::Prefixable::Data
             )
     })
 }

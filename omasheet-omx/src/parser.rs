@@ -755,6 +755,25 @@ impl Parser {
             Tok::Scientific(v, s) => lit(Lit::Scientific(v, s)),
             Tok::Quantity(v, s, u) => lit(Lit::Quantity(v, s, u)),
             Tok::Str(s) => lit(Lit::String(s)),
+            Tok::Template(parts) => {
+                // `concat` of its text and expressions, which writes each as
+                // text: `` `a {x}` `` is `concat('a ', x)`.
+                let mut args = Vec::new();
+                for part in parts {
+                    args.push(match part {
+                        crate::lexer::TPart::Text(t) => Expr {
+                            kind: ExprKind::Lit(Lit::String(t)),
+                            span,
+                        },
+                        crate::lexer::TPart::Expr(source, at) => parse_expr(&source, span.src, at)?,
+                    });
+                }
+                self.bump();
+                return Ok(Expr {
+                    kind: ExprKind::Call("concat".into(), span, args),
+                    span,
+                });
+            }
             Tok::Text(s) => {
                 return Err(Diagnostic::new(span, "strings in OMX are in single quotes")
                     .with_help(format!(

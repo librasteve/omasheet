@@ -4112,8 +4112,9 @@ fn a_column_walked_at_once_holds_what_its_cells_hold() {
     // column of `Currency` is a `Dec` of the engine's, which Polars would
     // add up in floating point, so no formula that reads one is lowered.
     // Four fewer, 74 to 70, with no change of ours to account for: the count
-    // was already 70 at the commit before the angle and GPS work.
-    assert_eq!(taken, 70, "the columns taken at once");
+    // was already 70 at the commit before the angle and GPS work. One more
+    // for the `general` column of durations in `units.omx`.
+    assert_eq!(taken, 71, "the columns taken at once");
 }
 
 /// The other order: the cells first, then the column. A value already read

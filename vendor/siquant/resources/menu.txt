@@ -130,6 +130,8 @@ btu | Energy (British thermal unit)
 therm | Energy (therm)
 lbf.ft | Torque (pound-foot)
 hp | Power (mechanical horsepower)
+Bel | Level (bel)
+dB | Level (decibel)
 
 == Thermal
 °C | Temperature (Celsius)

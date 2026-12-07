@@ -231,7 +231,7 @@ pub enum Func {
     Lat,
     Lon,
     /// The great-circle distance between two points, as a length, and the
-    /// bearing from the first to the second, in degrees.
+    /// bearing from the first to the second, an angle in degrees.
     Distance,
     Bearing,
     /// The next value after this one: a number plus one, or the next text
@@ -326,9 +326,23 @@ pub enum Func {
     /// The number of a quantity in its own unit, as a `Float` without its
     /// uncertainty: `10.5(3)kg.value()` is `10.5`. A plain number is its own.
     ValueOf,
+    /// Its arguments written as text and joined, a text as it is: a template
+    /// string, `` `hi {x}` ``, is `concat('hi ', x)`. A vector argument makes
+    /// a vector, a scalar beside it repeated; an empty value is no text.
+    Interpolate,
+    /// The uncertainty of a quantity or a `Scientific` as a `Float`, in the
+    /// unit `value` gives: `10.5(3)kg.uncertainty()` is `0.3`. Zero for a
+    /// number that has none.
+    UncertaintyOf,
     /// An angle as text in degrees, minutes and seconds: `45.5°.dms()` is
     /// `45°30′0″`. An optional second argument is the places of the seconds.
     Dms,
+    /// A ratio as a level, `x.dB()` and `x.Bel()`, and a level as the ratio
+    /// it stands for, `L.ratio()`. An optional second argument is `'power'`
+    /// (the default) or `'amplitude'`.
+    Db,
+    Bel,
+    Ratio,
     /// The same instant on the clocks of a named time zone.
     ToZone,
     Utc,

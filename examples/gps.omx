@@ -5,30 +5,33 @@
 // makes one, and `distance` and `bearing` give the way from one point to
 // another: the great-circle length (haversine, on a sphere of radius
 // 6371.0088 km, so a few tenths of a percent from the distance over the
-// ellipsoid), and the initial direction in degrees from north.
+// ellipsoid), and the initial direction in degrees from north. The `Map`
+// column is a template string, `{}` writing a value into the text, and it
+// is Markdown, so each link opens that place on OpenStreetMap.
 sheet Cities
 
 
 Where       : GPS
 Distance    : Length[km; .0f]
 
-Bearing     : Float[.0f]
+Bearing     : Angle[°; .0f]
 Shown       : GPS[dms.1]
 
-| City      | Where              | Lat | Lon | Distance | Bearing | Shown |
-| --------- | ------------------ | --- | --- | -------- | ------- | ----- |
-| London    | 51.5074,-0.1278    | *   | *   | *        | *       | *     |
-| Paris     | 48.8566, 2.3522    | *   | *   | *        | *       | *     |
-| New York  | 40.7128,-74.0060   | *   | *   | *        | *       | *     |
-| Cape Town | -33.9249, 18.4241  | *   | *   | *        | *       | *     |
-| Sydney    | -33.8688,151.2093  | *   | *   | *        | *       | *     |
-| Tokyo     | 35.6762,139.6503   | *   | *   | *        | *       | *     |
+| City      | Where             | Lat | Lon | Distance | Bearing | Shown | Map |
+| --------- | ----------------- | --- | --- | -------- | ------- | ----- | --- |
+| London    | 51.5074,-0.1278   | *   | *   | *        | *       | *     | *   |
+| Paris     | 48.8566, 2.3522   | *   | *   | *        | *       | *     | *   |
+| New York  | 40.7128,-74.0060  | *   | *   | *        | *       | *     | *   |
+| Cape Town | -33.9249, 18.4241 | *   | *   | *        | *       | *     | *   |
+| Sydney    | -33.8688,151.2093 | *   | *   | *        | *       | *     | *   |
+| Tokyo     | 35.6762,139.6503  | *   | *   | *        | *       | *     | *   |
 
 Lat      := Where.lat()
 Lon      := Where.lon()
 Distance := <51.5074,-0.1278>.distance(Where)
 Bearing  := Cities[Where; 0].bearing(Where)
 Shown    := Where
+Map      := `[map](https://www.openstreetmap.org/?mlat={Where.lat().value()}&mlon={Where.lon().value()}#map=10/{Where.lat() / 1°}/{Where.lon() / 1°})`
 
 // A point made from its parts, and one read from text. `lat` and `lon` give
 // exact angles in degrees, and a bare number in an `Angle` column is degrees.
@@ -60,4 +63,4 @@ sheet Summary
 | -------------- | ------------------------------------------------------------- |
 | Furthest       | = Cities[; Distance == Cities.Distance.max()].City            |
 | Within 1000 km | = Cities[; Distance < 1000km].City.count()                    |
-| Mean bearing   | = Cities.Bearing.mean().round(0)                              |
+| Mean bearing   | = Cities.Bearing.mean().value().round(0)                      |

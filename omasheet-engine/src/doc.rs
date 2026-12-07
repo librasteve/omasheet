@@ -919,6 +919,10 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
             ("; .3e".into(), "e notation"),
             ("; ±.3e".into(), "± e notation"),
         ],
+        S::Gps => vec![
+            ("dms".into(), "51°30′27″N 0°7′40″W"),
+            ("dms.1".into(), "51°30′26.6″N 0°7′40.1″W"),
+        ],
         _ => Vec::new(),
     };
     // Money takes no prefix; the other quantities have it after the plain unit.
@@ -5682,11 +5686,15 @@ impl Document {
         if self.read_only_cell(sheet, col).is_some() {
             return false;
         }
+        // Written over several lines, the file reads an indented line as a
+        // continuation of the one above, so the line breaks are kept.
+        let expr = expr.trim().trim_start_matches('=').trim();
         let expr = expr
-            .trim()
-            .trim_start_matches('=')
-            .trim()
-            .replace('\n', " ");
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<&str>>()
+            .join("\n    ");
         if expr.is_empty() {
             return false;
         }

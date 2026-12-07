@@ -7,7 +7,7 @@
 # Optional: `factor` (decimal string, default 1; the size of the unit in the
 # coherent SI unit), `offset` (decimal string, default 0; added in the unit's
 # own scale before scaling, so kelvin = (celsius + 273.15) * 1), `alt`
-# (typographic alternate symbols), `prefixable` (none | si | binary | both,
+# (typographic alternate symbols), `prefixable` (none | si | binary | both | data,
 # default none) and `live` (true, the default, means it may be written in
 # cell text; false means a column-level unit only).
 #
@@ -52,10 +52,10 @@
 - {symbol: kat, name: katal,     defn: "mol.s^-1",            prefixable: si}
 
 # Data (Stage 2). The bit is the base unit of data and the byte is eight of
-# them. Both take the SI prefixes (`kB` is 1000 B) and the binary ones (`KiB` is
+# them. Both take the SI prefixes from kilo up (`kB` is 1000 B, and no deci-byte, so `dB` is the decibel) and the binary ones (`KiB` is
 # 1024 B); rates need no entry of their own: `kb.s^-1`, `MiB.s^-1`.
-- {symbol: b, name: bit,  base: Data, prefixable: both}
-- {symbol: B, name: byte, defn: b, factor: "8", prefixable: both}
+- {symbol: b, name: bit,  base: Data, prefixable: data}
+- {symbol: B, name: byte, defn: b, factor: "8", prefixable: data}
 # Bits a second, as networks write it: `Gbps` is `Gb.s^-1`.
 - {symbol: bps, name: bit per second, defn: "b.s^-1", prefixable: both}
 
@@ -82,6 +82,14 @@
 - {symbol: "°", name: degree,    defn: rad, factor: "0.017453292519943295", alt: ["º"]}
 - {symbol: "′", name: arcminute, defn: "°", factor: "0.016666666666666666", alt: ["'"]}
 - {symbol: "″", name: arcsecond, defn: "′", factor: "0.016666666666666666", alt: ['"']}
+
+# Level: the logarithm of a ratio, the Bel (a tenth of the log of a power
+# ratio to base ten) and its tenth, the decibel. The Bel is the base unit of
+# a dimension of its own, so a level is never a plain number and is added and
+# subtracted, not multiplied. `B` is the byte, so the Bel is spelled out and
+# `dB` is a unit of its own, not a deci-byte; `x.dB()` and `L.ratio()` convert.
+- {symbol: Bel, name: bel,     base: Level, prefixable: si}
+- {symbol: dB,  name: decibel, defn: Bel,   factor: "0.1"}
 
 # Luminous flux and illuminance (Stage 3): the lumen and the lux need the steradian.
 - {symbol: lm,  name: lumen,     defn: "cd.sr",    prefixable: si}

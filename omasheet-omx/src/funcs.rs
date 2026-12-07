@@ -913,7 +913,7 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         GEO,
         "bearing",
         "Here.bearing(There)",
-        "The initial bearing from one point to another, in degrees from north, 0 to 360.",
+        "The initial bearing from one point to another, an Angle in degrees from north, 0 to 360.",
     ),
     doc(
         TEXT,
@@ -957,6 +957,12 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "to_lowercase",
         "Name.to_lowercase()",
         "Text in lower case: Name.to_lowercase().starts_with('a') ignores case.",
+    ),
+    doc(
+        TEXT,
+        "concat",
+        "concat('a', x)",
+        "Its arguments written as text and joined, a text as it is and any other value as String() writes it: concat('n=', 5) gives n=5. A template string, `n={5}`, is this.",
     ),
     doc(
         TEXT,
@@ -1099,6 +1105,30 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "value",
         ".value()",
         "The number of a quantity in its own unit, or of a plain number, without uncertainty: 10.5(3)kg.value() gives 10.5.",
+    ),
+    doc(
+        UNITS,
+        "uncertainty",
+        ".uncertainty()",
+        "The uncertainty of a quantity or a Scientific as a Float, in the unit value gives, and zero for a number with none: 10.5(3)kg.uncertainty() gives 0.3.",
+    ),
+    doc(
+        UNITS,
+        "dB",
+        ".dB('amplitude')",
+        "A ratio as a level in decibels, 10 log10 of a power ratio, or 20 log10 with 'amplitude' for a voltage or pressure ratio: 100.dB() gives 20dB.",
+    ),
+    doc(
+        UNITS,
+        "Bel",
+        ".Bel('amplitude')",
+        "A ratio as a level in bels, log10 of a power ratio, or twice that with 'amplitude': 100.Bel() gives 2Bel.",
+    ),
+    doc(
+        UNITS,
+        "ratio",
+        ".ratio('amplitude')",
+        "The ratio a level in dB or Bel stands for, of powers or with 'amplitude' of amplitudes: 20dB.ratio() gives 100.",
     ),
     doc(
         UNITS,

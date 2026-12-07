@@ -677,6 +677,25 @@ pub fn part(v: &Value, unit: bool) -> Result<Value, String> {
     }
 }
 
+/// `uncertainty(x)`: the standard deviation of a quantity or a `Scientific`
+/// as a `Float`, in the unit `value` gives; zero for a number with none.
+pub fn uncertainty(v: &Value) -> Result<Value, String> {
+    match v {
+        Value::Null => Ok(Value::Null),
+        Value::Quantity(q) => Ok(Value::Float(q.sigma())),
+        Value::Scientific(_, s) => Ok(Value::Float(*s)),
+        Value::Int(..)
+        | Value::Decimal(_)
+        | Value::Fraction(_)
+        | Value::Percent(_)
+        | Value::Float(_) => Ok(Value::Float(0.0)),
+        other => Err(format!(
+            "`uncertainty` needs a number or a quantity, found {}",
+            other.kind()
+        )),
+    }
+}
+
 /// `to(x, 'g')`: the quantity in another unit of its dimension.
 pub fn to_unit(v: &Value, unit: &Value) -> Result<Value, String> {
     let Value::String(text, _) = unit else {
@@ -1146,4 +1165,62 @@ fn render(q: &Quantity, f: &SciFormat, style: &Style, exact: bool, with_unit: bo
         return format!("{digits}{unit}{}", crate::value::MORE);
     }
     format!("{number}{unit}")
+}
+
+/// How `x.dB()` and `L.ratio()` read a ratio: of powers, `10 log10`, or of
+/// amplitudes (a voltage, a pressure), `20 log10`.
+pub fn is_amplitude(v: &Value) -> Result<bool, String> {
+    match v {
+        Value::String(s, _) if s.trim() == "power" => Ok(false),
+        Value::String(s, _) if s.trim() == "amplitude" => Ok(true),
+        other => Err(format!(
+            "expected 'power' or 'amplitude', found {}",
+            other.kind()
+        )),
+    }
+}
+
+/// `dB(x)`, `Bel(x)`: a ratio as a level in `unit` (`dB` or `Bel`), which is
+/// `log10` of a power ratio in bels, or twice that of an amplitude ratio.
+pub fn level(v: &Value, unit: &str, amplitude: bool) -> Result<Value, String> {
+    if matches!(v, Value::Null) {
+        return Ok(Value::Null);
+    }
+    let x = match lift(v) {
+        Some(q) if q.unit().is_dimensionless() => q.to_number().map(|(n, _)| n).map_err(said)?,
+        _ => {
+            return Err(format!(
+                "`{unit}` needs a ratio, a number with no unit, found {}",
+                v.kind()
+            ));
+        }
+    };
+    if x <= 0.0 || !x.is_finite() {
+        return Err(format!("`{unit}` needs a ratio above zero, found {x}"));
+    }
+    let bels = x.log10() * if amplitude { 2.0 } else { 1.0 };
+    let target = Unit::parse(unit, Scope::Live).map_err(said)?;
+    let bel = Unit::parse("Bel", Scope::Live).map_err(said)?;
+    let q = Quantity::new(bels, 0.0, bel).map_err(said)?;
+    q.convert(&target).map(held).map_err(said)
+}
+
+/// `L.ratio()`: the ratio a level stands for, `10^L` bels for a power and
+/// `10^(L/2)` for an amplitude.
+pub fn ratio(v: &Value, amplitude: bool) -> Result<Value, String> {
+    match v {
+        Value::Null => Ok(Value::Null),
+        Value::Quantity(q) => {
+            let bel = Unit::parse("Bel", Scope::Live).map_err(said)?;
+            let bels = q.convert(&bel).map_err(|_| {
+                format!("`ratio` needs a level, in dB or Bel, found {}", kind_of(q.unit().dims()))
+            })?;
+            let n = bels.value() / if amplitude { 2.0 } else { 1.0 };
+            Ok(Value::Float(10f64.powf(n)))
+        }
+        other => Err(format!(
+            "`ratio` needs a level, in dB or Bel, found {}",
+            other.kind()
+        )),
+    }
 }

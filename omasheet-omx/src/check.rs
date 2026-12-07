@@ -5855,7 +5855,7 @@ impl<'a> Checker<'a> {
                 }
                 (Node::new(Ir::Call(Func::ToUnit, vec![arg, unit]), span), ty)
             }
-            "unit" | "value" => {
+            "unit" | "value" | "uncertainty" => {
                 if !arity(self, 1, &format!("Weight.{name}()")) {
                     return fail;
                 }
@@ -5863,11 +5863,13 @@ impl<'a> Checker<'a> {
                 // `unit` is a quantity's alone. `value` takes a plain number
                 // too, which is its own value, and drops an uncertainty.
                 let unit = name == "unit";
+                let sigma = name == "uncertainty";
                 let out = |s: S| match s {
                     S::Quantity(_) if unit => Some(S::String),
                     _ if unit => None,
                     S::Quantity(_) | S::Scientific => Some(S::Float),
                     S::Complex => None,
+                    s if s.is_numeric() && sigma => Some(S::Float),
                     s if s.is_numeric() => Some(s),
                     _ => None,
                 };
@@ -5891,12 +5893,48 @@ impl<'a> Checker<'a> {
                         return fail;
                     }
                 };
-                let func = if name == "unit" {
-                    Func::UnitOf
-                } else {
-                    Func::ValueOf
+                let func = match name {
+                    "unit" => Func::UnitOf,
+                    "uncertainty" => Func::UncertaintyOf,
+                    _ => Func::ValueOf,
                 };
                 (Node::new(Ir::Call(func, vec![arg]), span), ty)
+            }
+            "concat" => {
+                if args.is_empty() {
+                    self.err_help(
+                        span,
+                        "`concat` needs something to join",
+                        "usage: `concat('a', x)`, or write a template, `` `a {x}` ``",
+                    );
+                    return fail;
+                }
+                let mut lowered = Vec::new();
+                let (mut vector, mut any) = (None, false);
+                for arg in args {
+                    let (node, ty) = self.lower(arg, sc);
+                    match ty {
+                        Ty::Any | Ty::Scalar(S::Any) => any = true,
+                        Ty::Scalar(_) => {}
+                        Ty::Vector(_, n) => vector = vector.or(Some(n)),
+                        other => {
+                            if !matches!(node.kind, Ir::Error) {
+                                self.err(
+                                    arg.span,
+                                    format!("`concat` joins values, but this is {}", other.describe()),
+                                );
+                            }
+                            return fail;
+                        }
+                    }
+                    lowered.push(node);
+                }
+                let ty = match vector {
+                    _ if any => Ty::Any,
+                    Some(n) => Ty::Vector(S::String, n),
+                    None => Ty::Scalar(S::String),
+                };
+                (Node::new(Ir::Call(Func::Interpolate, lowered), span), ty)
             }
             "dms" => {
                 if !(1..=2).contains(&args.len()) {
@@ -5939,6 +5977,63 @@ impl<'a> Checker<'a> {
                     lowered.push(p);
                 }
                 (Node::new(Ir::Call(Func::Dms, lowered), span), ty)
+            }
+            "dB" | "Bel" | "ratio" => {
+                let usage = match name {
+                    "dB" => "Gain.dB('amplitude')",
+                    "Bel" => "Gain.Bel()",
+                    _ => "Level.ratio()",
+                };
+                if !(1..=2).contains(&args.len()) {
+                    self.err_help(
+                        span,
+                        format!("`{name}` takes 1 or 2 arguments, found {}", args.len()),
+                        format!("usage: `{usage}`"),
+                    );
+                    return fail;
+                }
+                let (arg, aty) = self.lower(&args[0], sc);
+                let level = match crate::types::QId::from_name("Level") {
+                    Some(q) => S::Quantity(q),
+                    None => S::Float,
+                };
+                let part = if name == "ratio" { S::Float } else { level };
+                let ty = match aty {
+                    Ty::Any | Ty::Scalar(S::Any) => Ty::Any,
+                    Ty::Scalar(_) => Ty::Scalar(part),
+                    Ty::Vector(_, n) => Ty::Vector(part, n),
+                    other => {
+                        if !matches!(arg.kind, Ir::Error) {
+                            self.err(
+                                args[0].span,
+                                format!("`{name}` needs a number, but this is {}", other.describe()),
+                            );
+                        }
+                        return fail;
+                    }
+                };
+                let mut lowered = vec![arg];
+                if let Some(how) = args.get(1) {
+                    let (h, hty) = self.lower(how, sc);
+                    if !matches!(hty, Ty::Any | Ty::Scalar(S::Any | S::String)) {
+                        self.err_help(
+                            how.span,
+                            format!(
+                                "`{name}` takes 'power' or 'amplitude', but this is {}",
+                                hty.describe()
+                            ),
+                            format!("usage: `{usage}`"),
+                        );
+                        return fail;
+                    }
+                    lowered.push(h);
+                }
+                let func = match name {
+                    "dB" => Func::Db,
+                    "Bel" => Func::Bel,
+                    _ => Func::Ratio,
+                };
+                (Node::new(Ir::Call(func, lowered), span), ty)
             }
             "convert_time_zone" | "utc" | "local" | "base_utc_offset" | "time_zone" => {
                 let takes_zone = name == "convert_time_zone";
@@ -6293,7 +6388,10 @@ impl<'a> Checker<'a> {
                         Some(q) => S::Quantity(q),
                         None => S::Float,
                     },
-                    _ => S::Float,
+                    _ => match crate::types::QId::from_name("Angle") {
+                        Some(q) => S::Quantity(q),
+                        None => S::Float,
+                    },
                 };
                 let ty = match vector {
                     Some(n) => Ty::Vector(part, n),

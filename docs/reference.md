@@ -13,7 +13,7 @@ An index of what the language has, by what it is for. Each group links to where 
 | Booleans | `and or not xor nand nor`, and `all any none` of a column. See [Booleans and logic](booleans.md) |
 | Empty or not | `is_null is_not_null fill_null is_in` |
 | `NaN` and infinity | `is_nan is_not_nan is_finite is_infinite` |
-| Text | `starts_with ends_with contains contains_any matches len_chars to_lowercase to_uppercase` |
+| Text | `starts_with ends_with contains contains_any matches len_chars to_lowercase to_uppercase concat`, and a template string `` `hi {Name}` `` |
 | Showing a value | `fmt('.2f')` |
 | Chance | `rand roll pick`, repeatable with `--seed` |
 | Among a column's values | `is_unique is_duplicated is_first_distinct is_last_distinct` |
