@@ -149,3 +149,22 @@ fit: straight
 logy: true
 y2: Family
 legend: true
+
+// About one passenger in five, drawn by `rand()`: a new sample on each
+// recalculation, unless `--seed` pins it.
+sheet Sample := Passengers |> filter(rand() < 0.2) |> select(Pclass, Sex, Age, Fare, Survived)
+
+// How the sample compares with all aboard.
+sheet SampleCheck
+
+| Measure       | All                          | Sampled                  |
+| ------------- | ---------------------------- | ------------------------ |
+| Passengers    | = Passengers.Survived.count() | = Sample.Survived.count() |
+| Mean age      | = Passengers.Age.mean()      | = Sample.Age.mean()      |
+| Survival rate | = Passengers.Survived.mean() | = Sample.Survived.mean() |
+
+plot SampleFares
+type: scatter
+data: Sample |> filter(Fare < 300) |> select(Age, Fare)
+title: Fare by age, a sample of the Titanic
+fit: straight

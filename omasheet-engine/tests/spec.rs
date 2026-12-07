@@ -3083,6 +3083,8 @@ fn as_printed(lowering: Lowering) -> Options {
     Options {
         base: Some(std::path::PathBuf::from("../examples")),
         lowering,
+        // `analysis.omx` draws a random sample.
+        seed: Some(1),
         ..Options::default()
     }
 }

@@ -90,7 +90,7 @@ fn examples_match_their_expected_output() {
         // A column's format shows its numbers as the locale writes them:
         // the `C` locale writes them as the expected output does.
         let out = Command::new(program())
-            .args(["print", path.to_str().unwrap()])
+            .args(["print", "--seed", "1", path.to_str().unwrap()])
             .current_dir(root())
             .env("LC_ALL", "C")
             // And the rates bundled in the program, not a cache of later ones.
