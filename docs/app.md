@@ -17,6 +17,7 @@ rewrites the text, and saving writes exactly that.
   a window of its own.
 - The box at the top shows the source of the current cell; the grid shows
   the value.
+- One drag selects across the file name, the cell's reference and the box at the top, and Ctrl+C copies what is selected.
 - Under its name a column shows its type: muted if it comes from the
   cells, plain if it is declared, and after `:=` in a formula column.
   Right-click a column's header to **Set type…**, a list in a box beside the

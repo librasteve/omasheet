@@ -3256,20 +3256,48 @@ ApplicationWindow {
 
     // The name of what is selected, as text for a formula. It takes the
     // clipboard from any cells copied before.
-    // Ctrl+C (Cmd+C) in a selectable label of the top bar: what is selected
-    // in it, or all of it.
-    function copyPicked(edit, event) {
-        if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C) {
-            if (edit.selectedText.length === 0)
-                edit.selectAll();
-            edit.copy();
-            // What is copied is text, not cells marked to be pasted.
-            marked = null;
-            movedOnce = false;
-            file.status = "Copied " + edit.selectedText;
-            barMessage.statusShown = true;
-            event.accepted = true;
+    // The file name, the reference and the formula box, left to right: one
+    // drag selects across all of them.
+    readonly property var barTexts: [barName, barRef, formulaField]
+    // The drag, from where it was pressed to where the pointer is, in the
+    // window. Within one of them it is that one's own selection.
+    function pickAcross(origin, from, to) {
+        var edits = barTexts;
+        var a = edits.indexOf(origin);
+        var b = 0;
+        for (var i = 1; i < edits.length; i++)
+            if (to.x >= edits[i].mapToItem(null, 0, 0).x)
+                b = i;
+        function at(edit, point) {
+            return edit.positionAt(edit.mapFromItem(null, point.x, point.y).x, edit.topPadding + 2);
         }
+        for (var k = 0; k < edits.length; k++) {
+            var e = edits[k];
+            if (k < Math.min(a, b) || k > Math.max(a, b))
+                e.deselect();
+            else if (a !== b)
+                e.select(k === a ? at(e, from) : k < a ? e.length : 0,
+                    k === b ? at(e, to) : k < b ? e.length : 0);
+        }
+    }
+    function dropPick() {
+        for (var i = 0; i < barTexts.length; i++)
+            barTexts[i].deselect();
+    }
+    // Ctrl+C (Cmd+C) in the top bar: what is selected across it, or all of
+    // the one with the keyboard.
+    function copyPicked(edit, event) {
+        if (!(event.modifiers & Qt.ControlModifier) || event.key !== Qt.Key_C)
+            return;
+        var parts = barTexts.map(function(e) { return e.selectedText; })
+            .filter(function(t) { return t.length > 0; });
+        // The box's own copy does for the box alone.
+        if (edit === formulaField && parts.join("") === edit.selectedText)
+            return;
+        var text = parts.length > 0 ? parts.join(" ") : edit.text;
+        // What is copied is text, not cells marked to be pasted.
+        copyReference(text);
+        event.accepted = true;
     }
     function copyReference(text) {
         clipboard.putSheet(text);
@@ -5011,6 +5039,11 @@ ApplicationWindow {
                 // The file, always: a tiling desktop shows no title bar.
                 // Selectable, as the reference beside it is, to be copied.
                 TextEdit {
+                    id: barName
+                    persistentSelection: true
+                    PointHandler {
+                        onPointChanged: if (active) win.pickAcross(barName, point.scenePressPosition, point.scenePosition)
+                    }
                     text: (file.modified ? "* " : "") + file.fileName
                     color: win.textColor
                     font: win.font
@@ -5021,7 +5054,7 @@ ApplicationWindow {
                     Layout.maximumWidth: 260
                     Layout.alignment: Qt.AlignVCenter
                     rightPadding: 6
-                    onActiveFocusChanged: if (!activeFocus) deselect()
+                    onActiveFocusChanged: if (!activeFocus) win.dropPick()
                     Keys.onEscapePressed: grid.forceActiveFocus()
                     Keys.onPressed: function(event) { win.copyPicked(this, event); }
                     // Where the file is, said in the footer while the pointer is on it.
@@ -5032,6 +5065,11 @@ ApplicationWindow {
                 }
 
                 TextEdit {
+                    id: barRef
+                    persistentSelection: true
+                    PointHandler {
+                        onPointChanged: if (active) win.pickAcross(barRef, point.scenePressPosition, point.scenePosition)
+                    }
                     readonly property var column: win.hasCursor || win.oneFormula ? win.sheet.columns[win.curCol] : undefined
                     // The selection, as a formula would write it. Several
                     // columns go by position: a range is not written with
@@ -5067,7 +5105,7 @@ ApplicationWindow {
                     selectByMouse: true
                     selectionColor: win.accentColor
                     clip: true
-                    onActiveFocusChanged: if (!activeFocus) deselect()
+                    onActiveFocusChanged: if (!activeFocus) win.dropPick()
                     Keys.onEscapePressed: grid.forceActiveFocus()
                     Keys.onPressed: function(event) { win.copyPicked(this, event); }
                     HoverHandler {
@@ -5182,6 +5220,10 @@ ApplicationWindow {
 
                             TextArea {
                                 id: formulaField
+                                persistentSelection: true
+                                PointHandler {
+                                    onPointChanged: if (active) win.pickAcross(formulaField, point.scenePressPosition, point.scenePosition)
+                                }
                                 font: win.font
                                 color: win.textColor
                                 selectByMouse: true
@@ -5236,6 +5278,7 @@ ApplicationWindow {
                                         win.barEdit = {tab: win.tab, row: win.curRow,
                                             col: win.curCol, source: source};
                                     } else {
+                                        win.dropPick();
                                         win.commitBar();
                                         if (win.editor === formulaField)
                                             win.editor = null;
@@ -5247,6 +5290,7 @@ ApplicationWindow {
                                 // Alt+Enter puts a newline in, which the file reads
                                 // as a continuation of the line above.
                                 Keys.onPressed: function(event) {
+                                    win.copyPicked(formulaField, event);
                                     if (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)
                                         return;
                                     event.accepted = true;

@@ -4436,27 +4436,20 @@ impl Document {
     /// With `on`, show every column of a sheet that takes it by `general`,
     /// keeping the unit a column's format names, `Length[mm; general]`, and
     /// take the format off every other, so that no earlier one is left. With
-    /// `on` false, delete the sheet's column declarations, types and formats
-    /// alike; a view keeps them, as they name its file's columns, and loses
-    /// only the formats. One step to undo.
+    /// `on` false, take `general` off again, leaving every type and unit as it
+    /// was. One step to undo.
     pub fn set_sheet_general(&mut self, sheet: usize, on: bool) -> Result<(), String> {
-        if !on && self.read_only(sheet).is_none() {
-            return self.delete_declarations(sheet);
-        }
-        let offered = if on {
-            self.general_offers(sheet)
-        } else {
-            Vec::new()
-        };
+        let offered = self.general_offers(sheet);
         let Some(snap) = self.snapshot.sheets.get(sheet) else {
             return Ok(());
         };
         let mut each: Vec<(usize, Option<String>)> = Vec::new();
         for (c, column) in snap.columns.iter().enumerate() {
             match offered.iter().find(|o| o.0 == c) {
-                Some((_, false, set, _)) => each.push((c, Some(set.clone()))),
+                Some((_, false, set, _)) if on => each.push((c, Some(set.clone()))),
+                Some((_, true, _, unit)) if !on => each.push((c, unit.clone())),
                 Some(_) => {}
-                None if column.format.is_some() => each.push((c, None)),
+                None if on && column.format.is_some() => each.push((c, None)),
                 None => {}
             }
         }
@@ -4466,35 +4459,6 @@ impl Document {
         let each: Vec<(usize, Option<&str>)> =
             each.iter().map(|(c, f)| (*c, f.as_deref())).collect();
         self.set_column_formats(sheet, &each)
-    }
-
-    /// Take every `Name : Type` line off a sheet.
-    fn delete_declarations(&mut self, sheet: usize) -> Result<(), String> {
-        let ast = self.ast();
-        let decl = self.sheet_decl(&ast, sheet).ok_or_else(String::new)?;
-        let mut starts: Vec<usize> = decl
-            .schema
-            .iter()
-            .map(|l| l.span.start as usize)
-            .chain(decl.general.iter().map(|g| g.1.start as usize))
-            .map(|at| self.text[..at].rfind('\n').map_or(0, |k| k + 1))
-            .collect();
-        starts.sort_unstable();
-        starts.dedup();
-        let Some(&first) = starts.first() else {
-            return Ok(());
-        };
-        let mut text = self.text.clone();
-        for &start in starts.iter().rev() {
-            let end = text[start..].find('\n').map_or(text.len(), |k| start + k + 1);
-            text.replace_range(start..end, "");
-        }
-        // One blank line is left where they were, not two.
-        while text[..first].ends_with("\n\n") && text[first..].starts_with('\n') {
-            text.remove(first);
-        }
-        self.commit(text);
-        Ok(())
     }
 
     /// For each column of a sheet that takes `general`: its index, whether
@@ -9588,9 +9552,9 @@ mod tests {
         assert!(!text.contains("T :"), "{text}");
         assert!(doc.sheet_general(0));
         assert_eq!(doc.set_sheet_general(0, false), Ok(()));
-        // Cleared, the declarations go.
+        // Cleared, the types and units stay.
         let text = doc.text().to_string();
-        assert!(text.starts_with("sheet S\n\n| L"), "{text}");
+        assert!(text.contains("L : Length[mm]\nM : Mass\nN : Decimal\n"), "{text}");
         assert!(!doc.sheet_general(0));
         // One step each.
         assert!(doc.undo());
