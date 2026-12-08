@@ -627,7 +627,7 @@ fn literal(l: &Lit) -> Option<Out> {
         Lit::Float(f) => Out::new(lit(*f), DataType::Float64),
         // Polars has no arithmetic for a struct, so a `Complex` stays on
         // the engine (D200).
-        Lit::Complex(..) | Lit::Gps(..) => None,
+        Lit::Complex(..) | Lit::Gps(..) | Lit::Color(_) => None,
         // Nor for one with an uncertainty.
         Lit::Scientific(..) => None,
         // Nor for a quantity, which has a unit (add-si-units).

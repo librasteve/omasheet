@@ -29,6 +29,8 @@ pub enum Lit {
     /// A point on the Earth, latitude then longitude in degrees:
     /// `51.5074,-0.1278`, `<51.5074,-0.1278>`.
     Gps(Dec, Dec),
+    /// A colour: `#ff8800`, `oklch(70% 0.15 30)`, `<red>`.
+    Color(Arc<crate::color::Color>),
     String(String),
     Boolean(bool),
     /// Days since 1970-01-01.

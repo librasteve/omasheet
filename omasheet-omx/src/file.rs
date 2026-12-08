@@ -40,7 +40,7 @@ pub struct FileAst {
 }
 
 /// The controls a `plot` takes.
-pub const PLOT_KEYS: &str = "type, data, x, y, y2, title, width, height, k, bins, labels, ticks, units, origin, logx, logy, fit, legend, palette";
+pub const PLOT_KEYS: &str = "type, data, x, y, y2, color, title, width, height, k, bins, labels, ticks, units, origin, logx, logy, fit, legend, palette";
 
 /// The controls of a plot that are `true` or `false`.
 pub const PLOT_FLAGS: [&str; 3] = ["logx", "logy", "legend"];
@@ -431,6 +431,7 @@ fn read_format(text: &str, ty: S, span: Span, diags: &mut Vec<Diagnostic>) -> Op
         | Format::Text(_)
         | Format::Duration(_)
         | Format::Dms(_)
+        | Format::Color(_)
         | Format::General => span,
     };
     diags.push(
@@ -950,7 +951,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                         format!("unknown type `{ty_text}`"),
                     )
                     .with_help(
-                        "the types are Int, Decimal, Fraction, Percent, Float, Scientific, Complex, String, Date, Clock, Datetime, Duration, Time and Boolean, and Quantity or a kind of quantity such as Length, Mass or Force",
+                        "the types are Int, Decimal, Fraction, Percent, Float, Scientific, Complex, String, Date, Clock, Datetime, Duration, Time, Boolean and Color, and Quantity or a kind of quantity such as Length, Mass or Force",
                     ),
                 ),
             }

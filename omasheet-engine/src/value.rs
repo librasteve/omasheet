@@ -55,6 +55,7 @@ pub enum Value {
     /// Markdown where a file is shown as a document. Text written in quotes,
     /// or made by a formula, is as it is; a template string is the one formula text read as Markdown.
     String(Rc<str>, bool),
+    Color(std::sync::Arc<omasheet_omx::color::Color>),
     Boolean(bool),
     Date(i32),
     /// Nanoseconds since midnight, as Polars holds a `Time`.
@@ -179,6 +180,7 @@ impl Value {
             Lit::Quantity(v, s, u) => crate::quantity::from_lit(*v, *s, u),
             Lit::Complex(re, im) => Value::Complex(*re, *im),
             Lit::Gps(lat, lon) => Value::Gps(*lat, *lon),
+            Lit::Color(c) => Value::Color(c.clone()),
             Lit::String(s) => Value::text(s),
             Lit::Boolean(b) => Value::Boolean(*b),
             Lit::Date(d) => Value::Date(*d),
@@ -207,6 +209,7 @@ impl Value {
             Value::Quantity(_) => "Quantity",
             Value::Complex(..) => "Complex",
             Value::Gps(..) => "GPS",
+            Value::Color(_) => "Color",
             Value::String(..) => "String",
             Value::Boolean(_) => "Boolean",
             Value::Date(_) => "Date",
@@ -251,6 +254,7 @@ impl Value {
             Value::Quantity(q) => crate::quantity::to_lit(q),
             Value::Complex(re, im) => Lit::Complex(*re, *im),
             Value::Gps(lat, lon) => Lit::Gps(*lat, *lon),
+            Value::Color(c) => Lit::Color(c.clone()),
             Value::String(s, _) => Lit::String(s.to_string()),
             Value::Boolean(b) => Lit::Boolean(*b),
             Value::Date(d) => Lit::Date(*d),
@@ -551,6 +555,9 @@ pub fn complement(v: &Value) -> Result<Value, String> {
 pub fn arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
     if matches!(a, Value::Null) || matches!(b, Value::Null) {
         return Ok(Value::Null);
+    }
+    if matches!(a, Value::Color(_)) || matches!(b, Value::Color(_)) {
+        return color_arith(op, a, b);
     }
     if let Some(done) = crate::quantity::arith(op, a, b) {
         return done;
@@ -1430,8 +1437,43 @@ pub fn sort_order(a: &Value, b: &Value) -> Result<Ordering, String> {
     })
 }
 
+/// A colour is a vector of OKLab coordinates and alpha: colours add and
+/// subtract, and a number scales one. Nothing is clipped.
+fn color_arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
+    let wrong = || {
+        format!(
+            "cannot apply `{}` to {} and {}",
+            op.symbol(),
+            a.kind(),
+            b.kind()
+        )
+    };
+    let by = |v: &Value| match number(v) {
+        Some(n) if !matches!(n, N::Complex(..)) => Ok(complex(&n).0),
+        _ => Err(wrong()),
+    };
+    let made = match (op, a, b) {
+        (BinOp::Add, Value::Color(x), Value::Color(y)) => x.add(y),
+        (BinOp::Sub, Value::Color(x), Value::Color(y)) => x.add(&y.scale(-1.0)),
+        (BinOp::Mul, Value::Color(x), n) | (BinOp::Mul, n, Value::Color(x)) => x.scale(by(n)?),
+        (BinOp::Div, Value::Color(x), n) => {
+            let n = by(n)?;
+            if n == 0.0 {
+                return Err("a colour cannot be divided by zero".to_string());
+            }
+            x.scale(1.0 / n)
+        }
+        _ => return Err(wrong()),
+    };
+    Ok(Value::Color(std::sync::Arc::new(made)))
+}
+
 /// Equality of two single values. `None` if either is empty.
 pub fn equal(a: &Value, b: &Value) -> Result<Option<bool>, String> {
+    // Nor has a colour, which is the same one whatever form wrote it.
+    if let (Value::Color(a), Value::Color(b)) = (a, b) {
+        return Ok(Some(a.same(b)));
+    }
     // A point has no order, but is equal to another at the same place.
     if let (Value::Gps(a, b), Value::Gps(c, d)) = (a, b) {
         return Ok(Some(a == c && b == d));
@@ -2321,6 +2363,7 @@ pub(crate) fn format_value(v: &Value, quoted: bool, style: &Style, exact: bool) 
         Value::Complex(re, im) if exact => format_complex(*re, *im, true, None),
         Value::Complex(re, im) => complex_literal(*re, *im),
         Value::Gps(lat, lon) => omasheet_omx::convert::gps_text(lat, lon),
+        Value::Color(c) => c.text(),
         Value::String(s, _) if quoted => omasheet_omx::lexer::quoted(s),
         Value::String(s, _) => s.to_string(),
         Value::Boolean(b) => b.to_string(),

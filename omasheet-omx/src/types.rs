@@ -111,6 +111,8 @@ pub enum S {
     /// longitude in decimal degrees, each an exact `Decimal`. It is a value
     /// of its own, not text, and has no arithmetic or order.
     Gps,
+    /// A colour, as CSS Color Level 4 writes one.
+    Color,
 }
 
 impl S {
@@ -145,6 +147,7 @@ impl S {
             "Email" => S::Email,
             "Uuid" => S::Uuid,
             "GPS" => S::Gps,
+            "Color" => S::Color,
             _ => return QId::from_name(name).map(S::Quantity),
         })
     }
@@ -281,6 +284,9 @@ impl S {
                 S::Any | S::String => true,
                 // Only text reads as one of these, and text is taken above.
                 S::Url | S::Email | S::Uuid | S::Gps => false,
+                // A whole number is `0xrrggbb`, and a colour is one too.
+                S::Color => self.is_int(),
+                S::Int | S::Hex if self == S::Color => true,
                 S::Int
                 | S::Hex
                 | S::Octal
@@ -326,6 +332,8 @@ impl S {
         self.assignable_to(to)
             || (self.is_exact() && to.is_exact() && (!to.is_int() || self.is_int()))
             || (self.is_text() && to == S::String)
+            // A colour is held as its text.
+            || (self == S::String && to == S::Color)
     }
 }
 
@@ -357,6 +365,7 @@ impl fmt::Display for S {
             S::Email => "Email",
             S::Uuid => "Uuid",
             S::Gps => "GPS",
+            S::Color => "Color",
         })
     }
 }

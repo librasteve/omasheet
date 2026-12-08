@@ -57,6 +57,8 @@ pub struct Plot {
     pub y: Vec<String>,
     /// The columns drawn against an axis of their own, on the right.
     pub y2: Vec<String>,
+    /// A `Color` column that colours each point, bar or slice.
+    pub color: Option<String>,
     pub title: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
@@ -1764,6 +1766,7 @@ impl<'a> Checker<'a> {
         let mut kind = None;
         let mut data: Option<(Node, Ty, Span)> = None;
         let (mut x, mut y, mut y2, mut title) = (None, Vec::new(), Vec::new(), None);
+        let mut color: Option<(String, Span)> = None;
         let (mut width, mut height, mut k, mut bins) = (None, None, None, None);
         let mut flags = [false; 2];
         let mut fit = "";
@@ -1814,6 +1817,7 @@ impl<'a> Checker<'a> {
                     }
                 }
                 "x" => x = Some((c.value.clone(), c.value_span)),
+                "color" => color = Some((c.value.clone(), c.value_span)),
                 "y" | "y2" => {
                     let at = c.value_span.start;
                     let mut from = 0;
@@ -1919,7 +1923,12 @@ impl<'a> Checker<'a> {
                     // check against until the file is read: then they are
                     // the file's own.
                     let unread = names.is_empty() && self.sheets[shape.sheet].source.is_some();
-                    let named = x.iter().chain(y.iter()).chain(y2.iter()).filter(|_| !unread);
+                    let named = x
+                        .iter()
+                        .chain(y.iter())
+                        .chain(y2.iter())
+                        .chain(color.iter())
+                        .filter(|_| !unread);
                     let mut bad = Vec::new();
                     for (n, at) in named {
                         if !names.contains(n) {
@@ -1932,6 +1941,19 @@ impl<'a> Checker<'a> {
                             format!("`data` has no column `{n}`"),
                             format!("its columns are {}", names.join(", ")),
                         );
+                    }
+                    if let Some((n, at)) = &color {
+                        let found = shape.cols.iter().copied().find(|&c| {
+                            self.sheets[shape.sheet].cols.get(c).is_some_and(|i| i.name == *n)
+                        });
+                        let ty = found.map(|c| self.col_type(shape.sheet, c));
+                        if ty.is_some_and(|t| !matches!(t, S::Color | S::Any)) {
+                            self.err_help(
+                                *at,
+                                format!("`color` needs a `Color` column, and `{n}` is not one"),
+                                format!("declare it `{n} : Color`"),
+                            );
+                        }
                     }
                     if y.is_empty() && names.len() < 2 && !unread {
                         self.err(*span, "`data` has no column of values besides `x`");
@@ -1950,6 +1972,22 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        if let (Some((_, at)), Some(kind)) = (&color, &kind) {
+            if !matches!(
+                kind.as_str(),
+                "scatter" | "bubble" | "bar" | "hbar" | "pie" | "donut"
+            ) {
+                self.err_help(
+                    *at,
+                    format!("a {kind} plot takes no `color`"),
+                    "colour scatter, bubble, bar, hbar, pie and donut",
+                );
+            }
+            // A bubble's second column is its size.
+            if y.len() + y2.len() > if kind == "bubble" { 2 } else { 1 } {
+                self.err(*at, "`color:` needs one `y` column");
+            }
+        }
         let mut found = mem::replace(&mut self.cur, saved.0);
         self.done.append(&mut found);
         self.deps = saved.1;
@@ -1963,6 +2001,7 @@ impl<'a> Checker<'a> {
                 x: x.map(|(n, _)| n),
                 y: y.into_iter().map(|(n, _)| n).collect(),
                 y2: y2.into_iter().map(|(n, _)| n).collect(),
+                color: color.map(|(n, _)| n),
                 title,
                 width,
                 height,
@@ -3472,6 +3511,22 @@ impl<'a> Checker<'a> {
                 };
                 crate::text::parse_gps(&held).map(|(_, lat, lon)| Lit::Gps(lat, lon))
             }
+            // A colour column also reads a short hex. A name is `<red>`.
+            (parsed, S::Color) => {
+                let held = match parsed {
+                    Some(Lit::Color(c)) => return Some(Lit::Color(c)),
+                    Some(Lit::String(s)) => s,
+                    _ => text.to_string(),
+                };
+                match crate::color::parse(&held) {
+                    Some(Ok(c)) => Some(Lit::Color(std::sync::Arc::new(c))),
+                    Some(Err(why)) => {
+                        self.err(span, format!("`{text}` is not a `Color`: {why}"));
+                        return None;
+                    }
+                    None => None,
+                }
+            }
             // A narrower kind of text is the text itself, once it reads as
             // one. Quoted text is read as what it holds.
             (parsed, S::Url | S::Email | S::Uuid) => {
@@ -3555,6 +3610,7 @@ impl<'a> Checker<'a> {
                     S::Email => "enter an email address such as `name@example.com`, or start the cell with `=` for a formula",
                     S::Uuid => "enter a UUID such as `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`, or start the cell with `=` for a formula",
                     S::Gps => "enter a latitude and longitude in decimal degrees such as `51.5074,-0.1278`, or start the cell with `=` for a formula",
+                    S::Color => "enter a colour such as `#ff8800`, `oklch(70% 0.15 30)` or `<red>`, or start the cell with `=` for a formula",
                     _ => "a formula cell starts with `=`",
                 },
             );
@@ -3563,6 +3619,20 @@ impl<'a> Checker<'a> {
     }
 
     // ---- expressions -------------------------------------------------------
+
+    /// Whether `distance` here is between colours rather than points. The
+    /// arguments are lowered again afterwards, so nothing said here is kept.
+    fn is_color_distance(&mut self, args: &[Expr], sc: &mut Scope) -> bool {
+        let said = self.done.len();
+        let color = args.iter().any(|a| {
+            matches!(
+                self.lower(a, sc).1,
+                Ty::Scalar(S::Color) | Ty::Vector(S::Color, _)
+            )
+        });
+        self.done.truncate(said);
+        color
+    }
 
     fn lower(&mut self, e: &Expr, sc: &mut Scope) -> (Node, Ty) {
         let span = e.span;
@@ -3652,7 +3722,9 @@ impl<'a> Checker<'a> {
                     }
                 };
                 let ok = match op {
-                    UnOp::Neg => s.is_numeric() || s == S::Duration || s.is_quantity(),
+                    UnOp::Neg => {
+                        s.is_numeric() || s == S::Duration || s == S::Color || s.is_quantity()
+                    }
                     UnOp::Not => matches!(s, S::Boolean | S::Any),
                     UnOp::BitNot => s.is_int() || s == S::Any,
                     UnOp::UpTo => false,
@@ -4099,6 +4171,25 @@ impl<'a> Checker<'a> {
             && ((a == S::Any && b == S::Duration) || (a == S::Duration && b == S::Any));
         let elem = if unknown_span {
             S::Any
+        } else if op.is_arithmetic() && (a == S::Color || b == S::Color) {
+            // A colour is a vector in OKLab: added to another, or scaled.
+            let n = |s: S| s == S::Any || (s.is_numeric() && s != S::Complex);
+            let color = |s: S| s == S::Color || s == S::Any;
+            let ok = match op {
+                BinOp::Add | BinOp::Sub => color(a) && color(b),
+                BinOp::Mul => (a == S::Color && n(b)) || (n(a) && b == S::Color),
+                BinOp::Div => a == S::Color && n(b),
+                _ => false,
+            };
+            if !ok {
+                self.err_help(
+                    span,
+                    format!("cannot apply `{sym}` to {a} and {b}"),
+                    "add or subtract two colours, or multiply or divide one by a number",
+                );
+                return fail;
+            }
+            S::Color
         } else if op.is_arithmetic() && (timed(a) || timed(b)) {
             // A duration is scaled by a number: `PT1H * 3`, `P1D / 2`.
             let scaled = |d: S, n: S| d == S::Duration && n.is_numeric();
@@ -4265,7 +4356,7 @@ impl<'a> Checker<'a> {
             let equality = matches!(op, BinOp::Eq | BinOp::Ne | BinOp::Approx);
             let ok = unknown
                 || match a.join(b) {
-                    Some(S::Boolean | S::Complex) => equality,
+                    Some(S::Boolean | S::Complex | S::Color) => equality,
                     Some(_) => true,
                     None => false,
                 };
@@ -5166,6 +5257,8 @@ impl<'a> Checker<'a> {
                     Func::Count | Func::Len => S::Int,
                     // A length of time adds up, and has an average.
                     Func::Sum | Func::Mean | Func::Median if s == S::Duration => s,
+                    // Colours add up as vectors do.
+                    Func::Sum | Func::Mean if s == S::Color => s,
                     // Quantities add up, and have a mean and a middle, in a
                     // unit (add-si-units); their product has another.
                     Func::Sum | Func::Mean | Func::Median if s.is_quantity() => s,
@@ -5175,7 +5268,7 @@ impl<'a> Checker<'a> {
                         return fail;
                     }
                     Func::Mean | Func::Median if s.is_int() || s.is_decimal() => S::Decimal,
-                    Func::Min | Func::Max if matches!(s, S::Boolean | S::Complex) => {
+                    Func::Min | Func::Max if matches!(s, S::Boolean | S::Complex | S::Color) => {
                         self.err(span, format!("{s} values have no order for `{name}`"));
                         return fail;
                     }
@@ -6205,6 +6298,75 @@ impl<'a> Checker<'a> {
                 (
                     Node::new(Ir::Call(Func::GpsNew, nodes), span),
                     Ty::Scalar(S::Gps),
+                )
+            }
+            // `oklch(l, c, h)` and the parts of a colour.
+            "oklch" | "lightness" | "chroma" | "hue" | "alpha" | "mix" => {
+                let (func, usage, takes): (Func, &str, &[usize]) = match name {
+                    "oklch" => (Func::ColorNew, "oklch(0.7, 0.15, 30)", &[3, 4]),
+                    "lightness" => (Func::Lightness, "Tint.lightness()", &[1]),
+                    "chroma" => (Func::Chroma, "Tint.chroma()", &[1]),
+                    "hue" => (Func::Hue, "Tint.hue()", &[1]),
+                    "alpha" => (Func::Alpha, "Tint.alpha()", &[1]),
+                    _ => (Func::Mix, "Tint.mix(<white>, 0.5)", &[3]),
+                };
+                if !takes.contains(&args.len()) && !arity(self, takes[0], usage) {
+                    return fail;
+                }
+                let mut nodes = Vec::new();
+                let mut vector = None;
+                for (i, a) in args.iter().enumerate() {
+                    let (node, ty) = self.lower(a, sc);
+                    let color = match func {
+                        Func::ColorNew => false,
+                        Func::Mix => i < 2,
+                        _ => true,
+                    };
+                    let fits = |s: S| match color {
+                        true => matches!(s, S::Any | S::Color | S::String),
+                        // A hue may be an angle, as `.hue()` gives it.
+                        false => {
+                            s == S::Any
+                                || (s.is_numeric() && s != S::Complex)
+                                || (i == 2 && func == Func::ColorNew && s.is_quantity())
+                        }
+                    };
+                    match ty {
+                        Ty::Any => {}
+                        Ty::Scalar(s) if fits(s) => {}
+                        Ty::Vector(s, n) if fits(s) && takes == [1] => vector = Some(n),
+                        other => {
+                            let wants = if color { "a colour" } else { "a number" };
+                            self.err_help(
+                                a.span,
+                                format!("`{name}` takes {wants}, found {}", other.describe()),
+                                format!("as `{usage}`"),
+                            );
+                            return fail;
+                        }
+                    }
+                    nodes.push(node);
+                }
+                let part = match func {
+                    Func::ColorNew | Func::Mix => S::Color,
+                    Func::Hue => crate::types::QId::from_name("Angle").map_or(S::Float, S::Quantity),
+                    _ => S::Float,
+                };
+                let ty = match vector {
+                    Some(n) => Ty::Vector(part, n),
+                    None => Ty::Scalar(part),
+                };
+                (Node::new(Ir::Call(func, nodes), span), ty)
+            }
+            // Of two colours it is the difference between them.
+            "distance" if self.is_color_distance(args, sc) => {
+                if !arity(self, 2, "Tint.distance(<red>)") {
+                    return fail;
+                }
+                let nodes = args.iter().map(|a| self.lower(a, sc).0).collect();
+                (
+                    Node::new(Ir::Call(Func::Distance, nodes), span),
+                    Ty::Scalar(S::Float),
                 )
             }
             "lat" | "lon" | "distance" | "bearing" => {

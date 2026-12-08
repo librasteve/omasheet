@@ -311,7 +311,7 @@ sheet's rows were derived.
 
 `Integer`, `Hex`, `Octal`, `Binary`, `Decimal`, `Fraction`, `Percent`,
 `Float`, `String`, `Boolean`, `Date`, `Clock`, `Datetime`, `Duration`, `Url`,
-`Email`, `Uuid`, `GPS`, and `Quantity` or a kind of it, `Time` among them.
+`Email`, `Uuid`, `GPS`, `Color`, and `Quantity` or a kind of it, `Time` among them.
 A column with no `Name : Type` line takes its type from its cells.
 A `Name : Type` line makes the column strict: a cell written in it, an imported value and a formula's result must be of that type ([Law 4](https://omasheet.org/type-laws/#law-4-typed-columns-are-strict)). Nothing is converted for you: `1` is not a `Decimal`, which is written `1.0`, and a formula that gives another type needs the conversion written, `(Profit / Revenue).Percent()`. Setting a type in the app writes the line and leaves the cells as they are, so one that does not fit is an error to put right. A column with no type line takes the narrowest type that holds all its cells, each shown as its own contents give it ([Law 4](https://omasheet.org/type-laws/#law-4-typed-columns-are-strict)). The file keeps each cell as it was entered.
 `Integer` was called `Int` before, and a column declared that way is still
@@ -341,6 +341,7 @@ read as one; `Integer` is what is written.
 | `Email` | `name@example.com` |
 | `Uuid` | `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f` |
 | `GPS` | `51.5074,-0.1278`, and `<51.5074,-0.1278>` in a formula — a point on the Earth: latitude then longitude in decimal degrees, each an exact `Decimal`, within 90 and 180. A cell is read as one when both parts have a decimal point (so `1,000` and `3,4` stay what they were); in a column declared `GPS` a whole number is a part too, `51,0`, and a space after the comma is allowed and not kept. It is a value of its own, not text: it has no arithmetic or order, and is equal to another at the same place. A Parquet file holds it as a struct of two `Decimal`s, `lat` and `lon`. Its format, in brackets, is `dms`, which shows degrees, minutes and seconds, `GPS[dms]`: `51°30′27″N 0°7′40″W`, and `dms.1` gives places of a second, `51°30′26.6″N 0°7′40.1″W` |
+| `Color` | `#ff8800`, `oklch(70% 0.15 30)`, `oklab()`, `lch()`, `lab()` (CIE, D50), `rgb()`, `hsl()` and `<red>`, as CSS Color Level 4 writes them, each with `/ alpha`. A named colour is written in angle brackets, so `red` is not a literal. A column declared `Color` also reads a short hex, `#f80`; an undeclared column does not, so `#123` stays text. Text read as a colour, by `Color(text)` or from a file of data, may be a bare name. A lightness out of range, a negative chroma or an alpha outside 0 to 1 is an error. A cell is shown as written, with a swatch in the app; `Color[oklch]` or `Color[hex]` shows it in one form, a colour outside sRGB brought into it as CSS has it, and `Color[fill]` fills the cell with it in the app, with no text (elsewhere it is shown as written). No order; two are equal when they are the same colour. Parquet, CSV, JSON and XLSX hold the text, and a view may declare a column of text `Color` |
 
 A division by zero is `Inf`, `-Inf` or `NaN`, which are `Float`s. A column
 left to its cells is as wide as they are, so one that holds such a value is a
@@ -414,6 +415,8 @@ may hold a space. Only `.omx` keeps which one a column is: through CSV, an
 XLSX Workbook, JSON or Parquet the text goes out and comes back as text.
 
 A `GPS` point is a value of its own, not text. `p.lat()` and `p.lon()` give its parts as angles in degrees, held exact as a `Decimal` is, so `p.lat() == 51.5074°` and `p.lat() + 1°` are exact and `sin(p.lat())` and `dms(p.lat(), 1)` work on them, `GPS(lat, lon)` makes one, and `<51.5074,-0.1278>` is one written out in a formula. `a.distance(b)` is the great-circle distance between two points as a `Length`, by the haversine on a sphere of radius 6371.0088 km, so a few tenths of a percent from the distance over the ellipsoid, and `a.bearing(b)` is the initial bearing from `a` to `b` as an `Angle` in degrees from north, 0 to 360. A point is read from text with `.GPS()`: `'51.5,-0.1'.GPS()`. A CSV, an XLSX workbook or JSON has it as the text it is written as; Parquet keeps the struct.
+
+A `Color` is a point in OKLab, which OKLCH writes as lightness, chroma and hue, and arithmetic works on those coordinates and the alpha: `a + b`, `a - b`, `-a`, `a * n`, `n * a`, `a / n`, `sum` and `mean`, so `0.3*a + 0.7*b` is a blend. Nothing is clipped until it is drawn, so `a - b` of two opaque colours has alpha 0. `oklch(l, c, h)` or `oklch(l, c, h, alpha)` makes one, `Color(text)` and `x.Color()` read one, `x.Hex()` gives its sRGB as a `Hex` number, `0xrrggbb`, without the alpha, `x.Integer()` the same number in decimal, and a whole number up to `0xffffff` gives the colour back with `.Color()`, `.lightness()`, `.chroma()` and `.alpha()` are its parts as `Float`s and `.hue()` as an `Angle` in degrees, which `oklch` takes back, `a.mix(b, share)` mixes a share of `b` into `a`, and `a.distance(b)` is the difference, ΔE in OKLab.
 
 A few columns read more than their own literal. A column of a [kind of quantity](https://omasheet.org/type-laws/#lemma-quantity-units) reads a bare number in its unit, as a `Time` or a `Currency` column does, and a `Boolean` column reads the symbols described below. A column of numbers and text is of any type, and each cell is as it was written. What a file keeps of a cell is the text that was entered: a number as it was written, or the text of a formula.
 
@@ -597,3 +600,5 @@ title: Value and limit
 ---
 
 Copyright (c) 2026 Stephen Roe. MIT licence.
+
+`color: Column` names a `Color` column of the data, and each point, bar or slice of a `scatter`, `bubble`, `bar`, `hbar`, `pie` or `donut` takes its row's colour. It needs one `y` column (a `bubble` its two); an empty cell takes the palette's colour.

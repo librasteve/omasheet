@@ -21,7 +21,7 @@ use crate::{Lowering, Options, ROW_THRESHOLD, lower};
 use omasheet_omx::ast::Lit;
 use omasheet_omx::ast::{BinOp, UnOp};
 use omasheet_omx::check::Join;
-use omasheet_omx::colfmt::{DurationStyle, Format};
+use omasheet_omx::colfmt::{ColorStyle, DurationStyle, Format};
 use omasheet_omx::cycle;
 use omasheet_omx::date;
 use omasheet_omx::decimal::{Dec, SHOWN_PRECISION};
@@ -1284,7 +1284,10 @@ impl<'p> Engine<'p> {
     fn derived(&self, t: usize, node: &Node) -> Option<(Vec<PlColumn>, Expr, DataType, S)> {
         let constant = |i| self.const_value(i).ok();
         let unit = |c| self.quantity_unit(t, c);
-        let column = |c| self.pl_column(t, c);
+        let column = |c| {
+            self.pl_column(t, c)
+                .filter(|_| self.prog.sheets[t].cols[c].ty != S::Color)
+        };
         let cx = lower::Cx::new(&column, &constant, &unit);
         let out = lower::expr(node, &cx)?;
         if out.unit.is_some() || matches!(out.dtype, DataType::Struct(_)) || cx.windowed() {
@@ -2168,6 +2171,10 @@ impl<'p> Engine<'p> {
         if (col.ty == S::Scientific || quantity.is_some()) && !matches!(col.kind, ColKind::Frame) {
             return self.uncertain_column(t, c, quantity.as_ref());
         }
+        // A colour is text to Polars, which would compare and sort it as that.
+        if col.ty == S::Color {
+            return None;
+        }
         // A plan is over a column whose type the checker knows, declared or
         // inferred from all of its cells (widen-polars-lowering D-W1, D-W2).
         // Where it is one type, that type is the plan's. A `Fraction` is
@@ -2834,6 +2841,7 @@ impl<'p> Engine<'p> {
                     | (Value::Quantity(_), S::Quantity(_))
                     | (Value::String(..), S::String | S::Url | S::Email | S::Uuid)
                     | (Value::Gps(..), S::Gps)
+                    | (Value::Color(_), S::Color)
                     | (Value::Boolean(_), S::Boolean)
                     | (Value::Date(_), S::Date)
                     | (Value::Clock(_), S::Clock)
@@ -3680,6 +3688,9 @@ impl<'p> Engine<'p> {
                         (UnOp::Neg, Value::Quantity(q)) => {
                             crate::quantity::negate(q).or_else(|m| fail(span, m))
                         }
+                        (UnOp::Neg, Value::Color(c)) => {
+                            Ok(Value::Color(std::sync::Arc::new(c.scale(-1.0))))
+                        }
                         (UnOp::Neg, v) if v.is_numeric() => {
                             let zero = match v {
                                 Value::Int(_, b) => Value::Int(0, *b),
@@ -4077,6 +4088,73 @@ impl<'p> Engine<'p> {
         })
     }
 
+    /// `oklch(l, c, h)`, the parts of a colour and `mix`.
+    fn color(&self, func: Func, args: &[Node], span: Span, fr: &mut Frames) -> R {
+        let mut values = Vec::new();
+        for arg in args {
+            values.push(self.eval(arg, fr)?);
+        }
+        let number = |i: usize| -> R<f64> {
+            match &values[i] {
+                Value::Int(n, _) => Ok(*n as f64),
+                Value::Decimal(d) | Value::Percent(d) => Ok(d.to_f64()),
+                Value::Fraction(r) => Ok(r.to_f64()),
+                Value::Float(f) | Value::Scientific(f, _) => Ok(*f),
+                other => fail(
+                    args[i].span,
+                    format!("expected a number, found {}", other.kind()),
+                ),
+            }
+        };
+        let made = |c| Value::Color(std::sync::Arc::new(c));
+        if matches!(func, Func::ColorNew | Func::Mix)
+            && values.iter().any(|v| matches!(v, Value::Null))
+        {
+            return Ok(Value::Null);
+        }
+        if func == Func::ColorNew {
+            let alpha = if values.len() == 4 { number(3)? } else { 1.0 };
+            let hue = match &values[2] {
+                v @ Value::Quantity(_) => match crate::quantity::in_degrees(v) {
+                    Some(d) => d.to_f64(),
+                    None => return fail(args[2].span, "a hue is an angle or degrees"),
+                },
+                _ => number(2)?,
+            };
+            return omasheet_omx::color::Color::oklch(number(0)?, number(1)?, hue, alpha)
+                .map(made)
+                .or_else(|m| fail(span, m));
+        }
+        if func == Func::Mix {
+            let a = as_color(&values[0], args[0].span)?;
+            let b = as_color(&values[1], args[1].span)?;
+            return Ok(made(a.mix(&b, number(2)?)));
+        }
+        let part = |v: &Value| -> R {
+            if matches!(v, Value::Null) {
+                return Ok(Value::Null);
+            }
+            let c = as_color(v, args[0].span)?;
+            Ok(Value::Float(match func {
+                Func::Lightness => c.l,
+                Func::Chroma => c.chroma(),
+                Func::Hue => {
+                    return Ok(match siquant::Unit::parse("°", siquant::Scope::Live) {
+                        Ok(unit) => crate::quantity::from_lit(c.hue(), 0.0, &unit),
+                        Err(_) => Value::Float(c.hue()),
+                    });
+                }
+                _ => c.alpha,
+            }))
+        };
+        match &values[0] {
+            Value::Vector(items) => Ok(Value::Vector(Rc::new(
+                items.iter().map(part).collect::<R<Vec<_>>>()?,
+            ))),
+            single => part(single),
+        }
+    }
+
     /// `x.fmt(spec)`: a value, or each of a column's, as text in a format.
     /// `GPS(lat, lon)`, `lat`, `lon`, `distance` and `bearing`: a point is
     /// text, `lat,lon`, in decimal degrees. A point that does not read is an
@@ -4153,6 +4231,15 @@ impl<'p> Engine<'p> {
             };
         }
         let (a, b) = (self.eval(&args[0], fr)?, self.eval(&args[1], fr)?);
+        if func == Func::Distance
+            && (matches!(a, Value::Color(_)) || matches!(b, Value::Color(_)))
+        {
+            if matches!(a, Value::Null) || matches!(b, Value::Null) {
+                return Ok(Value::Null);
+            }
+            let (a, b) = (as_color(&a, args[0].span)?, as_color(&b, args[1].span)?);
+            return Ok(Value::Float(a.distance(&b)));
+        }
         let (Some(a), Some(b)) = (point(&a, args[0].span)?, point(&b, args[1].span)?) else {
             return Ok(Value::Null);
         };
@@ -4198,6 +4285,7 @@ impl<'p> Engine<'p> {
                 Value::Decimal(_) => S::Decimal,
                 Value::Fraction(_) => S::Fraction,
                 Value::Percent(_) => S::Percent,
+                Value::Color(_) => S::Color,
                 Value::Float(_) => S::Float,
                 Value::Scientific(..) => S::Scientific,
                 Value::Quantity(_) => S::Quantity(omasheet_omx::types::QId::ANY),
@@ -4795,6 +4883,12 @@ impl<'p> Engine<'p> {
             }
             Func::Today => Ok(Value::Date(date::split_datetime(self.now).0)),
             Func::Now => Ok(Value::Datetime(self.now, None)),
+            Func::ColorNew
+            | Func::Lightness
+            | Func::Chroma
+            | Func::Hue
+            | Func::Alpha
+            | Func::Mix => self.color(func, args, span, fr),
             Func::GpsNew | Func::Lat | Func::Lon | Func::Distance | Func::Bearing => {
                 self.gps(func, args, span, fr)
             }
@@ -5397,7 +5491,7 @@ impl<'p> Engine<'p> {
                     }
                     if !started {
                         started = true;
-                        if v.is_quantity() {
+                        if v.is_quantity() || matches!(v, Value::Color(_)) {
                             by_int = Ok(v);
                             return;
                         }
@@ -5846,6 +5940,14 @@ impl<'p> Engine<'p> {
             Some(Format::General) => {
                 Some(crate::value::format_general(v, quoted, &self.options.style))
             }
+            Some(Format::Color(style)) => match v {
+                Value::Color(c) => match style {
+                    ColorStyle::Oklch => Some(c.oklch_text()),
+                    ColorStyle::Hex => Some(c.hex()),
+                    ColorStyle::Fill => None,
+                },
+                _ => None,
+            },
             // How text flows is for the grid to draw; the text is as it is.
             Some(Format::Text(_)) | None => None,
         };
@@ -6066,6 +6168,19 @@ pub(crate) fn average(total: &Value, n: i64) -> Result<Value, String> {
         (Value::Int(..), m @ Value::Fraction(_)) => m.plain(),
         (_, m) => m,
     })
+}
+
+/// A colour, or text that reads as one.
+fn as_color(v: &Value, at: Span) -> R<std::sync::Arc<omasheet_omx::color::Color>> {
+    match v {
+        Value::Color(c) => Ok(c.clone()),
+        Value::String(s, _) => match omasheet_omx::color::read(s) {
+            Some(Ok(c)) => Ok(std::sync::Arc::new(c)),
+            Some(Err(why)) => fail(at, format!("`{s}` is not a colour: {why}")),
+            None => fail(at, format!("`{s}` is not a colour")),
+        },
+        other => fail(at, format!("expected a colour, found {}", other.kind())),
+    }
 }
 
 /// The day of the year a date falls on, 1 to 366.

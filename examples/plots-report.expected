@@ -385,7 +385,7 @@ A sample that halves every ten minutes falls on a straight line when only `y` is
 <text x="583.0" y="346.0" text-anchor="middle" opacity="0.75">60</text>
 <line x1="583.0" x2="583.0" y1="330.0" y2="334.0" stroke="currentColor" opacity="0.55"/>
 <path d="M58.0 34.0L606.0 329.0" fill="none" stroke="#4e79a7" stroke-width="1.5" stroke-dasharray="6 4"/>
-<text x="618.0" y="48.0" text-anchor="end" font-size="11" fill="#4e79a7">y = 997 × 0.93^x</text>
+<text x="52.0" y="48.0" text-anchor="start" font-size="11" fill="#4e79a7">y = 997 × 0.93^x</text>
 <text x="320" y="20" text-anchor="middle" font-size="15" font-weight="600">Counts left in a sample</text>
 </g>
 </svg>

@@ -87,6 +87,9 @@ pub fn parse_literal(text: &str) -> Option<Lit> {
 /// As [`parse_literal`]; where `units` is true a number may be followed by an
 /// SI unit or a scale: `5kg` is a quantity and `1k.` is 1000.
 pub fn parse_literal_with(text: &str, units: bool) -> Option<Lit> {
+    if let Some(c) = crate::color::inferred(text) {
+        return Some(Lit::Color(Arc::new(c)));
+    }
     // A point, `51.5074,-0.1278`: both parts have a decimal point, so that
     // `1,000` and `3,4` stay what they were.
     if let Some((_, lat, lon)) = crate::text::parse_gps(text.trim())
@@ -188,6 +191,7 @@ pub fn lit_type(l: &Lit) -> S {
         Lit::Scientific(..) => S::Scientific,
         Lit::Complex(..) => S::Complex,
         Lit::Gps(..) => S::Gps,
+        Lit::Color(_) => S::Color,
         // Money has a type of its own, as a duration does; the rest are
         // a `Quantity`, whatever their kind.
         Lit::Quantity(_, _, unit) if unit.dims() == money() => {
@@ -363,6 +367,11 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
     {
         return convert(&Lit::Int(*n, Base::Dec), to);
     }
+    // A colour as a number is its sRGB, `0xrrggbb`, with no alpha.
+    if let (Lit::Color(c), S::Int | S::Hex) = (lit, to) {
+        let [r, g, b] = c.to_srgb().map(i64::from);
+        return Ok(Lit::Int(r << 16 | g << 8 | b, Base::of(to)));
+    }
     let base = Base::of(to);
     if base != Base::Dec {
         return match convert(lit, S::Int)? {
@@ -378,6 +387,21 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
             None => return Err(format!("`{}` is not {}", s.trim(), a(to))),
         },
         (Lit::Gps(lat, lon), S::String) => Lit::String(gps_text(lat, lon)),
+        (Lit::String(s), S::Color) => match crate::color::read(s) {
+            Some(Ok(c)) => Lit::Color(Arc::new(c)),
+            Some(Err(why)) => return Err(format!("`{}` is not a Color: {why}", s.trim())),
+            None => return Err(format!("`{}` is not a Color", s.trim())),
+        },
+        (Lit::Color(c), S::String) => Lit::String(c.text()),
+        (Lit::Int(n, _), S::Color) => {
+            if !(0..=0xff_ffff).contains(n) {
+                return Err(format!("a Color is from 0x000000 to 0xffffff, found {n}"));
+            }
+            match crate::color::parse(&format!("#{n:06x}")) {
+                Some(Ok(c)) => Lit::Color(Arc::new(c)),
+                _ => return no(),
+            }
+        }
         (Lit::String(s), S::Url | S::Email | S::Uuid) => {
             let s = s.trim();
             let reads = match to {
@@ -475,7 +499,7 @@ mod tests {
         assert_eq!(parse_literal("'x'"), None);
     }
 
-    const TYPES: [S; 17] = [
+    const TYPES: [S; 18] = [
         S::Int,
         S::Hex,
         S::Octal,
@@ -493,6 +517,7 @@ mod tests {
         S::Email,
         S::Uuid,
         S::Gps,
+        S::Color,
     ];
 
     fn lit(text: &str) -> Lit {

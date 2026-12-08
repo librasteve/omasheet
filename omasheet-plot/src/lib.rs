@@ -200,6 +200,9 @@ pub struct Series {
     /// Whole numbers only, as a column of `Integer`: its axis steps by one
     /// at the least.
     pub whole: bool,
+    /// A colour for each mark, red, green, blue and alpha, where the data
+    /// gives one: `None` takes the palette's.
+    pub colors: Vec<Option<[u8; 4]>>,
 }
 
 /// What is plotted: a label for each row, and the columns of values.
@@ -289,6 +292,28 @@ fn colour(i: usize) -> RGBColor {
 fn hex(i: usize) -> String {
     let (r, g, b) = pick(i);
     format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// The colour of the mark of row `i` and its opacity: the row's own, or the
+/// palette's `p`. Pure black is nudged, which is what the ink is written as
+/// before it is made to follow the page.
+fn mark(s: &Series, i: usize, p: usize) -> (RGBColor, f64) {
+    match s.colors.get(i).copied().flatten() {
+        Some([0, 0, 0, a]) => (RGBColor(0, 0, 1), f64::from(a) / 255.0),
+        Some([r, g, b, a]) => (RGBColor(r, g, b), f64::from(a) / 255.0),
+        None => (colour(p), 1.0),
+    }
+}
+
+/// The `fill` of that mark in SVG, with its opacity where it is not full.
+fn mark_fill(s: &Series, i: usize, p: usize) -> String {
+    let (RGBColor(r, g, b), a) = mark(s, i, p);
+    let opacity = if a < 1.0 {
+        format!("\" fill-opacity=\"{a:.3}")
+    } else {
+        String::new()
+    };
+    format!("#{r:02x}{g:02x}{b:02x}{opacity}")
 }
 
 fn escape(text: &str) -> String {
@@ -597,6 +622,7 @@ fn prepare(spec: &Spec, table: &Table) -> Result<Prep, String> {
                     shown: Vec::new(),
                     right: false,
                     whole: true,
+                    ..Series::default()
                 });
             }
             prep.table = Table {
@@ -677,6 +703,7 @@ fn prepare(spec: &Spec, table: &Table) -> Result<Prep, String> {
                     shown: Vec::new(),
                     right: false,
                     whole: s.whole,
+                    ..Series::default()
                 }],
                 xs: None,
                 x_unit: None,
@@ -1226,9 +1253,10 @@ fn cartesian(
                 chart
                     .draw_series(s.values.iter().enumerate().filter_map(|(i, v)| {
                         let v = (*v)?;
+                        let (c, a) = mark(s, i, si);
                         xat(i)
                             .is_finite()
-                            .then(|| Circle::new((xat(i), v), 4, c.mix(0.85).filled()))
+                            .then(|| Circle::new((xat(i), v), 4, c.mix(0.85 * a).filled()))
                     }))
                     .map_err(|x| e(&x))?;
                 error_bars(&mut chart, s, xat, c.mix(1.0))?;
@@ -1265,11 +1293,17 @@ fn cartesian(
                     row: i,
                     series: 0,
                 });
+                let (RGBColor(red, green, blue), a) = mark(&series[0], i, 0);
+                let fill = format!("#{red:02x}{green:02x}{blue:02x}");
+                let edge = if a < 1.0 {
+                    format!(" stroke-opacity=\"{a:.2}\"")
+                } else {
+                    String::new()
+                };
                 let _ = writeln!(
                     text,
-                    "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{r:.1}\" fill=\"{}\" fill-opacity=\"0.55\" stroke=\"{}\"/>",
-                    hex(0),
-                    hex(0)
+                    "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{r:.1}\" fill=\"{fill}\" fill-opacity=\"{:.2}\" stroke=\"{fill}\"{edge}/>",
+                    0.55 * a
                 );
             }
             let _ = (&series[1].name, ());
@@ -1278,18 +1312,18 @@ fn cartesian(
             let slot = if kind == Kind::Histogram { 1.0 } else { 0.8 } / series.len() as f64;
             let fill = if kind == Kind::Histogram { 0.5 } else { 0.44 };
             for (si, s) in series.iter().enumerate() {
-                let c = colour(si);
                 let origin = if kind == Kind::Histogram { 0.5 } else { 0.4 };
                 let centre = |i: usize| i as f64 - origin + (si as f64 + 0.5) * slot;
                 chart
                     .draw_series(s.values.iter().enumerate().filter_map(|(i, v)| {
                         let v = (*v)?;
+                        let (c, a) = mark(s, i, si);
                         Some(Rectangle::new(
                             [(centre(i) - slot * fill, 0.0), (centre(i) + slot * fill, v)],
                             if kind == Kind::Histogram {
-                                c.mix(0.8).filled()
+                                c.mix(0.8 * a).filled()
                             } else {
-                                c.filled()
+                                c.mix(a).filled()
                             },
                         ))
                     }))
@@ -1881,13 +1915,9 @@ fn cartesian(
                 }
             );
             if !equation.is_empty() {
-                // With two axes, over the series' own; with one, in the corner the
-                // curve leaves free: the top left where it rises.
-                let rises = if right_axis.is_some() {
-                    !s.right
-                } else {
-                    pts[pts.len() - 1].1 >= pts[0].1
-                };
+                // At the top of the series' own axis, whichever way the fit
+                // slopes, so that it stays put as the data changes.
+                let on_left = !(right_axis.is_some() && s.right);
                 if right_axis.is_some() && s.right {
                     equation = equation.replacen("y = ", "y′ = ", 1);
                 }
@@ -1900,13 +1930,13 @@ fn cartesian(
                 let _ = writeln!(
                     text,
                     "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" font-size=\"11\" fill=\"{}\">{}</text>",
-                    if rises {
+                    if on_left {
                         left + 8.0
                     } else {
                         width - right - 6.0
                     },
                     top + 14.0 + 14.0 * row as f64,
-                    if rises { "start" } else { "end" },
+                    if on_left { "start" } else { "end" },
                     hex(si),
                     escape(&equation)
                 );
@@ -2358,7 +2388,7 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
             let _ = writeln!(
                 text,
                 "<rect x=\"{x:.1}\" y=\"{by:.1}\" width=\"{bw:.1}\" height=\"{bar:.1}\" fill=\"{}\"/>",
-                hex(j)
+                mark_fill(s, i, j)
             );
             if stacked {
                 let value = written(s, i, v);
@@ -2439,12 +2469,14 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
 
 fn pie(spec: &Spec, table: &Table, hole: f64, text: &mut String) -> Result<(), String> {
     let s = &table.series[0];
-    let items: Vec<(&str, f64)> = table
+    // The row of each slice, for its colour.
+    let (rows, items): (Vec<usize>, Vec<(&str, f64)>) = table
         .labels
         .iter()
         .zip(&s.values)
-        .filter_map(|(l, v)| Some((l.as_str(), (*v)?)))
-        .collect();
+        .enumerate()
+        .filter_map(|(r, (l, v))| Some((r, (l.as_str(), (*v)?))))
+        .unzip();
     if let Some((l, v)) = items.iter().find(|(_, v)| *v < 0.0) {
         return Err(format!(
             "a {} cannot show a negative value: `{l}` is {v}",
@@ -2482,13 +2514,13 @@ fn pie(spec: &Spec, table: &Table, hole: f64, text: &mut String) -> Result<(), S
                     cx - ri,
                     2.0 * ri,
                     2.0 * ri,
-                    hex(i)
+                    mark_fill(s, rows[i], i)
                 );
             } else {
                 let _ = writeln!(
                     text,
                     "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" fill=\"{}\"/>",
-                    hex(i)
+                    mark_fill(s, rows[i], i)
                 );
             }
         } else if sweep > 0.0 && hole > 0.0 {
@@ -2498,14 +2530,14 @@ fn pie(spec: &Spec, table: &Table, hole: f64, text: &mut String) -> Result<(), S
             let _ = writeln!(
                 text,
                 "<path d=\"M{x0:.1},{y0:.1} A{r:.1},{r:.1} 0 {large} 1 {x1:.1},{y1:.1} L{ix1:.1},{iy1:.1} A{ri:.1},{ri:.1} 0 {large} 0 {ix0:.1},{iy0:.1} Z\" fill=\"{}\" stroke=\"#ffffff\" stroke-opacity=\"0.6\"/>",
-                hex(i)
+                mark_fill(s, rows[i], i)
             );
         } else if sweep > 0.0 {
             let large = u8::from(sweep > std::f64::consts::PI);
             let _ = writeln!(
                 text,
                 "<path d=\"M{cx:.1},{cy:.1} L{x0:.1},{y0:.1} A{r:.1},{r:.1} 0 {large} 1 {x1:.1},{y1:.1} Z\" fill=\"{}\" stroke=\"#ffffff\" stroke-opacity=\"0.6\"/>",
-                hex(i)
+                mark_fill(s, rows[i], i)
             );
         }
         angle = end;
@@ -2516,7 +2548,7 @@ fn pie(spec: &Spec, table: &Table, hole: f64, text: &mut String) -> Result<(), S
         let _ = writeln!(
             text,
             "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"12\" height=\"12\" rx=\"2\" fill=\"{}\"/>\n<text x=\"{:.1}\" y=\"{:.1}\">{} <tspan opacity=\"0.65\">{:.1}%</tspan></text>",
-            hex(i),
+            mark_fill(s, rows[i], i),
             x + 18.0,
             y + 10.0,
             escape(l),
@@ -2543,6 +2575,7 @@ mod tests {
                     shown: Vec::new(),
                     right: false,
                     whole: false,
+                    ..Series::default()
                 },
                 Series {
                     name: "Cost".into(),
@@ -2552,6 +2585,7 @@ mod tests {
                     shown: Vec::new(),
                     right: false,
                     whole: false,
+                    ..Series::default()
                 },
             ],
             xs: None,
@@ -2633,6 +2667,20 @@ mod tests {
         let s = svg(Kind::Bar, &table());
         // Five values, and two legend swatches.
         assert_eq!(s.matches("<rect").count(), 5 + 2, "{s}");
+    }
+
+    #[test]
+    fn a_mark_takes_the_colour_of_its_row() {
+        for kind in [Kind::Bar, Kind::Hbar, Kind::Pie, Kind::Donut, Kind::Scatter] {
+            let mut t = table();
+            t.series.truncate(1);
+            t.series[0].colors = vec![Some([1, 2, 3, 255]), None, Some([0, 0, 0, 128])];
+            if kind == Kind::Scatter {
+                t.xs = Some(vec![Some(1.0), Some(2.0), Some(3.0)]);
+            }
+            let out = svg(kind, &t).to_lowercase();
+            assert!(out.contains("#010203") && out.contains("#000001"), "{kind:?}: {out}");
+        }
     }
 
     #[test]

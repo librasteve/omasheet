@@ -916,6 +916,7 @@ impl qobject::File {
             &doc.plot_drawn_columns(&name),
             &doc.plot_numeric_columns(&name),
             &doc.plot_unit_columns(&name),
+            &doc.plot_color_columns(&name),
             &doc.plot_fit(&name),
             doc.plot_origin_in(&name),
         ))

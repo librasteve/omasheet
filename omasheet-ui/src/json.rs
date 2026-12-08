@@ -29,6 +29,7 @@ pub fn plot_info(
     drawn: &[String],
     numeric: &[String],
     unit_cols: &[String],
+    color_cols: &[String],
     fit: &[(String, String)],
     origin_in: (bool, bool),
 ) -> String {
@@ -47,6 +48,8 @@ pub fn plot_info(
     out.push_str(&strings(numeric));
     out.push_str(",\"unitCols\":");
     out.push_str(&strings(unit_cols));
+    out.push_str(",\"colorCols\":");
+    out.push_str(&strings(color_cols));
     out.push_str(",\"fit\":{");
     for (i, (kind, why)) in fit.iter().enumerate() {
         if i > 0 {
@@ -122,6 +125,13 @@ fn cell_rows(out: &mut String, rows: &[Vec<CellSnap>]) {
             field(out, "s", &cell.source);
             out.push(',');
             field(out, "e", cell.error.as_deref().unwrap_or(""));
+            // The swatch of a colour, as Qt writes one: alpha first.
+            if let omasheet_engine::Value::Color(c) = &cell.value {
+                let [r, g, b] = c.to_srgb();
+                let a = (c.alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+                out.push(',');
+                field(out, "c", &format!("#{a:02x}{r:02x}{g:02x}{b:02x}"));
+            }
             if let Some(warning) = &cell.warning {
                 out.push(',');
                 field(out, "w", warning);

@@ -11,6 +11,14 @@ use crate::datefmt::DateFormat;
 use crate::numfmt::{FormatError, MAX_WIDTH, NumFormat};
 use crate::types::{QId, S};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorStyle {
+    Oklch,
+    Hex,
+    /// The grid fills the cell and writes no text; elsewhere as written.
+    Fill,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Format {
     Number(NumFormat),
@@ -27,6 +35,8 @@ pub enum Format {
     /// `dms`, or `dms.1` with places of a second: an angle shown as degrees,
     /// minutes and seconds, `45°30′30″`.
     Dms(usize),
+    /// How a `Color` is shown: `oklch`, or the `hex` of it in sRGB.
+    Color(ColorStyle),
     /// type-spike: `general`, for a column of any type, and the one format
     /// an undeclared column takes, `Name : [general]`: numbers are shown
     /// cut, rounded and in e notation where they are large or small.
@@ -705,6 +715,16 @@ impl Format {
                         .to_string(),
                 }),
             },
+            S::Color => match text.trim() {
+                "oklch" => Ok(Format::Color(ColorStyle::Oklch)),
+                "hex" => Ok(Format::Color(ColorStyle::Hex)),
+                "fill" => Ok(Format::Color(ColorStyle::Fill)),
+                _ => Err(FormatError {
+                    at: 0,
+                    len: text.chars().count().max(1),
+                    message: "a `Color` format is `oklch`, `hex` or `fill`".to_string(),
+                }),
+            },
             S::String | S::Email | S::Url => {
                 TextFlow::parse(text).map(Format::Text).ok_or(FormatError {
                     at: 0,
@@ -748,6 +768,7 @@ impl Format {
             Format::Duration(DurationStyle::Iso) => ty == S::Duration,
             Format::Duration(_) => matches!(ty, S::Quantity(id) if is_time(id)),
             Format::Dms(_) => ty == S::Gps || matches!(ty, S::Quantity(id) if is_angle(id)),
+            Format::Color(_) => ty == S::Color,
             Format::Quantity(q) => match ty {
                 S::Quantity(id) => id
                     .named()
@@ -773,6 +794,7 @@ impl Format {
             S::Boolean => Some("two different characters, as `10`, `xo` or `✓✗`"),
             S::Gps => Some("`dms`, or `dms.1` with places of a second"),
             S::String | S::Email | S::Url => Some("`clip` or `wrap`"),
+            S::Color => Some("`oklch` or `hex`"),
             S::Clock => Some("the conversions of a time, as `%H:%M`"),
             S::Datetime => Some("the conversions of a date and a time, as `%d %b %Y %H:%M`"),
             _ => NumFormat::conversions_of(ty),
@@ -800,6 +822,7 @@ impl Format {
             S::String | S::Email | S::Url => {
                 "a text format is `clip`, to cut a long cell off at its column, or `wrap`, to carry it on to more lines; with neither it spills over the empty cells to its right"
             }
+            S::Color => "a `Color` format is `oklch`, `hex` or `fill`",
             S::Date | S::Clock | S::Datetime => {
                 "a date or time format is a C `strftime` format, as `%d %b %Y`"
             }
@@ -864,6 +887,9 @@ impl fmt::Display for Format {
             Format::Date(d) => d.fmt(f),
             Format::Scientific(s) => s.fmt(f),
             Format::Duration(d) => d.fmt(f),
+            Format::Color(ColorStyle::Oklch) => f.write_str("oklch"),
+            Format::Color(ColorStyle::Hex) => f.write_str("hex"),
+            Format::Color(ColorStyle::Fill) => f.write_str("fill"),
             Format::Dms(0) => f.write_str("dms"),
             Format::Dms(n) => write!(f, "dms.{n}"),
             Format::Quantity(q) => q.fmt(f),

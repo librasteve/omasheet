@@ -143,7 +143,7 @@ sheet Summary
 ## Types
 
 `Integer`, `Decimal`, `Fraction`, `Percent`, `Float`, `Scientific`, `Complex`, `String`, `Boolean`,
-`Date`, `Clock`, `Datetime`, `Duration`, `Url`, `Email`, `Uuid`, `GPS`, and `Quantity` or a kind of it
+`Date`, `Clock`, `Datetime`, `Duration`, `Url`, `Email`, `Uuid`, `GPS`, `Color`, and `Quantity` or a kind of it
 (`Length`, `Mass`, `Time`, `Force`, `Energy`, `Pressure`, ...).
 A column with no type line takes its type from its cells, which may mix
 types, each shown as itself; this is usually what you want. **A declared type
@@ -176,6 +176,7 @@ type line at all.
 | `Currency` | `$5`, `5€`, `£100`, `5USD`, `0.001BTC` — money, a kind of `Quantity` with the US dollar for its unit, its amount a `Decimal` (`$5 / $4` is `1.25`): any code of currency-api (about 340, crypto too: `BTC`) written after the number, or its sign (`$ € £ ¥ ￥ ₹ ₩ ฿`) before or after it; `-$5` for a negative. A sum converts by the rates in use (`omasheet rates`, `omasheet rates update`). A column `Price : Currency[EUR]` holds and shows euros to two places; `Currency[EUR; $]` shows `€4.50` in each row. `$>` puts the sign after, `Currency[JPY; $>.0f]` shows `144¥`, and `$>_` a space between, `144 ¥`. `Currency[GBP; $p]` shows pence, `24.5p`, and `$c` cents, `3.5¢`; a price for each of something is a plain `Quantity[GBP.kWh^-1; $p]`, shown `24.5p⋅kWh⁻¹`, and a plot draws such a column in pence too. `$-1` is still a sequence's term before |
 | `Url`, `Email`, `Uuid` | `https://example.com`, `name@example.com`, `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f` — text read as something narrower |
 | `GPS` | `51.5074,-0.1278` in a cell, `<51.5074,-0.1278>` in code — a point: latitude, longitude in decimal degrees, each an exact `Decimal`; not text, no arithmetic or order; `GPS[dms]` or `GPS[dms.1]` shows it as degrees, minutes, seconds. `p.lat()`, `p.lon()` (exact `Angle`s in degrees), `GPS(lat, lon)` (numbers or angles), `a.distance(b)` a `Length` (haversine), `a.bearing(b)` an `Angle` in degrees |
+| `Color` | `#ff8800`, `oklch(70% 0.15 30)`, `rgb()`, `hsl()`, `lab()`, `lch()`, `oklab()`, `<red>` — as CSS writes them; a name is always `<red>`, never bare, in a cell; `#f80` only in a declared `Color` column; in code only `<red>`, `Color('#ff8800')` or `oklch(l, c, h)`; `.Hex()` gives `0xrrggbb` (no alpha), `.Integer()` the same number in decimal, and `0xff8800.Color()` goes back. `Color[oklch]`, `Color[hex]`, `Color[fill]` (app fills the cell, no text). `+ -` between colours, `* /` by a number, `sum`, `mean` (in OKLab); no order. `.lightness() .chroma() .alpha()` (`Float`), `.hue()` (`Angle`), `.mix(other, share) .distance(other)`. A plot colours its marks with `color: Column` |
 
 `Url`, `Email` and `Uuid` are never taken from the cells: declare one, or
 read text as one by name — `Checked := Written.Email()`, which marks the cells
@@ -336,6 +337,7 @@ ticks: both
 | `bins` | `histogram` only: 1 to 200 |
 | `k` | `candle` only: the standard deviations the body covers (1); the wick is twice that |
 | `palette` | `classic` (the default), `vivid`, `pastel`, `earth`, `cool`, `warm` or `mono` |
+| `color` | a `Color` column that colours each mark of a `scatter`, `bubble`, `bar`, `hbar`, `pie` or `donut`; one `y` column; an empty cell takes the palette's |
 | `legend` | `true` or `false`; shown where there are several `y` columns if left out |
 
 - A plot's name is its own: not a sheet's, a constant's or another plot's. It may come before or after the sheet it reads.

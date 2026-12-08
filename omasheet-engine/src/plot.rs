@@ -105,13 +105,14 @@ fn chosen(
         Some(name) => find(name),
         None => view.cols.first().copied(),
     };
+    let tint = plot.color.as_deref().and_then(find);
     let y_cols: Vec<usize> = if plot.y.is_empty() {
         // Left unsaid, the columns of numbers: text beside them is no value.
         let rest: Vec<usize> = view
             .cols
             .iter()
             .copied()
-            .filter(|&c| Some(c) != x_col)
+            .filter(|&c| Some(c) != x_col && Some(c) != tint)
             .collect();
         let numbers: Vec<usize> = rest
             .iter()
@@ -123,7 +124,12 @@ fn chosen(
                     .all(|&r| number(&engine.cell_shown(view.sheet, c, r)).is_ok())
             })
             .collect();
-        if numbers.is_empty() { rest } else { numbers }
+        let mut found = if numbers.is_empty() { rest } else { numbers };
+        // Coloured, there is one column of values, and a bubble's sizes.
+        if tint.is_some() {
+            found.truncate(if plot.kind == "bubble" { 2 } else { 1 });
+        }
+        found
     } else {
         plot.y.iter().filter_map(|n| find(n)).collect()
     };
@@ -172,6 +178,27 @@ pub fn numeric_columns(engine: &Engine, program: &Program, plot: &Plot) -> Vec<S
                     .iter()
                     .take(2000)
                     .all(|&r| number(&engine.cell_shown(view.sheet, c, r)).is_ok())
+            })
+            .map(|&c| program.sheets[view.sheet].cols[c].name.clone())
+            .collect(),
+        _ => {
+            engine.take_diags();
+            Vec::new()
+        }
+    }
+}
+
+/// The columns of that sheet that hold colours, as far as the first rows say.
+pub fn color_columns(engine: &Engine, program: &Program, plot: &Plot) -> Vec<String> {
+    match engine.eval_top(&plot.data) {
+        Some(Value::Sheet(view)) => view
+            .cols
+            .iter()
+            .filter(|&&c| {
+                view.rows
+                    .iter()
+                    .take(2000)
+                    .any(|&r| matches!(engine.cell_shown(view.sheet, c, r), Value::Color(_)))
             })
             .map(|&c| program.sheets[view.sheet].cols[c].name.clone())
             .collect(),
@@ -511,6 +538,24 @@ pub fn draw_as(
             }
         }
         table.series.push(series);
+    }
+    let tint = plot
+        .color
+        .as_deref()
+        .and_then(|name| view.cols.iter().copied().find(|&c| cols[c].name == name));
+    if let (Some(c), Some(first)) = (tint, table.series.first_mut()) {
+        first.colors = view
+            .rows
+            .iter()
+            .map(|&r| match engine.cell_shown(view.sheet, c, r) {
+                Value::Color(v) => {
+                    let [red, green, blue] = v.to_srgb();
+                    let alpha = (v.alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    Some([red, green, blue, alpha])
+                }
+                _ => None,
+            })
+            .collect();
     }
     let (svg, hits) =
         omasheet_plot::render_hits(&spec, &table).map_err(|why| one(plot.span, why))?;

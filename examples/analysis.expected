@@ -1262,8 +1262,8 @@ Pclass | Sex    | Age  | Fare    | Survived
 
 sheet SampleCheck
 
-Measure       | All                  | Sampled
---------------|----------------------|---------------------
-Passengers    |                  887 |                  193
-Mean age      | 2.9471443066516347e1 | 3.0235751295336787e1
-Survival rate | 0.385569334836527621 | 0.404145077720207254
+Measure       | All     | Sampled | Variance
+--------------|---------|---------|---------
+Passengers    |     887 |     193 |   21.76%
+Mean age      | 29.471· | 30.236· |   -2.53%
+Survival rate |  0.386· |  0.404· |    -4.6%

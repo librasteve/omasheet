@@ -1144,7 +1144,8 @@ ApplicationWindow {
                     // A heading's or a bold cell's text is set larger or wider.
                     var st = styleOf(cols[c], r, c);
                     var grow = levelScale((st >> 2) & 7) * ((st & 1) ? 1.1 : 1);
-                    chars = Math.max(chars, lineWidth(shownPlain(cell)) * grow + (c === 0 ? treeIndent(r) / metrics.averageCharacterWidth : 0));
+                    if (!(cell.c && cols[c].format === "fill"))
+                        chars = Math.max(chars, lineWidth(shownPlain(cell)) * grow + (cell.c ? 2.5 : 0) + (c === 0 ? treeIndent(r) / metrics.averageCharacterWidth : 0));
                     if (cell.d.length > 0)
                         filled = true;
                 }
@@ -5392,6 +5393,8 @@ ApplicationWindow {
                             x: styleMoreButton.width - width
                             y: styleMoreButton.height + 4
                             padding: 6
+                            // Held inside the window, however narrow.
+                            margins: 4
                             // The keyboard stays with the bar, which steps
                             // through what is in here.
                             focus: false
@@ -5407,6 +5410,9 @@ ApplicationWindow {
                         id: styleRest
                         parent: win.compactBar ? styleHolder : styleRow
                         spacing: 2
+                        // The bar's row leaves it where it stood there, which
+                        // in the box would be a gap before it and its end cut off.
+                        onParentChanged: if (parent === styleHolder) { x = 0; y = 0 }
                         StyleButton { label: "B"; bold: true; marking: true; active: (win.selStyle & 1) !== 0; onPressed: win.setStyle("bold", 0) }
                         StyleButton { label: "I"; italic: true; marking: true; active: (win.selStyle & 2) !== 0; onPressed: win.setStyle("italic", 0) }
                         StyleButton {
@@ -6392,6 +6398,7 @@ ApplicationWindow {
                                         anchors.top: parent.top
                                         anchors.topMargin: wrapped ? 4 : 0
                                         anchors.leftMargin: 7 + (cellItem.index === 0 ? win.treeIndent(cellItem.row) : 0)
+                                            + (swatch.visible ? swatch.width + 6 : 0)
                                         // The cell's width, less its margins, and the empty
                                         // cells beside it where a long text spills over them.
                                         width: parent.width - anchors.leftMargin - 7 + room
@@ -6403,7 +6410,7 @@ ApplicationWindow {
                                             && win.alignment(cellItem.column ? cellItem.column.align : "", false) === Text.AlignLeft
                                             && implicitWidth > parent.width - anchors.leftMargin - 7
                                         readonly property real room: spills ? win.spillRoom(cellItem.row, cellItem.index) : 0
-                                        visible: !(win.editing && cellItem.current)
+                                        visible: !(win.editing && cellItem.current) && !swatch.fills
                                         // A cell is one line tall, so one
                                         // holding a newline shows its first
                                         // line until the caret opens it.
@@ -6467,6 +6474,25 @@ ApplicationWindow {
                                         // Opened, every line is shown whole;
                                         // closed, the one line is cut to fit.
                                         elide: opened || flow === "clip" ? Text.ElideNone : Text.ElideRight
+                                    }
+
+                                    // The colour a `Color` cell holds, beside its text,
+                                    // or by the format `fill` in place of it.
+                                    Rectangle {
+                                        id: swatch
+                                        readonly property bool fills: !!cellItem.cell && !!cellItem.cell.c
+                                            && !!cellItem.column && cellItem.column.format === "fill"
+                                        visible: !!cellItem.cell && !!cellItem.cell.c && !(win.editing && cellItem.current)
+                                        anchors.left: parent.left
+                                        // Inset, so a selection shows round a filled cell.
+                                        anchors.leftMargin: (fills ? 3 : 7) + (cellItem.index === 0 ? win.treeIndent(cellItem.row) : 0)
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: fills ? parent.width - anchors.leftMargin - 3 : win.fontSize
+                                        height: fills ? parent.height - 6 : win.fontSize
+                                        radius: 2
+                                        color: visible ? cellItem.cell.c : "transparent"
+                                        border.width: 1
+                                        border.color: Qt.rgba(win.textColor.r, win.textColor.g, win.textColor.b, 0.3)
                                     }
 
                                     // The mark of a number shown cut: faint, and in the
@@ -8202,6 +8228,9 @@ ApplicationWindow {
                     readonly property bool logXOk: ["line", "step", "area", "scatter", "bubble"].indexOf(kind) >= 0 && numeric.indexOf(xName) >= 0
                     readonly property bool logYOk: ["line", "step", "scatter", "bubble"].indexOf(kind) >= 0
                     readonly property bool fitOk: ["line", "step", "area", "scatter", "bubble"].indexOf(kind) >= 0
+                    readonly property var colorCols: win.plotInfo.colorCols || []
+                    readonly property bool colorOk: colorCols.length > 0
+                        && ["scatter", "bubble", "bar", "hbar", "pie", "donut"].indexOf(kind) >= 0
                     readonly property bool originInX: !!(win.plotInfo.originIn && win.plotInfo.originIn.x)
                     readonly property bool originInY: !!(win.plotInfo.originIn && win.plotInfo.originIn.y)
                     // Where there is a unit to show: in the column of x, or in a column of y.
@@ -8429,6 +8458,31 @@ ApplicationWindow {
                             text: win.plotInfo.controls.bins || ""
                             placeholderText: "auto"
                             onCommitted: function(value) { win.setPlot("bins", value) }
+                        }
+                    }
+                }
+
+                // A `Color` column of the data may colour the marks.
+                Column {
+                    visible: axes.colorOk
+                    width: parent.width
+                    spacing: 6
+                    SettingsLabel {
+                        visible: axes.colorOk
+                        text: "Color"
+                    }
+                    Flow {
+                        visible: axes.colorOk
+                        width: parent.width
+                        spacing: 6
+                        Repeater {
+                            model: [""].concat(axes.colorCols)
+                            SettingsChip {
+                                required property string modelData
+                                text: modelData || "palette"
+                                on: (win.plotInfo.controls.color || "") === modelData
+                                onClicked: win.setPlot("color", modelData)
+                            }
                         }
                     }
                 }
@@ -10779,7 +10833,7 @@ ApplicationWindow {
                 ["Scientific", false], ["Complex", false]]],
             ["Text", [["String", false], ["Email", true], ["Url", true], ["Uuid", true]]],
             ["Dates and times", [["Datetime", false], ["Date", true], ["Clock", true], ["Duration", true]]],
-            ["Other", [["Boolean", false], ["Quantity", false], ["Currency", false], ["GPS", false]]]
+            ["Other", [["Boolean", false], ["Quantity", false], ["Currency", false], ["GPS", false], ["Color", false]]]
         ]
         provider: function(text) {
             var out = [];

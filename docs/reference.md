@@ -20,6 +20,7 @@ An index of what the language has, by what it is for. Each group links to where 
 | Maths | `abs round floor ceil sqrt exp ln log10 log2 sin cos tan arcsinh arccosh arctanh` and more |
 | Complex | `re im conj arg sign` |
 | GPS | `lat lon distance bearing GPS` |
+| Color | `Color oklch lightness chroma hue alpha mix distance` |
 | Counting up | `succ` |
 | Converting | `Integer Decimal Percent Float String Boolean Date Clock Datetime Duration Time`, each also written `cast(x, Integer)` |
 | Dates | `today now year month day weekday quarter week ordinal_day hour minute second millisecond microsecond nanosecond date time is_leap_year` |

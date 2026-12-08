@@ -759,6 +759,7 @@ pub fn format_help(ty: &str) -> String {
         Some(S::Boolean) => "Boolean",
         Some(S::String | S::Email | S::Url) => "Text",
         Some(S::Gps) => "GPS",
+        Some(S::Color) => "Color",
         Some(_) => "Number",
         None => return String::new(),
     };
@@ -790,7 +791,7 @@ pub fn filter_help(ty: &str) -> String {
         Some(S::Clock) => (&["Time"], ("08:00", "17:30")),
         Some(S::Datetime) => (&["Date", "Time"], ("2025-01-01T08:00", "2025-12-31T17:30")),
         Some(S::Duration) => (&["Span"], ("PT1H", "P1D")),
-        Some(S::Boolean | S::Gps) | None => (&[], ("1", "10")),
+        Some(S::Boolean | S::Gps | S::Color) | None => (&[], ("1", "10")),
         Some(_) => (&["Number"], ("1", "10")),
     };
     legend(
@@ -988,6 +989,11 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
             ("; _.10s".into(), "as above, a space"),
             ("; .3e".into(), "e notation"),
             ("; ±.3e".into(), "± e notation"),
+        ],
+        S::Color => vec![
+            ("oklch".into(), "oklch(62.8% 0.258 29)"),
+            ("hex".into(), "#ff0000, in sRGB"),
+            ("fill".into(), "the cell filled, no text"),
         ],
         S::Gps => vec![
             ("dms".into(), "51°30′27″N 0°7′40″W"),
@@ -6279,6 +6285,17 @@ impl Document {
         let program = engine.program();
         crate::plot::find(program, name)
             .map(|p| crate::plot::numeric_columns(engine, program, p))
+            .unwrap_or_default()
+    }
+
+    /// Which of those columns hold colours, for a plot's marks.
+    pub fn plot_color_columns(&self, name: &str) -> Vec<String> {
+        let Some(engine) = self.engine.as_ref() else {
+            return Vec::new();
+        };
+        let program = engine.program();
+        crate::plot::find(program, name)
+            .map(|p| crate::plot::color_columns(engine, program, p))
             .unwrap_or_default()
     }
 

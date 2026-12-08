@@ -234,6 +234,13 @@ pub enum Func {
     /// bearing from the first to the second, an angle in degrees.
     Distance,
     Bearing,
+    /// `oklch(l, c, h)`, with an alpha.
+    ColorNew,
+    Lightness,
+    Chroma,
+    Hue,
+    Alpha,
+    Mix,
     /// The next value after this one: a number plus one, or the next text
     /// in the way letters and digits count up, `AZ` to `BA`.
     Succ,

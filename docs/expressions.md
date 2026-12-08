@@ -165,6 +165,7 @@ vector is converted value by value.
 | `x.Float()` | a floating-point number; of a `Complex`, its real part, where its imaginary part is zero, and otherwise an error |
 | `x.Complex()`, `Complex(re, im)` | a complex number from a real one, or from two |
 | `x.GPS()`, `GPS(lat, lon)` | a `GPS` point from text such as `'51.5,-0.1'`, or from a latitude and a longitude, as numbers or angles in degrees; see the `GPS` type in [the file format](format.md) |
+| `x.Color()`, `Color(text)`, `oklch(l, c, h)` | a `Color` from CSS text, or from its OKLCH parts; see the `Color` type in [the file format](format.md) |
 | `x.String()` | any value as text, written the way a file writes it |
 | `x.Boolean()` | `false` for zero, `true` for any other number |
 | `x.Date()`, `x.Clock()` | that half of a `Datetime` |
@@ -175,6 +176,29 @@ Text is read the way a cell is: `'42'.Integer()` is `42`, `'20%'.Decimal()` is `
 `1`. To round rather than drop the fraction, use `round(x)`; `round(x, 2)`
 rounds to two decimal places. For the nearest hundred, divide, round and
 multiply back: `round(x / 100) * 100`.
+
+Which type converts to which, `=` being the type itself:
+
+| From ↓ / To → | Int | Hex/Oct/Bin | Frac | Dec | Pct | Float | Sci | Cplx | Bool | Str | Date | Clock | Datetime | Duration | Time | Color |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **Integer** | = | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |
+| **Hex/Oct/Bin** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓³ |
+| **Fraction** | ✓ | ✓ | = | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |
+| **Decimal** | ✓ | ✓ | ✓ | = | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |
+| **Percent** | ✓ | ✓ | ✓ | ✓ | = | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |
+| **Float** | ✓ | ✓ | ✓ | ✓ | ✓ | = | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |
+| **Scientific** |  |  |  |  |  | ✓ | = | ✓ |  | ✓ |  |  |  |  | ✓ |  |
+| **Complex** | ✓¹ | ✓¹ | ✓¹ | ✓¹ | ✓¹ | ✓¹ |  | = | ✓ | ✓ |  |  |  |  |  |  |
+| **Boolean** | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | = | ✓ |  |  |  |  |  |  |
+| **String** | ² | ² | ² | ² | ² | ² | ² | ² | ² | = | ² | ² | ² | ² | ² | ² |
+| **Date** |  |  |  |  |  |  |  |  |  | ✓ | = |  | ✓ |  |  |  |
+| **Clock** |  |  |  |  |  |  |  |  |  | ✓ |  | = |  |  |  |  |
+| **Datetime** |  |  |  |  |  |  |  |  |  | ✓ | ✓ | ✓ | = |  |  |  |
+| **Duration** |  |  |  |  |  |  |  |  |  | ✓ |  |  |  | = | ✓ |  |
+| **Time** |  |  |  |  |  |  |  |  |  | ✓ |  |  |  | ✓ | = |  |
+| **Color** | ✓ | ✓³ |  |  |  |  |  |  |  | ✓ |  |  |  |  |  | = |
+
+¹ only if the imaginary part is zero · ² if the text reads as that type · ³ as `0xrrggbb`, no alpha; from `Color` it is `.Hex()` only, not `.Octal()` or `.Binary()`
 
 ## Template strings
 

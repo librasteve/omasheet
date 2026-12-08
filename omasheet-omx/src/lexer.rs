@@ -1545,6 +1545,7 @@ mod tests {
             "Email",
             "Uuid",
             "GPS",
+            "Color",
             "Quantity",
         ] {
             assert!(

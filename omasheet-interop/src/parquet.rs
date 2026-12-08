@@ -381,6 +381,18 @@ fn frame(
                     .cast(&DataType::Datetime(TimeUnit::Microseconds, None))
                     .map_err(|e| e.to_string())?
             }
+            // A colour is its text, with the type in the metadata.
+            S::Color => {
+                kinds.push((col.name.clone(), "Color".to_string()));
+                let v: Vec<Option<String>> = cells
+                    .iter()
+                    .map(|v| match v {
+                        Value::Null => None,
+                        other => Some(format_exact(other, false, &Style::ISO)),
+                    })
+                    .collect();
+                Series::new(name, v)
+            }
             // No one type: written the way a file writes it, as text.
             _ => {
                 if !cells
@@ -957,6 +969,9 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<Imported, String> {
                 .find(|(k, _)| *k == format!("{KIND}{name}"))?
                 .1
                 .clone();
+            if kind == "Color" {
+                return (*ty == S::String).then_some(kind);
+            }
             let base = kind.split('[').next().unwrap_or(&kind);
             let id = omasheet_engine::omx::types::QId::from_name(base)?;
             let fits = match (id.named(), ty) {
@@ -980,7 +995,9 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<Imported, String> {
             let value = column.get(r).map_err(|e| e.to_string())?;
             let datum = cell(value, *ty);
             let general = kinds[row.len()].as_deref() == Some("Quantity");
+            let color = kinds[row.len()].as_deref() == Some("Color");
             row.push(match datum {
+                Datum::Text(text) if color => Datum::Lit(text, S::Color),
                 Datum::Text(text) | Datum::Lit(text, _) if general => {
                     quantity_text(&text, S::Quantity(omasheet_engine::omx::types::QId::ANY))
                 }

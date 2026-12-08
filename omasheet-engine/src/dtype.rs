@@ -45,6 +45,15 @@ pub fn type_of(dtype: &DataType) -> Option<S> {
     })
 }
 
+/// A colour a file holds as text.
+fn color_cell(text: &str) -> Cell {
+    match omasheet_omx::color::read(text) {
+        Some(Ok(c)) => Cell::Lit(Lit::Color(std::sync::Arc::new(c))),
+        _ if text.trim().is_empty() => Cell::Empty,
+        _ => Cell::Invalid,
+    }
+}
+
 /// One value of a frame as a cell. The column's own type decides how an
 /// exact number is held, so that a `Percent` column holds percentages and a
 /// `Fraction` column fractions, as a sheet of text does.
@@ -69,6 +78,8 @@ pub fn cell_of(value: AnyValue<'_>, ty: S) -> Cell {
         // A plain `Quantity` is each cell's text.
         AnyValue::String(s) if ty.is_quantity() => quantity_cell(s),
         AnyValue::StringOwned(s) if ty.is_quantity() => quantity_cell(&s),
+        AnyValue::String(s) if ty == S::Color => color_cell(s),
+        AnyValue::StringOwned(s) if ty == S::Color => color_cell(&s),
         AnyValue::String(s) => Cell::Lit(Lit::String(s.to_string())),
         AnyValue::StringOwned(s) => Cell::Lit(Lit::String(s.to_string())),
         AnyValue::Int8(n) => whole(n as i64),
@@ -241,7 +252,7 @@ pub fn dtype(ty: S, scale: u32) -> Option<DataType> {
         S::Complex => complex_dtype(),
         S::Gps => gps_dtype(),
         S::Scientific => uncertain_dtype(),
-        S::String | S::Url | S::Email | S::Uuid => DataType::String,
+        S::String | S::Url | S::Email | S::Uuid | S::Color => DataType::String,
         S::Boolean => DataType::Boolean,
         S::Date => DataType::Date,
         S::Clock => DataType::Time,
@@ -555,6 +566,8 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
         S::Complex => return None,
         // Nor for a `GPS` point, a struct of two decimals.
         S::Gps => return None,
+        // Nor for a colour, which Polars knows only as text.
+        S::Color => return None,
         // Nor for a `Scientific`, nor for a quantity.
         S::Scientific | S::Quantity(_) => return None,
         // A column of anything: there is no one dtype to hold it as.

@@ -173,7 +173,7 @@ fn kind_of(s: S) -> Kind {
         S::Clock => Kind::Time,
         S::Datetime => Kind::Datetime,
         S::Duration => Kind::Duration,
-        S::Gps => Kind::Text,
+        S::Gps | S::Color => Kind::Text,
         S::Complex | S::Any | S::Quantity(_) => Kind::Unknown,
     }
 }
@@ -260,7 +260,7 @@ impl Writer<'_> {
             | Value::Percent(_)
             | Value::Float(_)
             | Value::Scientific(..) => Kind::Number,
-            Value::String(..) | Value::Gps(..) => Kind::Text,
+            Value::String(..) | Value::Gps(..) | Value::Color(_) => Kind::Text,
             Value::Boolean(_) => Kind::Bool,
             Value::Date(_) => Kind::Date,
             Value::Clock(_) => Kind::Time,
@@ -551,6 +551,7 @@ impl Writer<'_> {
             Lit::Gps(lat, lon) => {
                 return self.literal(&Lit::String(convert::gps_text(lat, lon)));
             }
+            Lit::Color(c) => return self.literal(&Lit::String(c.text())),
             Lit::Scientific(..) => return Err(UNCERTAIN),
             Lit::Quantity(..) => return Err(UNITS),
             Lit::String(s) if s.chars().count() <= LONGEST_TEXT => {

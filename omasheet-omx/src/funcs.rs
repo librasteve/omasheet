@@ -286,6 +286,7 @@ const COMPARE: &str = "Compare";
 const TEXT: &str = "Text";
 const WINDOW: &str = "Window";
 const GEO: &str = "GPS";
+const COLOR: &str = "Color";
 
 /// What the function directory says first: how a function is written.
 pub const INTRO: &str = "Functions are written =sum(x), many can also be used a method applied to an object e.g. \
@@ -321,6 +322,10 @@ pub const ABOUT: &[(&str, &str)] = &[
     (
         GEO,
         "Object: a GPS point such as 51.5074,-0.1278: latitude then longitude, in decimal degrees.",
+    ),
+    (
+        COLOR,
+        "Object: a Color such as #ff8800, oklch(70% 0.15 30) or <red>.",
     ),
     (TIME, "Object: Date, Clock, Datetime or Duration."),
     (
@@ -919,13 +924,35 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "distance",
         "Here.distance(There)",
         "The great-circle distance between two points, as a length (haversine, on a sphere of \
-         radius 6371.0088 km).",
+         radius 6371.0088 km). Of two colours, their difference in OKLab (ΔE OK).",
     ),
     doc(
         GEO,
         "bearing",
         "Here.bearing(There)",
         "The initial bearing from one point to another, an Angle in degrees from north, 0 to 360.",
+    ),
+    doc(
+        COLOR,
+        "Color",
+        "Color('#ff8800')",
+        "A colour from CSS text: hex, rgb(), hsl(), lab(), lch(), oklab(), oklch() or a name; also x.Color().",
+    ),
+    doc(
+        COLOR,
+        "oklch",
+        "oklch(0.7, 0.15, 30)",
+        "A colour from its lightness (0 to 1), chroma, hue in degrees and, if given, alpha.",
+    ),
+    doc(COLOR, "lightness", "Tint.lightness()", "The OKLCH lightness, 0 to 1."),
+    doc(COLOR, "chroma", "Tint.chroma()", "The OKLCH chroma: 0 is grey."),
+    doc(COLOR, "hue", "Tint.hue()", "The OKLCH hue, an Angle in degrees, 0 to 360."),
+    doc(COLOR, "alpha", "Tint.alpha()", "The opacity, 0 to 1."),
+    doc(
+        COLOR,
+        "mix",
+        "Tint.mix(<white>, 0.5)",
+        "A share of another colour mixed in, in OKLab.",
     ),
     doc(
         TEXT,

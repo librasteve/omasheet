@@ -623,6 +623,24 @@ impl Parser {
         if point {
             return self.gps_literal(start);
         }
+        // `<red>`: a CSS named colour.
+        if let Some(Tok::Ident(name)) = self.toks.get(self.pos + 1).map(|t| t.tok.clone())
+            && self.toks.get(self.pos + 2).is_some_and(|t| t.tok == Tok::Gt)
+        {
+            let Some(mut color) = crate::color::named(&name) else {
+                return Err(Diagnostic::new(
+                    self.toks[self.pos + 1].span,
+                    format!("`{name}` is not a colour name"),
+                ));
+            };
+            color.written = Some(format!("<{name}>").into());
+            self.bump();
+            self.bump();
+            return Ok(Expr {
+                kind: ExprKind::Lit(Lit::Color(std::sync::Arc::new(color))),
+                span: start.to(self.bump().span),
+            });
+        }
         self.bump();
         let negative = self.eat(&Tok::Minus);
         let whole = |t: &Tok| match t {
