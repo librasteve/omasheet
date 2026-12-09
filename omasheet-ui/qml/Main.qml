@@ -1882,8 +1882,8 @@ ApplicationWindow {
     property int filterSerial: 0
     // The filter as Rust is given it, and everything that changes what it
     // shows: the sheet, its filters, and the file's every revision.
-    readonly property string filterSpec: {
-        filterRev;
+    property string filterSpec: ""
+    function computeFilterSpec() {
         var f = filters[sheet.name];
         var parts = [];
         if (f && !sheet.isConsts)
@@ -1892,6 +1892,15 @@ ApplicationWindow {
                     parts.push(name + "\u001f" + f[name]);
         return parts.join("\u001e");
     }
+    // Updated on change rather than bound, so that a refresh which bumps
+    // filterRev while the sheet is being replaced cannot loop.
+    function updateFilterSpec() {
+        var spec = computeFilterSpec();
+        if (spec !== filterSpec)
+            filterSpec = spec;
+    }
+    onFilterRevChanged: updateFilterSpec()
+    onFiltersChanged: updateFilterSpec()
     readonly property string filterKey: tab + "\u001d" + filterSpec + "\u001d" + file.revision
         + "\u001d" + (hasBlocks ? "b" + foldedRowHeads : "") + "\u001d" + readerRowList
     onFilterKeyChanged: runFilter()
@@ -1978,7 +1987,7 @@ ApplicationWindow {
         onTriggered: win.rowTops = win.wrapCols.length === 0 || win.shownCount > 3000 ? null : win.wrapTops()
     }
     onWrapColsChanged: wrapTimer.restart()
-    onSheetChanged: wrapTimer.restart()
+    onSheetChanged: { wrapTimer.restart(); updateFilterSpec(); }
     onShownCountChanged: wrapTimer.restart()
     onColWidthsChanged: wrapTimer.restart()
     function wrapTops() {
@@ -4387,6 +4396,15 @@ ApplicationWindow {
         if (kind !== "format")
             return true;
         return allFormattable();
+    }
+    // Next, from the type panel to the unit panel for a quantity, else to the
+    // format; from the unit panel to the format. One that is not open to the
+    // selection is passed by.
+    function nextMeta(from) {
+        var kind = from === "type" && typePopup.now() === "Quantity" ? "unit" : "format";
+        closeMeta();
+        if (metaAvailable(kind))
+            pickFor(metaPanel(kind));
     }
     function cycleMeta(dir) {
         // With more than one panel open, F4 moves the focus between them
@@ -10278,6 +10296,9 @@ ApplicationWindow {
         // A box with its own help, from a button beside Apply: the prefixes.
         property bool helpable: false
         signal helpAsked()
+        // A Next button, to carry on to the following Set panel: `type` or
+        // `unit`, the panel this is. Empty for none.
+        property string nextFrom: ""
         // Buttons under the search box, one for each sector, `Metric`, `Non-Metric`, `All Units` and `Currency`, for
         // a list that has units of other systems in it: which to show.
         // The sector shown, `metric` (the default), `other` (non-metric),
@@ -10954,6 +10975,20 @@ ApplicationWindow {
                     primary: !picker.changed
                     onClicked: picker.close()
                     Keys.onLeftPressed: if (pickApply.enabled) pickApply.forceActiveFocus()
+                    Keys.onRightPressed: if (pickNext.visible) pickNext.forceActiveFocus()
+                    Keys.onUpPressed: search.forceActiveFocus()
+                }
+                PopupButton {
+                    id: pickNext
+                    text: "Next"
+                    visible: picker.nextFrom.length > 0
+                    onClicked: {
+                        if (picker.changed)
+                            picker.apply();
+                        if (picker.error.length === 0)
+                            win.nextMeta(picker.nextFrom);
+                    }
+                    Keys.onLeftPressed: pickClose.forceActiveFocus()
                     Keys.onUpPressed: search.forceActiveFocus()
                 }
             }
@@ -11000,6 +11035,7 @@ ApplicationWindow {
     // `Force`, comes from the unit chosen in `Set unit…`.
     PickerPopup {
         id: typePopup
+        nextFrom: "type"
         taller: 1.5
         minRows: 16
         placeholder: "e.g. Decimal"
@@ -11062,6 +11098,7 @@ ApplicationWindow {
     // it is typed once it is one.
     PickerPopup {
         id: unitPopup
+        nextFrom: "unit"
         clearText: "Clear unit"
         clearable: current.length > 0
         // A column of quantities with no unit: the type alone. The type
