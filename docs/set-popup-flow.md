@@ -1,6 +1,6 @@
-# Set popup flow (draft, for review)
+# Set popup flow
 
-How the three Set popups (type, unit, format) open, move and hand over to each other. There is also an Apply filter popup that is largely independent. Items marked **CONFIRM** are current behaviour you may want to change.
+How the three Set popups (type, unit, format) open, move and hand over to each other. There is also an Apply filter popup that is largely independent.
 
 ## Flow (Next)
 

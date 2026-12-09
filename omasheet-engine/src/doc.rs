@@ -4509,7 +4509,7 @@ impl Document {
             let set = unit
                 .map(|u| format!("{u}; {general}"))
                 .filter(|f| takes(c, f))
-                .or_else(|| takes(c, general).then(|| general.to_string()));
+                .or_else(|| (takes_general(ty) && takes(c, general)).then(|| general.to_string()));
             if let Some(set) = set {
                 found.push((c, false, set, unit.map(str::to_string)));
             }
