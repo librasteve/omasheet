@@ -1,39 +1,60 @@
 # Set popup flow (draft, for review)
 
-How the four Set popups (filter, type, unit, format) open, move and hand over to each other. Items marked **CONFIRM** are current behaviour you may want to change.
+How the three Set popups (type, unit, format) open, move and hand over to each other. There is also an Apply filter popup that is largely independent. Items marked **CONFIRM** are current behaviour you may want to change.
 
-## Flow
+## Flow (Next)
 
 ```mermaid
 flowchart TD
-    Type["Set type"]
-    Unit["Set unit"]
-    Format["Set format"]
-    Done(["Done"])
+    Type["Set type..."]
+    Unit["Set unit..."]
+    Format["Set format..."]
 
-    Type -->|"Next: type is Quantity"| Unit
-    Type -->|"Next: any other type"| Format
+    Type -.->|"Next[Quantity]"| Unit
+    Type -.->|"Next[any other]"| Format
     Unit -->|"Next"| Format
-    Format -->|"Close"| Done
-
-    Type -.->|"unit not available: popup closes"| Done
-    Unit -.->|"format not available: popup closes"| Done
-
-    Header["Click another column's header"] -->|"the single open popup reopens beside it"| Type
-    Header --> Unit
-    Header --> Format
-
-    F4["F4 / Shift+F4"] -->|"cycles in this order"| Type
 ```
 
-## The four popups
+## Flow (Header)
 
-- **Filter** (Apply filter…, outside the type → unit → format flow): one column only. Not open while the sheet has blocks.
+```mermaid
+flowchart TD
+    Type["Set type..."]
+    Unit["Set unit..."]
+    Format["Set format..."]
+
+    Header --> Type
+    Header -.->|"[type=Quantity]"| Unit
+    Header -.->|"[type=any]"| Format
+```
+
+## Flow (F4)
+
+```mermaid
+flowchart TD
+    Header
+    Filter["Apply filter..."]
+    Type["Set type..."]
+    Unit["Set unit..."]
+    Format["Set format..."]
+
+    Header -->|"F4"| Filter
+    Filter -->|"F4"| Type
+    Type -.->|"F4[type=Quantity]"| Unit
+    Type -.->|"F4[type=any]"| Format
+    Unit -->|"F4"| Format
+    Format -->|"F4"| Filter
+```
+
+## The three popups
+
 - **Type** (Set type…): declare the type of the selected columns.
 - **Unit** (Set unit…): choose the unit of a quantity column.
 - **Format** (Set format…): choose how the column's values are shown.
 
-Order of the flow: type → unit → format. Filter stands apart from it.
+Order of the flow: type → unit → format, as the Next diagram shows. Unit is only visited for a Quantity type; any other type goes straight to format.
+
+Apply filter… is separate: it is not part of the Next flow, but F4 includes it (see below).
 
 ## When each is available
 
@@ -59,14 +80,14 @@ Type and Unit have a Next button, to the right of Close. Format has none, as it 
 ## Clicking another column while a popup is open
 
 - The caret of another column's header reopens the filter on that column.
-- Anywhere else on another column's header selects that column and carries the open Set popup over to it, but only when exactly one popup is open. It reopens beside the new column if it is available for the new selection, otherwise it stays shut. With two or more open, the click just closes them.
+- Anywhere else on another column's header selects that column and carries the open popup over to it (the Header diagram), but only when exactly one popup is open. Type always reopens; Unit reopens if the new column's type is Quantity; Format reopens for any other type (see *When each is available*). A popup not available for the new selection stays shut. With two or more open, the click just closes them.
 - Shift-click (several columns) carries the single open popup over for the range, except Filter, which closes because it takes one column.
 - Right-click on a header does not carry popups over.
 - Clicking a cell, not a header, does not carry popups over. **CONFIRM.**
 
 ## F4 and Shift+F4
 
-F4 steps through the available popups in the order filter, type, unit, format, closing the one open as the next opens; Shift+F4 goes the other way. With more than one popup open, F4 moves the focus between them and leaves them all open.
+F4 steps through the available popups in a loop, as the F4 diagram shows: filter → type → unit → format → back to filter, closing the one open as the next opens. Unit is visited only when the type is Quantity, and otherwise type goes straight to format. With none open, F4 starts at filter. Shift+F4 goes the other way round. With more than one popup open, F4 moves the focus between them and leaves them all open.
 
 ## Position and closing
 
