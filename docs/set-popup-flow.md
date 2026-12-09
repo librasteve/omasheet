@@ -97,7 +97,3 @@ F4 steps through the available popups in a loop, as the F4 diagram shows: filter
 ## Decisions
 
 - Format has no Previous / Back button.
-
-## Open questions
-
-1. Should Next on Type for a non-quantity type skip a Format that is not available, or close?
