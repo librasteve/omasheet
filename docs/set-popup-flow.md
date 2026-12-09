@@ -94,7 +94,10 @@ F4 steps through the available popups in a loop, as the F4 diagram shows: filter
 - Each popup sits beside its column, overlapping its right edge by 1-2px and never covering it; where there is no room on the right it goes on the left, over the column.
 - Escape closes a popup. Apply keeps it open; Close closes it.
 
+## Decisions
+
+- Format has no Previous / Back button.
+
 ## Open questions
 
 1. Should Next on Type for a non-quantity type skip a Format that is not available, or close?
-2. Should Format have a Previous / Back button?
