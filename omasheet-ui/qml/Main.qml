@@ -4393,9 +4393,11 @@ ApplicationWindow {
             return kind === "format" && allFormattable();
         if (kind === "filter")
             return selLeft === selRight;
+        if (kind === "unit")
+            return unitOpen();
         if (kind !== "format")
             return true;
-        return allFormattable();
+        return allFormattable() && !awaitsUnit();
     }
     // Next, from the type panel to the unit panel for a quantity, else to the
     // format; from the unit panel to the format. One that is not open to the
@@ -4476,10 +4478,18 @@ ApplicationWindow {
         return quantityNames.indexOf(type) >= 0;
     }
 
-    // The steps of setting a column go in order, its type and then its format.
-    // `Set unit…` is always open: a unit makes the column a kind of quantity,
-    // whatever it was.
-    // `Set format…` waits for a type, declared or inferred.
+    // The steps of setting a column go in order, its type, its unit and then its format.
+    // `Set unit…` waits for a declared type that is a quantity.
+    // `Set format…` waits for a type, declared or inferred, and for a unit
+    // where the type is a bare `Quantity`.
+    function unitOpen() {
+        var spec = sharedSpec(true);
+        var at = spec.indexOf("[");
+        return !sheet.isConsts && isQuantityType(at < 0 ? spec : spec.substring(0, at));
+    }
+    function awaitsUnit() {
+        return !sheet.isConsts && sharedSpec(true) === "Quantity";
+    }
     function allFormattable() {
         // The constants: their Value column.
         if (sheet.isConsts)
@@ -10192,7 +10202,7 @@ ApplicationWindow {
         MenuEntry {
             text: "Set unit\u2026"
             visible: cellMenu.columns && !win.sheet.isConsts
-            enabled: visible && cellMenu.editable && win.sheet.columns.length > 0
+            enabled: visible && cellMenu.editable && win.sheet.columns.length > 0 && win.unitOpen()
             onTriggered: win.pickFor(unitPopup)
         }
         MenuEntry {
@@ -10200,7 +10210,7 @@ ApplicationWindow {
             // The constants have no whole columns to select, but their Value
             // column takes a format: it is offered with a Value cell.
             visible: cellMenu.columns || (win.sheet.isConsts && win.allFormattable())
-            enabled: visible && (cellMenu.editable || win.sheet.isConsts) && win.sheet.columns.length > 0 && win.allFormattable()
+            enabled: visible && (cellMenu.editable || win.sheet.isConsts) && win.sheet.columns.length > 0 && win.allFormattable() && !win.awaitsUnit()
             onTriggered: win.pickFor(formatPopup)
         }
         // The columns' own entries, below the Set ones; Change to formula is last.
