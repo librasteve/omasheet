@@ -83,7 +83,7 @@ Type and Unit have a Next button, to the left of Close. Format has none, as it i
 - Anywhere else on another column's header selects that column and carries the open popup over to it (the Header diagram), but only when exactly one popup is open. Type always reopens; Unit reopens if the new column's type is Quantity; Format reopens for any other type. A popup not available for the new selection stays shut. With two or more open, the click just closes them.
 - Shift-click (several columns) carries the single open popup over for the range, except Filter, which closes because it takes one column.
 - Right-click on a header does not carry popups over.
-- Clicking a cell, not a header, does not carry popups over. **CONFIRM.**
+- Clicking a cell, not a header, does not carry popups over. (Confirmed.)
 
 ## F4 and Shift+F4
 
@@ -96,6 +96,5 @@ F4 steps through the available popups in a loop, as the F4 diagram shows: filter
 
 ## Open questions
 
-1. Should clicking a cell also carry the popups over to that cell's column?
-2. Should Next on Type for a non-quantity type skip a Format that is not available, or close?
-3. Should Format have a Previous / Back button?
+1. Should Next on Type for a non-quantity type skip a Format that is not available, or close?
+2. Should Format have a Previous / Back button?
