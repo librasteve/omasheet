@@ -4480,15 +4480,21 @@ ApplicationWindow {
 
     // The steps of setting a column go in order, its type, its unit and then its format.
     // `Set unit…` waits for a declared type that is a quantity.
-    // `Set format…` waits for a type, declared or inferred, and for a unit
-    // where the type is a bare `Quantity`.
+    // `Set format…` waits for a type, declared or inferred, and for a unit.
     function unitOpen() {
         var spec = sharedSpec(true);
         var at = spec.indexOf("[");
         return !sheet.isConsts && isQuantityType(at < 0 ? spec : spec.substring(0, at));
     }
     function awaitsUnit() {
-        return !sheet.isConsts && sharedSpec(true) === "Quantity";
+        if (sheet.isConsts)
+            return false;
+        for (var c = selLeft; c <= selRight; c++) {
+            var column = sheet.columns[c];
+            if (!column || !column.unit)
+                return true;
+        }
+        return false;
     }
     function allFormattable() {
         // The constants: their Value column.
