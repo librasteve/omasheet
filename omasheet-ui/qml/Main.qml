@@ -298,6 +298,20 @@ ApplicationWindow {
     function lineCount() {
         return lineList().length;
     }
+    // The columns the Set popups act on: those picked one by one with ⌘-click,
+    // else the run the cursor is in.
+    function selCols() {
+        if (disjoint && !extraRows)
+            return lineList();
+        var out = [];
+        for (var c = selLeft; c <= selRight; c++)
+            out.push(c);
+        return out;
+    }
+    // The same as runs of columns, `[first, last]` each.
+    function selRuns() {
+        return disjoint && !extraRows ? lineRanges : [[selLeft, selRight]];
+    }
     // ⌘-click on row number or column header `index`: add that line to the
     // selection, or take it out if it is in it; with ⇧, run the latest
     // pick on to it. As in Excel.
@@ -4354,7 +4368,10 @@ ApplicationWindow {
     function setFormatOf(text) {
         if (sheet.isConsts)
             return file.setConstFormat(text);
-        var problem = file.setColumnFormat(tab, selLeft, selRight - selLeft + 1, text);
+        var runs = selRuns(), undo = file.undoMark(), problem = "";
+        for (var k = 0; k < runs.length && problem.length === 0; k++)
+            problem = file.setColumnFormat(tab, runs[k][0], runs[k][1] - runs[k][0] + 1, text);
+        file.joinSince(undo);
         offerUnits();
         return problem;
     }
@@ -4368,8 +4385,12 @@ ApplicationWindow {
         });
     }
     function checkFormatOf(text) {
-        return sheet.isConsts ? file.checkConstFormat(text)
-            : file.checkColumnFormat(tab, selLeft, selRight - selLeft + 1, text);
+        if (sheet.isConsts)
+            return file.checkConstFormat(text);
+        var runs = selRuns(), problem = "";
+        for (var k = 0; k < runs.length && problem.length === 0; k++)
+            problem = file.checkColumnFormat(tab, runs[k][0], runs[k][1] - runs[k][0] + 1, text);
+        return problem;
     }
     function pickFor(popup) {
         var head = headCells.itemAt(selLeft);
@@ -4394,7 +4415,7 @@ ApplicationWindow {
         if (sheet.isConsts)
             return kind === "format" && allFormattable();
         if (kind === "filter")
-            return selLeft === selRight;
+            return selLeft === selRight && !disjoint;
         if (kind === "unit")
             return unitOpen();
         if (kind !== "format")
@@ -4452,13 +4473,13 @@ ApplicationWindow {
     // quantities their unit, `Mass[g]`: with `declared`, only if each is
     // declared as it.
     function sharedSpec(declared) {
-        var found = "";
-        for (var c = selLeft; c <= selRight; c++) {
-            var column = sheet.columns[c];
+        var found = "", cols = selCols();
+        for (var i = 0; i < cols.length; i++) {
+            var column = sheet.columns[cols[i]];
             if (!column || (declared && !column.declared))
                 return "";
             var spec = column.type + (isQuantityType(column.type) && column.unit ? "[" + column.unit + "]" : "");
-            if (c > selLeft && spec !== found)
+            if (i > 0 && spec !== found)
                 return "";
             found = spec;
         }
@@ -4492,7 +4513,9 @@ ApplicationWindow {
         // The constants: their Value column.
         if (sheet.isConsts)
             return selLeft === 2 && selRight === 2 && sheet.nrows > 0;
-        for (var c = selLeft; c <= selRight; c++) {
+        var cols = selCols();
+        for (var q = 0; q < cols.length; q++) {
+            var c = cols[q];
             var column = sheet.columns[c];
             // A type the column was declared, or has from its cells; one that
             // is not declared takes only `general`, where it is Any or
@@ -4520,11 +4543,7 @@ ApplicationWindow {
     }
 
     function anyDeclared() {
-        for (var c = selLeft; c <= selRight; c++) {
-            if (sheet.columns[c] && sheet.columns[c].declared)
-                return true;
-        }
-        return false;
+        return selCols().some(function(c) { return sheet.columns[c] && sheet.columns[c].declared; });
     }
 
     // Declare the selected columns as `type`, or with none leave them to
@@ -4532,7 +4551,10 @@ ApplicationWindow {
     function setColumnTypes(type) {
         if (sheet.isConsts)
             return;
-        file.setColumnTypes(tab, selLeft, selRight - selLeft + 1, type);
+        var runs = selRuns(), undo = file.undoMark();
+        for (var k = 0; k < runs.length; k++)
+            file.setColumnTypes(tab, runs[k][0], runs[k][1] - runs[k][0] + 1, type);
+        file.joinSince(undo);
         offerUnits();
     }
 
@@ -6261,8 +6283,9 @@ ApplicationWindow {
                                         // ⌘-click picks columns one by one.
                                         if ((mouse.modifiers & Qt.ControlModifier) && !win.sheet.isConsts) {
                                             moving = false;
-                                            win.closeMeta();
+                                            var was = win.closeMeta();
                                             win.addLine(false, headCell.index, (mouse.modifiers & Qt.ShiftModifier) !== 0);
+                                            win.reopenMeta(was);
                                             return;
                                         }
                                         moving = win.selKind === "column" && !(mouse.modifiers & Qt.ShiftModifier) && !win.disjoint
@@ -10194,13 +10217,13 @@ ApplicationWindow {
         MenuEntry {
             text: "Set type\u2026"
             visible: cellMenu.columns && !win.sheet.isConsts
-            enabled: visible && cellMenu.editable && win.sheet.columns.length > 0
+            enabled: visible && (cellMenu.editable || win.disjoint) && win.sheet.columns.length > 0
             onTriggered: win.pickFor(typePopup)
         }
         MenuEntry {
             text: "Set unit\u2026"
             visible: cellMenu.columns && !win.sheet.isConsts
-            enabled: visible && cellMenu.editable && win.sheet.columns.length > 0 && win.unitOpen()
+            enabled: visible && (cellMenu.editable || win.disjoint) && win.sheet.columns.length > 0 && win.unitOpen()
             onTriggered: win.pickFor(unitPopup)
         }
         MenuEntry {
@@ -10208,7 +10231,7 @@ ApplicationWindow {
             // The constants have no whole columns to select, but their Value
             // column takes a format: it is offered with a Value cell.
             visible: cellMenu.columns || (win.sheet.isConsts && win.allFormattable())
-            enabled: visible && (cellMenu.editable || win.sheet.isConsts) && win.sheet.columns.length > 0
+            enabled: visible && (cellMenu.editable || win.disjoint || win.sheet.isConsts) && win.sheet.columns.length > 0
                 && (win.sheet.isConsts ? win.allFormattable() : true)
             onTriggered: win.pickFor(formatPopup)
         }
@@ -11718,8 +11741,9 @@ ApplicationWindow {
             }
             // A column that declares no type takes only `general`.
             var undeclared = false;
-            for (var s = win.selLeft; !win.sheet.isConsts && s <= win.selRight; s++)
-                undeclared = undeclared || !!(win.sheet.columns[s] && !win.sheet.columns[s].declared);
+            var picked = win.selCols();
+            for (var s = 0; !win.sheet.isConsts && s < picked.length; s++)
+                undeclared = undeclared || !!(win.sheet.columns[picked[s]] && !win.sheet.columns[picked[s]].declared);
             var general = undeclared && win.checkFormatOf("general").length === 0;
             if (undeclared)
                 list = general ? [{format: "general", shows: "rounded, mixed (e,f) notation"}] : [];

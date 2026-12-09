@@ -81,7 +81,8 @@ Type and Unit have a Next button, to the left of Close. Format has none, as it i
 
 - The caret of another column's header reopens the filter on that column.
 - Anywhere else on another column's header selects that column and carries the open popup over to it (the Header diagram), but only when exactly one popup is open. Type always reopens; Unit reopens if the new column's type is Quantity; Format reopens for any other type. A popup not available for the new selection stays shut. With two or more open, the click just closes them.
-- Shift-click (several columns) carries the single open popup over for the range, except Filter, which closes because it takes one column.
+- Shift-click (a range of columns) and Ctrl-click (columns picked one by one) both carry the single open popup over to the whole selection, except Filter, which closes because it takes one column.
+- Type, unit and format act on every selected column, picked one by one or in a range, and are undone in one step. The popups can also be opened (menu, F4) on a selection of several columns, picked either way.
 - Right-click on a header does not carry popups over.
 - Clicking a cell, not a header, does not carry popups over. (Confirmed.)
 
