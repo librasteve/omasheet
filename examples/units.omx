@@ -28,7 +28,7 @@ sheet Literals
 | kilo         | 1.5k.        |
 | milli        | 5m.          |
 | micro        | 10uF         |
-| duration     | 42s          |
+| time         | 42s          |
 
 sheet Arithmetic
 
@@ -48,7 +48,7 @@ sheet Arithmetic
 | warmer by     | = 20°C - 10°C             |
 | equal         | = 100cm == 1m             |
 | ordered       | = 5kg < 6000g             |
-| uncertain sum | = 3.0(3)m + 4.0(4)m      |
+| uncertain sum | = 3.0(3)m + 4.0(4)m       |
 | plus-minus    | = 5kg ± 100g              |
 | kilo of a sum | = 1.5k. + 500             |
 
@@ -95,12 +95,12 @@ sheet Constants
 
 Value : Quantity[; .9s]
 
-| Name                | Value             |
-| ------------------- | ----------------- |
-| Newton              | 6.674_30(15)e-11m |
+| Name                | Value              |
+| ------------------- | -----------------  |
+| Newton              | 6.674_30(15)e-11m  |
 | reduced Planck      | 1.054571817e-34J.s |
-| Faraday             | 96485.33212331C   |
-| whole               | 5kg               |
+| Faraday             | 96485.33212331C    |
+| whole               | 5kg                |
 
 sheet Totals
 
@@ -142,8 +142,8 @@ Density  : DataDensity[Tib.m^-2]
 
 | Drive | Capacity | Platter | Density |
 | ----- | -------- | ------- | ------- |
-| old   | 500GiB   | 100cm^2  | *       |
-| new   | 4TiB     | 100cm^2  | *       |
+| old   | 500GiB   | 100cm^2 | *       |
+| new   | 4TiB     | 100cm^2 | *       |
 | tiny  | 128MiB   | 5cm^2   | *       |
 
 Density := Capacity / Platter
@@ -176,7 +176,8 @@ Seconds := Size.to('Mib') / Rate
 // calorie `cal` (4.184 J), watt-hour `Wh`, the metric horsepower `mhp`, dalton
 // `Da`, the astronomical `au`, `ly`, `ld` and `pc`, `Å`, the nautical mile
 // `nmi` and knot `kn`, the year `yr`, `gon` and `rev`, and `rem`, `Ci`, `R`,
-// `Jy`, `tog` and `sverdrup`. They are exact multiples of SI units and most
+// `Jy`, `tog`, `sverdrup`, and the bel `Bel` and decibel `dB`, a level, which
+// adds and converts but is made from a ratio with `100.dB()` (see `Levels`). They are exact multiples of SI units and most
 // take the prefixes (`ml`, `kWh`, `keV`, `kcal`, `kpc`, `mCi`), except `t`,
 // `ha` and the like. `u` is read as the prefix micro and shown as `μ`.
 // Imperial and US units (`ft`, `lb`, `gal`, `psi`, `°F`) are units too, and no cgs ones. Each row is a
@@ -187,81 +188,99 @@ Item   : String
 Amount : Quantity
 Same   : Quantity
 
-| Item     | Amount  | Same                 |
-| -------- | ------- | -------------------- |
-| tank     | 2.5L    | = (2.5L).to('dm^3')  |
-| can      | 330ml   | = (330ml).to('L')    |
-| cargo    | 1.2t    | = (1.2t).to('kg')    |
-| field    | 3ha     | = (3ha).to('m^2')    |
-| tyre     | 2.2bar  | = (2.2bar).to('kPa') |
-| snack    | 250kcal | = (250kcal).to('kJ') |
-| battery  | 12kWh   | = (12kWh).to('MJ')   |
-| photon   | 511keV  | = (511keV).to('fJ')  |
-| carbon   | 12Da    | = (12Da).to('yg')    |
-| hair     | 70um    | = (70um).to('mm')    |
-| star     | 4.25ly  | = (4.25ly).to('pc')  |
-| orbit    | 1au     | = (1au).to('Gm')     |
-| gem      | 5ct     | = (5ct).to('g')      |
-| weather  | 1atm    | = (1atm).to('kPa')   |
-| engine   | 100mhp  | = (100mhp).to('kW')   |
-| ship     | 12kn    | = (12kn).to('km.h^-1') |
-| lens     | 5Å      | = (5Å).to('nm')      |
-| target   | 12barn  | = (12barn).to('fm^2') |
-| scan     | 50rem   | = (50rem).to('mSv')  |
-| source   | 3Ci     | = (3Ci).to('GBq')    |
+| Item     | Amount     | Same                           |
+| -------- | -------    | --------------------           |
+| tank     | 2.5L       | = (2.5L).to('dm^3')            |
+| can      | 330ml      | = (330ml).to('L')              |
+| cargo    | 1.2t       | = (1.2t).to('kg')              |
+| field    | 3ha        | = (3ha).to('m^2')              |
+| tyre     | 2.2bar     | = (2.2bar).to('kPa')           |
+| snack    | 250kcal    | = (250kcal).to('kJ')           |
+| battery  | 12kWh      | = (12kWh).to('MJ')             |
+| photon   | 511keV     | = (511keV).to('fJ')            |
+| carbon   | 12Da       | = (12Da).to('yg')              |
+| hair     | 70um       | = (70um).to('mm')              |
+| star     | 4.25ly     | = (4.25ly).to('pc')            |
+| orbit    | 1au        | = (1au).to('Gm')               |
+| gem      | 5ct        | = (5ct).to('g')                |
+| weather  | 1atm       | = (1atm).to('kPa')             |
+| engine   | 100mhp     | = (100mhp).to('kW')            |
+| ship     | 12kn       | = (12kn).to('km.h^-1')         |
+| lens     | 5Å         | = (5Å).to('nm')                |
+| target   | 12barn     | = (12barn).to('fm^2')          |
+| scan     | 50rem      | = (50rem).to('mSv')            |
+| source   | 3Ci        | = (3Ci).to('GBq')              |
 | current  | 15sverdrup | = (15sverdrup).to('hm^3.s^-1') |
+| sound    | 85dB       | = (85dB).to('Bel')             |
+| gain     | 2Bel       | = (2Bel).to('dB')              |
 
-// Time is a kind of quantity too, `Duration`, held in seconds, `s`, with the
-// units `min`, `h`, `d` and `wk`. A duration is written as a quantity,
-// `90min`, in ISO 8601, `PT1H30M`, or with a sign and a colon, `+01:30` (an
-// unsigned `01:30` is a time of day). A bare `Duration` is `Duration[s]`; the
-// unit goes in the head, and `iso` or `%H:%M:%S` show the whole of it. A
-// distance over a duration is a speed, and a speed times a duration a distance.
-sheet Durations
+// Time is a kind of quantity too, `Time`, held in seconds, `s`, with the
+// units `min`, `h`, `d` and `wk`, and every prefix: `1ns` is a `Time`. A
+// distance over a time is a speed, and a speed times a time a distance. A
+// time may be written as a signed clock, `+01:30`, and shown as one by
+// `%H:%M:%S` (an unsigned `01:30` is a `Clock`). A `Duration` is the exact
+// span between two moments, written `PT1H30M` and held to the microsecond:
+// `.Duration()` makes one of a `Time`, and `.Time()` a `Time` of one.
+sheet Times
 
 Task    : String
-Spent   : Duration[min]
-Hours   : Duration[h; .2f]
-Clock   : Duration[%H:%M:%S]
+Spent   : Time[min; general]
+Hours   : Time[h; general]
+HMS   : Time[%H:%M:%S]
 Iso     : Duration[iso]
-Seconds : Duration
-Share   : Float[.2f]
-Pace    : Speed[km.h^-1; .1f]
+Days    : Time[d; general]
+Seconds : Time[s; general]
+Share   : Percent[.0f]
+Pace    : Speed[km.h^-1; general]
 
-| Task    | Spent    | Hours | Clock | Iso | Seconds | Share | Pace |
-| ------- | -------- | ----- | ----- | --- | ------- | ----- | ---- |
-| plan    | 45min    | *     | *     | *   | *       | *     | *    |
-| build   | PT2H     | *     | *     | *   | *       | *     | *    |
-| test    | +01:30   | *     | *     | *   | *       | *     | *    |
-| review  | 2700s    | *     | *     | *   | *       | *     | *    |
-| ship    | 0.1d     | *     | *     | *   | *       | *     | *    |
+| Task    | Spent    | Hours | HMS | Iso | Seconds | Days | Share | Pace |
+| ------- | -------- | ----- | --- | --- | ------- | ---- | ----- | ---- |
+| plan    | 45min    | *     | *   | *   | *       | *    | *     | *    |
+| build   | 2h       | *     | *   | *   | *       | *    | *     | *    |
+| test    | 90min    | *     | *   | *   | *       | *    | *     | *    |
+| review  | 2700s    | *     | *   | *   | *       | *    | *     | *    |
+| ship    | 0.1d     | *     | *   | *   | *       | *    | *     | *    |
 
 Hours   := Spent
-Clock   := Spent
-Iso     := Spent
+HMS   := Spent
+Iso     := Spent.Duration()
+Days    := Spent.to('d')
 Seconds := Spent
-Share   := Spent / Durations.Spent.sum()
+Share   := (Spent / Times.Spent.sum()).Percent()
 Pace    := 12km / Spent
 
-// A duration may have an uncertainty, `10.5(3)s`, as any quantity does. A
-// whole number of microseconds cannot hold one, so a value that has one is
-// held as a quantity of seconds, and it passes through a sum or a product as
-// an uncertain value does. It cannot move a date or a time, which are exact.
+// A span written as a `Duration` is a quantity of time after `.Time()`.
+sheet Spans
+
+Written : Duration
+Hours   : Time[h; .2f]
+
+| Written | Hours |
+| ------- | ----- |
+| PT1H30M | *     |
+| PT2H15M | *     |
+| P1D     | *     |
+
+Hours := Written.Time()
+
+// A time may have an uncertainty, `10.5(3)s`, as any quantity does, and it
+// passes through a sum or a product as an uncertain value does. A `Duration`
+// is exact, so it cannot have one, and `.Duration()` of one is an error.
 sheet Stopwatch
 
 Lap    : String
-Time   : Duration[s; ±.1f]
-Total  : Duration[s; ±.1f]
-Double : Duration[s; .1f]
+Split  : Time[s; ±.1f]
+Total  : Time[s; ±.1f]
+Double : Time[s; .1f]
 
-| Lap    | Time     | Total | Double |
+| Lap    | Split    | Total | Double |
 | ------ | -------- | ----- | ------ |
 | first  | 10.5(3)s | *     | *      |
 | second | 90(2)s   | *     | *      |
-| third  | PT1M     | *     | *      |
+| third  | 1min     | *     | *      |
 
-Total  := Time + PT10S
-Double := Time * 2
+Total  := Split + 10s
+Double := Split * 2
 
 sheet Flight
 
@@ -271,9 +290,28 @@ sheet Flight
 | MUC-SFO | 2025-03-10T12:30 | +11:35:00 | 9120km | 2025-03-10T11:50 | 2025-03-11T00:15 | 10/03/2025 17:15 -07:00 | 218.705035971223m.s^-1   | 0.6376240115779096 | 11.58 |
 | SFO-LHR | 2025-03-10T21:30 | +10:20:00 | 8610km | 2025-03-10T20:50 | 2025-03-11T08:00 | 11/03/2025 01:00 -07:00 | 231.4516129032258m.s^-1  | 0.6747860434496379 | 10.33 |
 
+// The intent of this sheet is as an illustration of the General format - use 
+// Set/Clear format general to get a feel for how that format can improve ease 
+// of reading, but hide small details.
+
+sheet Formats
+
+| Item         | A         | A_001 | B                | C                | D                | E                | F                | G                | H   | H_001 | I                | J                | K                | L                | M                | N                |
+| ------------ | --------- | ----- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- | --- | ----- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- |
+| Literal      |           |       | 1s               | 1ms              | 1μs              | 1ns              | 1ps              | 1fs              |     |       | 1m               | 1mm              | 1μm              | 1nm              | 1pm              | 1fm              |
+| Addition     | +00:00:10 |       | =[A; 1]+[*; *-1] | =[A; 1]+[*; *-1] | =[A; 1]+[*; *-1] | =[A; 1]+[*; *-1] | =[A; 1]+[*; *-1] | =[A; 1]+[*; *-1] | 10m |       | =[H; 1]+[*; *-1] | =[H; 1]+[*; *-1] | =[H; 1]+[*; *-1] | =[H; 1]+[*; *-1] | =[H; 1]+[*; *-1] | =[H; 1]+[*; *-1] |
+|              |           |       |                  |                  |                  |                  |                  |                  |     |       |                  |                  |                  |                  |                  |                  |
+| Verticals... |           | 1s    |                  |                  |                  |                  |                  |                  |     | 1m    |                  |                  |                  |                  |                  |                  |
+|              |           | 1ms   |                  |                  |                  |                  |                  |                  |     | 1mm   |                  |                  |                  |                  |                  |                  |
+|              |           | 1μs   |                  |                  |                  |                  |                  |                  |     | 1μm   |                  |                  |                  |                  |                  |                  |
+|              |           | 1ns   |                  |                  |                  |                  |                  |                  |     | 1nm   |                  |                  |                  |                  |                  |                  |
+|              |           | 1ps   |                  |                  |                  |                  |                  |                  |     | 1pm   |                  |                  |                  |                  |                  |                  |
+|              |           | 1fs   |                  |                  |                  |                  |                  |                  |     | 1fm   |                  |                  |                  |                  |                  |                  |
+
 // A `*` before a metric unit, `Length[*m]`, shows each value with the prefix
 // that suits it, a power of a thousand, in each row: `1.5km`, `2mm`. The
 // column's values are the same as with `Length[m]`; only the display differs.
+
 sheet Prefixed
 
 Distance : Length[*m]
@@ -288,16 +326,6 @@ Weight   : Mass[*g]
 
 // A unit of more than one term is shown as the SI recommends, `m⋅s⁻¹`, in
 // the head and in each row; a `^` after the `;` shows it as written, `m.s^-1`.
-sheet Notation
-
-Recommended : Quantity[m.s^-1]
-Written     : Quantity[m.s^-1; ^]
-
-| Recommended | Written    |
-| ----------- | ---------- |
-| 9.81m.s^-1  | 9.81m.s^-1 |
-| 3m⋅s⁻¹      | 3m⋅s⁻¹     |
-
 // A few words are scales too, and need no dot, as none is a unit: `5ppm` is
 // the number 0.000005, exact and with no dimension, so a sum or a product of
 // them is a plain number. They are listed in siquant's `scales.yaml`. A
@@ -315,3 +343,22 @@ Limit : Decimal[.0f; ppm]
 | C      | 0.5ppm  | 10ppm | *    |
 
 Over := Lead > Limit
+
+// A level is the logarithm of a ratio: the bel `Bel` and its tenth, the
+// decibel `dB`. It is a dimension of its own, so levels add and subtract but
+// are never a plain number. `x.dB()` makes one from a ratio of powers, 10 log10,
+// or with `'amplitude'` of amplitudes, 20 log10, and `L.ratio()` goes back. `B`
+// is the byte, so the bel is spelled out.
+sheet Levels
+
+Gain : Level[dB; .2f]
+Back : Float[.2f]
+
+| Stage     | In  | Out  | Gain | Back |
+| --------- | --- | ---- | ---- | ---- |
+| filter    | 1.0 | 0.5  | *    | *    |
+| amplifier | 1.0 | 40.0 | *    | *    |
+| cable     | 1.0 | 0.8  | *    | *    |
+
+Gain := (Out / In).dB()
+Back := Gain.ratio()

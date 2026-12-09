@@ -189,47 +189,108 @@ pub fn format_clock(micros: i64) -> String {
     out
 }
 
-/// The conversions of `pattern`, `H`, `M` and `S`, where it is a duration
-/// format: at least one of them, each at most once, and no other.
-fn conversions(pattern: &str) -> Option<Vec<char>> {
+/// A conversion of a duration pattern.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Conv {
+    Hours,
+    Minutes,
+    Seconds,
+    /// `%.f`, a fraction of a second in as many digits as it needs, or
+    /// `%.3f`, in that many: the digits and their point.
+    Fraction(Option<u32>),
+}
+
+/// The most places of a second a duration holds, to the microsecond.
+const MOST_PLACES: u32 = 6;
+
+/// The conversions of `pattern` in order, where it is a duration format:
+/// at least one of `%H`, `%M` and `%S`, each at most once, and a fraction,
+/// `%.f` or `%.3f`, at most once and only with `%S`.
+fn conversions(pattern: &str) -> Option<Vec<Conv>> {
     let mut found = Vec::new();
-    let mut chars = pattern.chars();
+    let mut chars = pattern.chars().peekable();
     while let Some(c) = chars.next() {
         if c != '%' {
             continue;
         }
-        match chars.next()? {
-            '%' => {}
-            c @ ('H' | 'M' | 'S') if !found.contains(&c) => found.push(c),
+        let conv = match chars.next()? {
+            '%' => continue,
+            'H' => Conv::Hours,
+            'M' => Conv::Minutes,
+            'S' => Conv::Seconds,
+            '.' => {
+                let mut digits = String::new();
+                while let Some(d) = chars.next_if(char::is_ascii_digit) {
+                    digits.push(d);
+                }
+                if chars.next()? != 'f' {
+                    return None;
+                }
+                Conv::Fraction(match digits.parse::<u32>() {
+                    _ if digits.is_empty() => None,
+                    Ok(n) if (1..=MOST_PLACES).contains(&n) => Some(n),
+                    _ => return None,
+                })
+            }
             _ => return None,
+        };
+        let same = |c: &Conv| std::mem::discriminant(c) == std::mem::discriminant(&conv);
+        if found.iter().any(same) {
+            return None;
         }
+        found.push(conv);
     }
-    (!found.is_empty()).then_some(found)
+    let has = |c: Conv| found.contains(&c);
+    let fraction = found.iter().any(|c| matches!(c, Conv::Fraction(_)));
+    (has(Conv::Hours) || has(Conv::Minutes) || has(Conv::Seconds))
+        .then_some(())
+        .filter(|_| !fraction || has(Conv::Seconds))
+        .map(|_| found)
 }
 
-/// Whether `pattern` is a duration format of `%H`, `%M` and `%S`.
+/// Whether `pattern` is a duration format of `%H`, `%M` and `%S`, with
+/// perhaps `%.f` or `%.3f` for a fraction of a second.
 pub fn is_pattern(pattern: &str) -> bool {
     conversions(pattern).is_some()
 }
 
 /// `micros` by a pattern of `%H`, `%M` and `%S`, with its sign before it.
 /// Each is what is left after the larger ones the pattern has, so the
-/// largest is not capped: 90 minutes by `%M:%S` is `+90:00`. What is finer
-/// than the smallest is cut off, and a fraction of a second follows `%S`.
+/// largest is not capped: 90 minutes by `%M:%S` is `+90:00`. The duration is
+/// rounded to the smallest part shown, so `%H:%M:%S` is whole seconds, and a
+/// fraction of a second is shown only by `%.f` (as many digits as it needs,
+/// none for a whole second) or `%.3f` (three): `%H:%M:%S%.3f`.
 pub fn format_pattern(micros: i64, pattern: &str) -> String {
     let found = conversions(pattern).unwrap_or_default();
-    let n = micros.unsigned_abs();
     let second = MICROS as u64;
+    let places = found.iter().find_map(|c| match c {
+        Conv::Fraction(p) => Some(*p),
+        _ => None,
+    });
+    // What the last digit shown is worth, in microseconds.
+    let step = match places {
+        Some(None) => 1,
+        Some(Some(p)) => 10u64.pow(MOST_PLACES - p),
+        None if found.contains(&Conv::Seconds) => second,
+        None if found.contains(&Conv::Minutes) => 60 * second,
+        None => 3_600 * second,
+    };
+    let n = micros.unsigned_abs();
+    let n = (n / step + u64::from(n % step >= step.div_ceil(2))) * step;
     let mut rest = n / second;
     let mut values = [0; 3];
-    for (k, (c, size)) in [('H', 3_600), ('M', 60), ('S', 1)].into_iter().enumerate() {
+    for (k, (c, size)) in [(Conv::Hours, 3_600), (Conv::Minutes, 60), (Conv::Seconds, 1)]
+        .into_iter()
+        .enumerate()
+    {
         if found.contains(&c) {
             values[k] = rest / size;
             rest %= size;
         }
     }
-    let mut out = String::from(if micros < 0 { "-" } else { "+" });
-    let mut chars = pattern.chars();
+    let frac = n % second;
+    let mut out = String::from(if micros < 0 && n > 0 { "-" } else { "+" });
+    let mut chars = pattern.chars().peekable();
     while let Some(c) = chars.next() {
         if c != '%' {
             out.push(c);
@@ -238,11 +299,15 @@ pub fn format_pattern(micros: i64, pattern: &str) -> String {
         match chars.next() {
             Some('H') => out += &format!("{:02}", values[0]),
             Some('M') => out += &format!("{:02}", values[1]),
-            Some('S') => {
-                out += &format!("{:02}", values[2]);
-                let frac = n % second;
-                if frac > 0 {
-                    out += &format!(".{}", format!("{frac:06}").trim_end_matches('0'));
+            Some('S') => out += &format!("{:02}", values[2]),
+            Some('.') => {
+                while chars.next_if(char::is_ascii_digit).is_some() {}
+                chars.next();
+                let digits = format!("{frac:06}");
+                match places.flatten() {
+                    Some(p) => out += &format!(".{}", &digits[..p as usize]),
+                    None if frac > 0 => out += &format!(".{}", digits.trim_end_matches('0')),
+                    None => {}
                 }
             }
             other => out.extend(other),
@@ -267,32 +332,16 @@ pub fn format_seconds(micros: i64) -> String {
     }
 }
 
-/// The forms of duration written in `text`, a cell or a formula, as the
-/// `KIND_*` bits of [`crate::colfmt`]: a signed clock `+17:04`, a quantity of
-/// time `10s`, ISO `PT17H4M`. Nothing for text that holds none.
-pub fn kinds(text: &str) -> u8 {
-    use crate::colfmt::{KIND_CLOCK, KIND_ISO, KIND_SECONDS};
+/// Whether a time in the signed clock form, `+17:04`, is written in `text`, a
+/// cell or a formula.
+pub fn writes_clock(text: &str) -> bool {
     use regex::Regex;
     use std::sync::OnceLock;
-    static RES: OnceLock<[Regex; 3]> = OnceLock::new();
-    let [clock, seconds, iso] = RES.get_or_init(|| {
-        [
-            Regex::new(r"(?:^|[^\w:.])[+-]\d+:\d\d(?::\d\d(?:\.\d+)?)?(?:[^\d:.]|$)").unwrap(),
-            Regex::new(r"(?:^|[^\w.])\d+(?:\.\d+)?(?:us|ms|s|min|h|d|wk)(?:[^\w]|$)").unwrap(),
-            Regex::new(r"(?:^|[^\w])-?P(?:\d+[WD]|T\d)").unwrap(),
-        ]
-    });
-    let mut out = 0;
-    if clock.is_match(text) {
-        out |= KIND_CLOCK;
-    }
-    if seconds.is_match(text) {
-        out |= KIND_SECONDS;
-    }
-    if iso.is_match(text) {
-        out |= KIND_ISO;
-    }
-    out
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?:^|[^\w:.])[+-]\d+:\d\d(?::\d\d(?:\.\d+)?)?(?:[^\d:.]|$)").unwrap()
+    })
+    .is_match(text)
 }
 
 /// The duration written as `text` in the signed colon form, `+11:30`,
@@ -386,19 +435,28 @@ mod tests {
     fn any_of_hours_minutes_and_seconds_is_a_pattern() {
         let t = 25 * HOUR + 30 * 60 * MICROS + 5 * MICROS + MICROS / 2;
         for (pattern, shown) in [
-            ("%H", "+25"),
+            ("%H", "+26"),
             ("%M", "+1530"),
-            ("%S", "+91805.5"),
+            ("%S", "+91806"),
+            ("%S%.f", "+91805.5"),
             ("%H:%M", "+25:30"),
-            ("%M:%S", "+1530:05.5"),
-            ("%H%M%S", "+253005.5"),
-            ("%H:%S", "+25:1805.5"),
+            ("%M:%S", "+1530:06"),
+            ("%M:%S%.f", "+1530:05.5"),
+            ("%M:%S%.3f", "+1530:05.500"),
+            ("%H%M%S", "+253006"),
+            ("%H:%S", "+25:1806"),
             ("%Hh %Mm", "+25h 30m"),
         ] {
             assert_eq!(format_pattern(t, pattern), shown, "{pattern}");
         }
         assert_eq!(format_pattern(-90 * 60 * MICROS, "%M"), "-90");
-        for bad in ["", "H", "%d", "%H:%H", "%H %", "%%"] {
+        // Rounded to the smallest part shown, which carries into the next.
+        assert_eq!(format_pattern(59 * 60 * MICROS + 59_600_000, "%H:%M:%S"), "+01:00:00");
+        assert_eq!(format_pattern(29 * 60 * MICROS + 40 * MICROS, "%H:%M"), "+00:30");
+        assert_eq!(format_pattern(-20 * MICROS, "%H:%M"), "+00:00");
+        assert_eq!(format_pattern(5 * MICROS, "%S%.f"), "+05");
+        assert_eq!(format_pattern(1_234_567, "%S%.2f"), "+01.23");
+        for bad in ["", "H", "%d", "%H:%H", "%H %", "%%", "%H%.f", "%S%.7f", "%S%.0f", "%S%.f%.f", "%S%.3"] {
             assert!(!is_pattern(bad), "{bad}");
         }
     }

@@ -159,7 +159,7 @@ sheet Local
 
 PromptRate : TokenRate[tok.s^-1; .0f]
 OutputRate : TokenRate[tok.s^-1; .0f]
-WeekTime   : Duration[h; .1f]
+WeekTime   : Time[h; .1f]
 
 | Model                      | Quant      | PromptRate | OutputRate | WeekTime |
 | -------------------------- | ---------- | ---------- | ---------- | -------- |
@@ -356,7 +356,7 @@ sheet Savings
 
 ApiPerWeek   : Currency[USD; $]
 SavedPerWeek : Currency[USD; $]
-LocalPerWeek : Duration[h; .1f]
+LocalPerWeek : Time[h; .1f]
 PowerPerWeek : Currency[USD; $]
 SavedPerYear : Currency[USD; $]
 MachineCost  : Currency[USD; $]
@@ -677,6 +677,6 @@ title: Time to break even, recommended case (months)
 ticks: both
 units: y
 origin: y
-fit: none
+fit: polyline
 width: 960
 height: 360

@@ -427,7 +427,7 @@ fn types_and_units_are_grouped_for_menus() {
     let groups = reg.groups();
     assert!(reg.quantity_types().all(|t| groups.contains(&t.group())));
     assert!(reg.units().all(|u| groups.contains(&u.group)));
-    // The base types are the seven with a base unit of their own, `Duration`
+    // The base types are the seven with a base unit of their own, `Time`
     // being the one for time.
     assert_eq!(
         reg.quantity_types()
@@ -469,7 +469,7 @@ fn a_dimension_with_several_types_is_inferred_as_the_fixed_one() {
     };
     // One type with the dimension: that one.
     assert_eq!(of("m.s^-1").as_deref(), Some("Speed"));
-    assert_eq!(of("s").as_deref(), Some("Duration"));
+    assert_eq!(of("s").as_deref(), Some("Time"));
     // Several: the fixed one, whichever the resource file lists first.
     assert_eq!(of("J").as_deref(), Some("Energy"));
     assert_eq!(of("N.m").as_deref(), Some("Energy"));

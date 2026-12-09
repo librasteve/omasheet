@@ -48,7 +48,7 @@ impl Inner {
                     continue;
                 };
                 if let Some(&uid) = self.unit_by_symbol.get(rest)
-                    && self.unit_def(uid).prefixable.allows(p.kind)
+                    && self.unit_def(uid).prefixable.allows(p.kind, p.exp)
                 {
                     found.push((PrefixId(i as u32), uid));
                 }

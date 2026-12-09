@@ -8,7 +8,7 @@ Balance := Amount.cum_sum(Date by Account)
 
 ## The ledger example
 
-`examples/windows.omx` is a small ledger of six rows, deliberately out of date order:
+The `Ledger` sheet of `examples/budget.omx` is a small ledger of six rows, deliberately out of date order:
 
 | Written | Gives |
 |---|---|
@@ -22,23 +22,22 @@ Balance := Amount.cum_sum(Date by Account)
 The columns of the example, and what they show:
 
 ```omx
-InFileOrder := Amount.cum_sum()
-Balance     := Amount.cum_sum(Date by Account)
-Largest     := Amount.cum_max(Date)
-Change      := Amount.diff(1, Date by Account)
-Growth      := Amount.pct_change(1, Date by Account).Percent()
-Place       := Amount.rank(min, desc by Account)
-Rolling     := Amount.rolling_mean(2, Date by Account)
-Filled      := Price.forward_fill(Date)
+Running := ([Running; *-1] // £0) + Amount
+Balance := Amount.cum_sum(When by Account)
+Largest := Amount.cum_max(When)
+Change  := Amount.diff(1, When by Account)
+Place   := Amount.rank(min, desc by Account)
+Rolling := Amount.rolling_mean(2, When by Account)
+Filled  := Rate.forward_fill(When)
 ```
 
 ## Order matters
 
-Without anything more, rows are taken in the order of the file. That goes wrong without a word when a row was added out of date order: in the example, `InFileOrder` is `200, 700, 800, 680, 640, 720` and is wrong as a ledger. Name an **order key**, a column of the same sheet, after the number if there is one, and the rows go down it, each answer going back on the row it came from. `Balance` is the same running total in date order.
+Without anything more, rows are taken in the order of the file. That goes wrong without a word when a row was added out of date order: in the example, `Running`, which reads the row before, is `200, 700, 800, 3300, 3260, 2060` and is wrong as a ledger. Name an **order key**, a column of the same sheet, after the number if there is one, and the rows go down it, each answer going back on the row it came from. `Balance` is the same running total in date order.
 
 ## Partitioning with `by`
 
-`by` names the **partition**: a window for each value of the columns. `Amount.cum_sum(Date by Account)` is a separate running total for each account, in date order. `by` can stand alone, `Amount.cum_sum(by Account)`, and `by Region, Month` partitions by both. The rows with an empty key are a partition of their own.
+`by` names the **partition**: a window for each value of the columns. `Amount.cum_sum(When by Account)` is a separate running total for each account, in date order. `by` can stand alone, `Amount.cum_sum(by Account)`, and `by Region, Month` partitions by both. The rows with an empty key are a partition of their own.
 
 ## Rank
 

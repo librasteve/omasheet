@@ -1,6 +1,29 @@
-// Two sheets: a lookup from one into the other, conditional sums, a
-// date-time cutoff, and a running total per customer. The prices and what comes
-// of them are `Currency`, in dollars, each shown by its sign.
+// Orders from customers: lookups between sheets, functions of your own,
+// conditions, and logic with gaps in it.
+//
+//   Customers  a table to look up by ID
+//   Orders     lookups, functions, conditions, a running total per customer,
+//              and `and` and `or` over empty cells
+//   ByRegion   counts and sums of the rows that match each row here
+//
+// Prices are `Currency`, in dollars, each shown by its sign.
+
+const VatRate = 20%
+
+// Functions of your own, `fn Name(parameters) = expression`, anywhere outside
+// a sheet. A function sees its parameters, the constants, the sheets and the
+// other functions, but not the row it is called from: what it needs from the
+// row, it is given. The comment above one is what the function directory says
+// about it.
+
+// A customer's name from their ID.
+fn CustomerName(id) = Customers[; ID == id].Name // 'Unknown'
+
+// A price with VAT added.
+fn WithVat(price) = price * (1 + VatRate)
+
+// What a sheet of orders comes to. A parameter can be a whole sheet.
+fn Worth(orders) = (orders.Qty * orders.Price).sum()
 
 sheet Customers
 
@@ -14,27 +37,42 @@ sheet Orders
 
 Placed   : Datetime
 Price    : Currency[USD; $.2f]
+Paid     : Boolean
+Shipped  : Boolean
 Total    : Currency[USD; $.2f]
+Gross    : Currency[USD; $.2f]
 Discount : Currency[USD; $.2f]
 ToDate   : Currency[USD; $.2f]
 
-| Placed           | CustomerID | Qty | Price | Customer | Region | Total | Discount | Rush | ToDate |
-| ---------------- | ---------- | --- | ----- | -------- | ------ | ----- | -------- | ---- | ------ |
-| 2025-03-03T09:12 | 2          | 3   | 19.99 | *        | *      | *     | *        | *    | *      |
-| 2025-03-03T16:40 | 1          | 10  | 4.50  | *        | *      | *     | *        | *    | *      |
-| 2025-03-04T11:05 | 9          | 1   | 100   | *        | *      | *     | *        | *    | *      |
-| 2025-03-05T08:30 | 2          | 2   | 7.25  | *        | *      | *     | *        | *    | *      |
+| Placed           | CustomerID | Qty | Price | Paid  | Shipped | Customer | Region | Total | Gross | Discount | Rush | ToDate | Done | Open | Closed |
+| ---------------- | ---------- | --- | ----- | ----- | ------- | -------- | ------ | ----- | ----- | -------- | ---- | ------ | ---- | ---- | ------ |
+| 2025-03-03T09:12 | 2          | 3   | 19.99 | true  | true    | *        | *      | *     | *     | *        | *    | *      | *    | *    | *      |
+| 2025-03-03T16:40 | 1          | 10  | 4.50  | false |         | *        | *      | *     | *     | *        | *    | *      | *    | *    | *      |
+| 2025-03-04T11:05 | 9          | 1   | 100   | true  |         | *        | *      | *     | *     | *        | *    | *      | *    | *    | *      |
+| 2025-03-05T08:30 | 2          | 2   | 7.25  |       |         | *        | *      | *     | *     | *        | *    | *      | *    | *    | *      |
 
-Customer := Customers[; ID == CustomerID].Name // 'Unknown'
+// A lookup by a function, called by name; ID 9 is no customer.
+Customer := CustomerName(CustomerID)
+// The same lookup written out, with what to show when it finds nothing.
 Region   := Customers[; ID == CustomerID].Region // '?'
 Total    := Qty * Price
+// A function called as a method.
+Gross    := Total.WithVat()
+// A condition: `if`, `and`, and `in` a list.
 Discount := if Total > $50 and Region in ['UK', 'US'] then Total * 10% else $0
+// A date-time compared with a date-time.
 Rush     := Placed < 2025-03-04T00:00
-
-// What each customer has spent so far: `*-1 by CustomerID` is the row
-// before among that customer's own orders, so the total runs on per
-// customer, and a customer's first order has none before it.
+// `*-1 by CustomerID` is the row before among that customer's own orders,
+// so the total runs on per customer, and a first order has none before it.
 ToDate   := Total + ([ToDate; *-1 by CustomerID] // $0)
+
+// An empty cell is an unknown rather than a no, and `and` and `or` read it
+// that way: one that cannot change the answer does not decide it. So `false
+// and` an empty cell is false, while `true and` one stays empty. Write
+// `a // false` to read a gap as a no instead.
+Done   := Paid and Shipped
+Open   := not Paid or not Shipped
+Closed := (Paid // false) and (Shipped // false)
 
 sheet ByRegion
 
@@ -46,5 +84,12 @@ Sales : Currency[USD; $.2f]
 | US     | *     | *     |
 | FI     | *     | *     |
 
+// The rows of another sheet that match this row: `ByRegion[Region; *]` is
+// this row's region, as `Region` alone would be Orders' own inside the
+// selection.
 Count := Orders[; Region == ByRegion[Region; *]].len()
 Sales := Orders[; Region == ByRegion[Region; *]].Total.sum()
+
+// A function called plainly, and at the end of a pipe.
+const Everything = Worth(Orders)
+const Large      = Orders |> filter(Qty >= 5) |> Worth()

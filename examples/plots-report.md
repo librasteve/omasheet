@@ -59,6 +59,12 @@ A line with the area under it filled.
 
 {{ Season }}
 
+## Two axes
+
+A month's rain on the left, and the year's total on its own axis on the right.
+
+{{ Wet }}
+
 ## Stacked bars
 
 The columns, one on another.

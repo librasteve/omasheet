@@ -7,49 +7,20 @@
 
 sheet Oscillator
 
-Time : Duration[s; .1f]
+Time : Time[s; .1f]
 Amplitude : Length[mm; general]
 
 | Time | Amplitude |
 | ---- | --------- |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
-| *    | *         |
+| *    | *         | xx 25
 
 Time := 0.0s, 0.5s ... 12.0s
 Amplitude := Length(exp(-Time / 4s) * cos(Time * 2Hz), 'mm')
 
-plot Argand
+plot Damped
 type: line
-data: Spiral
-x: Re
-y: Im
-title: exp((-0.1 + 0.3i) n) on the complex plane
-origin: both
-ticks: both
-legend: false
+fit: bezier
+data: Oscillator
 
 sheet Rates
 
@@ -92,7 +63,7 @@ title: Where the month's money goes
 
 sheet Gravity
 
-G : Acceleration[m.s^-2]
+G : Acceleration[general]
 
 | Lab        | G          |
 | ---------- | ---------- |
@@ -111,8 +82,8 @@ title: Local gravity g (m/s²) by lab
 
 sheet Calibration
 
-Current : Current[A]
-Voltage : Potential[V]
+Current : Current[general]
+Voltage : Potential[general]
 
 | Current | Voltage   |
 | ------- | --------- |
@@ -186,7 +157,8 @@ ticks: both
 
 sheet Rainfall
 
-Rain : Length[mm]
+Rain  : Length[mm; .0f]
+Total : Length[mm; .0f]
 
 | Month | Rain | Total |
 | ----- | ---- | ----- |
@@ -213,13 +185,25 @@ y: Total
 title: Cumulative rainfall (mm) by month
 units: y
 
+// Two scales: `y2` draws its columns against an axis of their own, on the
+// right, so a month's rain and the year's total are read side by side.
+plot Wet
+type: line
+fit: polyline
+data: Rainfall
+y: Rain
+y2: Total
+title: Rain by month, and the year's total (mm)
+units: y
+ticks: y
+
 sheet Energy
 
-Year : Integer
-Coal : Energy[TWh]
-Gas : Energy[TWh]
-Wind : Energy[TWh]
-Solar : Energy[TWh]
+Year : Integer[general]
+Coal : Energy[TWh; general]
+Gas : Energy[TWh; general]
+Wind : Energy[TWh; general]
+Solar : Energy[TWh; general]
 
 | Year | Coal | Gas | Wind | Solar |
 | ---- | ---- | --- | ---- | ----- |
@@ -240,7 +224,7 @@ sheet Tariff
 
 // A price for each kWh, entered in pence: the unit is in the head, once, and
 // a bare number is pence, kept as a hundredth of a pound.
-Hour : Time
+Hour : Clock
 Rate : Quantity[GBP.kWh^-1; p.0f]
 
 | Hour  | Rate |
@@ -279,8 +263,8 @@ units: y
 
 sheet Readings
 
-Before : Mass[kg]
-After : Mass[kg]
+Before : Mass[general]
+After : Mass[general]
 
 | Before | After |
 | ------ | ----- |
@@ -376,9 +360,9 @@ title: Body mass (kg) before and after, counts per bin
 sheet Trials
 
 Run : Integer
-Control : Duration[s; .1f]
-DoseA : Duration[s; .1f]
-DoseB : Duration[s; .1f]
+Control : Time[s; .1f]
+DoseA : Time[s; .1f]
+DoseB : Time[s; .1f]
 
 | Run | Control | DoseA | DoseB |
 | --- | ------- | ----- | ----- |
@@ -487,43 +471,39 @@ type: donut
 data: Air
 title: Dry air by volume (%)
 
-plot Damped
-type: line
-data: Oscillator
-
 sheet Spiral
 
 Z  : [general]
 Re : [general]
 Im : [general]
 
-| N  | Z   | Re | Im |
-| -- | --- | -- | -- |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
-| *  | *   | *  | *  |
+| N   | Z   | Re  | Im  |
+| --- | --- | --- | --- |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
+| *   | *   | *   | *   |
 
 N := 0 ... 24
 
@@ -533,3 +513,14 @@ N := 0 ... 24
 Z  := exp((-0.1 + 0.3i) * N)
 Re := re(Z)
 Im := im(Z)
+
+plot Argand
+type: line
+fit: bezier
+data: Spiral
+x: Re
+y: Im
+title: exp((-0.1 + 0.3i) n) on the complex plane
+origin: both
+ticks: both
+legend: false

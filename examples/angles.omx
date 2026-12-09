@@ -52,7 +52,6 @@ Value : [general]
 // larger side, is true. Converting to radians and back comes home too.
 sheet Trigonometry
 
-
 Value : [general]
 
 | Name                           | Value                                 |
@@ -81,7 +80,7 @@ Value : [general]
 sheet Bearings
 
 Place    : String
-Bearing  : Angle[°]
+Bearing  : Angle[°; v]
 Radians  : Angle[rad; .3f]
 Written  : String
 Quadrant : Angle[rad; .3f]

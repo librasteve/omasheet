@@ -139,3 +139,36 @@ sheet Named := ClassAndSex |> join(Classes, Pclass)
 // A join ends a sheet's formula, as a group does, so the columns to keep
 // are chosen over it by name.
 sheet ClassNames := Named |> select(Class, Sex, Aboard, Lived)
+
+plot byClass
+type: scatter
+data: Passengers
+x: Pclass
+y: Fare, Family
+fit: straight
+logy: true
+y2: Family
+legend: true
+
+// About one passenger in five, drawn by `rand()`: a new sample on each
+// recalculation, unless `--seed` pins it.
+sheet Sample := Passengers |> filter(rand() < 0.2) |> select(Pclass, Sex, Age, Fare, Survived)
+
+// How the sample compares with all aboard.
+sheet SampleCheck
+
+All : [general]
+Sampled : [general]
+Variance : [general]
+
+| Measure       | All                           | Sampled                   | Variance                         |
+| ------------- | ----------------------------- | ------------------------- | -------------------------------- |
+| Passengers    | = Passengers.Survived.count() | = Sample.Survived.count() | =([*-1; *]/[*-2; *]).Percent()   |
+| Mean age      | = Passengers.Age.mean()       | = Sample.Age.mean()       | =([*-2; *]/[*-1; *]-1).Percent() |
+| Survival rate | = Passengers.Survived.mean()  | = Sample.Survived.mean()  | =([*-2; *]/[*-1; *]-1).Percent() |
+
+plot SampleFares
+type: scatter
+data: Sample |> filter(Fare < 300) |> select(Age, Fare)
+title: Fare by age, a sample of the Titanic
+fit: straight

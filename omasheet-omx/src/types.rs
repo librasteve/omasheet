@@ -63,6 +63,10 @@ pub enum S {
     /// A whole number shown in base 16: `0xff`. It holds whatever an `Int`
     /// does.
     Hex,
+    /// A whole number shown in base 16 with six digits at least,
+    /// `0x0000ff`: a color's number as CSS writes it, `.Rgb()`. It holds
+    /// whatever an `Int` does.
+    Rgb,
     /// A whole number shown in base 8: `0o17`. It holds whatever an `Int`
     /// does.
     Octal,
@@ -94,7 +98,7 @@ pub enum S {
     String,
     Boolean,
     Date,
-    Time,
+    Clock,
     Datetime,
     /// A length of time, in microseconds: `PT1H30M`.
     Duration,
@@ -107,6 +111,12 @@ pub enum S {
     /// Text that reads as a UUID: `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`.
     /// It holds whatever a `String` does.
     Uuid,
+    /// A point on the Earth: `51.5074,-0.1278`, the latitude then the
+    /// longitude in decimal degrees, each an exact `Decimal`. It is a value
+    /// of its own, not text, and has no arithmetic or order.
+    Gps,
+    /// A color, as CSS Color Level 4 writes one.
+    Color,
 }
 
 impl S {
@@ -123,6 +133,7 @@ impl S {
             // so that a file written then still opens. It is not written.
             "Int" => S::Int,
             "Hex" => S::Hex,
+            "Rgb" => S::Rgb,
             "Octal" => S::Octal,
             "Binary" => S::Binary,
             "Decimal" => S::Decimal,
@@ -133,13 +144,15 @@ impl S {
             "Complex" => S::Complex,
             "String" => S::String,
             "Date" => S::Date,
-            "Time" => S::Time,
+            "Clock" => S::Clock,
             "Datetime" => S::Datetime,
             "Duration" => S::Duration,
             "Boolean" => S::Boolean,
             "Url" => S::Url,
             "Email" => S::Email,
             "Uuid" => S::Uuid,
+            "GPS" => S::Gps,
+            "Color" => S::Color,
             _ => return QId::from_name(name).map(S::Quantity),
         })
     }
@@ -150,6 +163,7 @@ impl S {
             S::Any
                 | S::Int
                 | S::Hex
+                | S::Rgb
                 | S::Octal
                 | S::Binary
                 | S::Decimal
@@ -168,7 +182,7 @@ impl S {
 
     /// A whole number, in whichever base it is shown.
     pub fn is_int(self) -> bool {
-        matches!(self, S::Int | S::Hex | S::Octal | S::Binary)
+        matches!(self, S::Int | S::Hex | S::Rgb | S::Octal | S::Binary)
     }
 
     /// An exact number: a whole number, `Decimal`, `Fraction` or `Percent`.
@@ -178,7 +192,7 @@ impl S {
 
     /// A date, a time of day, or both.
     pub fn is_temporal(self) -> bool {
-        matches!(self, S::Date | S::Time | S::Datetime)
+        matches!(self, S::Date | S::Clock | S::Datetime)
     }
 
     /// Text, or one of the kinds of text that read as something narrower.
@@ -197,7 +211,7 @@ impl S {
             (S::Any, t) | (t, S::Any) if timed(t) => S::Any,
             (t, i) if t.is_temporal() && i.is_int() => t,
             (i, t) if t.is_temporal() && i.is_int() && !minus => t,
-            (S::Date, S::Time) | (S::Time, S::Date) if !minus => S::Datetime,
+            (S::Date, S::Clock) | (S::Clock, S::Date) if !minus => S::Datetime,
             (a, b) if a == b && a.is_temporal() && minus => S::Duration,
             (t, S::Duration) if timed(t) => t,
             (S::Duration, t) if t.is_temporal() && !minus => t,
@@ -207,7 +221,14 @@ impl S {
 
     fn rank(self) -> u8 {
         match self {
-            S::Int | S::Hex | S::Octal | S::Binary | S::Decimal | S::Fraction | S::Percent => 0,
+            S::Int
+            | S::Hex
+            | S::Rgb
+            | S::Octal
+            | S::Binary
+            | S::Decimal
+            | S::Fraction
+            | S::Percent => 0,
             S::Float => 1,
             S::Scientific => 2,
             S::Complex => 3,
@@ -275,9 +296,13 @@ impl S {
             || match to {
                 S::Any | S::String => true,
                 // Only text reads as one of these, and text is taken above.
-                S::Url | S::Email | S::Uuid => false,
+                S::Url | S::Email | S::Uuid | S::Gps => false,
+                // A whole number is `0xrrggbb`, and a color is one too.
+                S::Color => self.is_int(),
+                S::Int | S::Hex | S::Rgb if self == S::Color => true,
                 S::Int
                 | S::Hex
+                | S::Rgb
                 | S::Octal
                 | S::Binary
                 | S::Decimal
@@ -293,12 +318,13 @@ impl S {
                 }
                 // A number takes the kind's unit, or the one given: `Length(2.5)`,
                 // `Length(2.5, 'km')`.
-                S::Quantity(_) => quantity || number,
+                // A `Duration` is cast to a `Time`: `.Time()`.
+                S::Quantity(id) => quantity || number || (self == S::Duration && id != QId::ANY),
                 S::Percent | S::Boolean => number,
-                S::Date | S::Time => self == S::Datetime,
+                S::Date | S::Clock => self == S::Datetime,
                 S::Datetime => self == S::Date,
                 // A quantity of time, or a number of the unit given (seconds
-                // by default).
+                // by default): `.Duration()`.
                 S::Duration => quantity || number,
             }
     }
@@ -312,10 +338,6 @@ impl S {
             // A `Length` is a `Quantity`, and a `Quantity` may be a `Length`:
             // the dimension is checked when the value is.
             || (self.is_quantity() && to.is_quantity())
-            // A quantity of time may be a `Duration`, which holds it as
-            // seconds where it has an uncertainty: its dimension is checked
-            // when the value is.
-            || (self.is_quantity() && to == S::Duration)
     }
 
     /// Whether data a file holds as `self` may be read into a column declared
@@ -324,6 +346,8 @@ impl S {
         self.assignable_to(to)
             || (self.is_exact() && to.is_exact() && (!to.is_int() || self.is_int()))
             || (self.is_text() && to == S::String)
+            // A color is held as its text.
+            || (self == S::String && to == S::Color)
     }
 }
 
@@ -336,6 +360,7 @@ impl fmt::Display for S {
             S::Any => "Any",
             S::Int => "Integer",
             S::Hex => "Hex",
+            S::Rgb => "Rgb",
             S::Octal => "Octal",
             S::Binary => "Binary",
             S::Decimal => "Decimal",
@@ -348,12 +373,14 @@ impl fmt::Display for S {
             S::String => "String",
             S::Boolean => "Boolean",
             S::Date => "Date",
-            S::Time => "Time",
+            S::Clock => "Clock",
             S::Datetime => "Datetime",
             S::Duration => "Duration",
             S::Url => "Url",
             S::Email => "Email",
             S::Uuid => "Uuid",
+            S::Gps => "GPS",
+            S::Color => "Color",
         })
     }
 }
@@ -367,6 +394,8 @@ pub enum Base {
     Hex,
     Oct,
     Bin,
+    /// Hexadecimal with six digits at least, `0x0000ff`: the type `Rgb`.
+    Rgb,
 }
 
 impl Base {
@@ -375,6 +404,7 @@ impl Base {
     pub fn of(s: S) -> Base {
         match s {
             S::Hex => Base::Hex,
+            S::Rgb => Base::Rgb,
             S::Octal => Base::Oct,
             S::Binary => Base::Bin,
             _ => Base::Dec,
@@ -386,6 +416,7 @@ impl Base {
         match self {
             Base::Dec => S::Int,
             Base::Hex => S::Hex,
+            Base::Rgb => S::Rgb,
             Base::Oct => S::Octal,
             Base::Bin => S::Binary,
         }
@@ -394,7 +425,7 @@ impl Base {
     pub fn radix(self) -> u32 {
         match self {
             Base::Dec => 10,
-            Base::Hex => 16,
+            Base::Hex | Base::Rgb => 16,
             Base::Oct => 8,
             Base::Bin => 2,
         }
@@ -405,7 +436,7 @@ impl Base {
     pub fn prefix(self) -> &'static str {
         match self {
             Base::Dec => "",
-            Base::Hex => "0x",
+            Base::Hex | Base::Rgb => "0x",
             Base::Oct => "0o",
             Base::Bin => "0b",
         }
@@ -420,6 +451,7 @@ impl Base {
         let digits = match self {
             Base::Dec => m.to_string(),
             Base::Hex => format!("{m:x}"),
+            Base::Rgb => format!("{m:06x}"),
             Base::Oct => format!("{m:o}"),
             Base::Bin => format!("{m:b}"),
         };
@@ -432,6 +464,7 @@ impl Base {
         match self {
             Base::Dec => n.to_string(),
             Base::Hex => format!("0x{n:x}"),
+            Base::Rgb => format!("0x{n:06x}"),
             Base::Oct => format!("0o{n:o}"),
             Base::Bin => format!("0b{n:b}"),
         }

@@ -1,0 +1,42 @@
+// A color is a point in OKLab, written as CSS writes one.
+sheet Fruit
+
+Tint : Color
+Pale : Color[fill]
+Code : Rgb
+Back : Color[hex]
+
+| Name   | Sold | Tint               | Pale | Code | Back |
+| ------ | ---- | ------------------ | ---- | ---- | ---- |
+| Apple  | 40   | #c8102e            | *    | *    | *    |
+| Banana | 65   | oklch(88% 0.17 95) | *    | *    | *    |
+| Kiwi   | 25   | <olivedrab>        | *    | *    | *    |
+| Plum   | 30   | <rebeccapurple>    | *    | *    | *    |
+
+Pale := Tint.mix(<white>, 0.6)
+Code := Tint.Rgb()
+Back := Code.Color()
+
+sheet Blends
+
+| Label   | Value                                                         |
+| ------- | ------------------------------------------------------------- |
+| Half    | = 0.5*<red> + 0.5*<blue>                                      |
+| Average | = Fruit.Tint.mean()                                           |
+| Hue     | = round(Fruit[Tint; 0].hue() / 1°, 3) * 1°                    |
+| Apart   | = round(Fruit[Tint; 0].distance(Fruit[Tint; 3]).Decimal(), 3) |
+| Made    | = oklch(0.7, 0.15, 30)                                        |
+
+plot Sold
+type: bar
+data: Fruit
+x: Name
+y: Sold
+color: Tint
+
+plot Share
+type: donut
+data: Fruit
+x: Name
+y: Sold
+color: Tint

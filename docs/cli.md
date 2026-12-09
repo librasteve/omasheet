@@ -15,6 +15,8 @@ Everything the app does is available on the command line. `omasheet` with no com
 | `omasheet import file.xlsx` | write an XLSX Workbook, CSV, JSON or Parquet file as an `.omx` |
 | `omasheet export file.omx --xlsx` | write the calculated sheets as XLSX, `--csv`, `--json` or `--parquet` |
 | `omasheet render report.md` | render a Markdown document with its files calculated |
+| `omasheet theme load` | on Omarchy, print the theme in use as a sheet of its colors |
+| `omasheet theme apply file.omx --name NAME` | on Omarchy, make a sheet's `Role` and `Tint` columns a new theme and put it in use |
 | `omasheet rates` | say what date the exchange rates are as of; `omasheet rates update` fetches the latest |
 
 ## Examples

@@ -125,7 +125,7 @@ fn frame(
         };
         // A whole column of nulls has no type of its own to write.
         let series = match ty {
-            S::Int | S::Hex | S::Octal | S::Binary => {
+            S::Int | S::Hex | S::Rgb | S::Octal | S::Binary => {
                 let v: Vec<Option<i64>> = cells
                     .iter()
                     .map(|v| match v {
@@ -223,6 +223,28 @@ fn frame(
                     .map_err(|e| e.to_string())?
                     .into_series()
             }
+            // A struct of two `Decimal(38, 18)`s, `lat` and `lon`. A null cell
+            // has both parts null.
+            S::Gps => {
+                let part = |pick: fn(&Dec, &Dec) -> Dec, name: &str| {
+                    let v: Vec<Option<i128>> = cells
+                        .iter()
+                        .map(|v| match v {
+                            Value::Gps(lat, lon) => {
+                                pick(lat, lon).rescale(18).map(|d| d.unscaled())
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    let ca: Int128Chunked = v.into_iter().collect_ca(name.into());
+                    ca.into_decimal_unchecked(MAX_PRECISION as usize, 18)
+                        .into_series()
+                };
+                let (lat, lon) = (part(|a, _| *a, "lat"), part(|_, b| *b, "lon"));
+                StructChunked::from_series(name, cells.len(), [lat, lon].iter())
+                    .map_err(|e| e.to_string())?
+                    .into_series()
+            }
             // A struct of two `Float64`s, `value` and `sigma`. A null cell
             // has both parts null.
             S::Scientific => {
@@ -243,19 +265,6 @@ fn frame(
             }
             // Numbers in the column's unit, or text where a cell has its
             // own; the kind goes in the metadata.
-            // A `Duration` is a Polars duration, but a cell with an
-            // uncertainty is not one: the column is then written as the
-            // numbers of its unit, with the `sigma`, as a kind of quantity.
-            S::Duration
-                if cells.iter().any(|v| matches!(v, Value::Quantity(_)))
-                    && omasheet_engine::omx::types::QId::from_name("Duration").is_some() =>
-            {
-                let id = omasheet_engine::omx::types::QId::from_name("Duration")
-                    .unwrap_or(omasheet_engine::omx::types::QId::ANY);
-                let (series, kind) = quantity_series(name, col, id, &cells)?;
-                kinds.push((col.name.clone(), kind));
-                series
-            }
             S::Quantity(id) => {
                 let (series, kind) = quantity_series(name, col, id, &cells)?;
                 kinds.push((col.name.clone(), kind));
@@ -317,13 +326,13 @@ fn frame(
                     .cast(&DataType::Date)
                     .map_err(|e| e.to_string())?
             }
-            S::Time => {
+            S::Clock => {
                 let v: Vec<Option<i64>> = cells
                     .iter()
                     .map(|v| match v {
                         // No scaling: a `Time` is held in the nanoseconds
                         // Polars holds one in.
-                        Value::Time(ns) => Some(*ns),
+                        Value::Clock(ns) => Some(*ns),
                         _ => None,
                     })
                     .collect();
@@ -373,6 +382,18 @@ fn frame(
                 Series::new(name, v)
                     .cast(&DataType::Datetime(TimeUnit::Microseconds, None))
                     .map_err(|e| e.to_string())?
+            }
+            // A color is its text, with the type in the metadata.
+            S::Color => {
+                kinds.push((col.name.clone(), "Color".to_string()));
+                let v: Vec<Option<String>> = cells
+                    .iter()
+                    .map(|v| match v {
+                        Value::Null => None,
+                        other => Some(format_exact(other, false, &Style::ISO)),
+                    })
+                    .collect();
+                Series::new(name, v)
             }
             // No one type: written the way a file writes it, as text.
             _ => {
@@ -449,11 +470,6 @@ fn quantity_series(
         .iter()
         .map(|v| match v {
             Value::Quantity(q) => q.convert(&unit).ok().map(|q| (q.value(), q.sigma())),
-            // A duration beside the uncertain ones is so many seconds.
-            Value::Duration(us) => match omasheet_engine::quantity::from_duration(*us) {
-                Value::Quantity(q) => q.convert(&unit).ok().map(|q| (q.value(), 0.0)),
-                _ => None,
-            },
             Value::Int(n, _) => Some((*n as f64, 0.0)),
             Value::Float(f) => Some((*f, 0.0)),
             Value::Scientific(x, s) => Some((*x, *s)),
@@ -689,7 +705,7 @@ fn cell(value: AnyValue<'_>, ty: S) -> Datum {
         AnyValue::DatetimeOwned(n, unit, tz) => {
             datetime_cell(n, unit, tz.as_ref().map(|z| z.as_str()))
         }
-        AnyValue::Time(ns) => Datum::Lit(date::format_time(ns.div_euclid(NANOS) * NANOS), S::Time),
+        AnyValue::Time(ns) => Datum::Lit(date::format_time(ns.div_euclid(NANOS) * NANOS), S::Clock),
         // A duration is held to the microsecond, and written in ISO 8601.
         AnyValue::Duration(n, unit) => {
             let micros = match unit {
@@ -720,6 +736,15 @@ fn cell(value: AnyValue<'_>, ty: S) -> Datum {
                     )
                 }
                 Some((None, None)) => Datum::Empty,
+                _ => Datum::Empty,
+            }
+        }
+        // A `GPS` point: a struct of `lat` and `lon`, written as `lat,lon`.
+        value @ (AnyValue::Struct(..) | AnyValue::StructOwned(_)) if ty == S::Gps => {
+            match omasheet_engine::dtype::gps_parts(value) {
+                Some((Some(lat), Some(lon))) => {
+                    Datum::Lit(omasheet_engine::omx::convert::gps_text(&lat, &lon), S::Gps)
+                }
                 _ => Datum::Empty,
             }
         }
@@ -945,6 +970,9 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<Imported, String> {
                 .find(|(k, _)| *k == format!("{KIND}{name}"))?
                 .1
                 .clone();
+            if kind == "Color" {
+                return (*ty == S::String).then_some(kind);
+            }
             let base = kind.split('[').next().unwrap_or(&kind);
             let id = omasheet_engine::omx::types::QId::from_name(base)?;
             let fits = match (id.named(), ty) {
@@ -968,7 +996,9 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<Imported, String> {
             let value = column.get(r).map_err(|e| e.to_string())?;
             let datum = cell(value, *ty);
             let general = kinds[row.len()].as_deref() == Some("Quantity");
+            let color = kinds[row.len()].as_deref() == Some("Color");
             row.push(match datum {
+                Datum::Text(text) if color => Datum::Lit(text, S::Color),
                 Datum::Text(text) | Datum::Lit(text, _) if general => {
                     quantity_text(&text, S::Quantity(omasheet_engine::omx::types::QId::ANY))
                 }

@@ -40,7 +40,7 @@ pub struct FileAst {
 }
 
 /// The controls a `plot` takes.
-pub const PLOT_KEYS: &str = "type, data, x, y, title, width, height, k, bins, labels, ticks, units, origin, logx, logy, fit, legend, palette";
+pub const PLOT_KEYS: &str = "type, data, x, y, y2, color, title, width, height, k, bins, labels, ticks, units, origin, logx, logy, fit, legend, palette";
 
 /// The controls of a plot that are `true` or `false`.
 pub const PLOT_FLAGS: [&str; 3] = ["logx", "logy", "legend"];
@@ -52,17 +52,17 @@ pub const PLOT_PALETTES: [&str; 7] = [
 
 /// What `fit` may be: a kind of curve fitted to the values, or `true` for
 /// the first, or `false` for none.
-pub const PLOT_FITS: &str = "none, straight, quadratic or bezier";
+pub const PLOT_FITS: &str = "none, polyline, straight, quadratic or bezier";
 
 /// The curve `value` of `fit` names: `none` is the points joined by straight
-/// segments, with no fit, and `false` says the same. A line plot left to
-/// itself is `bezier`; any other, `none`.
+/// segments, with no fit, and `false` says the same, as does leaving it out.
 pub fn fit_kind(value: &str) -> Option<&'static str> {
     match value {
         "false" | "none" => Some("none"),
         "true" | "straight" => Some("straight"),
         "quadratic" => Some("quadratic"),
         "bezier" => Some("bezier"),
+        "polyline" => Some("polyline"),
         _ => None,
     }
 }
@@ -202,7 +202,7 @@ pub struct ComputedDecl {
 }
 
 /// One cell: its text with surrounding whitespace removed, and where it is.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct CellSrc {
     pub text: String,
     pub span: Span,
@@ -352,6 +352,24 @@ fn strip_outer(line: &str) -> (usize, &str) {
     (lead + 1, inner.strip_suffix('|').unwrap_or(inner))
 }
 
+/// The most times `xx` repeats a row of a table.
+pub const MAX_REPEAT: usize = 1_000_000;
+
+/// A row written `| * | * | xx 12`: the row up to its last `|`, the count
+/// as written, and where the count starts in the line. `None` for any
+/// other line.
+pub fn repeat_suffix(line: &str) -> Option<(&str, &str, usize)> {
+    let end = line.trim_end();
+    let pipe = end.rfind('|')?;
+    let after = &end[pipe + 1..];
+    let rest = after.trim_start().strip_prefix("xx")?;
+    let count = rest.trim_start();
+    if count.len() == rest.len() || count.is_empty() || !count.bytes().all(|b| b.is_ascii_digit() || b == b'_') {
+        return None;
+    }
+    Some((&line[..=pipe], count, end.len() - count.len()))
+}
+
 fn is_separator(line: &str) -> bool {
     line.contains('-')
         && line
@@ -370,13 +388,13 @@ pub fn is_zone_name(s: &str) -> bool {
 /// The format `text` of a column of type `ty`, at `span`, or `None` with a
 /// diagnostic where it does not read or the type does not take it.
 fn read_format(text: &str, ty: S, span: Span, diags: &mut Vec<Diagnostic>) -> Option<Format> {
-    if text.trim() == crate::colfmt::GENERAL {
+    if crate::colfmt::is_general(text) {
         return Some(Format::General);
     }
     let Some(takes) = Format::conversions_of(ty) else {
         diags.push(
             Diagnostic::new(span, format!("{ty} does not take a format")).with_help(
-                "only Integer, Decimal, Float, Scientific, Quantity types, Boolean, Date, Time and Datetime take a format",
+                "only Integer, Decimal, Float, Scientific, Quantity types, Boolean, Date, Clock, Time and Datetime take a format",
             ),
         );
         return None;
@@ -412,6 +430,8 @@ fn read_format(text: &str, ty: S, span: Span, diags: &mut Vec<Diagnostic>) -> Op
         | Format::Boolean(_)
         | Format::Text(_)
         | Format::Duration(_)
+        | Format::Dms(_)
+        | Format::Color(_)
         | Format::General => span,
     };
     diags.push(
@@ -850,7 +870,12 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     }
                 }
             }
-            if body.trim() == "[general]" {
+            if body
+                .trim()
+                .strip_prefix('[')
+                .and_then(|b| b.strip_suffix(']'))
+                .is_some_and(crate::colfmt::is_general)
+            {
                 t.general
                     .push((trimmed[..n].to_string(), Span::new(src, at, at + n)));
                 i += 1;
@@ -926,7 +951,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                         format!("unknown type `{ty_text}`"),
                     )
                     .with_help(
-                        "the types are Int, Decimal, Fraction, Percent, Float, Scientific, Complex, String, Date, Time, Datetime, Duration and Boolean, and Quantity or a kind of quantity such as Length, Mass or Force",
+                        "the types are Int, Decimal, Fraction, Percent, Float, Scientific, Complex, String, Date, Clock, Datetime, Duration, Time, Boolean and Color, and Quantity or a kind of quantity such as Length, Mass or Force",
                     ),
                 ),
             }
@@ -980,12 +1005,20 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
         if after_header && is_separator(trimmed) {
             t.separator_line = Some(Span::new(src, line.start, line.start + line.text.len()));
             let rule = split_cells(cells_text, line.start + inside, src);
-            for (style, cell) in t.col_styles.iter_mut().zip(&rule) {
+            let raw: Vec<&str> = cells_text.split('|').collect();
+            for (k, (style, cell)) in t.col_styles.iter_mut().zip(&rule).enumerate() {
                 style.align = Style::align_of_rule(&cell.text);
                 // A `---` longer than four says a width, in a table with
                 // outer pipes; `settle_widths` drops one that only pads.
+                // One that touches its pipes, `|------|`, fills the spaces
+                // beside it as well, so it says two less, and is a width
+                // even where it is as wide as the cells.
                 let dashes = cell.text.trim().chars().count();
-                if outer && dashes >= 4 {
+                let tight = raw.get(k).is_some_and(|r| !r.is_empty() && r.trim() == *r);
+                if outer && tight && dashes >= 6 {
+                    style.width = (dashes - 2).min(u16::MAX as usize) as u16;
+                    style.pinned = true;
+                } else if outer && dashes >= 4 {
                     style.width = dashes.min(u16::MAX as usize) as u16;
                 }
             }
@@ -994,6 +1027,26 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             continue;
         }
         after_header = false;
+
+        // `| * | * | xx 12`: the row, twelve times over.
+        let mut times = 1;
+        let (inside, cells_text) = match repeat_suffix(line.text).filter(|_| outer) {
+            Some((body, count, count_at)) => {
+                let count_span = Span::new(src, line.start + count_at, line.start + count_at + count.len());
+                match count.replace('_', "").parse::<usize>() {
+                    Ok(n) if (1..=MAX_REPEAT).contains(&n) => times = n,
+                    _ => diags.push(
+                        Diagnostic::new(
+                            count_span,
+                            format!("a row is repeated from 1 to {MAX_REPEAT} times, not `{count}`"),
+                        )
+                        .with_help("write the count after the row: `| * | * | xx 12`"),
+                    ),
+                }
+                strip_outer(body)
+            }
+            None => (inside, cells_text),
+        };
 
         let cells = split_cells(cells_text, line.start + inside, src);
         if cells.len() != t.header.len() {
@@ -1021,6 +1074,22 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     first.text = text.to_string();
                 }
             }
+            // A formula cell is one cell's own; written once for many rows,
+            // it would be the same formula in each.
+            if times > 1
+                && let Some(cell) = cells.iter().find(|c| c.text.starts_with('='))
+            {
+                diags.push(
+                    Diagnostic::new(cell.span, "a row repeated with `xx` cannot hold a formula cell")
+                        .with_help("make it a computed column, `Name := …`, with `*` in its cells"),
+                );
+            }
+            for _ in 1..times {
+                t.row_styles.push(style);
+                t.rows.push(cells.clone());
+                t.row_lines
+                    .push(Span::new(src, line.start, line.start + line.text.len()));
+            }
             t.row_styles.push(style);
             t.rows.push(cells);
             t.row_lines
@@ -1043,7 +1112,7 @@ impl SheetDecl {
             let Some(style) = self.col_styles.get(k).copied() else {
                 continue;
             };
-            if style.width == 0 {
+            if style.width == 0 || style.pinned {
                 continue;
             }
             let mut natural = style.wrap(&self.header[k].0).chars().count().max(3);
@@ -1188,13 +1257,13 @@ mod tests {
         let (at, message) = one("A : Date[%d %-H:%M]");
         assert_eq!(at, "%-H");
         assert!(message.contains("Date"), "{message}");
-        assert!(one("A : Time[%d]").1.contains("Time"));
+        assert!(one("A : Clock[%d]").1.contains("Clock"));
     }
 
     #[test]
     fn parses_a_date_format() {
         let mut diags = Vec::new();
-        let src = "sheet T\n\nDue : Date[%d %b %Y]\nAt : Datetime[%]%H%] %z]\nT : Time[%I:%M %p]\n\nDue\n2025-01-31\n";
+        let src = "sheet T\n\nDue : Date[%d %b %Y]\nAt : Datetime[%]%H%] %z]\nT : Clock[%I:%M %p]\n\nDue\n2025-01-31\n";
         let ast = parse_file(src, 0, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         let schema = &ast.sheets[0].schema;
@@ -1267,5 +1336,33 @@ mod tests {
         parse_file("sheet T\n\nA | B\n1 | 2 | 3\n", 0, &mut diags);
         assert_eq!(diags.len(), 1);
         assert!(diags[0].message.contains("sheet `T`"));
+    }
+
+    #[test]
+    fn a_row_repeated_with_xx() {
+        let mut diags = Vec::new();
+        let src = "sheet T\n\n| A | B |\n| - | - |\n| 1 | * | xx 3\n| 2 | * |\n\nB := A\n";
+        let ast = parse_file(src, 0, &mut diags);
+        assert!(diags.is_empty(), "{diags:?}");
+        let t = &ast.sheets[0];
+        let firsts: Vec<&str> = t.rows.iter().map(|r| r[0].text.as_str()).collect();
+        assert_eq!(firsts, ["1", "1", "1", "2"]);
+        // The three share their line, which is the whole of it.
+        assert_eq!(t.row_lines[0], t.row_lines[2]);
+        assert_ne!(t.row_lines[2], t.row_lines[3]);
+        let line = t.row_lines[0];
+        assert_eq!(&src[line.start as usize..line.end as usize], "| 1 | * | xx 3");
+
+        // A count of none, and a formula cell written for many rows.
+        for (row, says) in [("| 1 | * | xx 0", "from 1 to"), ("| = 1 | * | xx 2", "formula cell")] {
+            let mut diags = Vec::new();
+            parse_file(&format!("sheet T\n\n| A | B |\n| - | - |\n{row}\n\nB := 1\n"), 0, &mut diags);
+            assert_eq!(diags.len(), 1, "{diags:?}");
+            assert!(diags[0].message.contains(says), "{}", diags[0].message);
+        }
+        // `xx` as a cell's own text, between pipes, is text.
+        let ast = parse_file("sheet T\n\n| A |\n| - |\n| xx 3 |\n", 0, &mut diags);
+        assert_eq!(ast.sheets[0].rows.len(), 1);
+        assert_eq!(ast.sheets[0].rows[0][0].text, "xx 3");
     }
 }

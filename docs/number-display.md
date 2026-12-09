@@ -27,8 +27,9 @@
 | Value | Shown as |
 |---|---|
 | More than 3 places | cut to 3 and marked, `12.346·` |
-| Below 1 | 3 significant digits, `0.000100·` and `0.00000000123·`; a number with few digits is whole, `0.000000001` |
-| Very large or very small | e notation from `1e10` up and below `1e-9`, `1.235e12·`, `9.99e-10` |
+| A larger whole part | fewer places, to keep 5 significant digits: `123.46·`, `1234.6·`, and none from five digits, `12,675·` |
+| Below 1 | 3 significant digits, `0.000100·` and `0.000000000000123·`; a number with few digits is whole, `0.0000000000001` |
+| Very large or very small | e notation from `1e13` up and below `1e-13`, `1.235e13·`, `9.99e-14` |
 | `Fraction`, denominator 10000 or less | mixed, `2 3/4` |
 | `Fraction`, larger denominator | as a decimal, `0.000100·` |
 | `Float` | the noise removed first: `sin(pi)` is `0·` and `100e0 * 1.1e0` is `110` |

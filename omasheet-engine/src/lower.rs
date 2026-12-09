@@ -166,6 +166,11 @@ impl<'a> Cx<'a> {
         }
         drop(taken);
         if let Some(unit) = unit {
+            // Money is exact, and a `Dec` of the engine's, where Polars
+            // would add it up in floating point.
+            if unit.dims() == siquant::Dim::of(siquant::Base::Currency) {
+                return None;
+            }
             // The file's own column is the numbers alone, or a struct of the
             // numbers and their uncertainties.
             let expr = match &dtype {
@@ -622,7 +627,7 @@ fn literal(l: &Lit) -> Option<Out> {
         Lit::Float(f) => Out::new(lit(*f), DataType::Float64),
         // Polars has no arithmetic for a struct, so a `Complex` stays on
         // the engine (D200).
-        Lit::Complex(..) => None,
+        Lit::Complex(..) | Lit::Gps(..) | Lit::Color(_) => None,
         // Nor for one with an uncertainty.
         Lit::Scientific(..) => None,
         // Nor for a quantity, which has a unit (add-si-units).
@@ -633,7 +638,7 @@ fn literal(l: &Lit) -> Option<Out> {
             lit(Scalar::new(DataType::Date, AnyValue::Date(*d))),
             DataType::Date,
         ),
-        Lit::Time(ns) => Out::new(
+        Lit::Clock(ns) => Out::new(
             lit(Scalar::new(DataType::Time, AnyValue::Time(*ns))),
             DataType::Time,
         ),
@@ -666,7 +671,7 @@ fn lit_of(v: Value) -> Option<Lit> {
         Value::String(s, _) => Lit::String(s.to_string()),
         Value::Boolean(b) => Lit::Boolean(b),
         Value::Date(d) => Lit::Date(d),
-        Value::Time(t) => Lit::Time(t),
+        Value::Clock(t) => Lit::Clock(t),
         Value::Datetime(t, None) => Lit::Datetime(t),
         Value::Duration(t) => Lit::Duration(t),
         _ => return None,
@@ -943,7 +948,7 @@ fn element(l: &Lit, dtype: &DataType) -> Option<AnyValue<'static>> {
         (Lit::Datetime(us), DataType::Datetime(TimeUnit::Microseconds, None)) => {
             AnyValue::Datetime(*us, TimeUnit::Microseconds, None)
         }
-        (Lit::Time(ns), DataType::Time) => AnyValue::Time(*ns),
+        (Lit::Clock(ns), DataType::Time) => AnyValue::Time(*ns),
         _ => return None,
     })
 }

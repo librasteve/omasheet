@@ -150,7 +150,7 @@ row become a cell. Each formula is written for the row it is on:
 - A cell that comes to nothing, or that failed, is left empty, with no
   formula.
 - An XLSX Workbook counts a time and a duration in days, and a whole number
-  beside a time in a file is seconds, so `At + 60` is written
+  beside a clock in a file is seconds, so `At + 60` is written
   `=C3+60/86400`. A `Duration` is written as the days it is, shown
   `[h]:mm:ss`, and a duration read from one comes back a `Duration`.
 - A sheet exported alone with `--sheet` cannot read another: those formulas
@@ -167,7 +167,7 @@ row become a cell. Each formula is written for the row it is on:
 | `Integer`, `Decimal` | the nearest floating-point number | in full, to its 18 places: `1.0/3` is `0.333333333333333333` |
 | `Fraction` | the nearest floating-point number | its text, `1/7`: exact, and read back as a fraction here |
 | `Percent` | that number, formatted as a percentage | `40%`; `33.33333333%` for a third |
-| `Date`, `Time`, `Datetime` | a date or time cell | `2025-01-31`, `09:30`, `2025-01-31T09:30` |
+| `Date`, `Clock`, `Datetime` | a date or time cell | `2025-01-31`, `09:30`, `2025-01-31T09:30` |
 | a cell that failed | empty | empty |
 
 JSON is written as it is read: an object holding each sheet by name as a
@@ -183,7 +183,7 @@ name. With `--sheet` it is the rows of that sheet alone.
 | `Scientific` | a string, as a file writes it: `"10.5 ± 0.3"` |
 | `Complex` | a string, as a file writes it: `"3+4i"` |
 | `String`, `Boolean` | a string; `true` or `false` |
-| `Date`, `Time`, `Datetime` | a string, as a file writes it: `"2025-01-31"` |
+| `Date`, `Clock`, `Datetime` | a string, as a file writes it: `"2025-01-31"` |
 | an empty cell, or one that failed | `null` |
 
 Anything written less exactly than the file holds it is reported, with the
@@ -239,7 +239,8 @@ type its own name stands for rather than converted into something near it.
 | `Boolean` | `boolean` |
 | `String` | UTF-8 `byte_array` |
 | `Date` | `date32` |
-| `Time` | `time64`, in nanoseconds |
+| `Clock` | `time64`, in nanoseconds |
+| `Duration` | `duration`, in microseconds |
 | `Datetime` | `timestamp`, in microseconds |
 | a blank cell | a null |
 | a cell that failed | a null, and it is reported |

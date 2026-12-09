@@ -21,7 +21,7 @@ use crate::{Lowering, Options, ROW_THRESHOLD, lower};
 use omasheet_omx::ast::Lit;
 use omasheet_omx::ast::{BinOp, UnOp};
 use omasheet_omx::check::Join;
-use omasheet_omx::colfmt::{DurationStyle, Format};
+use omasheet_omx::colfmt::{ColorStyle, DurationStyle, Format};
 use omasheet_omx::cycle;
 use omasheet_omx::date;
 use omasheet_omx::decimal::{Dec, SHOWN_PRECISION};
@@ -143,6 +143,9 @@ enum Prog<'p> {
     Held(Box<Program>),
 }
 
+/// The most values a range is written out as, or `xx` and `++` make.
+const LIST_MAX: usize = 10_000_000;
+
 impl std::ops::Deref for Prog<'_> {
     type Target = Program;
     fn deref(&self) -> &Program {
@@ -189,6 +192,9 @@ pub struct Engine<'p> {
     aggregates: RefCell<Vec<(usize, usize, Attempt)>>,
     /// And of each condition picking rows of a sheet, by that sheet.
     filters: RefCell<Vec<(usize, Attempt)>>,
+    /// What a column's formula that gives the whole column came to, by
+    /// where its node is: worked out once and read a row at a time.
+    fills: RefCell<HashMap<usize, Rc<Vec<Value>>>>,
     /// What `is_unique` and its kin answer over a column of a sheet, by
     /// the function, the sheet and the column: worked out once for the
     /// column and looked up a row at a time.
@@ -353,7 +359,7 @@ impl Scalar {
             Value::Float(f) => Scalar::Float(*f),
             Value::Boolean(b) => Scalar::Boolean(*b),
             Value::Date(d) => Scalar::Date(*d),
-            Value::Time(t) => Scalar::Time(*t),
+            Value::Clock(t) => Scalar::Time(*t),
             Value::Datetime(us, None) => Scalar::Datetime(*us),
             Value::Duration(us) => Scalar::Duration(*us),
             Value::String(s, bare) => Scalar::Text(s.to_string(), *bare),
@@ -371,7 +377,7 @@ impl Scalar {
             Scalar::Float(f) => Value::Float(*f),
             Scalar::Boolean(b) => Value::Boolean(*b),
             Scalar::Date(d) => Value::Date(*d),
-            Scalar::Time(t) => Value::Time(*t),
+            Scalar::Time(t) => Value::Clock(*t),
             Scalar::Datetime(us) => Value::Datetime(*us, None),
             Scalar::Duration(us) => Value::Duration(*us),
             Scalar::Text(s, bare) => Value::String(Rc::from(s.as_str()), *bare),
@@ -555,6 +561,7 @@ impl<'p> Engine<'p> {
             attempts: RefCell::new(Vec::new()),
             aggregates: RefCell::new(Vec::new()),
             filters: RefCell::new(Vec::new()),
+            fills: RefCell::new(HashMap::new()),
             marks: RefCell::new(Vec::new()),
             shaped: RefCell::new(Vec::new()),
             reads: RefCell::new(Vec::new()),
@@ -1277,7 +1284,10 @@ impl<'p> Engine<'p> {
     fn derived(&self, t: usize, node: &Node) -> Option<(Vec<PlColumn>, Expr, DataType, S)> {
         let constant = |i| self.const_value(i).ok();
         let unit = |c| self.quantity_unit(t, c);
-        let column = |c| self.pl_column(t, c);
+        let column = |c| {
+            self.pl_column(t, c)
+                .filter(|_| self.prog.sheets[t].cols[c].ty != S::Color)
+        };
         let cx = lower::Cx::new(&column, &constant, &unit);
         let out = lower::expr(node, &cx)?;
         if out.unit.is_some() || matches!(out.dtype, DataType::Struct(_)) || cx.windowed() {
@@ -2161,6 +2171,10 @@ impl<'p> Engine<'p> {
         if (col.ty == S::Scientific || quantity.is_some()) && !matches!(col.kind, ColKind::Frame) {
             return self.uncertain_column(t, c, quantity.as_ref());
         }
+        // A color is text to Polars, which would compare and sort it as that.
+        if col.ty == S::Color {
+            return None;
+        }
         // A plan is over a column whose type the checker knows, declared or
         // inferred from all of its cells (widen-polars-lowering D-W1, D-W2).
         // Where it is one type, that type is the plan's. A `Fraction` is
@@ -2791,14 +2805,6 @@ impl<'p> Engine<'p> {
                 };
                 crate::quantity::dress(v, id, unit.as_ref()).or_else(|m| fail(span, m))?
             }
-            // A `Duration` column holds a quantity of time as microseconds,
-            // or with an uncertainty as seconds.
-            S::Duration => match &v {
-                Value::Quantity(q) => {
-                    crate::quantity::into_duration(q).or_else(|m| fail(span, m))?
-                }
-                _ => v,
-            },
             _ => v,
         };
         // A column with a zone shows an instant on that zone's clocks.
@@ -2824,7 +2830,7 @@ impl<'p> Engine<'p> {
                     | (_, S::Any)
                     | (
                         Value::Int(..),
-                        S::Int | S::Hex | S::Octal | S::Binary | S::Decimal
+                        S::Int | S::Hex | S::Rgb | S::Octal | S::Binary | S::Decimal
                     )
                     | (Value::Decimal(_), S::Decimal)
                     | (Value::Fraction(_), S::Fraction)
@@ -2834,11 +2840,12 @@ impl<'p> Engine<'p> {
                     | (Value::Scientific(..), S::Scientific)
                     | (Value::Quantity(_), S::Quantity(_))
                     | (Value::String(..), S::String | S::Url | S::Email | S::Uuid)
+                    | (Value::Gps(..), S::Gps)
+                    | (Value::Color(_), S::Color)
                     | (Value::Boolean(_), S::Boolean)
                     | (Value::Date(_), S::Date)
-                    | (Value::Time(_), S::Time)
+                    | (Value::Clock(_), S::Clock)
                     | (Value::Duration(_), S::Duration)
-                    | (Value::Quantity(_), S::Duration)
                     | (
                         Value::Datetime(_, None) | Value::Datetime(_, Some(_)),
                         S::Datetime
@@ -3681,6 +3688,9 @@ impl<'p> Engine<'p> {
                         (UnOp::Neg, Value::Quantity(q)) => {
                             crate::quantity::negate(q).or_else(|m| fail(span, m))
                         }
+                        (UnOp::Neg, Value::Color(c)) => {
+                            Ok(Value::Color(std::sync::Arc::new(c.scale(-1.0))))
+                        }
                         (UnOp::Neg, v) if v.is_numeric() => {
                             let zero = match v {
                                 Value::Int(_, b) => Value::Int(0, *b),
@@ -3752,6 +3762,7 @@ impl<'p> Engine<'p> {
                 Some(v) => Ok(v.clone()),
                 None => Err(Fail::Poison),
             },
+            Ir::Fill(inner) => self.fill(inner, span, fr),
             Ir::Single(inner) => match self.eval(inner, fr)? {
                 Value::Vector(items) => match items.len() {
                     0 => Ok(Value::Null),
@@ -3927,23 +3938,32 @@ impl<'p> Engine<'p> {
     /// of a vector at random; with a count, that many in a vector, `roll`
     /// putting each back, so that it may come again, and `pick` not, so
     /// that it comes once, and no more than the vector holds.
+    /// A range written out as the whole numbers it spans, or `None` where
+    /// `node` is not a range.
+    fn range_items(&self, node: &Node, fr: &mut Frames) -> Option<R<Vec<Value>>> {
+        let Ir::Binary(op @ (BinOp::Range | BinOp::RangeEx), lo, hi) = &node.kind else {
+            return None;
+        };
+        Some((|| {
+            let (lo, hi) = (self.int(lo, fr)?, self.int(hi, fr)?);
+            let end = if *op == BinOp::Range {
+                hi.saturating_add(1)
+            } else {
+                hi
+            };
+            if end.saturating_sub(lo) > LIST_MAX as i64 {
+                return fail(node.span, "this range is too long to write out");
+            }
+            Ok((lo..end).map(Value::int).collect())
+        })())
+    }
+
     fn choose(&self, func: Func, args: &[Node], span: Span, fr: &mut Frames) -> R {
         // A range written out is the whole numbers it spans: `(1..6).roll()`
         // is a die.
-        let items = match &args[0].kind {
-            Ir::Binary(op @ (BinOp::Range | BinOp::RangeEx), lo, hi) => {
-                let (lo, hi) = (self.int(lo, fr)?, self.int(hi, fr)?);
-                let end = if *op == BinOp::Range {
-                    hi.saturating_add(1)
-                } else {
-                    hi
-                };
-                if end.saturating_sub(lo) > 10_000_000 {
-                    return fail(args[0].span, "this range is too long to take from");
-                }
-                Rc::new((lo..end).map(Value::int).collect::<Vec<_>>())
-            }
-            _ => match self.eval(&args[0], fr)? {
+        let items = match self.range_items(&args[0], fr) {
+            Some(items) => Rc::new(items?),
+            None => match self.eval(&args[0], fr)? {
                 Value::Vector(items) => items,
                 _ => return fail(args[0].span, "expected a column or a vector here"),
             },
@@ -3983,7 +4003,272 @@ impl<'p> Engine<'p> {
         }
     }
 
+    /// `a xx n`, the first worked out afresh each time, as Raku's `xx`
+    /// does, so `rand() xx 3` is three draws; and `a ++ b`. A vector or a
+    /// range is laid out value by value, so the result is never nested.
+    fn list(&self, func: Func, args: &[Node], span: Span, fr: &mut Frames) -> R {
+        let mut out: Vec<Value> = Vec::new();
+        let add = |this: &Self, node: &Node, out: &mut Vec<Value>, fr: &mut Frames| -> R<()> {
+            match this.range_items(node, fr) {
+                Some(items) => out.extend(items?),
+                None => match this.eval(node, fr)? {
+                    Value::Vector(items) => out.extend(items.iter().cloned()),
+                    single => out.push(single),
+                },
+            }
+            if out.len() > LIST_MAX {
+                return fail(span, "this vector is too long");
+            }
+            Ok(())
+        };
+        if func == Func::Concat {
+            add(self, &args[0], &mut out, fr)?;
+            add(self, &args[1], &mut out, fr)?;
+        } else {
+            let times = self.int(&args[1], fr)?;
+            if times < 0 {
+                return fail(args[1].span, "`xx` needs a count that is not negative");
+            }
+            for _ in 0..times {
+                add(self, &args[0], &mut out, fr)?;
+            }
+        }
+        Ok(Value::Vector(Rc::new(out)))
+    }
+
+    /// This row's value of a column's formula that gives the whole column.
+    /// The vector is worked out once, so `(1..6).roll() xx 4` is four
+    /// rolls down the column, not four for each row. One value is every
+    /// row's; rows past the end are empty; more values than rows is an
+    /// error, as a value dropped unsaid would be.
+    fn fill(&self, inner: &Node, span: Span, fr: &mut Frames) -> R {
+        let Some(&(t, r)) = fr.last() else {
+            return Err(Fail::Poison);
+        };
+        let key = inner as *const Node as usize;
+        let cached = self.fills.borrow().get(&key).cloned();
+        let items = match cached {
+            Some(items) => items,
+            None => {
+                let items = match self.range_items(inner, fr) {
+                    Some(items) => Rc::new(items?),
+                    None => match self.eval(inner, fr)? {
+                        Value::Vector(items) => items,
+                        Value::Range {
+                            lo,
+                            hi,
+                            after,
+                            exclusive,
+                        } => {
+                            let start = lo.saturating_add(after as i64);
+                            let end = if exclusive { hi } else { hi.saturating_add(1) };
+                            if end.saturating_sub(start) > LIST_MAX as i64 {
+                                return fail(span, "this range is too long to write out");
+                            }
+                            Rc::new((start..end).map(Value::int).collect())
+                        }
+                        single => Rc::new(vec![single]),
+                    },
+                };
+                let rows = self.nrows(t);
+                if items.len() > 1 && items.len() > rows {
+                    return fail(
+                        span,
+                        format!(
+                            "this column's formula gives {} values, but sheet `{}` has {} row{}",
+                            items.len(),
+                            self.prog.sheets[t].name,
+                            rows,
+                            if rows == 1 { "" } else { "s" }
+                        ),
+                    );
+                }
+                self.fills.borrow_mut().insert(key, items.clone());
+                items
+            }
+        };
+        Ok(match items.len() {
+            1 => items[0].clone(),
+            _ => items.get(r).cloned().unwrap_or(Value::Null),
+        })
+    }
+
+    /// `oklch(l, c, h)`, the parts of a color and `mix`.
+    fn color(&self, func: Func, args: &[Node], span: Span, fr: &mut Frames) -> R {
+        let mut values = Vec::new();
+        for arg in args {
+            values.push(self.eval(arg, fr)?);
+        }
+        let number = |i: usize| -> R<f64> {
+            match &values[i] {
+                Value::Int(n, _) => Ok(*n as f64),
+                Value::Decimal(d) | Value::Percent(d) => Ok(d.to_f64()),
+                Value::Fraction(r) => Ok(r.to_f64()),
+                Value::Float(f) | Value::Scientific(f, _) => Ok(*f),
+                other => fail(
+                    args[i].span,
+                    format!("expected a number, found {}", other.kind()),
+                ),
+            }
+        };
+        let made = |c| Value::Color(std::sync::Arc::new(c));
+        if matches!(func, Func::ColorNew | Func::Mix)
+            && values.iter().any(|v| matches!(v, Value::Null))
+        {
+            return Ok(Value::Null);
+        }
+        if func == Func::ColorNew {
+            let alpha = if values.len() == 4 { number(3)? } else { 1.0 };
+            let hue = match &values[2] {
+                v @ Value::Quantity(_) => match crate::quantity::in_degrees(v) {
+                    Some(d) => d.to_f64(),
+                    None => return fail(args[2].span, "a hue is an angle or degrees"),
+                },
+                _ => number(2)?,
+            };
+            return omasheet_omx::color::Color::oklch(number(0)?, number(1)?, hue, alpha)
+                .map(made)
+                .or_else(|m| fail(span, m));
+        }
+        if func == Func::Mix {
+            let a = as_color(&values[0], args[0].span)?;
+            let b = as_color(&values[1], args[1].span)?;
+            return Ok(made(a.mix(&b, number(2)?)));
+        }
+        let part = |v: &Value| -> R {
+            if matches!(v, Value::Null) {
+                return Ok(Value::Null);
+            }
+            let c = as_color(v, args[0].span)?;
+            Ok(Value::Float(match func {
+                Func::Lightness => c.l,
+                Func::Chroma => c.chroma(),
+                Func::Hue => {
+                    return Ok(match siquant::Unit::parse("°", siquant::Scope::Live) {
+                        Ok(unit) => crate::quantity::from_lit(c.hue(), 0.0, &unit),
+                        Err(_) => Value::Float(c.hue()),
+                    });
+                }
+                _ => c.alpha,
+            }))
+        };
+        match &values[0] {
+            Value::Vector(items) => Ok(Value::Vector(Rc::new(
+                items.iter().map(part).collect::<R<Vec<_>>>()?,
+            ))),
+            single => part(single),
+        }
+    }
+
     /// `x.fmt(spec)`: a value, or each of a column's, as text in a format.
+    /// `GPS(lat, lon)`, `lat`, `lon`, `distance` and `bearing`: a point is
+    /// text, `lat,lon`, in decimal degrees. A point that does not read is an
+    /// error, and an empty one gives an empty answer.
+    fn gps(&self, func: Func, args: &[Node], span: Span, fr: &mut Frames) -> R {
+        use omasheet_omx::decimal::Dec;
+        let point = |v: &Value, at: Span| -> R<Option<(Dec, Dec)>> {
+            match v {
+                Value::Null => Ok(None),
+                Value::Gps(lat, lon) => Ok(Some((*lat, *lon))),
+                // Text is read as a point, as `'51.5,-0.1'.GPS()` does.
+                Value::String(s, _) => match omasheet_omx::text::parse_gps(s.trim()) {
+                    Some((_, lat, lon)) => Ok(Some((lat, lon))),
+                    None => fail(
+                        at,
+                        format!("`{s}` is not a GPS point such as `51.5074,-0.1278`"),
+                    ),
+                },
+                other => fail(at, format!("expected a GPS point, found {}", other.kind())),
+            }
+        };
+        if func == Func::GpsNew {
+            let mut parts = [Dec::from_i64(0); 2];
+            for (part, arg) in parts.iter_mut().zip(args) {
+                *part = match self.eval(arg, fr)? {
+                    Value::Null => return Ok(Value::Null),
+                    // An angle is in degrees, whatever it was written in.
+                    v @ Value::Quantity(_) => match crate::quantity::in_degrees(&v) {
+                        Some(d) => d,
+                        None => {
+                            return fail(
+                                arg.span,
+                                format!("`GPS` needs angles or degrees, found {}", v.kind()),
+                            );
+                        }
+                    },
+                    Value::Int(n, _) => Dec::from_i64(n),
+                    Value::Decimal(d) => d,
+                    Value::Fraction(r) => Dec::from_f64(r.to_f64()).unwrap_or(Dec::from_i64(0)),
+                    Value::Float(f) => match Dec::from_f64(f) {
+                        Some(d) => d,
+                        None => return fail(arg.span, "a GPS point needs finite degrees"),
+                    },
+                    other => {
+                        return fail(
+                            arg.span,
+                            format!("`GPS` needs numbers of degrees, found {}", other.kind()),
+                        );
+                    }
+                };
+            }
+            if parts[0].to_f64().abs() > 90.0 || parts[1].to_f64().abs() > 180.0 {
+                return fail(
+                    span,
+                    "a latitude is within 90 degrees and a longitude within 180",
+                );
+            }
+            return Ok(Value::Gps(parts[0], parts[1]));
+        }
+        if matches!(func, Func::Lat | Func::Lon) {
+            let part = |v: &Value| -> R {
+                Ok(match point(v, args[0].span)? {
+                    Some((lat, lon)) => {
+                        crate::quantity::degrees(if func == Func::Lat { lat } else { lon })
+                    }
+                    None => Value::Null,
+                })
+            };
+            return match self.eval(&args[0], fr)? {
+                Value::Vector(items) => Ok(Value::Vector(Rc::new(
+                    items.iter().map(part).collect::<R<Vec<_>>>()?,
+                ))),
+                single => part(&single),
+            };
+        }
+        let (a, b) = (self.eval(&args[0], fr)?, self.eval(&args[1], fr)?);
+        if func == Func::Distance && (matches!(a, Value::Color(_)) || matches!(b, Value::Color(_)))
+        {
+            if matches!(a, Value::Null) || matches!(b, Value::Null) {
+                return Ok(Value::Null);
+            }
+            let (a, b) = (as_color(&a, args[0].span)?, as_color(&b, args[1].span)?);
+            return Ok(Value::Float(a.distance(&b)));
+        }
+        let (Some(a), Some(b)) = (point(&a, args[0].span)?, point(&b, args[1].span)?) else {
+            return Ok(Value::Null);
+        };
+        let (p1, l1) = (a.0.to_f64().to_radians(), a.1.to_f64().to_radians());
+        let (p2, l2) = (b.0.to_f64().to_radians(), b.1.to_f64().to_radians());
+        let dl = l2 - l1;
+        if func == Func::Bearing {
+            let y = dl.sin() * p2.cos();
+            let x = p1.cos() * p2.sin() - p1.sin() * p2.cos() * dl.cos();
+            let deg = y.atan2(x).to_degrees().rem_euclid(360.0);
+            return match siquant::Unit::parse("°", siquant::Scope::Live) {
+                Ok(unit) => Ok(crate::quantity::from_lit(deg, 0.0, &unit)),
+                Err(_) => Ok(Value::Float(deg)),
+            };
+        }
+        // Haversine, on the mean radius of the Earth.
+        const EARTH: f64 = 6_371_008.8;
+        let h = ((p2 - p1) / 2.0).sin().powi(2) + p1.cos() * p2.cos() * (dl / 2.0).sin().powi(2);
+        let metres = 2.0 * EARTH * h.sqrt().min(1.0).asin();
+        match siquant::Unit::parse("m", siquant::Scope::Live) {
+            Ok(unit) => Ok(crate::quantity::from_lit(metres, 0.0, &unit)),
+            Err(_) => Ok(Value::Float(metres)),
+        }
+    }
+
     fn fmt(&self, args: &[Node], fr: &mut Frames) -> R {
         let spec = match self.eval(&args[1], fr)? {
             Value::String(s, _) => s,
@@ -3999,17 +4284,19 @@ impl<'p> Engine<'p> {
                 Value::Null => return Ok(Value::Null),
                 Value::Int(_, Base::Dec) => S::Int,
                 Value::Int(_, Base::Hex) => S::Hex,
+                Value::Int(_, Base::Rgb) => S::Rgb,
                 Value::Int(_, Base::Oct) => S::Octal,
                 Value::Int(_, Base::Bin) => S::Binary,
                 Value::Decimal(_) => S::Decimal,
                 Value::Fraction(_) => S::Fraction,
                 Value::Percent(_) => S::Percent,
+                Value::Color(_) => S::Color,
                 Value::Float(_) => S::Float,
                 Value::Scientific(..) => S::Scientific,
                 Value::Quantity(_) => S::Quantity(omasheet_omx::types::QId::ANY),
                 Value::Boolean(_) => S::Boolean,
                 Value::Date(_) => S::Date,
-                Value::Time(_) => S::Time,
+                Value::Clock(_) => S::Clock,
                 Value::Datetime(..) => S::Datetime,
                 Value::Duration(_) => S::Duration,
                 other => {
@@ -4460,7 +4747,7 @@ impl<'p> Engine<'p> {
                         Value::Date(d) => Ok(Value::Date(d + 1)),
                         // The next second, which is what it was before
                         // either was held any finer.
-                        Value::Time(t) => Ok(Value::Time(t + date::NANOS)),
+                        Value::Clock(t) => Ok(Value::Clock(t + date::NANOS)),
                         Value::Datetime(t, None) => Ok(Value::Datetime(t + date::MICROS, None)),
                         v if v.is_numeric() => {
                             let one = match v {
@@ -4576,6 +4863,7 @@ impl<'p> Engine<'p> {
                 (self.draw() >> 11) as f64 / (1u64 << 53) as f64,
             )),
             Func::Roll | Func::Pick => self.choose(func, args, span, fr),
+            Func::Repeat | Func::Concat => self.list(func, args, span, fr),
             Func::IsUnique | Func::IsDuplicated | Func::IsFirstDistinct | Func::IsLastDistinct => {
                 self.among(func, args, fr)
             }
@@ -4600,6 +4888,15 @@ impl<'p> Engine<'p> {
             }
             Func::Today => Ok(Value::Date(date::split_datetime(self.now).0)),
             Func::Now => Ok(Value::Datetime(self.now, None)),
+            Func::ColorNew
+            | Func::Lightness
+            | Func::Chroma
+            | Func::Hue
+            | Func::Alpha
+            | Func::Mix => self.color(func, args, span, fr),
+            Func::GpsNew | Func::Lat | Func::Lon | Func::Distance | Func::Bearing => {
+                self.gps(func, args, span, fr)
+            }
             Func::Complex => {
                 let mut parts = [0.0; 2];
                 for (part, arg) in parts.iter_mut().zip(args) {
@@ -4733,10 +5030,84 @@ impl<'p> Engine<'p> {
                     single => one(&single),
                 }
             }
-            Func::UnitOf | Func::ValueOf => {
-                let unit = matches!(func, Func::UnitOf);
+            Func::Db | Func::Bel | Func::Ratio => {
+                let amplitude = match args.get(1) {
+                    Some(a) => {
+                        let v = self.eval(a, fr)?;
+                        crate::quantity::is_amplitude(&v).or_else(|m| fail(a.span, m))?
+                    }
+                    None => false,
+                };
                 let one = |v: &Value| -> R {
-                    crate::quantity::part(v, unit).or_else(|m| fail(args[0].span, m))
+                    match func {
+                        Func::Db => crate::quantity::level(v, "dB", amplitude),
+                        Func::Bel => crate::quantity::level(v, "Bel", amplitude),
+                        _ => crate::quantity::ratio(v, amplitude),
+                    }
+                    .or_else(|m| fail(args[0].span, m))
+                };
+                match self.eval(&args[0], fr)? {
+                    Value::Vector(items) => Ok(Value::Vector(Rc::new(
+                        items.iter().map(one).collect::<R<Vec<_>>>()?,
+                    ))),
+                    single => one(&single),
+                }
+            }
+            Func::Interpolate => {
+                let mut parts = Vec::with_capacity(args.len());
+                for a in args {
+                    parts.push(self.eval(a, fr)?);
+                }
+                let len = parts.iter().find_map(|p| match p {
+                    Value::Vector(items) => Some(items.len()),
+                    _ => None,
+                });
+                let text = |p: &Value, row: usize| -> String {
+                    let p = match p {
+                        Value::Vector(items) => items.get(row).unwrap_or(&Value::Null),
+                        scalar => scalar,
+                    };
+                    match p {
+                        Value::Null => String::new(),
+                        Value::String(s, _) => s.to_string(),
+                        other => crate::value::format_exact(
+                            other,
+                            false,
+                            &omasheet_omx::date::Style::ISO,
+                        ),
+                    }
+                };
+                match len {
+                    Some(n) => Ok(Value::Vector(Rc::new(
+                        (0..n)
+                            .map(|row| {
+                                Value::String(
+                                    parts
+                                        .iter()
+                                        .map(|p| text(p, row))
+                                        .collect::<String>()
+                                        .into(),
+                                    true,
+                                )
+                            })
+                            .collect(),
+                    ))),
+                    None => Ok(Value::String(
+                        parts.iter().map(|p| text(p, 0)).collect::<String>().into(),
+                        true,
+                    )),
+                }
+            }
+            Func::UnitOf | Func::ValueOf | Func::UncertaintyOf => {
+                let unit = matches!(func, Func::UnitOf);
+                let sigma = matches!(func, Func::UncertaintyOf);
+                let one = |v: &Value| -> R {
+                    let part = if sigma {
+                        crate::quantity::uncertainty(v)
+                    } else {
+                        crate::quantity::part(v, unit)
+                    };
+                    part.or_else(|m| fail(args[0].span, m))
                 };
                 match self.eval(&args[0], fr)? {
                     Value::Vector(items) => Ok(Value::Vector(Rc::new(
@@ -4796,7 +5167,7 @@ impl<'p> Engine<'p> {
                     let (days, time) = match v {
                         Value::Null => return Ok(Value::Null),
                         Value::Date(d) => (Some(*d), None),
-                        Value::Time(t) => (None, Some(*t)),
+                        Value::Clock(t) => (None, Some(*t)),
                         Value::Datetime(t, None) => {
                             let (days, time) = date::split_datetime(*t);
                             (Some(days), Some(time))
@@ -4841,7 +5212,7 @@ impl<'p> Engine<'p> {
                         }
                         _ => {
                             return time
-                                .map(Value::Time)
+                                .map(Value::Clock)
                                 .ok_or(())
                                 .or_else(|_| fail(args[0].span, "a Date has no time"));
                         }
@@ -5141,7 +5512,7 @@ impl<'p> Engine<'p> {
                     }
                     if !started {
                         started = true;
-                        if v.is_quantity() {
+                        if v.is_quantity() || matches!(v, Value::Color(_)) {
                             by_int = Ok(v);
                             return;
                         }
@@ -5558,7 +5929,6 @@ impl<'p> Engine<'p> {
             },
             Some(Format::Quantity(f)) => match v {
                 Value::Quantity(q) => Some(crate::quantity::show_in(q, f, &style)),
-                Value::Duration(us) => crate::quantity::show_duration_in(*us, f, &style),
                 // `general` on a column of quantities rounds its other
                 // values too, such as a `Complex` beside them.
                 other if f.number == Some(Default::default()) => Some(
@@ -5566,13 +5936,18 @@ impl<'p> Engine<'p> {
                 ),
                 _ => None,
             },
-            Some(Format::Duration(d)) => match v {
-                Value::Duration(us) => Some(match d.resolve(*us) {
-                    DurationStyle::Clock => duration::format_clock(*us),
-                    DurationStyle::Pattern(p) => duration::format_pattern(*us, &p),
-                    DurationStyle::Seconds => duration::format_seconds(*us),
-                    _ => duration::format(*us),
+            // `iso` is a `Duration`'s; the clock forms show an exact `Time`.
+            Some(Format::Duration(d)) => match (v, d) {
+                (Value::Duration(us), DurationStyle::Iso) => Some(duration::format(*us)),
+                (Value::Quantity(q), d) => crate::quantity::clock_micros(q).map(|us| match d {
+                    DurationStyle::Pattern(p) => duration::format_pattern(us, p),
+                    _ => duration::format_clock(us),
                 }),
+                _ => None,
+            },
+            Some(Format::Dms(places)) => match v {
+                Value::Quantity(q) => q.to_dms(*places).ok(),
+                Value::Gps(lat, lon) => Some(crate::value::gps_dms(lat, lon, *places)),
                 _ => None,
             },
             Some(Format::Boolean(f)) => match v {
@@ -5586,6 +5961,14 @@ impl<'p> Engine<'p> {
             Some(Format::General) => {
                 Some(crate::value::format_general(v, quoted, &self.options.style))
             }
+            Some(Format::Color(style)) => match v {
+                Value::Color(c) => match style {
+                    ColorStyle::Oklch => Some(c.oklch_text()),
+                    ColorStyle::Hex => Some(c.hex()),
+                    ColorStyle::Fill => None,
+                },
+                _ => None,
+            },
             // How text flows is for the grid to draw; the text is as it is.
             Some(Format::Text(_)) | None => None,
         };
@@ -5604,7 +5987,7 @@ impl<'p> Engine<'p> {
         };
         Some(match v {
             Value::Date(d) => Moment::date(*d),
-            Value::Time(t) => Moment::time(*t),
+            Value::Clock(t) => Moment::time(*t),
             Value::Datetime(t, None) => {
                 let (wall, zone) = match self.localised(v) {
                     Some(Value::Datetime(local, None)) => (local, &self.local),
@@ -5806,6 +6189,19 @@ pub(crate) fn average(total: &Value, n: i64) -> Result<Value, String> {
         (Value::Int(..), m @ Value::Fraction(_)) => m.plain(),
         (_, m) => m,
     })
+}
+
+/// A color, or text that reads as one.
+fn as_color(v: &Value, at: Span) -> R<std::sync::Arc<omasheet_omx::color::Color>> {
+    match v {
+        Value::Color(c) => Ok(c.clone()),
+        Value::String(s, _) => match omasheet_omx::color::read(s) {
+            Some(Ok(c)) => Ok(std::sync::Arc::new(c)),
+            Some(Err(why)) => fail(at, format!("`{s}` is not a color: {why}")),
+            None => fail(at, format!("`{s}` is not a color")),
+        },
+        other => fail(at, format!("expected a color, found {}", other.kind())),
+    }
 }
 
 /// The day of the year a date falls on, 1 to 366.

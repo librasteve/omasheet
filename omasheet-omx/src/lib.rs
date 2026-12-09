@@ -9,6 +9,7 @@
 pub mod ast;
 pub mod check;
 pub mod colfmt;
+pub mod color;
 pub mod convert;
 pub mod cycle;
 pub mod date;

@@ -13,14 +13,16 @@ An index of what the language has, by what it is for. Each group links to where 
 | Booleans | `and or not xor nand nor`, and `all any none` of a column. See [Booleans and logic](booleans.md) |
 | Empty or not | `is_null is_not_null fill_null is_in` |
 | `NaN` and infinity | `is_nan is_not_nan is_finite is_infinite` |
-| Text | `starts_with ends_with contains contains_any matches len_chars to_lowercase to_uppercase` |
+| Text | `starts_with ends_with contains contains_any matches len_chars to_lowercase to_uppercase concat`, and a template string `` `hi {Name}` `` |
 | Showing a value | `fmt('.2f')` |
 | Chance | `rand roll pick`, repeatable with `--seed` |
 | Among a column's values | `is_unique is_duplicated is_first_distinct is_last_distinct` |
 | Maths | `abs round floor ceil sqrt exp ln log10 log2 sin cos tan arcsinh arccosh arctanh` and more |
 | Complex | `re im conj arg sign` |
+| GPS | `lat lon distance bearing GPS` |
+| Color | `Color oklch lightness chroma hue alpha mix distance` |
 | Counting up | `succ` |
-| Converting | `Integer Decimal Percent Float String Boolean Date Time Datetime Duration`, each also written `cast(x, Integer)` |
+| Converting | `Integer Decimal Percent Float String Boolean Date Clock Datetime Duration Time`, each also written `cast(x, Integer)` |
 | Dates | `today now year month day weekday quarter week ordinal_day hour minute second millisecond microsecond nanosecond date time is_leap_year` |
 | Durations | `total_days total_hours total_minutes total_seconds` |
 | Months | `add_months month_end month_start` |

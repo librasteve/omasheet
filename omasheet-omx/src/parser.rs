@@ -7,6 +7,7 @@
 //! unary `-`, `**`, then postfix `[ ]`, `.Name` and calls.
 
 use crate::ast::{BinOp, Expr, ExprKind, Lit, UnOp, reads_back};
+use crate::decimal::Dec;
 use crate::diag::{Diagnostic, Span};
 use crate::lexer::{Tok, Token, lex};
 use crate::rational::Rat;
@@ -150,7 +151,7 @@ impl Parser {
     }
 
     fn expr(&mut self) -> R<Expr> {
-        let mut lhs = self.or()?;
+        let mut lhs = self.conditional()?;
         while self.eat(&Tok::Pipe) {
             let (name, name_span) = self.ident("a function name after `|>`")?;
             self.expect(Tok::LParen, "`(`")?;
@@ -163,6 +164,28 @@ impl Parser {
             };
         }
         Ok(lhs)
+    }
+
+    /// `c ?? a !! b`, Raku's conditional: `if c then a else b`. Looser than
+    /// `or`, so the condition is all of what comes before `??`, and it
+    /// nests to the right: `a ?? 1 !! b ?? 2 !! 3`.
+    fn conditional(&mut self) -> R<Expr> {
+        let cond = self.or()?;
+        if !self.eat(&Tok::Query) {
+            return Ok(cond);
+        }
+        let then = self.expr()?;
+        if !self.eat(&Tok::Bang) {
+            let mut err = self.unexpected("`!!`");
+            err.help = Some("Raku's conditional is `c ?? a !! b`".into());
+            return Err(err);
+        }
+        let otherwise = self.conditional()?;
+        let span = cond.span.to(otherwise.span);
+        Ok(Expr {
+            kind: ExprKind::If(Box::new(cond), Box::new(then), Box::new(otherwise)),
+            span,
+        })
     }
 
     /// Arguments after an already-consumed `(`, through the closing `)`.
@@ -370,7 +393,7 @@ impl Parser {
                 span,
             });
         }
-        let lhs = self.additive()?;
+        let lhs = self.concat()?;
         let op = match self.peek() {
             Tok::DotDot => BinOp::Range,
             Tok::DotDotCaret => BinOp::RangeEx,
@@ -379,8 +402,31 @@ impl Parser {
             _ => return Ok(lhs),
         };
         self.bump();
-        let rhs = self.additive()?;
+        let rhs = self.concat()?;
         Ok(Self::binary(lhs, op, rhs))
+    }
+
+    /// `a ++ b`: one after the other. Looser than `xx`, as Raku's
+    /// concatenation is than its replication, so `[1] ++ 0 xx 2` is
+    /// `[1, 0, 0]`.
+    fn concat(&mut self) -> R<Expr> {
+        let mut lhs = self.repeat()?;
+        while self.eat(&Tok::PlusPlus) {
+            let rhs = self.repeat()?;
+            lhs = Self::gate("++", lhs, rhs);
+        }
+        Ok(lhs)
+    }
+
+    /// `a xx n`: `a`, `n` times over. Looser than a sum, as in Raku, so
+    /// `1 + 1 xx 3` is `[2, 2, 2]`.
+    fn repeat(&mut self) -> R<Expr> {
+        let mut lhs = self.additive()?;
+        while self.eat(&Tok::Xx) {
+            let rhs = self.additive()?;
+            lhs = Self::gate("xx", lhs, rhs);
+        }
+        Ok(lhs)
     }
 
     /// `value ± uncertainty`: tighter than a power, as it is the tightest
@@ -567,6 +613,34 @@ impl Parser {
     /// `1/10` is a quotient.
     fn fraction(&mut self) -> R<Expr> {
         let start = self.span();
+        // A comma before the closing `>` makes it a point, `<51.5074,-0.1278>`,
+        // which no fraction has.
+        let point = self.toks[self.pos + 1..]
+            .iter()
+            .map(|t| &t.tok)
+            .take_while(|t| !matches!(t, Tok::Gt | Tok::Eof))
+            .any(|t| matches!(t, Tok::Comma));
+        if point {
+            return self.gps_literal(start);
+        }
+        // `<red>`: a CSS named color.
+        if let Some(Tok::Ident(name)) = self.toks.get(self.pos + 1).map(|t| t.tok.clone())
+            && self.toks.get(self.pos + 2).is_some_and(|t| t.tok == Tok::Gt)
+        {
+            let Some(mut color) = crate::color::named(&name) else {
+                return Err(Diagnostic::new(
+                    self.toks[self.pos + 1].span,
+                    format!("`{name}` is not a color name"),
+                ));
+            };
+            color.written = Some(format!("<{name}>").into());
+            self.bump();
+            self.bump();
+            return Ok(Expr {
+                kind: ExprKind::Lit(Lit::Color(std::sync::Arc::new(color))),
+                span: start.to(self.bump().span),
+            });
+        }
         self.bump();
         let negative = self.eat(&Tok::Minus);
         let whole = |t: &Tok| match t {
@@ -608,6 +682,63 @@ impl Parser {
         self.fraction_of(start, negative, value)
     }
 
+    /// `<51.5074,-0.1278>`: a point on the Earth, which is `GPS(lat, lon)`
+    /// of the two numbers.
+    fn gps_literal(&mut self, start: Span) -> R<Expr> {
+        self.bump();
+        let bad = |p: &Self| {
+            Err(p.unexpected("a point such as `<51.5074,-0.1278>`: a latitude and a longitude"))
+        };
+        let mut parts = Vec::new();
+        for i in 0..2 {
+            let negative = self.eat(&Tok::Minus);
+            let from = self.span();
+            let lit = match self.peek().clone() {
+                Tok::Int(n, crate::types::Base::Dec) => Lit::Int(if negative { -n } else { n }, crate::types::Base::Dec),
+                Tok::Decimal(r) => match if negative { r.checked_neg() } else { Some(r) } {
+                    Some(r) => Lit::Decimal(r),
+                    None => return bad(self),
+                },
+                _ => return bad(self),
+            };
+            let span = from.to(self.bump().span);
+            parts.push(Expr {
+                kind: ExprKind::Lit(lit),
+                span,
+            });
+            if i == 0 && !self.eat(&Tok::Comma) {
+                return bad(self);
+            }
+        }
+        if self.peek() != &Tok::Gt {
+            return Err(self.unexpected("`>` to close the point"));
+        }
+        let span = start.to(self.bump().span);
+        let (Some(Expr { kind: ExprKind::Lit(lat), .. }), Some(Expr { kind: ExprKind::Lit(lon), .. })) =
+            (parts.first().cloned(), parts.get(1).cloned())
+        else {
+            return bad(self);
+        };
+        let dec = |l: Lit| match l {
+            Lit::Int(n, _) => Some(Dec::from_i64(n)),
+            Lit::Decimal(r) => Some(r),
+            _ => None,
+        };
+        let (Some(lat), Some(lon)) = (dec(lat), dec(lon)) else {
+            return bad(self);
+        };
+        if lat.to_f64().abs() > 90.0 || lon.to_f64().abs() > 180.0 {
+            return Err(Diagnostic::new(
+                span,
+                "a latitude is within 90 degrees and a longitude within 180",
+            ));
+        }
+        Ok(Expr {
+            kind: ExprKind::Lit(Lit::Gps(lat, lon)),
+            span,
+        })
+    }
+
     /// `n/d` as an exact rational, or the error of a zero denominator.
     fn quotient(&self, n: i64, d: i64, span: Span) -> R<Rat> {
         Rat::new(n as i128, d as i128)
@@ -642,6 +773,25 @@ impl Parser {
             Tok::Scientific(v, s) => lit(Lit::Scientific(v, s)),
             Tok::Quantity(v, s, u) => lit(Lit::Quantity(v, s, u)),
             Tok::Str(s) => lit(Lit::String(s)),
+            Tok::Template(parts) => {
+                // `concat` of its text and expressions, which writes each as
+                // text: `` `a {x}` `` is `concat('a ', x)`.
+                let mut args = Vec::new();
+                for part in parts {
+                    args.push(match part {
+                        crate::lexer::TPart::Text(t) => Expr {
+                            kind: ExprKind::Lit(Lit::String(t)),
+                            span,
+                        },
+                        crate::lexer::TPart::Expr(source, at) => parse_expr(&source, span.src, at)?,
+                    });
+                }
+                self.bump();
+                return Ok(Expr {
+                    kind: ExprKind::Call("concat".into(), span, args),
+                    span,
+                });
+            }
             Tok::Text(s) => {
                 return Err(Diagnostic::new(span, "strings in OMX are in single quotes")
                     .with_help(format!(
@@ -650,7 +800,7 @@ impl Parser {
                     )));
             }
             Tok::Date(d) => lit(Lit::Date(d)),
-            Tok::Time(t) => lit(Lit::Time(t)),
+            Tok::Clock(t) => lit(Lit::Clock(t)),
             Tok::Datetime(t) => lit(Lit::Datetime(t)),
             Tok::Duration(t) => lit(Lit::Duration(t)),
             Tok::True => lit(Lit::Boolean(true)),
@@ -813,6 +963,24 @@ mod tests {
     }
 
     #[test]
+    fn a_point_is_written_in_angle_brackets() {
+        // `<lat,lon>` is a point, and a fraction has no comma.
+        let point = |s: &str| match parse(s).unwrap().kind {
+            ExprKind::Lit(Lit::Gps(lat, lon)) => Some((lat.to_f64(), lon.to_f64())),
+            _ => None,
+        };
+        assert_eq!(point("<51.5074,-0.1278>"), Some((51.5074, -0.1278)));
+        assert_eq!(point("<-33, 151>"), Some((-33.0, 151.0)));
+        assert_eq!(point("<1/3>"), None);
+        assert!(parse("<51.5074,>").is_err());
+        assert!(parse("<1,2,3>").is_err());
+        assert!(parse("<a,b>").is_err());
+        assert!(parse("<95,0>").is_err());
+        // Comparison is still comparison.
+        assert!(parse("f(a < b, c > d)").is_ok());
+    }
+
+    #[test]
     fn comparisons_chain() {
         // The shape without the spans, which differ between the two.
         let shown = |s: &str| {
@@ -833,6 +1001,49 @@ mod tests {
         // `in` takes one side each.
         assert!(parse("a in b in c").is_err());
         assert!(parse("a < b in c").is_err());
+    }
+
+    #[test]
+    fn repeat_and_concat_bind_as_raku() {
+        let call = |e: &Expr| match &e.kind {
+            ExprKind::Call(name, _, args) => (name.clone(), args.clone()),
+            other => panic!("{other:?}"),
+        };
+        // `1 + 1 xx 3` is `(1 + 1) xx 3`.
+        let (name, args) = call(&parse("1 + 1 xx 3").unwrap());
+        assert_eq!(name, "xx");
+        assert!(matches!(args[0].kind, ExprKind::Binary(BinOp::Add, ..)));
+        // `a ++ b xx 2` is `a ++ (b xx 2)`.
+        let (name, args) = call(&parse("a ++ b xx 2").unwrap());
+        assert_eq!(name, "++");
+        assert_eq!(call(&args[1]).0, "xx");
+        // A range is looser than both.
+        assert!(matches!(
+            parse("1 .. 2 xx 3").unwrap().kind,
+            ExprKind::Binary(BinOp::Range, ..)
+        ));
+    }
+
+    #[test]
+    fn raku_conditional_is_if() {
+        let shown = |s: &str| {
+            let text = format!("{:?}", parse(s).unwrap().kind);
+            let mut out = String::new();
+            let mut rest = text.as_str();
+            while let Some(at) = rest.find("Span {") {
+                out.push_str(&rest[..at]);
+                rest = &rest[at + rest[at..].find('}').unwrap() + 1..];
+            }
+            out + rest
+        };
+        assert_eq!(shown("a > 0 ?? 1 !! 2"), shown("if a > 0 then 1 else 2"));
+        // The condition is all before `??`, and it nests to the right.
+        assert_eq!(
+            shown("a and b ?? 1 !! c ?? 2 !! 3"),
+            shown("if a and b then 1 else if c then 2 else 3")
+        );
+        let err = parse("a ?? 1").unwrap_err();
+        assert!(err.help.as_deref().unwrap().contains("?? a !!"), "{err:?}");
     }
 
     #[test]

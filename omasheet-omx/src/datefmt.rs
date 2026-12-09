@@ -205,7 +205,7 @@ impl DateFormat {
             let needs = needs(c).unwrap_or(Needs::Nothing);
             match ty {
                 S::Date => matches!(needs, Needs::Time | Needs::Instant),
-                S::Time => matches!(needs, Needs::Date | Needs::Instant),
+                S::Clock => matches!(needs, Needs::Date | Needs::Instant),
                 S::Datetime => false,
                 _ => true,
             }
@@ -214,7 +214,7 @@ impl DateFormat {
 
     /// Whether a column of type `ty` takes this format.
     pub fn takes(&self, ty: S) -> bool {
-        matches!(ty, S::Date | S::Time | S::Datetime) && self.refused(ty).is_none()
+        matches!(ty, S::Date | S::Clock | S::Datetime) && self.refused(ty).is_none()
     }
 
     /// Where conversion `conv` first is in the text, in bytes from its
@@ -313,12 +313,12 @@ mod tests {
         assert!(read("%d %b %Y").takes(S::Date));
         assert!(!read("%d %H:%M").takes(S::Date));
         assert_eq!(read("%d %H:%M").refused(S::Date), Some('H'));
-        assert!(read("%I:%M %p").takes(S::Time));
-        assert!(!read("%a %H").takes(S::Time));
-        assert!(!read("%H %z").takes(S::Time));
+        assert!(read("%I:%M %p").takes(S::Clock));
+        assert!(!read("%a %H").takes(S::Clock));
+        assert!(!read("%H %z").takes(S::Clock));
         assert!(read("%c %z %Z %s %f").takes(S::Datetime));
         assert!(!read("%Y").takes(S::Int));
-        assert!(read("%n").takes(S::Time));
+        assert!(read("%n").takes(S::Clock));
     }
 
     #[test]

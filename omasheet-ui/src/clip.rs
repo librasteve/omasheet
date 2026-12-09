@@ -248,6 +248,37 @@ fn rows_text(
     lines.join("\n")
 }
 
+/// The whole columns `cols`, side by side in that order, from row `top` to
+/// `bottom`, as `block_text` gives a block.
+fn cols_text(
+    doc: &Document,
+    sheet: usize,
+    cols: &[usize],
+    (top, bottom): (usize, usize),
+    values: bool,
+) -> String {
+    let parts: Vec<Vec<String>> = cols
+        .iter()
+        .map(|&c| {
+            block_text(doc, sheet, (top, c), (bottom, c), values)
+                .split('\n')
+                .map(str::to_string)
+                .collect()
+        })
+        .collect();
+    let height = parts.iter().map(Vec::len).max().unwrap_or(0);
+    (0..height)
+        .map(|i| {
+            let line: Vec<&str> = parts
+                .iter()
+                .map(|p| p.get(i).map_or("", String::as_str))
+                .collect();
+            line.join("\t")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Where the cells of `rows` came from, as `referent` has it for a block.
 fn referent_rows(
     doc: &Document,
@@ -487,6 +518,41 @@ impl Clip {
                 self.copied = Some(Copied {
                     sheet,
                     at: (first, left),
+                    text: text.clone(),
+                    values,
+                });
+                text
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// Copy the columns `cols`, picked one by one, side by side as one
+    /// block, from row `top` to `bottom`. Columns that run on from one
+    /// another are a block like any other; others are not a block on the
+    /// sheet, so no reference is kept to them.
+    pub fn copy_cols(
+        &mut self,
+        doc: &Document,
+        sheet: usize,
+        cols: &[usize],
+        (top, bottom): (usize, usize),
+    ) -> String {
+        match (cols.first(), cols.last()) {
+            (Some(&first), Some(&last)) if cols.windows(2).all(|w| w[1] == w[0] + 1) => {
+                self.copy(doc, sheet, (top, first), (bottom, last))
+            }
+            (Some(&first), Some(_)) => {
+                let (text, values) = (
+                    cols_text(doc, sheet, cols, (top, bottom), false),
+                    cols_text(doc, sheet, cols, (top, bottom), true),
+                );
+                self.refer = None;
+                self.cut = None;
+                self.outward = Some((text.clone(), values.clone()));
+                self.copied = Some(Copied {
+                    sheet,
+                    at: (top, first),
                     text: text.clone(),
                     values,
                 });
@@ -1810,30 +1876,21 @@ mod tests {
     }
 
     #[test]
-    fn a_clock_duration_is_copied_with_its_sign() {
+    fn a_clock_time_is_copied_with_its_sign() {
         let doc = Document::from_text(
-            "sheet T\n\n| A | B |\n| - | - |\n| +17:04 | = 10s + PT17H4M |\n| -00:00:30 | = A * 2 |\n| PT1H | = A |\n",
-        );
-        for values in [false, true] {
-            let text = block_text(&doc, 0, (0, 0), (2, 1), values);
-            for cell in text.split(['\t', '\n']) {
-                if cell.contains(':') {
-                    assert!(cell.starts_with(['+', '-']), "{values}: {text:?}");
-                }
-            }
-        }
-        let out = block_text(&doc, 0, (0, 0), (2, 1), true);
-        assert_eq!(
-            out,
-            "+17:04:00\t+17:04:10\n-00:00:30\t-00:01:00\n+01:00:00\t+01:00:00"
-        );
-        // Declared, the same.
-        let doc = Document::from_text(
-            "sheet T\n\nA : Duration[%H:%M:%S]\nB : Duration[%H:%M:%S]\n\n| A | B |\n| - | - |\n| PT1H | = A / 2 |\n| -PT30S | = A |\n",
+            "sheet T\n\n| A | B |\n| - | - |\n| +17:04 | = PT10S + PT17H4M |\n| -00:00:30 | = A + +00:00:10 |\n",
         );
         assert_eq!(
             block_text(&doc, 0, (0, 0), (1, 1), true),
-            "+01:00:00\t+00:30:00\n-00:00:30\t-00:00:30"
+            "+17:04:00\tPT17H4M10S\n-00:00:30\t-00:00:20"
+        );
+        // Declared, the same.
+        let doc = Document::from_text(
+            "sheet T\n\nA : Time[%H:%M]\nB : Time[%H:%M:%S]\n\n| A | B |\n| - | - |\n| 1h | = A / 2 |\n| -30min | = A |\n",
+        );
+        assert_eq!(
+            block_text(&doc, 0, (0, 0), (1, 1), true),
+            "+01:00:00\t+00:30:00\n-00:30:00\t-00:30:00"
         );
     }
 
@@ -1849,6 +1906,21 @@ mod tests {
         assert_eq!(held(&doc, 0)[4], "5|6|9|9");
         // Rows that run on are a block like any other.
         assert_eq!(clip.copy_rows(&doc, 0, &[0, 1], (0, 1)), "1\t2\n3\t4");
+    }
+
+    #[test]
+    fn columns_picked_one_by_one_are_copied_side_by_side() {
+        let mut doc = Document::from_text(GRID);
+        let mut clip = Clip::default();
+        let text = clip.copy_cols(&doc, 0, &[0, 3], (0, 2));
+        assert_eq!(text, "1\t0\n3\t0\n5\t8");
+        // What went out is what they showed; a paste here takes it back.
+        assert_eq!(clip.clipboard_in(&clip.clipboard_out(&text)), text);
+        assert_eq!(clip.paste(&mut doc, 0, (4, 0), (4, 0), &text), Ok(true));
+        assert_eq!(held(&doc, 0)[4], "1|0|9|9");
+        assert_eq!(held(&doc, 0)[6], "5|8||");
+        // Columns that run on are a block like any other.
+        assert_eq!(clip.copy_cols(&doc, 0, &[0, 1], (0, 0)), "1\t2");
     }
 
     #[test]

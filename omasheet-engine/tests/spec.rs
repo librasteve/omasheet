@@ -587,7 +587,7 @@ fn conversions() {
     assert!(calc_err(None, "Int('abc')").contains("`abc` is not an Int"));
     // Dates and times.
     assert_eq!(calc("2025-01-31T09:30.Date()"), "2025-01-31");
-    assert_eq!(calc("2025-01-31T09:30.Time()"), "09:30");
+    assert_eq!(calc("2025-01-31T09:30.Clock()"), "09:30");
     assert_eq!(calc("2025-01-31.Datetime()"), "2025-01-31T00:00");
     // Each value of a vector, and empty stays empty.
     assert_eq!(ask(SALES, "(Sales.Revenue / 7).Int()"), "[14, 17, 21]");
@@ -707,17 +707,17 @@ fn datetime_columns() {
 
 #[test]
 fn time_columns() {
-    let file = "sheet Log\n\nAt : Time\n\nAt | N\n09:30 | 1\n17:45:10 | 10\n00:00 | 100\n";
+    let file = "sheet Log\n\nAt : Clock\n\nAt | N\n09:30 | 1\n17:45:10 | 10\n00:00 | 100\n";
     assert_eq!(ask(file, "Log[; At >= 09:30 and At < 18:00].N.sum()"), "11");
     assert_eq!(ask(file, "Log.At.max()"), "17:45:10");
     assert_eq!(ask(file, "Log[At; 0]"), "09:30");
-    // An undeclared column infers Time from its cells.
-    let inferred = file.replace("At : Time\n\n", "");
+    // An undeclared column infers Clock from its cells.
+    let inferred = file.replace("At : Clock\n\n", "");
     assert_eq!(ask(&inferred, "Log.At.min()"), "00:00");
     let err = calc_err(Some(file), "Log[; At >= 2025-03-01].N.sum()");
-    assert!(err.contains("cannot compare Time and Date"), "{err}");
-    let errs = lint_errors("sheet Log\n\nAt : Time\n\nAt\n9.30\n");
-    assert!(errs[0].contains("is not a `Time` literal"), "{errs:?}");
+    assert!(err.contains("cannot compare Clock and Date"), "{err}");
+    let errs = lint_errors("sheet Log\n\nAt : Clock\n\nAt\n9.30\n");
+    assert!(errs[0].contains("is not a `Clock` literal"), "{errs:?}");
     assert!(errs[0].contains("such as `09:30`"), "{errs:?}");
     assert!(calc_err(None, "24:00").contains("is not a real time"));
 }
@@ -754,7 +754,7 @@ fn durations() {
         assert!(err.contains("a duration holds no calendar units"), "{err}");
     }
     assert!(calc_err(None, "PT1H + 1").contains("cannot apply `+` to Duration and Integer"));
-    assert!(calc_err(None, "PT1H - 09:00").contains("cannot apply `-` to Duration and Time"));
+    assert!(calc_err(None, "PT1H - 09:00").contains("cannot apply `-` to Duration and Clock"));
     assert!(calc_err(None, "09:00.total_hours()").contains("`total_hours` needs a Duration"));
     // A name shaped otherwise is still a name.
     assert!(calc_err(None, "P1").contains("P1"));
@@ -798,7 +798,7 @@ fn date_and_time_arithmetic() {
         ),
         ("1 - 2025-01-31", "cannot apply `-` to Integer and Date"),
         ("2025-01-31 + 1.5", "cannot apply `+` to Date and Decimal"),
-        ("2025-01-31 - 09:30", "cannot apply `-` to Date and Time"),
+        ("2025-01-31 - 09:30", "cannot apply `-` to Date and Clock"),
         (
             "2025-01-31T09:30 - 2025-01-31",
             "cannot apply `-` to Datetime and Date",
@@ -834,7 +834,7 @@ fn date_and_time_parts() {
     assert_eq!(calc("2026-10-08T17:47.hour()"), "17");
     assert_eq!(calc("[2025-01-31, 2026-02-28].month()"), "[1, 2]");
     assert!(calc_err(None, "09:30.year()").contains("`year` needs a Date or a Datetime"));
-    assert!(calc_err(None, "2026-10-08.hour()").contains("`hour` needs a Time or a Datetime"));
+    assert!(calc_err(None, "2026-10-08.hour()").contains("`hour` needs a Clock or a Datetime"));
     assert!(calc_err(None, "year(2026)").contains("but this is Int"));
 }
 
@@ -974,7 +974,17 @@ fn math_functions() {
         "[3, -3, -4, 4]"
     );
     assert_eq!(calc("[sign(-3), sign(0), sign(1/2)]"), "[-1, 0, 1]");
-    assert_eq!(calc("round(2.5e0)"), "3");
+    // A tie goes to the even number, as Polars rounds, a Fraction apart.
+    assert_eq!(
+        calc("[round(2.5e0), round(3.5e0), round(-2.5e0)]"),
+        "[2, 4, -2]"
+    );
+    assert_eq!(calc("[round(2.5), round(3.5)]"), "[2, 4]");
+    assert_eq!(
+        calc("[round_ties_even(5/2), round_ties_even(7/2), round_ties_even(-5/2)]"),
+        "[2, 4, -2]"
+    );
+    assert_eq!(calc("round_ties_even(2.5e0)"), "2");
     // With a second argument, to that many decimal places, as Polars has
     // it. The number keeps its own type, and a Decimal's tie goes to the even digit.
     assert_eq!(calc("round(3.14159, 2)"), "3.14");
@@ -2007,19 +2017,19 @@ fn custom_function_definitions_are_checked() {
 }
 
 #[test]
-fn a_duration_finer_than_a_microsecond_is_kept_in_seconds() {
-    let src =
-        "sheet S\n\nA : Duration[*s]\n\n| A | B |\n| - | - |\n| 54ps | =(1.5ns).Duration() |\n";
+fn a_time_finer_than_a_microsecond_is_not_a_duration() {
+    let src = "sheet S\n\nA : Time[*s]\n\n| A | B |\n| - | - |\n| 54ps | =(1.5ns) |\n";
     let doc = omasheet_engine::doc::Document::from_text(src);
     let out = doc.snapshot();
     assert!(out.problems.is_empty(), "{:?}", out.problems);
     assert_eq!(out.sheets[0].rows[0][0].display, "54ps");
-    assert_eq!(out.sheets[0].rows[0][1].display, "1.5000000000000002e-9");
-    // It cannot move a date.
-    let src = "sheet S\n\n| A |\n| - |\n| =2025-01-01T00:00 + 54ps |\n";
-    let doc = omasheet_engine::doc::Document::from_text(src);
-    let said = format!("{:?}", doc.snapshot().problems);
-    assert!(said.contains("finer than a microsecond"), "{said}");
+    // A `Duration` is exact to the microsecond.
+    assert!(calc_err(None, "(1.5ns).Duration()").contains("exact to the microsecond"));
+    assert!(calc_err(None, "(10.5(3)s).Duration()").contains("exact"));
+    // It cannot move a date, and a `Time` does not without the cast.
+    let said = calc_err(None, "2025-01-01T00:00 + 54ps");
+    assert!(said.contains("`.Duration()`"), "{said}");
+    assert_eq!(calc("(1h).Duration()"), "PT1H");
 }
 
 #[test]
@@ -2593,10 +2603,11 @@ Cut    := N - N * 10%
     }
 }
 
-/// `examples/budget.omx` is the first case: `Tax := Profit * TaxRate`, where
-/// the constant is a percentage, is lowered and gives the engine's answer.
+/// `examples/budget.omx`: `Tax := Profit * TaxRate`, where the constant is a
+/// percentage, is money, which is exact, so it is the engine's and is not
+/// lowered, and it gives the same answer whether lowering is asked for or not.
 #[test]
-fn a_percentage_constant_in_the_budget_is_lowered() {
+fn money_in_the_budget_is_not_lowered() {
     let file = include_str!("../../examples/budget.omx");
     let (lowered, shown) = calculated(file, Lowering::Always);
     let (_, engine) = calculated(file, Lowering::Never);
@@ -2605,7 +2616,7 @@ fn a_percentage_constant_in_the_budget_is_lowered() {
         .iter()
         .find(|(col, _)| col == "Tax")
         .map(|(_, a)| *a);
-    assert_eq!(tax, Some(Attempt::Lowered));
+    assert_eq!(tax, Some(Attempt::Refused));
 }
 
 /// `+ - * /` of values with an uncertainty are two `Float64` expressions, the
@@ -3075,6 +3086,8 @@ fn as_printed(lowering: Lowering) -> Options {
     Options {
         base: Some(std::path::PathBuf::from("../examples")),
         lowering,
+        // `analysis.omx` draws a random sample.
+        seed: Some(1),
         ..Options::default()
     }
 }
@@ -3263,7 +3276,7 @@ fn an_extreme_of_a_date_or_a_time_is_taken_by_polars() {
 sheet Stamps
 
 Day   : Date
-Clock : Time
+Clock : Clock
 When  : Datetime
 
 | Day        | Clock    | When                |
@@ -3658,7 +3671,7 @@ const PARTS: &str = "\
 sheet Stamps
 
 Day   : Date
-Clock : Time
+Clock : Clock
 When  : Datetime
 
 | Day        | Clock    | When                |
@@ -3734,7 +3747,7 @@ fn a_part_of_a_date_or_a_time_is_lowered() {
     for (name, ..) in parts {
         both_ways(&file, &format!("Stamps.{name}"), None);
     }
-    // A `Date` has no hour and a `Time` no month. The checker refuses the
+    // A `Date` has no hour and a `Clock` no month. The checker refuses the
     // pairing before lowering is asked — "`hour` needs a Time or a
     // Datetime, but this is Date" — so `lower::part` gates on the dtype
     // only because it has to be total on its own, not because anything
@@ -4087,21 +4100,29 @@ fn a_column_walked_at_once_holds_what_its_cells_hold() {
     // in `ccp.omx`, and those are taken at once whichever way the rest is
     // calculated, which is 32 of the 64. The other thirty-two are the
     // columns lowering forced calculates in one step, and 8.3 is where that
-    // number is read. `windows.omx` adds five: the window functions of whole
+    // number is read. The ledger of `budget.omx` adds five: the window functions of whole
     // numbers, which Polars runs down the column, and a percentage in a
     // formula adds two (widen-polars-lowering D-W3), and an uncertain
     // operation five more (D-W5) and a quantity operation three (D-W4),
     // and `units.omx`'s four columns of durations shown four ways. The money
     // of the budget, the ledger, the orders and the rest is `Currency`, a
     // quantity, which is worked out a cell at a time: two fewer, and one more
-    // for the filled price of `windows.omx`, and one more for the column of
+    // for the filled rate of the ledger, and one more for the column of
     // `blocks.omx` that reads a whole column, and one more for the net of
     // `styles.omx`, a whole number times a decimal, and one more for the
     // running total of `plots.omx`, and one fewer for the quotient of the gates,
     // which is the engine's now that Polars rounds a quotient.
     // Two more since declared columns are strict: formulas of the examples
-    // that convert with `.Percent`.
-    assert_eq!(taken, 89, "the columns taken at once");
+    // that convert with `.Percent`. Fifteen fewer since money is exact: a
+    // column of `Currency` is a `Dec` of the engine's, which Polars would
+    // add up in floating point, so no formula that reads one is lowered.
+    // Four fewer, 74 to 70, with no change of ours to account for: the count
+    // was already 70 at the commit before the angle and GPS work. One more
+    // for the `general` column of durations in `units.omx`. Two fewer with
+    // the `Duration` and the `Time` apart: the three durations of `units.omx`
+    // are made from a `Time` by `.Duration()`, which the engine works out.
+    // One more for the `Period` and weeks of the totals in `datetimes.omx`.
+    assert_eq!(taken, 70, "the columns taken at once");
 }
 
 /// The other order: the cells first, then the column. A value already read
@@ -4387,22 +4408,16 @@ fn random_numbers_and_choices() {
 }
 
 #[test]
-fn durations_multiply_and_take_powers_into_quantities_of_seconds() {
-    // Two durations multiplied, or one raised to a whole power, are a
-    // quantity of seconds to that power.
-    assert_eq!(calc("PT1M * PT1M"), "3600s^2");
-    assert_eq!(calc("PT1M ** 2"), "3600s^2");
-    assert_eq!(calc("PT1M ** 3"), "216000s^3");
-    assert_eq!(calc("PT1M ** 4"), "12960000s^4");
-    // The roots take them back to a quantity of time.
-    assert_eq!(calc("(PT1M ** 2) ** (1/2)"), "60s");
-    assert_eq!(calc("(PT1M ** 3) ** (1/3)"), "60s");
-    assert_eq!(calc("(PT1M ** 4) ** (1/4)"), "60s");
-    // A duration over a duration is a number, and over a square it is a quantity of time.
+fn a_duration_is_scaled_and_divided_but_not_multiplied_by_itself() {
+    assert_eq!(calc("PT1M * 3"), "PT3M");
+    assert_eq!(calc("PT1M / 2"), "PT30S");
+    // A duration over a duration is a number.
     assert_eq!(calc("PT1M / PT30S"), "2");
-    assert_eq!(calc("(PT1M * PT1M) / PT1M"), "60s");
-    assert_eq!(calc("PT2S ** 5"), "32s^5");
-    assert_eq!(calc("PT2S ** -1"), "0.5s^-1");
+    // Powers and products are of a `Time`, which `.Time()` makes of one.
+    assert!(calc_err(None, "PT1M * PT1M").contains("cannot apply `*`"));
+    assert!(calc_err(None, "PT1M ** 2").contains("cannot apply `**`"));
+    assert_eq!(calc("PT1M.Time() * PT1M.Time()"), "3600s^2");
+    assert_eq!(calc("(PT1M.Time() ** 2) ** (1/2)"), "60s");
 }
 
 #[test]
@@ -4416,11 +4431,83 @@ fn one_over_a_hertz_is_in_seconds() {
 }
 
 #[test]
-fn a_number_over_a_duration_is_a_rate() {
-    assert_eq!(calc("10 / PT2S"), "5s^-1");
-    assert_eq!(calc("2.5 / PT2S"), "1.25s^-1");
-    assert_eq!(calc("(10 / PT2S).to('Hz')"), "5Hz");
-    assert_eq!(calc("(10 / PT2S).type()"), "Frequency");
+fn a_number_over_a_time_is_a_rate_and_over_a_duration_is_an_error() {
+    assert_eq!(calc("10 / 2s"), "5s^-1");
+    assert_eq!(calc("2.5 / 2s"), "1.25s^-1");
+    assert_eq!(calc("(10 / 2s).to('Hz')"), "5Hz");
+    assert_eq!(calc("(10 / 2s).type()"), "Frequency/Radioactivity");
     // What is known only from the value is named from it.
     assert_eq!(calc("(10m / 2s).type()"), "Speed");
+    assert!(calc_err(None, "10 / PT2S").contains("cannot apply `/`"));
+}
+
+/// Money is exact: its amount is a `Decimal`, which adds, takes away, and
+/// multiplies and divides by an exact number as a `Decimal` does, in a
+/// column as in an expression, and it takes no uncertainty.
+#[test]
+fn money_is_an_exact_decimal() {
+    assert_eq!(calc("$0.1 + $0.2"), "0.3USD");
+    assert_eq!(calc("$0.1 + $0.2 == $0.3"), "true");
+    assert_eq!(calc("$12000 * 1.1"), "13200USD");
+    assert_eq!(calc("$10 / 3"), "3.333333333333333333USD");
+    assert_eq!(calc("-$0.1 - $0.2"), "-0.3USD");
+    assert_eq!(calc("$5 / $4"), "1.25");
+    let file = "sheet T\n\nPrice : Currency[USD]\n\n| Price |\n| ----- |\n| 0.1   |\n| 0.2   |\n| 0.7   |\n";
+    assert_eq!(ask(file, "T.Price.sum()"), "1USD");
+    assert!(calc_err(None, "£3.5(2)").contains("exact"));
+    assert!(calc_err(None, "$5 ± 1").contains("exact"));
+}
+
+/// A column's formula that gives a whole vector, reading no row of its
+/// own, fills the column from the top, worked out once.
+#[test]
+fn a_vector_fills_its_column() {
+    let f = "\
+sheet T
+
+| A | B | C | D | E | F |
+| - | - | - | - | - | - |
+| * | * | * | * | * | * | xx 4
+
+A := [1, 2] xx 2
+B := 1..4
+C := ['x', 'y']
+D := T[; B == A].C
+E := T.A.sum()
+F := rand() xx 4
+";
+    assert_eq!(ask(f, "T.A"), "[1, 2, 1, 2]");
+    assert_eq!(ask(f, "T.B"), "[1, 2, 3, 4]");
+    // Shorter than the sheet, the rest is empty.
+    assert_eq!(ask(f, "T.C.count()"), "2");
+    // A formula that reads its own row is one value a row, as before.
+    assert_eq!(ask(f, "T.D"), "['x', 'y', empty, empty]");
+    // One value is every row's.
+    assert_eq!(ask(f, "T.E"), "[6, 6, 6, 6]");
+    // Worked out once, so four draws down the column, not one a row.
+    assert_eq!(ask(f, "T.F.is_unique().all()"), "true");
+    // Longer than the sheet is an error.
+    let long = "sheet T\n\n| A |\n| - |\n| * | xx 2\n\nA := 1 xx 3\n";
+    let why = calc_err(Some(long), "T.A.sum()");
+    assert!(
+        why.contains("gives 3 values, but sheet `T` has 2 rows"),
+        "{why}"
+    );
+}
+
+#[test]
+fn rgb_is_hex_with_six_digits() {
+    // `.Rgb()` writes a color's number as CSS does; `.Hex()` stays plain.
+    assert_eq!(calc("<blue>.Rgb()"), "0x0000ff");
+    assert_eq!(calc("<blue>.Hex()"), "0xff");
+    assert_eq!(calc("Rgb(255)"), "0x0000ff");
+    assert_eq!(calc("0x0000ff.Rgb().Color()"), "#0000ff");
+    // An `Rgb` column takes a hex cell, and shows it with six digits.
+    let file = "sheet S\n\nC : Rgb\n\n| C    |\n| ---- |\n| 0xff |\n";
+    assert!(shown(file).contains("0x0000ff"));
+    // A decimal cell is refused, with the hex to write instead.
+    let bad = "sheet S\n\nC : Rgb\n\n| C   |\n| --- |\n| 255 |\n";
+    let errors = lint_errors(bad).join("\n");
+    assert!(errors.contains("not an `Rgb`"), "{errors}");
+    assert!(errors.contains("`0x0000ff`"), "{errors}");
 }

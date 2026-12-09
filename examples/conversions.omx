@@ -9,7 +9,7 @@ sheet Length
 
 Item   : String
 Amount : Quantity
-Same   : Quantity
+Same   : Quantity[general]
 
 | Item    | Amount | Same                |
 | ------- | ------ | ------------------- |
@@ -28,7 +28,7 @@ sheet Mass
 
 Item   : String
 Amount : Quantity
-Same   : Quantity
+Same   : Quantity[general]
 
 | Item   | Amount | Same               |
 | ------ | ------ | ------------------ |
@@ -48,7 +48,7 @@ sheet Area
 
 Item   : String
 Amount : Quantity
-Same   : Quantity
+Same   : Quantity[general]
 
 | Item   | Amount  | Same                  |
 | ------ | ------- | --------------------- |
@@ -62,7 +62,7 @@ sheet Volume
 
 Item   : String
 Amount : Quantity
-Same   : Quantity
+Same   : Quantity[general]
 
 | Item    | Amount   | Same                  |
 | ------- | -------- | --------------------- |
@@ -85,7 +85,7 @@ sheet Mechanical
 
 Item   : String
 Amount : Quantity
-Same   : Quantity
+Same   : Quantity[general]
 
 | Item  | Amount        | Same                           |
 | ----- | ------------- | ------------------------------ |
@@ -99,7 +99,7 @@ sheet Physical
 
 Item   : String
 Amount : Quantity
-Same   : Quantity
+Same   : Quantity[general]
 
 | Item   | Amount   | Same                   |
 | ------ | -------- | ---------------------- |
@@ -116,7 +116,8 @@ sheet Thermal
 
 Item   : String
 Amount : Quantity
-Same   : Quantity
+Same   : Quantity[general]
+Back   : [general]
 
 | Item     | Amount | Same                | Back               | Check |
 | -------- | ------ | ------------------- | ------------------ | ----- |
@@ -133,7 +134,7 @@ sheet Typographic
 
 Item   : String
 Amount : Quantity
-Same   : Quantity
+Same   : Quantity[general]
 
 | Item   | Amount  | Same                 |
 | ------ | ------- | -------------------- |

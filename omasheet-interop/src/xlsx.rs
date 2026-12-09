@@ -55,7 +55,7 @@ fn moment(serial: f64) -> Datum {
     let secs = (serial * DAY as f64).round() as i64;
     let (days, time) = (secs.div_euclid(DAY), secs.rem_euclid(DAY));
     if days == 0 {
-        Datum::Lit(date::format_time(time * date::NANOS), S::Time)
+        Datum::Lit(date::format_time(time * date::NANOS), S::Clock)
     } else if time == 0 {
         Datum::Lit(date::format((days - EPOCH) as i32), S::Date)
     } else {
@@ -540,9 +540,12 @@ fn shown<'f>(
             Shown::Number(*v, None)
         }
         Value::String(s, _) => Shown::Text(s.to_string()),
+        // A workbook has no points: the text they are written as.
+        Value::Gps(lat, lon) => Shown::Text(omasheet_engine::omx::convert::gps_text(lat, lon)),
+        Value::Color(c) => Shown::Text(c.text()),
         Value::Boolean(b) => Shown::Bool(*b),
         Value::Date(d) => Shown::Number((*d as i64 + EPOCH) as f64, Some(&formats.date)),
-        Value::Time(t) => {
+        Value::Clock(t) => {
             Shown::Number(*t as f64 / (day * date::NANOS as f64), Some(&formats.time))
         }
         Value::Datetime(t, None) => {

@@ -33,7 +33,6 @@ impl Meaning {
         };
         let own = format.and_then(|q| q.unit.clone());
         let unit = match line.ty {
-            S::Duration => own.or_else(|| Unit::parse("s", siquant::Scope::Any).ok()),
             S::Quantity(id) => own.or_else(|| omasheet_omx::units::preferred(id)),
             _ => None,
         }?;

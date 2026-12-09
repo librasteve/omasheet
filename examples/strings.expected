@@ -1,0 +1,21 @@
+sheet Greetings
+
+Name  | Price | Qty | Hello                               | Line                    | Total
+------|-------|-----|-------------------------------------|-------------------------|----------------------------------
+Kew   |   4.5 |   3 | hi I am Kew, and the answer is 42   | 3 x Kew at 4.50 each    | Kew: 13.5 (braces {like this})
+Paris | 19.99 |   2 | hi I am Paris, and the answer is 42 | 2 x Paris at 19.99 each | Paris: 39.98 (braces {like this})
+Rome  |   0.1 |  12 | hi I am Rome, and the answer is 42  | 12 x Rome at 0.10 each  | Rome: 1.2 (braces {like this})
+
+sheet Lists
+
+Item | Row
+-----|-----
+tea  | tea!
+mug  | mug!
+
+sheet Summary
+
+Label | Value
+------|-------------------
+All   | 3 names, first Kew
+Join  | [2] a1b

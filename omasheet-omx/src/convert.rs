@@ -65,6 +65,15 @@ pub fn complex_text(re: f64, im: f64) -> String {
     format!("{re}{sign}{}{i}", im.abs())
 }
 
+/// A point as it is written, `51.5074,-0.1278`.
+pub fn gps_text(lat: &Dec, lon: &Dec) -> String {
+    format!(
+        "{},{}",
+        lat.trimmed().to_plain_string(),
+        lon.trimmed().to_plain_string()
+    )
+}
+
 /// A value written on its own, such as `42`, `-1/7`, `2 3/4`, `3+4i` or
 /// `2025-01-31`. `None` if the text is anything else.
 ///
@@ -78,6 +87,16 @@ pub fn parse_literal(text: &str) -> Option<Lit> {
 /// As [`parse_literal`]; where `units` is true a number may be followed by an
 /// SI unit or a scale: `5kg` is a quantity and `1k.` is 1000.
 pub fn parse_literal_with(text: &str, units: bool) -> Option<Lit> {
+    if let Some(c) = crate::color::inferred(text) {
+        return Some(Lit::Color(Arc::new(c)));
+    }
+    // A point, `51.5074,-0.1278`: both parts have a decimal point, so that
+    // `1,000` and `3,4` stay what they were.
+    if let Some((_, lat, lon)) = crate::text::parse_gps(text.trim())
+        && text.split(',').all(|p| p.contains('.'))
+    {
+        return Some(Lit::Gps(lat, lon));
+    }
     if let Some(r) = parse_big_fraction(text) {
         return Some(Lit::Fraction(Arc::new(r)));
     }
@@ -147,7 +166,7 @@ pub fn parse_literal_with(text: &str, units: bool) -> Option<Lit> {
         // with its apostrophes, as it is written (D168).
         [Tok::Text(s), Tok::Eof] => Lit::String(s.clone()),
         [Tok::Date(d), Tok::Eof] => Lit::Date(*d),
-        [Tok::Time(t), Tok::Eof] => Lit::Time(*t),
+        [Tok::Clock(t), Tok::Eof] => Lit::Clock(*t),
         [Tok::Datetime(t), Tok::Eof] => Lit::Datetime(*t),
         [Tok::Duration(t), Tok::Eof] => Lit::Duration(*t),
         [Tok::Minus, Tok::Duration(t), Tok::Eof] => Lit::Duration(t.checked_neg()?),
@@ -171,6 +190,8 @@ pub fn lit_type(l: &Lit) -> S {
         Lit::Float(_) => S::Float,
         Lit::Scientific(..) => S::Scientific,
         Lit::Complex(..) => S::Complex,
+        Lit::Gps(..) => S::Gps,
+        Lit::Color(_) => S::Color,
         // Money has a type of its own, as a duration does; the rest are
         // a `Quantity`, whatever their kind.
         Lit::Quantity(_, _, unit) if unit.dims() == money() => {
@@ -180,7 +201,7 @@ pub fn lit_type(l: &Lit) -> S {
         Lit::String(_) => S::String,
         Lit::Boolean(_) => S::Boolean,
         Lit::Date(_) => S::Date,
-        Lit::Time(_) => S::Time,
+        Lit::Clock(_) => S::Clock,
         Lit::Datetime(_) => S::Datetime,
         Lit::Duration(_) => S::Duration,
     }
@@ -318,7 +339,7 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
     if let Lit::Fraction(r) = lit {
         let plain = match to {
             S::Float => Lit::Float(r.to_f64()),
-            S::Int | S::Hex | S::Octal | S::Binary => match r.trunc().to_i64() {
+            S::Int | S::Hex | S::Rgb | S::Octal | S::Binary => match r.trunc().to_i64() {
                 Some(n) => Lit::Int(n, Base::Dec),
                 None => return Err("the number is too large for an Integer".to_string()),
             },
@@ -346,6 +367,11 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
     {
         return convert(&Lit::Int(*n, Base::Dec), to);
     }
+    // A color as a number is its sRGB, `0xrrggbb`, with no alpha.
+    if let (Lit::Color(c), S::Int | S::Hex | S::Rgb) = (lit, to) {
+        let [r, g, b] = c.to_srgb().map(i64::from);
+        return Ok(Lit::Int(r << 16 | g << 8 | b, Base::of(to)));
+    }
     let base = Base::of(to);
     if base != Base::Dec {
         return match convert(lit, S::Int)? {
@@ -356,6 +382,26 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
     Ok(match (lit, to) {
         // A narrower kind of text is the text itself, once it reads as one.
         // Surrounding space goes, as it does when text is read as a number.
+        (Lit::String(s), S::Gps) => match crate::text::parse_gps(s.trim()) {
+            Some((_, lat, lon)) => Lit::Gps(lat, lon),
+            None => return Err(format!("`{}` is not {}", s.trim(), a(to))),
+        },
+        (Lit::Gps(lat, lon), S::String) => Lit::String(gps_text(lat, lon)),
+        (Lit::String(s), S::Color) => match crate::color::read(s) {
+            Some(Ok(c)) => Lit::Color(Arc::new(c)),
+            Some(Err(why)) => return Err(format!("`{}` is not a Color: {why}", s.trim())),
+            None => return Err(format!("`{}` is not a Color", s.trim())),
+        },
+        (Lit::Color(c), S::String) => Lit::String(c.text()),
+        (Lit::Int(n, _), S::Color) => {
+            if !(0..=0xff_ffff).contains(n) {
+                return Err(format!("a Color is from 0x000000 to 0xffffff, found {n}"));
+            }
+            match crate::color::parse(&format!("#{n:06x}")) {
+                Some(Ok(c)) => Lit::Color(Arc::new(c)),
+                _ => return no(),
+            }
+        }
         (Lit::String(s), S::Url | S::Email | S::Uuid) => {
             let s = s.trim();
             let reads = match to {
@@ -433,7 +479,7 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
         (Lit::Decimal(r), S::Boolean) => Lit::Boolean(!r.is_zero()),
         (Lit::Float(f), S::Boolean) => Lit::Boolean(*f != 0.0),
         (Lit::Datetime(t), S::Date) => Lit::Date(crate::date::split_datetime(*t).0),
-        (Lit::Datetime(t), S::Time) => Lit::Time(crate::date::split_datetime(*t).1),
+        (Lit::Datetime(t), S::Clock) => Lit::Clock(crate::date::split_datetime(*t).1),
         (Lit::Date(d), S::Datetime) => Lit::Datetime(*d as i64 * crate::date::DAY_MICROS),
         _ => return no(),
     })
@@ -453,9 +499,10 @@ mod tests {
         assert_eq!(parse_literal("'x'"), None);
     }
 
-    const TYPES: [S; 16] = [
+    const TYPES: [S; 19] = [
         S::Int,
         S::Hex,
+        S::Rgb,
         S::Octal,
         S::Binary,
         S::Decimal,
@@ -465,11 +512,13 @@ mod tests {
         S::String,
         S::Boolean,
         S::Date,
-        S::Time,
+        S::Clock,
         S::Datetime,
         S::Url,
         S::Email,
         S::Uuid,
+        S::Gps,
+        S::Color,
     ];
 
     fn lit(text: &str) -> Lit {
@@ -534,6 +583,12 @@ mod tests {
         assert!(convert(&Lit::Float(f64::NAN), S::Int).is_err());
         // The bases hold the same whole numbers.
         assert_eq!(convert(&lit("255"), S::Hex), Ok(Lit::Int(255, Base::Hex)));
+        // `Rgb` is hex with six digits at least, as CSS writes a color.
+        assert_eq!(convert(&lit("255"), S::Rgb), Ok(Lit::Int(255, Base::Rgb)));
+        assert_eq!(convert(&lit("0xff"), S::Rgb), Ok(Lit::Int(255, Base::Rgb)));
+        assert_eq!(Base::Rgb.write(255), "0x0000ff");
+        assert_eq!(Base::Rgb.write(0x1a1b26), "0x1a1b26");
+        assert_eq!(Base::Hex.write(255), "0xff");
         assert_eq!(convert(&lit("0xff"), S::Int), Ok(lit("255")));
         assert_eq!(convert(&lit("0xff"), S::Binary), Ok(lit("0b11111111")));
         assert_eq!(convert(&lit("19.99"), S::Octal), Ok(lit("0o23")));
@@ -548,7 +603,7 @@ mod tests {
         assert_eq!(convert(&text("19.99"), S::Int), Ok(lit("19")));
         assert_eq!(convert(&text("20%"), S::Decimal), Ok(lit("0.2")));
         assert_eq!(convert(&text("20%"), S::Fraction), Ok(lit("1/5")));
-        assert_eq!(convert(&text("16:10"), S::Time), Ok(lit("16:10")));
+        assert_eq!(convert(&text("16:10"), S::Clock), Ok(lit("16:10")));
         assert_eq!(convert(&text("2025-01-31"), S::Date), Ok(lit("2025-01-31")));
         assert_eq!(
             convert(&text("abc"), S::Int),
@@ -591,14 +646,14 @@ mod tests {
     fn dates_and_times() {
         let moment = lit("2025-01-31T09:30");
         assert_eq!(convert(&moment, S::Date), Ok(lit("2025-01-31")));
-        assert_eq!(convert(&moment, S::Time), Ok(lit("09:30")));
+        assert_eq!(convert(&moment, S::Clock), Ok(lit("09:30")));
         assert_eq!(
             convert(&lit("2025-01-31"), S::Datetime),
             Ok(lit("2025-01-31T00:00"))
         );
         assert_eq!(
             convert(&lit("09:30"), S::Date),
-            Err("Time cannot be made a Date".to_string())
+            Err("Clock cannot be made a Date".to_string())
         );
     }
 

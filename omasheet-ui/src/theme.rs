@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Stephen Roe
 
-//! Colours from the current Omarchy theme; elsewhere, a dark or a light set
-//! to go with the system's colour scheme. The text size the desktop is set
+//! Colors from the current Omarchy theme; elsewhere, a dark or a light set
+//! to go with the system's color scheme. The text size the desktop is set
 //! to comes from the same place.
 
 use std::path::PathBuf;
@@ -36,7 +36,7 @@ impl Default for Theme {
 }
 
 impl Theme {
-    /// The colours where there is no Omarchy theme and the system is light.
+    /// The colors where there is no Omarchy theme and the system is light.
     fn light() -> Theme {
         Theme {
             dark: false,
@@ -98,7 +98,7 @@ fn current() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state/omarchy/current"))
 }
 
-/// The Omarchy theme, or without one the colours for a dark or a light system.
+/// The Omarchy theme, or without one the colors for a dark or a light system.
 pub fn load(system_dark: bool) -> Theme {
     current()
         .and_then(|dir| std::fs::read_to_string(dir.join("theme/colors.toml")).ok())
@@ -258,7 +258,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_colours_and_mode() {
+    fn reads_colors_and_mode() {
         let theme =
             parse("mode = \"light\"\naccent = \"#89b4fa\"\nbackground = '#ffffff'\n# note\n");
         assert!(!theme.dark);

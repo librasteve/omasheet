@@ -1,0 +1,128 @@
+// The Omarchy theme colors: every color in a theme's colors.toml, from
+// which each app's colors are generated. Tokyo Night in full, then the
+// key colors of every theme that ships with Omarchy.
+
+// Tokyo Night's background, which every other color is read against.
+const Back = Color('#1a1b26')
+
+sheet TokyoNight
+
+Tint   : Color
+Swatch : Color[fill]
+Code   : Rgb
+Light  : Percent[.0f]
+Chroma : Float[.3f]
+Hue    : Angle[°; .0f]
+Apart  : Float[.3f]
+
+| Role               | Group      | Tint    | Swatch | Code | Light | Chroma | Hue | Apart |
+| ------------------ | ---------- | ------- | ------ | ---- | ----- | ------ | --- | ----- |
+| accent             | ui         | #7aa2f7 | *      | *    | *     | *      | *   | *     |
+| selection          | ui         | #292e42 | *      | *    | *     | *      | *   | *     |
+| muted              | ui         | #414868 | *      | *    | *     | *      | *   | *     |
+| splash_accent      | ui         | #a8cd76 | *      | *    | *     | *      | *   | *     |
+| splash_foreground  | ui         | #c0caf5 | *      | *    | *     | *      | *   | *     |
+| background         | background | #1a1b26 | *      | *    | *     | *      | *   | *     |
+| dark_background    | background | #13141c | *      | *    | *     | *      | *   | *     |
+| darker_background  | background | #0e0e14 | *      | *    | *     | *      | *   | *     |
+| lighter_background | background | #24283b | *      | *    | *     | *      | *   | *     |
+| foreground         | foreground | #a9b1d6 | *      | *    | *     | *      | *   | *     |
+| dark_foreground    | foreground | #565f89 | *      | *    | *     | *      | *   | *     |
+| light_foreground   | foreground | #b4bee6 | *      | *    | *     | *      | *   | *     |
+| bright_foreground  | foreground | #c0caf5 | *      | *    | *     | *      | *   | *     |
+| red                | normal     | #f7768e | *      | *    | *     | *      | *   | *     |
+| yellow             | normal     | #e0af68 | *      | *    | *     | *      | *   | *     |
+| orange             | normal     | #eb927b | *      | *    | *     | *      | *   | *     |
+| green              | normal     | #9ece6a | *      | *    | *     | *      | *   | *     |
+| cyan               | normal     | #449dab | *      | *    | *     | *      | *   | *     |
+| blue               | normal     | #7aa2f7 | *      | *    | *     | *      | *   | *     |
+| magenta            | normal     | #ad8ee6 | *      | *    | *     | *      | *   | *     |
+| brown              | normal     | #75493d | *      | *    | *     | *      | *   | *     |
+| bright_red         | bright     | #ff7a93 | *      | *    | *     | *      | *   | *     |
+| bright_yellow      | bright     | #ff9e64 | *      | *    | *     | *      | *   | *     |
+| bright_green       | bright     | #b9f27c | *      | *    | *     | *      | *   | *     |
+| bright_cyan        | bright     | #0db9d7 | *      | *    | *     | *      | *   | *     |
+| bright_blue        | bright     | #7da6ff | *      | *    | *     | *      | *   | *     |
+| bright_magenta     | bright     | #bb9af7 | *      | *    | *     | *      | *   | *     |
+
+Swatch := Tint
+Code   := Tint.Rgb()
+Light  := Tint.lightness().Percent()
+Chroma := Tint.chroma()
+Hue    := Tint.hue()
+Apart  := Tint.distance(Back)
+
+sheet Themes
+
+Background : Color
+Foreground : Color
+Accent     : Color
+Red        : Color
+Green      : Color
+Blue       : Color
+Contrast   : Float[.3f]
+
+| Theme            | Mode  | Background | Foreground | Accent  | Red     | Green   | Blue    | Contrast |
+| ---------------- | ----- | ---------- | ---------- | ------- | ------- | ------- | ------- | -------- |
+| anduril-bluechip | dark  | #0a0b0c    | #d6d4cd    | #3d7bff | #d8414f | #8fa67a | #3d7bff | *        |
+| catppuccin       | dark  | #1e1e2e    | #cdd6f4    | #89b4fa | #f38ba8 | #a6e3a1 | #89b4fa | *        |
+| catppuccin-latte | light | #eff1f5    | #4c4f69    | #1e66f5 | #d20f39 | #40a02b | #1e66f5 | *        |
+| ethereal         | dark  | #060b1e    | #ffcead    | #7d82d9 | #ed5b5a | #92a593 | #7d82d9 | *        |
+| everforest       | dark  | #2d353b    | #d3c6aa    | #7fbbb3 | #e67e80 | #a7c080 | #7fbbb3 | *        |
+| flexoki-light    | light | #fffcf0    | #100f0f    | #205ea6 | #d14d41 | #879a39 | #205ea6 | *        |
+| gruvbox          | dark  | #282828    | #d4be98    | #7daea3 | #ea6962 | #a9b665 | #7daea3 | *        |
+| hackerman        | dark  | #0b0c16    | #ddf7ff    | #82fb9c | #50f872 | #4fe88f | #829dd4 | *        |
+| jade-horse       | dark  | #142620    | #dfede5    | #8bcbb1 | #d88d91 | #8bcbb1 | #96b7d0 | *        |
+| kanagawa         | dark  | #1f1f28    | #dcd7ba    | #dcd7ba | #c34043 | #76946a | #7e9cd8 | *        |
+| last-horizon     | dark  | #0c0b0c    | #fafcfb    | #b59790 | #c38b7b | #87a9b0 | #b59790 | *        |
+| lumon            | dark  | #16242d    | #d6e2ee    | #8bc9eb | #4d86b0 | #5e95bc | #6fb8e3 | *        |
+| lupine           | light | #fafafa    | #212121    | #3264eb | #c900c4 | #4a2fd0 | #3264eb | *        |
+| matte-black      | dark  | #121212    | #bebebe    | #e68e0d | #d35f5f | #ffc107 | #e68e0d | *        |
+| miasma           | dark  | #222222    | #c2c2b0    | #78824b | #685742 | #5f875f | #78824b | *        |
+| nord             | dark  | #2e3440    | #d8dee9    | #81a1c1 | #bf616a | #a3be8c | #81a1c1 | *        |
+| retro-82         | dark  | #05182e    | #f6dcac    | #faa968 | #f85525 | #028391 | #3f8f8a | *        |
+| ristretto        | dark  | #2c2525    | #e6d9db    | #f38d70 | #fd6883 | #adda78 | #f38d70 | *        |
+| rose-pine        | light | #faf4ed    | #575279    | #56949f | #b4637a | #286983 | #56949f | *        |
+| solitude         | dark  | #101315    | #cacccc    | #798186 | #565d60 | #9fa5a9 | #798186 | *        |
+| starship         | dark  | #1c1c1e    | #f5f5f7    | #ff9f0a | #ff5f4a | #ff9f0a | #8fb8de | *        |
+| tokyo-night      | dark  | #1a1b26    | #a9b1d6    | #7aa2f7 | #f7768e | #9ece6a | #7aa2f7 | *        |
+| vantablack       | dark  | #000000    | #ffffff    | #8d8d8d | #a4a4a4 | #b6b6b6 | #8d8d8d | *        |
+| white            | light | #ffffff    | #000000    | #6e6e6e | #2a2a2a | #3a3a3a | #1a1a1a | *        |
+
+// How far apart the text and its background are, in OKLab.
+Contrast := Foreground.distance(Background)
+
+sheet Summary
+
+| Label              | Value                                                                       |
+| ------------------ | --------------------------------------------------------------------------- |
+| Themes             | = Themes.Theme.len()                                                        |
+| Light themes       | = Themes[; Mode == 'light'].Theme.count()                                   |
+| Average accent     | = Themes.Accent.mean()                                                      |
+| Average background | = Themes[; Mode == 'dark'].Background.mean()                                |
+| Black and white    | = Themes[; Contrast =~= 1].Theme.count()                                    |
+| Most contrast hued | = Themes[; Contrast == Themes[; not (Contrast =~= 1)].Contrast.max()].Theme |
+| Least contrast     | = Themes[; Contrast == Themes.Contrast.min()].Theme                         |
+| Most vivid color  | = TokyoNight[; Chroma == TokyoNight.Chroma.max()].Role                      |
+| Red to bright red  | = round(TokyoNight[Tint; 13].distance(TokyoNight[Tint; 21]).Decimal(), 3)   |
+| Halfway red–blue   | = TokyoNight[Tint; 13].mix(TokyoNight[Tint; 18], 0.5)                       |
+
+// Tokyo Night's colors by chroma, each bar in its own color.
+plot Vividness
+type: bar
+data: TokyoNight |> filter(Group == 'normal' or Group == 'bright') |> select(Role, Chroma, Tint)
+x: Role
+y: Chroma
+color: Tint
+title: Tokyo Night — chroma of each color
+labels: x
+
+// Every theme's text contrast, each bar in the theme's accent.
+plot Contrasts
+type: hbar
+data: Themes |> sort(Contrast, desc) |> select(Theme, Contrast, Accent)
+x: Theme
+y: Contrast
+color: Accent
+title: Foreground against background, by theme
+height: 600

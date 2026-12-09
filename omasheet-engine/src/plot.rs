@@ -65,7 +65,7 @@ fn sub_mark(col: &omasheet_omx::check::Column, unit: &str) -> Option<&'static st
     })
 }
 
-/// The palettes a plot may be drawn in, each with its colours as `#rrggbb`.
+/// The palettes a plot may be drawn in, each with its colors as `#rrggbb`.
 pub fn palettes() -> Vec<(&'static str, Vec<String>)> {
     omasheet_plot::palettes()
 }
@@ -105,13 +105,14 @@ fn chosen(
         Some(name) => find(name),
         None => view.cols.first().copied(),
     };
+    let tint = plot.color.as_deref().and_then(find);
     let y_cols: Vec<usize> = if plot.y.is_empty() {
         // Left unsaid, the columns of numbers: text beside them is no value.
         let rest: Vec<usize> = view
             .cols
             .iter()
             .copied()
-            .filter(|&c| Some(c) != x_col)
+            .filter(|&c| Some(c) != x_col && Some(c) != tint)
             .collect();
         let numbers: Vec<usize> = rest
             .iter()
@@ -123,10 +124,22 @@ fn chosen(
                     .all(|&r| number(&engine.cell_shown(view.sheet, c, r)).is_ok())
             })
             .collect();
-        if numbers.is_empty() { rest } else { numbers }
+        let mut found = if numbers.is_empty() { rest } else { numbers };
+        // Colored, there is one column of values, and a bubble's sizes.
+        if tint.is_some() {
+            found.truncate(if plot.kind == "bubble" { 2 } else { 1 });
+        }
+        found
     } else {
         plot.y.iter().filter_map(|n| find(n)).collect()
     };
+    // Those on the right axis are drawn, whether or not `y` names them.
+    let mut y_cols = y_cols;
+    for c in plot.y2.iter().filter_map(|n| find(n)) {
+        if !y_cols.contains(&c) && Some(c) != x_col {
+            y_cols.push(c);
+        }
+    }
     (x_col, y_cols)
 }
 
@@ -165,6 +178,27 @@ pub fn numeric_columns(engine: &Engine, program: &Program, plot: &Plot) -> Vec<S
                     .iter()
                     .take(2000)
                     .all(|&r| number(&engine.cell_shown(view.sheet, c, r)).is_ok())
+            })
+            .map(|&c| program.sheets[view.sheet].cols[c].name.clone())
+            .collect(),
+        _ => {
+            engine.take_diags();
+            Vec::new()
+        }
+    }
+}
+
+/// The columns of that sheet that hold colors, as far as the first rows say.
+pub fn color_columns(engine: &Engine, program: &Program, plot: &Plot) -> Vec<String> {
+    match engine.eval_top(&plot.data) {
+        Some(Value::Sheet(view)) => view
+            .cols
+            .iter()
+            .filter(|&&c| {
+                view.rows
+                    .iter()
+                    .take(2000)
+                    .any(|&r| matches!(engine.cell_shown(view.sheet, c, r), Value::Color(_)))
             })
             .map(|&c| program.sheets[view.sheet].cols[c].name.clone())
             .collect(),
@@ -380,12 +414,12 @@ pub fn draw_as(
     spec.logx = plot.logx;
     spec.logy = plot.logy;
     spec.fit = match plot.fit.as_str() {
+        "polyline" => omasheet_plot::Fit::Polyline,
         "straight" => omasheet_plot::Fit::Straight,
         "quadratic" => omasheet_plot::Fit::Quadratic,
         "bezier" => omasheet_plot::Fit::Bezier,
         "none" => omasheet_plot::Fit::None,
-        // Left unsaid, a line is smoothed and any other plot is as it is.
-        _ if kind == "line" => omasheet_plot::Fit::Bezier,
+        // Left unsaid, a plot is as it is.
         _ => omasheet_plot::Fit::None,
     };
     spec.legend = plot.legend;
@@ -404,6 +438,16 @@ pub fn draw_as(
             })
     };
 
+    // A column of `Integer`: each of its filled cells is one.
+    let whole = |engine: &Engine, c: usize| {
+        let mut filled = view
+            .rows
+            .iter()
+            .map(|&r| engine.cell_shown(view.sheet, c, r))
+            .filter(|v| !matches!(v, Value::Null))
+            .peekable();
+        filled.peek().is_some() && filled.all(|v| matches!(v, Value::Int(..)))
+    };
     let mut table = Table {
         labels: view
             .rows
@@ -420,6 +464,7 @@ pub fn draw_as(
         } else {
             None
         },
+        x_whole: whole(engine, x_col),
     };
     // The labels are numbers where every filled one is.
     let xs: Vec<Option<f64>> = view
@@ -464,6 +509,8 @@ pub fn draw_as(
             } else {
                 None
             },
+            right: plot.y2.contains(&cols[c].name),
+            whole: whole(engine, c),
             ..Series::default()
         };
         for &r in view.rows.iter() {
@@ -491,6 +538,24 @@ pub fn draw_as(
             }
         }
         table.series.push(series);
+    }
+    let tint = plot
+        .color
+        .as_deref()
+        .and_then(|name| view.cols.iter().copied().find(|&c| cols[c].name == name));
+    if let (Some(c), Some(first)) = (tint, table.series.first_mut()) {
+        first.colors = view
+            .rows
+            .iter()
+            .map(|&r| match engine.cell_shown(view.sheet, c, r) {
+                Value::Color(v) => {
+                    let [red, green, blue] = v.to_srgb();
+                    let alpha = (v.alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    Some([red, green, blue, alpha])
+                }
+                _ => None,
+            })
+            .collect();
     }
     let (svg, hits) =
         omasheet_plot::render_hits(&spec, &table).map_err(|why| one(plot.span, why))?;

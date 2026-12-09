@@ -17,14 +17,14 @@ general | rounded to 3 places, long numbers in e notation | general → 0.333·
 == Shape of a format | Number Scientific Quantity
 : A format is flags, a width, .places and a conversion, in that order. Only the conversion is needed. `08.2f` is zero fill, width 8, 2 places, fixed: 00012.50.
 
-== Flags | Number Scientific Quantity Duration
+== Flags | Number Scientific Quantity
 ' | group the digits in threes | '.0f → 1,234
 + | always show the sign | +.1f → +2.5
 (space) | a space where a + would go | " .1f" → " 2.5"
 0 | fill the width with zeros | 08.2f → 00012.50
 - | align left in the width | -8.1f → 2.5
 
-== Width and places | Number Scientific Quantity Duration
+== Width and places | Number Scientific Quantity
 8 | at least 8 characters wide | 8.1f → "     2.5"
 .2 | 2 places after the point | .2f → 3.14
 
@@ -38,7 +38,7 @@ o | octal | o → 17
 b | binary | b → 101
 # | a prefix: 0x, 0o, 0b | #x → 0xff
 
-== Conversions | Scientific Quantity Duration
+== Conversions | Scientific Quantity
 f | fixed places | .2f → 10.50
 e | a mantissa and an exponent | .3e → 1.050e1
 e-3 | the same exponent for every cell, here 10^-3 | .1e-3 → 10500.0e-3
@@ -53,11 +53,11 @@ g | whichever of f and e reads better | .3g → 10.5
 ~ | the value alone | ~.2f → 10.50
 
 == Durations | Duration
-: A bare Duration is Duration[s]: a number of seconds, with the unit in the head. A unit of time may be followed by ; and a number format, as h; .2f. The conversion needs only the unit, so a number format is needed for places alone.
-s | seconds | s → 5400
-min h d wk | minutes, hours, days or weeks | h; .2f → 1.50
-v | the unit in each row too | h; v.1f → 1.5h
+: A Duration is shown as ISO 8601.
 iso | an ISO 8601 duration | iso → PT1H30M
+
+== Clock forms of a time | Quantity
+: A Time may be shown as signed hours, minutes and seconds.
 %H:%M:%S | signed hours, minutes and seconds; the hours pass 24 | %H:%M:%S → +01:30:00
 
 == Quantities | Quantity
@@ -100,7 +100,18 @@ xo | x for true, o for false | xo → x
 XO | X for true, O for false | XO → X
 ✓✗ | any two characters you like | ✓✗ → ✓
 
+== Degrees, minutes, seconds | GPS
+: A point is shown as written, in decimal degrees, unless a format says otherwise. Latitude comes first, with N or S, then longitude, with E or W.
+dms | degrees, minutes and whole seconds | dms → 51°30′26″N 0°7′40″W
+dms.1 | with places of a second, up to 9 | dms.1 → 51°30′26.6″N 0°7′40.1″W
+
 == Long text | Text
 : Text wider than its column spills over the empty cells to its right, unless a format says otherwise. The format only matters where the column has a width.
 clip | cut off at the edge of the column | clip → a long no
 wrap | carried on to more lines inside the column | wrap → a long / note
+
+== Color | Color
+: With no format a color is shown as it was written, and one a formula made in OKLCH.
+oklch | lightness, chroma and hue | oklch → oklch(62.796% 0.25768 29.234)
+hex | the sRGB of it, brought into gamut | hex → #ff0000
+fill | the cell filled with it and no text, in the app | fill → a red cell

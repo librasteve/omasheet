@@ -107,7 +107,7 @@ pub mod qobject {
         #[qinvokable]
         fn delete_plot(self: Pin<&mut File>, name: &QString) -> QString;
         /// The SVG of plot `name` for a pane `width` by `height` pixels, in
-        /// the theme's foreground colour and the font family `family`; or,
+        /// the theme's foreground color and the font family `family`; or,
         /// where it cannot be drawn, the reason, which does not start with
         /// `<svg`.
         #[qinvokable]
@@ -205,6 +205,11 @@ pub mod qobject {
             row1: i32,
             col1: i32,
         ) -> QString;
+        /// Copy whole rows, or whole columns, picked one by one: `lines` is
+        /// their indexes in order, `3,5,6`, and they are put together as one
+        /// block. Rows the filter hides are left out.
+        #[qinvokable]
+        fn copy_lines(self: Pin<&mut File>, sheet: i32, rows: bool, lines: &QString) -> QString;
         /// Cells as they are written, as they go to the clipboard: what they
         /// showed, for another program to paste.
         #[qinvokable]
@@ -338,6 +343,13 @@ pub mod qobject {
             count: i32,
             format: &QString,
         ) -> QString;
+        /// Whether every column of a sheet that takes `general` shows by it.
+        #[qinvokable]
+        fn sheet_general(self: &File, sheet: i32) -> bool;
+        /// Show every column of a sheet that takes it by `general`, keeping
+        /// its unit, or with `on` false take it off. Empty, or why not.
+        #[qinvokable]
+        fn set_sheet_general(self: Pin<&mut File>, sheet: i32, on: bool) -> QString;
         /// What to ask of the cells a change of type, unit or format leaves
         /// to be rewritten, or empty.
         #[qinvokable]
@@ -427,6 +439,35 @@ pub mod qobject {
         /// anything.
         #[qsignal]
         fn sorted(self: Pin<&mut File>, col: i32, descending: bool, problem: QString);
+        /// Whether this is an Omarchy desktop with a theme in use, whose
+        /// colors can be loaded as a sheet and made a new theme.
+        #[qinvokable]
+        fn omarchy_available(self: &File) -> bool;
+        /// Whether a color can be picked from the screen, on Omarchy.
+        #[qinvokable]
+        fn can_pick_color(self: &File) -> bool;
+        /// The colors of the Omarchy theme in use as a new sheet, put in
+        /// before sheet `at`: what went wrong, or nothing.
+        #[qinvokable]
+        fn load_omarchy_theme(self: Pin<&mut File>, at: i32) -> QString;
+        /// What to call a theme made from a sheet of the one in use.
+        #[qinvokable]
+        fn suggested_theme_name(self: &File) -> QString;
+        /// Pick a color from the screen, on a worker: `color_picked` says
+        /// what it was.
+        #[qinvokable]
+        fn pick_color(self: Pin<&mut File>);
+        /// A color picked, as `#rrggbb`: empty where the pick was given
+        /// up, with what went wrong if anything.
+        #[qsignal]
+        fn color_picked(self: Pin<&mut File>, hex: QString, problem: QString);
+        /// Make sheet `sheet`'s colors the new Omarchy theme `name` and put
+        /// it in use, on a worker: `theme_applied` says how it went.
+        #[qinvokable]
+        fn apply_omarchy_theme(self: Pin<&mut File>, sheet: i32, name: &QString);
+        /// A theme applied, or what went wrong; `notes` say what was left out.
+        #[qsignal]
+        fn theme_applied(self: Pin<&mut File>, name: QString, problem: QString, notes: QString);
         #[qinvokable]
         fn move_columns(
             self: Pin<&mut File>,
@@ -524,7 +565,7 @@ pub mod qobject {
         #[qinvokable]
         fn reload_theme(self: Pin<&mut File>);
         /// Take the theme from now on: Omarchy's as it changes, and without
-        /// one the colours for a dark or a light system.
+        /// one the colors for a dark or a light system.
         #[qinvokable]
         fn follow_theme(self: Pin<&mut File>, system_dark: bool);
 
@@ -538,6 +579,9 @@ pub mod qobject {
         /// The function directory as JSON.
         #[qinvokable]
         fn functions_json(self: &File) -> QString;
+        /// Whether the file defines functions of its own.
+        #[qinvokable]
+        fn has_custom_functions(self: &File) -> bool;
         /// What the function directory says first.
         #[qinvokable]
         fn functions_intro(self: &File) -> QString;
@@ -548,6 +592,10 @@ pub mod qobject {
         /// the format, a tab, what it shows.
         #[qinvokable]
         fn format_choices(self: &File, ty: &QString, unit: &QString) -> QString;
+        /// The format with each unit named in words, `week`, as its symbol,
+        /// `wk`.
+        #[qinvokable]
+        fn unit_words(self: &File, ty: &QString, format: &QString) -> QString;
         /// What is wrong with this as the format of these columns, or empty if
         /// it reads (or is empty, for none); nothing is changed.
         #[qinvokable]
@@ -676,7 +724,7 @@ pub struct FileRust {
     theme_muted: QString,
     theme_error: QString,
     theme_warning: QString,
-    /// Whether the system's colour scheme is dark, for where Omarchy has no say.
+    /// Whether the system's color scheme is dark, for where Omarchy has no say.
     system_dark: bool,
     /// Whether the Omarchy theme is being watched.
     watching: bool,
@@ -897,6 +945,7 @@ impl qobject::File {
             &doc.plot_drawn_columns(&name),
             &doc.plot_numeric_columns(&name),
             &doc.plot_unit_columns(&name),
+            &doc.plot_color_columns(&name),
             &doc.plot_fit(&name),
             doc.plot_origin_in(&name),
         ))
@@ -1384,6 +1433,39 @@ impl qobject::File {
         QString::from(&self.clip(|clip, doc| clip.copy(doc, index(sheet), from, to)))
     }
 
+    fn copy_lines(self: Pin<&mut Self>, sheet: i32, rows: bool, lines: &QString) -> QString {
+        let sheet = index(sheet);
+        let mut picked: Vec<usize> = lines
+            .to_string()
+            .split(',')
+            .filter_map(|s| s.trim().parse().ok())
+            .collect();
+        if rows {
+            let shown = self.rust().shown.borrow();
+            if let Some(shown) = shown.as_ref() {
+                picked.retain(|r| shown.pos.get(*r).is_none_or(|&p| p >= 0));
+            }
+        }
+        QString::from(&self.clip(|clip, doc| {
+            let Some((nrows, ncols)) = doc
+                .snapshot()
+                .sheets
+                .get(sheet)
+                .map(|t| (t.nrows, t.columns.len()))
+            else {
+                return String::new();
+            };
+            if nrows == 0 || ncols == 0 {
+                return String::new();
+            }
+            if rows {
+                clip.copy_rows(doc, sheet, &picked, (0, ncols - 1))
+            } else {
+                clip.copy_cols(doc, sheet, &picked, (0, nrows - 1))
+            }
+        }))
+    }
+
     fn cut_cells(
         self: Pin<&mut Self>,
         sheet: i32,
@@ -1595,6 +1677,14 @@ impl qobject::File {
         self.try_edit(|doc| {
             doc.set_column_format(index(sheet), &cols, Some(format).filter(|f| !f.is_empty()))
         })
+    }
+
+    fn sheet_general(&self, sheet: i32) -> bool {
+        self.rust().doc.sheet_general(index(sheet))
+    }
+
+    fn set_sheet_general(self: Pin<&mut Self>, sheet: i32, on: bool) -> QString {
+        self.try_edit(|doc| doc.set_sheet_general(index(sheet), on))
     }
 
     fn unit_question(&self) -> QString {
@@ -1875,6 +1965,100 @@ impl qobject::File {
         self.try_edit(|doc| doc.add_sheet(&name, Some(formula.as_str())))
     }
 
+    fn omarchy_available(&self) -> bool {
+        omasheet_interop::omarchy::available()
+    }
+
+    fn can_pick_color(&self) -> bool {
+        omasheet_interop::omarchy::can_pick()
+    }
+
+    fn load_omarchy_theme(self: Pin<&mut Self>, at: i32) -> QString {
+        use omasheet_interop::omarchy;
+        let (theme, toml) = match omarchy::current() {
+            Ok(found) => found,
+            Err(why) => return QString::from(&why),
+        };
+        // `Theme`, or `Theme_001` and on where that is taken, as a copy of
+        // a sheet is numbered.
+        let taken: Vec<String> = {
+            let snap = self.rust().doc.snapshot();
+            snap.sheets
+                .iter()
+                .map(|t| t.name.clone())
+                .chain(snap.consts.iter().map(|c| c.name.clone()))
+                .collect()
+        };
+        let name = (0..)
+            .map(|n| if n == 0 { "Theme".to_string() } else { format!("Theme_{n:03}") })
+            .find(|n| !taken.contains(n))
+            .unwrap_or_default();
+        let block = match omarchy::sheet(&name, &theme, &toml) {
+            Ok(block) => block,
+            Err(why) => return QString::from(&why),
+        };
+        self.try_edit(|doc| doc.insert_sheet_source(index(at), &name, &block))
+    }
+
+    fn suggested_theme_name(&self) -> QString {
+        QString::from(&omasheet_interop::omarchy::suggested_name())
+    }
+
+    fn pick_color(self: Pin<&mut Self>) {
+        let thread = self.qt_thread();
+        std::thread::spawn(move || {
+            let picked = omasheet_interop::omarchy::pick();
+            let _ = thread.queue(move |file| {
+                let (hex, problem) = match picked {
+                    Ok(hex) => (hex.unwrap_or_default(), String::new()),
+                    Err(why) => (String::new(), why),
+                };
+                file.color_picked(QString::from(&hex), QString::from(&problem));
+            });
+        });
+    }
+
+    fn apply_omarchy_theme(mut self: Pin<&mut Self>, sheet: i32, name: &QString) {
+        let name = name.to_string();
+        let text = self.rust().doc.text().to_string();
+        let sheet_name = self
+            .rust()
+            .doc
+            .snapshot()
+            .sheets
+            .get(index(sheet))
+            .map(|t| t.name.clone())
+            .unwrap_or_default();
+        let shown = self
+            .rust()
+            .path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map_or("file".to_string(), |n| n.to_string_lossy().into_owned());
+        self.rust().busy_jobs.set(self.rust().busy_jobs.get() + 1);
+        self.as_mut().update_working();
+        let thread = self.qt_thread();
+        std::thread::spawn(move || {
+            let done = omasheet_interop::omarchy::apply(&shown, &text, &sheet_name, &name);
+            let named = omasheet_interop::omarchy::valid_name(&name).unwrap_or(name);
+            let _ = thread.queue(move |mut file| {
+                file.rust()
+                    .busy_jobs
+                    .set(file.rust().busy_jobs.get().saturating_sub(1));
+                file.as_mut().update_working();
+                let (problem, notes) = match done {
+                    Ok(notes) => (String::new(), notes.join("; ")),
+                    Err(errors) => (errors.join("\n").trim().to_string(), String::new()),
+                };
+                file.as_mut().theme_applied(
+                    QString::from(&named),
+                    QString::from(&problem),
+                    QString::from(&notes),
+                );
+            });
+        });
+    }
+
     fn insert_sheet(self: Pin<&mut Self>, at: i32, name: &QString, formula: &QString) -> QString {
         let formula = formula.to_string();
         let name = name.to_string();
@@ -2057,6 +2241,10 @@ impl qobject::File {
         ))
     }
 
+    fn has_custom_functions(&self) -> bool {
+        !self.rust().doc.snapshot().funcs.is_empty()
+    }
+
     fn functions_intro(&self) -> QString {
         QString::from(omasheet_engine::omx::funcs::INTRO)
     }
@@ -2137,6 +2325,13 @@ impl qobject::File {
             Some(format).filter(|f| !f.is_empty()),
         );
         QString::from(&found.err().unwrap_or_default())
+    }
+
+    fn unit_words(&self, ty: &QString, format: &QString) -> QString {
+        QString::from(&omasheet_engine::doc::unit_words(
+            &ty.to_string(),
+            &format.to_string(),
+        ))
     }
 
     fn format_choices(&self, ty: &QString, unit: &QString) -> QString {

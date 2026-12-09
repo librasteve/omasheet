@@ -11,6 +11,7 @@
 
 use omasheet_engine::omx::ast::{BinOp, Lit, UnOp};
 use omasheet_engine::omx::check::Program;
+use omasheet_engine::omx::convert;
 use omasheet_engine::omx::date;
 use omasheet_engine::omx::funcs::MathFn;
 use omasheet_engine::omx::ir::{Bound, ColSel, Func, Ir, Node, Offset, RowSel};
@@ -159,6 +160,7 @@ fn kind_of(s: S) -> Kind {
     match s {
         S::Int
         | S::Hex
+        | S::Rgb
         | S::Octal
         | S::Binary
         | S::Decimal
@@ -169,9 +171,10 @@ fn kind_of(s: S) -> Kind {
         S::String | S::Url | S::Email | S::Uuid => Kind::Text,
         S::Boolean => Kind::Bool,
         S::Date => Kind::Date,
-        S::Time => Kind::Time,
+        S::Clock => Kind::Time,
         S::Datetime => Kind::Datetime,
         S::Duration => Kind::Duration,
+        S::Gps | S::Color => Kind::Text,
         S::Complex | S::Any | S::Quantity(_) => Kind::Unknown,
     }
 }
@@ -258,10 +261,10 @@ impl Writer<'_> {
             | Value::Percent(_)
             | Value::Float(_)
             | Value::Scientific(..) => Kind::Number,
-            Value::String(..) => Kind::Text,
+            Value::String(..) | Value::Gps(..) | Value::Color(_) => Kind::Text,
             Value::Boolean(_) => Kind::Bool,
             Value::Date(_) => Kind::Date,
-            Value::Time(_) => Kind::Time,
+            Value::Clock(_) => Kind::Time,
             Value::Datetime(_, None) | Value::Datetime(_, Some(_)) => Kind::Datetime,
             Value::Duration(_) => Kind::Duration,
             Value::Null => kind_of(sheet.cols[c].ty),
@@ -545,6 +548,11 @@ impl Writer<'_> {
             }
             Lit::Float(_) => return Err(LITERAL),
             Lit::Complex(..) => return Err(COMPLEX),
+            // A workbook has no points: it is the text it is written as.
+            Lit::Gps(lat, lon) => {
+                return self.literal(&Lit::String(convert::gps_text(lat, lon)));
+            }
+            Lit::Color(c) => return self.literal(&Lit::String(c.text())),
             Lit::Scientific(..) => return Err(UNCERTAIN),
             Lit::Quantity(..) => return Err(UNITS),
             Lit::String(s) if s.chars().count() <= LONGEST_TEXT => {
@@ -553,7 +561,7 @@ impl Writer<'_> {
             Lit::String(_) => return Err(LITERAL),
             Lit::Boolean(b) => Expr::atom(if *b { "TRUE" } else { "FALSE" }.into(), Kind::Bool),
             Lit::Date(d) => Expr::atom(ymd(*d), Kind::Date),
-            Lit::Time(t) => Expr::atom(hms(*t), Kind::Time),
+            Lit::Clock(t) => Expr::atom(hms(*t), Kind::Time),
             Lit::Duration(t) => {
                 let days = *t as f64 / date::DAY_MICROS as f64;
                 let prec = if days < 0.0 { NEG } else { ATOM };
@@ -675,14 +683,16 @@ impl Writer<'_> {
             Func::Minute if timed => of("MINUTE", Kind::Number),
             Func::Second if timed => of("SECOND", Kind::Number),
             Func::DateOf | Func::To(S::Date) if x.kind == Kind::Datetime => of("INT", Kind::Date),
-            Func::TimeOf | Func::To(S::Time) if x.kind == Kind::Datetime => {
+            Func::TimeOf | Func::To(S::Clock) if x.kind == Kind::Datetime => {
                 Expr::atom(format!("MOD({},1)", x.text), Kind::Time)
             }
             Func::To(S::Datetime) if x.kind == Kind::Date => Expr {
                 kind: Kind::Datetime,
                 ..x.clone()
             },
-            Func::To(S::Int | S::Hex | S::Octal | S::Binary) if number => of("TRUNC", Kind::Number),
+            Func::To(S::Int | S::Hex | S::Rgb | S::Octal | S::Binary) if number => {
+                of("TRUNC", Kind::Number)
+            }
             Func::To(S::Decimal | S::Percent | S::Float) if number => x.clone(),
             Func::To(S::Int | S::Decimal | S::Float) if x.kind == Kind::Bool => {
                 Expr::atom(format!("IF({},1,0)", x.text), Kind::Number)
@@ -719,6 +729,8 @@ impl Writer<'_> {
                             Kind::Number,
                         )));
                     }
+                    // A file has no round to even.
+                    MathFn::RoundTiesEven => return Ok(None),
                     // `INT` goes down, whatever the sign.
                     MathFn::Floor => "INT",
                     MathFn::Ceil => {
@@ -874,7 +886,7 @@ impl Writer<'_> {
                 };
                 self.scalar(body, &inside)
             }
-            Ir::VecLit(_) | Ir::Sheet(_) => Err(VECTOR),
+            Ir::VecLit(_) | Ir::Sheet(_) | Ir::Fill(_) => Err(VECTOR),
             Ir::Error => Err(FUNCTION),
         }
     }

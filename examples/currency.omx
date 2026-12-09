@@ -29,7 +29,6 @@ sheet Literals
 | code      | 5GBP     |
 | bitcoin   | 0.001BTC |
 | owed      | -$5      |
-| uncertain | £3.5(2)  |
 
 sheet Conversions
 

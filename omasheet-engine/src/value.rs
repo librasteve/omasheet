@@ -45,17 +45,21 @@ pub enum Value {
     Scientific(f64, f64),
     /// A number with an SI unit and, optionally, an uncertainty: `5kg`,
     /// `10.5(3)e-3kg` (add-si-units). Shared, since a unit is a list of terms.
-    Quantity(Rc<siquant::Quantity>),
+    Quantity(Rc<crate::quantity::Qty>),
     /// A real and an imaginary part, each a `Float`: `3+4i`.
     Complex(f64, f64),
+    /// A point on the Earth: a latitude and a longitude in degrees, each an
+    /// exact `Decimal`. It has no arithmetic and no order.
+    Gps(Dec, Dec),
     /// Text, and whether it was written bare in a cell, to be read as
     /// Markdown where a file is shown as a document. Text written in quotes,
-    /// or made by a formula, is as it is.
+    /// or made by a formula, is as it is; a template string is the one formula text read as Markdown.
     String(Rc<str>, bool),
+    Color(std::sync::Arc<omasheet_omx::color::Color>),
     Boolean(bool),
     Date(i32),
     /// Nanoseconds since midnight, as Polars holds a `Time`.
-    Time(i64),
+    Clock(i64),
     /// Microseconds since the start of 1970-01-01 on the clocks it is
     /// shown on, as Polars holds a `Datetime`. With no zone, those are the
     /// clocks of the file's own zone; with one, the clocks of that zone,
@@ -175,10 +179,12 @@ impl Value {
             Lit::Scientific(v, s) => Value::Scientific(*v, *s),
             Lit::Quantity(v, s, u) => crate::quantity::from_lit(*v, *s, u),
             Lit::Complex(re, im) => Value::Complex(*re, *im),
+            Lit::Gps(lat, lon) => Value::Gps(*lat, *lon),
+            Lit::Color(c) => Value::Color(c.clone()),
             Lit::String(s) => Value::text(s),
             Lit::Boolean(b) => Value::Boolean(*b),
             Lit::Date(d) => Value::Date(*d),
-            Lit::Time(t) => Value::Time(*t),
+            Lit::Clock(t) => Value::Clock(*t),
             Lit::Datetime(t) => Value::Datetime(*t, None),
             Lit::Duration(t) => Value::Duration(*t),
         }
@@ -192,6 +198,7 @@ impl Value {
             Value::Int(_, b) => match b {
                 Base::Dec => "Integer",
                 Base::Hex => "Hex",
+                Base::Rgb => "Rgb",
                 Base::Oct => "Octal",
                 Base::Bin => "Binary",
             },
@@ -202,10 +209,12 @@ impl Value {
             Value::Scientific(..) => "Scientific",
             Value::Quantity(_) => "Quantity",
             Value::Complex(..) => "Complex",
+            Value::Gps(..) => "GPS",
+            Value::Color(_) => "Color",
             Value::String(..) => "String",
             Value::Boolean(_) => "Boolean",
             Value::Date(_) => "Date",
-            Value::Time(_) => "Time",
+            Value::Clock(_) => "Clock",
             Value::Datetime(_, None) | Value::Datetime(_, Some(_)) => "Datetime",
             Value::Duration(_) => "Duration",
             Value::Range { .. } => "a range",
@@ -245,10 +254,12 @@ impl Value {
             Value::Scientific(v, s) => Lit::Scientific(*v, *s),
             Value::Quantity(q) => crate::quantity::to_lit(q),
             Value::Complex(re, im) => Lit::Complex(*re, *im),
+            Value::Gps(lat, lon) => Lit::Gps(*lat, *lon),
+            Value::Color(c) => Lit::Color(c.clone()),
             Value::String(s, _) => Lit::String(s.to_string()),
             Value::Boolean(b) => Lit::Boolean(*b),
             Value::Date(d) => Lit::Date(*d),
-            Value::Time(t) => Lit::Time(*t),
+            Value::Clock(t) => Lit::Clock(*t),
             Value::Datetime(t, None) => Lit::Datetime(*t),
             Value::Datetime(_, Some(z)) => Lit::Datetime(z.wall),
             Value::Duration(t) => Lit::Duration(*t),
@@ -262,7 +273,7 @@ impl Value {
         let fits = match (self, to) {
             (Value::Null, _) | (_, S::Any) => true,
             (Value::Datetime(_, Some(_)), S::Datetime) | (Value::String(..), S::String) => true,
-            (Value::Int(_, b), to) if to.is_int() => *b == Base::of(to),
+            (Value::Int(_, b), to) if to.is_int() => b.ty() == to,
             (Value::Decimal(_), S::Decimal) => true,
             (Value::Fraction(_), S::Fraction) => true,
             (Value::Percent(_), S::Percent) => true,
@@ -277,7 +288,9 @@ impl Value {
         }
         // A number or text as a quantity kind, a quantity of time as a
         // `Duration`, and a text `Duration` such as `PT90M`.
-        if matches!(to, S::Quantity(_) | S::Duration) && !matches!(self, Value::Duration(_)) {
+        if matches!(to, S::Quantity(_))
+            || (to == S::Duration && !matches!(self, Value::Duration(_)))
+        {
             let iso = matches!((self, to), (Value::String(..), S::Duration))
                 .then(|| self.to_lit().and_then(|l| convert::convert(&l, to).ok()))
                 .flatten();
@@ -546,53 +559,8 @@ pub fn arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
     if matches!(a, Value::Null) || matches!(b, Value::Null) {
         return Ok(Value::Null);
     }
-    // A quantity of time beside a date, a time or a duration is a duration.
-    let spanned = crate::quantity::as_span(op, a, b);
-    let (a, b) = match &spanned {
-        Some(Ok((x, y))) => (x, y),
-        Some(Err(e)) => return Err(e.clone()),
-        None => (a, b),
-    };
-    // Two durations multiplied, or one raised to a whole power, are a
-    // quantity of seconds to that power: a synthetic type, as `5s * 5s` is.
-    // A root of it is a quantity of time. A number over a duration is a rate,
-    // so much per second, as `10 / 2s` is.
-    let to_the_power =
-        matches!(op, BinOp::Pow) && matches!(a, Value::Duration(_)) && matches!(b, Value::Int(..));
-    let product = op == BinOp::Mul && matches!((a, b), (Value::Duration(_), Value::Duration(_)));
-    let rate = op == BinOp::Div
-        && matches!(b, Value::Duration(_))
-        && matches!(
-            a,
-            Value::Int(..)
-                | Value::Decimal(_)
-                | Value::Fraction(_)
-                | Value::Percent(_)
-                | Value::Float(_)
-                | Value::Scientific(..)
-        );
-    if to_the_power || product || rate {
-        let lift = |v: &Value| match v {
-            Value::Duration(us) => crate::quantity::from_duration(*us),
-            other => other.clone(),
-        };
-        return crate::quantity::arith(op, &lift(a), &lift(b))
-            .unwrap_or(Err("cannot multiply or divide durations".to_string()));
-    }
-    // A duration scaled by a number with an uncertainty is a quantity of
-    // seconds, as the number is a quantity with no dimension.
-    let scaled_by_uncertain = matches!(op, BinOp::Mul | BinOp::Div)
-        && matches!(
-            (a, b),
-            (Value::Duration(_), Value::Scientific(_, s)) | (Value::Scientific(_, s), Value::Duration(_)) if *s != 0.0
-        );
-    if scaled_by_uncertain {
-        let lift = |v: &Value| match v {
-            Value::Duration(us) => crate::quantity::from_duration(*us),
-            other => other.clone(),
-        };
-        return crate::quantity::arith(op, &lift(a), &lift(b))
-            .unwrap_or(Err("cannot scale a duration".to_string()));
+    if matches!(a, Value::Color(_)) || matches!(b, Value::Color(_)) {
+        return color_arith(op, a, b);
     }
     if let Some(done) = crate::quantity::arith(op, a, b) {
         return done;
@@ -786,7 +754,7 @@ fn shift(op: BinOp, a: &Value, b: &Value) -> Option<Result<Value, String>> {
     let time = |t: i64, n: &i64| {
         let n = (n % date::DAY) * date::NANOS;
         let n = if minus { -n } else { n };
-        Ok(Value::Time((t + n).rem_euclid(date::DAY_NANOS)))
+        Ok(Value::Clock((t + n).rem_euclid(date::DAY_NANOS)))
     };
     // A `Duration` beside a date is whole days of it, and beside a time of
     // day wraps round midnight as a whole number does.
@@ -810,7 +778,7 @@ fn shift(op: BinOp, a: &Value, b: &Value) -> Option<Result<Value, String>> {
     };
     let on_time = |t: i64, n: &i64| {
         let n = by(n)?.rem_euclid(date::DAY_MICROS) * date::NANOS_PER_MICRO;
-        Ok(Value::Time((t + n).rem_euclid(date::DAY_NANOS)))
+        Ok(Value::Clock((t + n).rem_euclid(date::DAY_NANOS)))
     };
     let span = |n: Option<i64>| match n {
         Some(n) => Ok(Value::Duration(n)),
@@ -820,12 +788,12 @@ fn shift(op: BinOp, a: &Value, b: &Value) -> Option<Result<Value, String>> {
         (Value::Date(d), Value::Int(n, _)) => date(*d, n),
         (Value::Datetime(t, None), Value::Int(n, _)) => datetime(*t, n),
         (Value::Datetime(_, Some(z)), Value::Int(n, _)) => zoned(z, n),
-        (Value::Time(t), Value::Int(n, _)) => time(*t, n),
+        (Value::Clock(t), Value::Int(n, _)) => time(*t, n),
         (Value::Int(n, _), Value::Date(d)) if !minus => date(*d, n),
         (Value::Int(n, _), Value::Datetime(t, None)) if !minus => datetime(*t, n),
         (Value::Int(n, _), Value::Datetime(_, Some(z))) if !minus => zoned(z, n),
-        (Value::Int(n, _), Value::Time(t)) if !minus => time(*t, n),
-        (Value::Date(d), Value::Time(t)) | (Value::Time(t), Value::Date(d)) if !minus => {
+        (Value::Int(n, _), Value::Clock(t)) if !minus => time(*t, n),
+        (Value::Date(d), Value::Clock(t)) | (Value::Clock(t), Value::Date(d)) if !minus => {
             Ok(Value::Datetime(
                 *d as i64 * date::DAY_MICROS + t / date::NANOS_PER_MICRO,
                 None,
@@ -834,18 +802,18 @@ fn shift(op: BinOp, a: &Value, b: &Value) -> Option<Result<Value, String>> {
         (Value::Date(d), Value::Duration(n)) => on_date(*d, n),
         (Value::Datetime(t, None), Value::Duration(n)) => on_datetime(*t, n),
         (Value::Datetime(_, Some(z)), Value::Duration(n)) => on_zoned(z, n),
-        (Value::Time(t), Value::Duration(n)) => on_time(*t, n),
+        (Value::Clock(t), Value::Duration(n)) => on_time(*t, n),
         (Value::Duration(n), Value::Date(d)) if !minus => on_date(*d, n),
         (Value::Duration(n), Value::Datetime(t, None)) if !minus => on_datetime(*t, n),
         (Value::Duration(n), Value::Datetime(_, Some(z))) if !minus => on_zoned(z, n),
-        (Value::Duration(n), Value::Time(t)) if !minus => on_time(*t, n),
+        (Value::Duration(n), Value::Clock(t)) if !minus => on_time(*t, n),
         (Value::Duration(x), Value::Duration(y)) => span(signed(*y).and_then(|y| x.checked_add(y))),
         // A difference is a `Duration`, in microseconds whatever the two are
         // held in.
         (Value::Date(x), Value::Date(y)) if minus => {
             span((*x as i64 - *y as i64).checked_mul(date::DAY_MICROS))
         }
-        (Value::Time(x), Value::Time(y)) if minus => span(Some((x - y) / date::NANOS_PER_MICRO)),
+        (Value::Clock(x), Value::Clock(y)) if minus => span(Some((x - y) / date::NANOS_PER_MICRO)),
         (Value::Datetime(x, None), Value::Datetime(y, None)) if minus => span(x.checked_sub(*y)),
         (Value::Datetime(_, Some(x)), Value::Datetime(_, Some(y))) if minus => {
             span(x.utc.checked_sub(y.utc))
@@ -985,10 +953,6 @@ fn rational_arith(op: BinOp, x: &N, y: &N) -> Result<Value, String> {
     }
 }
 
-fn abs_f64(r: &Rat) -> f64 {
-    r.abs().to_f64()
-}
-
 /// A rational as it is shown: a fraction (`2 3/4`) where its denominator is
 /// small, a whole number in full, and the nearest decimal, cut and marked,
 /// otherwise.
@@ -996,8 +960,9 @@ fn shown_rational(r: &Rat, style: &Style) -> String {
     let text = if r.is_integer() {
         match r.to_dec(0) {
             Some(d) => shown_decimal(&d.checked_abs().unwrap_or(d), group(style)),
-            // Past 38 digits: in e notation, as any large number is.
-            None => shown_float(abs_f64(r), false, group(style)),
+            // Past 38 digits: in e notation, as any large number is, from
+            // its own digits, so that what is cut is marked.
+            None => rational_e(r),
         }
     } else if r.small_denominator(MAX_DENOMINATOR as u64) {
         r.abs().mixed_text()
@@ -1010,10 +975,32 @@ fn shown_rational(r: &Rat, style: &Style) -> String {
             .filter(|d| !d.is_zero())
         {
             Some(d) => shown_decimal(&d, group(style)),
-            None => shown_float(abs.to_f64(), false, group(style)),
+            None => rational_e(&abs),
         }
     };
     localised(signed(r.is_negative(), text), style)
+}
+
+/// The size of a fraction too large or too small for a decimal, in e
+/// notation cut to [`SHOWN_DIGITS`] places and marked where it is cut:
+/// `10**50` is `1e50`, and `10**50 + 1` is `1.000e50·`.
+fn rational_e(r: &Rat) -> String {
+    let Some((digits, e, more)) = r.significant(SHOWN_DIGITS + 2) else {
+        return "0".into();
+    };
+    let (first, rest) = digits.split_at(1);
+    // A digit left over stands for all of them, so that rounding sees it.
+    let rest = if more {
+        format!("{rest}1")
+    } else {
+        rest.trim_end_matches('0').to_string()
+    };
+    let mantissa = if rest.is_empty() {
+        first.to_string()
+    } else {
+        format!("{first}.{rest}")
+    };
+    e_notation(&mantissa, e, true)
 }
 
 /// `+ - * / % **` of two exact numbers, exactly: in a decimal where the
@@ -1160,12 +1147,17 @@ fn math_of(m: MathFn, v: &Value) -> Result<Value, String> {
         }
         (Value::Fraction(r), MathFn::Sign) => return Ok(Value::int(i64::from(r.signum()))),
         (Value::Decimal(r), MathFn::Round) => return Ok(whole(r.round())),
+        (Value::Decimal(r), MathFn::RoundTiesEven) => return Ok(whole(r.round())),
         (Value::Decimal(r), MathFn::Floor) => return Ok(whole(r.floor())),
         (Value::Decimal(r), MathFn::Ceil) => return Ok(whole(r.ceil())),
         // A whole number of a fraction: an `Integer` where it fits one.
-        (Value::Fraction(r), MathFn::Round | MathFn::Floor | MathFn::Ceil) => {
+        (
+            Value::Fraction(r),
+            MathFn::Round | MathFn::RoundTiesEven | MathFn::Floor | MathFn::Ceil,
+        ) => {
             let n = match m {
                 MathFn::Round => r.round(),
+                MathFn::RoundTiesEven => r.round_ties_even(),
                 MathFn::Floor => r.floor(),
                 _ => r.ceil(),
             };
@@ -1317,7 +1309,12 @@ fn complex_math(m: MathFn, re: f64, im: f64) -> Result<Value, String> {
         MathFn::Arcsinh => c_asinh(z),
         MathFn::Arccosh => c_acosh(z),
         MathFn::Arctanh => c_atanh(z),
-        MathFn::Round | MathFn::Floor | MathFn::Ceil | MathFn::Radians | MathFn::Degrees => {
+        MathFn::Round
+        | MathFn::RoundTiesEven
+        | MathFn::Floor
+        | MathFn::Ceil
+        | MathFn::Radians
+        | MathFn::Degrees => {
             return Err(format!("`{}` is not defined for Complex", m.name()));
         }
     };
@@ -1396,7 +1393,7 @@ fn compare_exact(a: &Value, b: &Value) -> Result<Option<Ordering>, String> {
         (Value::Null, _) | (_, Value::Null) => return Ok(None),
         (Value::String(x, _), Value::String(y, _)) => x.cmp(y),
         (Value::Date(x), Value::Date(y)) => x.cmp(y),
-        (Value::Time(x), Value::Time(y)) => x.cmp(y),
+        (Value::Clock(x), Value::Clock(y)) => x.cmp(y),
         (Value::Datetime(x, None), Value::Datetime(y, None)) => x.cmp(y),
         (Value::Duration(x), Value::Duration(y)) => x.cmp(y),
         // Across time zones it is the instant that counts.
@@ -1443,8 +1440,47 @@ pub fn sort_order(a: &Value, b: &Value) -> Result<Ordering, String> {
     })
 }
 
+/// A color is a vector of OKLab coordinates and alpha: colors add and
+/// subtract, and a number scales one. Nothing is clipped.
+fn color_arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
+    let wrong = || {
+        format!(
+            "cannot apply `{}` to {} and {}",
+            op.symbol(),
+            a.kind(),
+            b.kind()
+        )
+    };
+    let by = |v: &Value| match number(v) {
+        Some(n) if !matches!(n, N::Complex(..)) => Ok(complex(&n).0),
+        _ => Err(wrong()),
+    };
+    let made = match (op, a, b) {
+        (BinOp::Add, Value::Color(x), Value::Color(y)) => x.add(y),
+        (BinOp::Sub, Value::Color(x), Value::Color(y)) => x.add(&y.scale(-1.0)),
+        (BinOp::Mul, Value::Color(x), n) | (BinOp::Mul, n, Value::Color(x)) => x.scale(by(n)?),
+        (BinOp::Div, Value::Color(x), n) => {
+            let n = by(n)?;
+            if n == 0.0 {
+                return Err("a color cannot be divided by zero".to_string());
+            }
+            x.scale(1.0 / n)
+        }
+        _ => return Err(wrong()),
+    };
+    Ok(Value::Color(std::sync::Arc::new(made)))
+}
+
 /// Equality of two single values. `None` if either is empty.
 pub fn equal(a: &Value, b: &Value) -> Result<Option<bool>, String> {
+    // Nor has a color, which is the same one whatever form wrote it.
+    if let (Value::Color(a), Value::Color(b)) = (a, b) {
+        return Ok(Some(a.same(b)));
+    }
+    // A point has no order, but is equal to another at the same place.
+    if let (Value::Gps(a, b), Value::Gps(c, d)) = (a, b) {
+        return Ok(Some(a == c && b == d));
+    }
     // A `Complex` has no order but is equal to another when both of its
     // parts are, exactly (D202).
     if let (Some(x), Some(y)) = (number(a), number(b))
@@ -1523,9 +1559,12 @@ fn cut_places(plain: &str) -> Option<String> {
     let places = if whole == "0" {
         fraction.bytes().position(|b| b != b'0')? + SHOWN_DIGITS
     } else {
-        SHOWN_DIGITS
+        // The more digits a number has before its point, the fewer it needs
+        // after it: five significant digits are kept, to at most three
+        // places, so `12675.235` is `12675·` and `1234.5678` is `1234.6·`.
+        SHOWN_DIGITS.min(MIN_SIGNIFICANT.saturating_sub(whole.len()))
     };
-    if fraction.len() <= places {
+    if fraction.len() <= places || fraction.bytes().skip(places).all(|b| b == b'0') {
         return None;
     }
     // Rounded to the nearest, a tie to the even digit, on the digits
@@ -1564,14 +1603,21 @@ fn cut_places(plain: &str) -> Option<String> {
     }
     debug_assert_eq!(point + places, digits.len());
     let text = String::from_utf8(digits).ok()?;
+    if places == 0 {
+        return Some(format!("{text}{MORE}"));
+    }
     Some(format!("{}.{}{MORE}", &text[..point], &text[point..]))
 }
 
+/// The significant digits a number of one or more keeps when `general` cuts
+/// its places: it shows fewer places as it has more digits before the point.
+const MIN_SIGNIFICANT: usize = 5;
+
 /// A number below this, other than zero, is small, and is shown in e notation.
-const SMALL: f64 = 1e-9;
+const SMALL: f64 = 1e-13;
 
 /// A number of this or more is large, and is shown in e notation.
-const LARGE: f64 = 1e10;
+const LARGE: f64 = 1e13;
 
 /// How many digits after the point a `Percent` is rounded to.
 pub const PERCENT_DIGITS: usize = 2;
@@ -1695,7 +1741,7 @@ fn shown_decimal(r: &Dec, sep: Option<char>) -> String {
     if r.is_zero() {
         return "0".into();
     }
-    if !(-9..10).contains(&r.magnitude()) {
+    if !(-13..13).contains(&r.magnitude()) {
         return scientific(r);
     }
     let full = r.to_plain_string();
@@ -1715,7 +1761,7 @@ pub fn long_decimal(v: &Value) -> Option<String> {
     };
     let r = r.guarded();
     let plain = r.to_plain_string();
-    let medium = (-9..10).contains(&r.magnitude());
+    let medium = (-13..13).contains(&r.magnitude());
     (medium && cut_places(&plain).is_some()).then_some(plain)
 }
 
@@ -1775,7 +1821,7 @@ fn shown_percent(r: &Dec, exact: bool, sep: Option<char>) -> String {
 /// A `Num` as Raku writes one, with the fewest digits that give the same
 /// `Num` back: a whole number as `100`, one with a fraction as `1.5`, and a
 /// very large or very small one with an exponent, `1e+21` or `1.5e-07`.
-/// Shown, it is plain from `1e-9` up to, not including, `1e10`, cut to
+/// Shown, it is plain from `1e-13` up to, not including, `1e13`, cut to
 /// [`SHOWN_DIGITS`] and
 /// marked [`MORE`]; in full, as when `exact`, from `1e-4` to `1e15`.
 pub fn format_float(f: f64, exact: bool) -> String {
@@ -2107,20 +2153,23 @@ pub fn format_exact(v: &Value, quoted: bool, style: &Style) -> String {
     format_value(v, quoted, style, true)
 }
 
-/// A `Float` as `general` shows it: without the noise, and cut. One that is
-/// not zero but rounds to it is marked, `0·`, as there is more to see.
+/// A `Float` as `general` shows it: without the noise, and cut. One that the
+/// cleaning changed is marked, as there is more to see, but with no noughts
+/// added: `0.49999999999999994` is `0.5·`, and `6e-17` is `0·`.
 fn shown_cleaned(f: f64, style: &Style) -> String {
     let rounded = to_places(f, style);
-    if rounded == 0.0 && f != 0.0 {
-        return format!("0{MORE}");
+    let text = shown_float(rounded, false, group(style));
+    if rounded != f && !text.contains(MORE) {
+        format!("{text}{MORE}")
+    } else {
+        text
     }
-    shown_float(rounded, false, group(style))
 }
 
 /// A `Float` rounded to the places `style` shows it to, so that the noise of
 /// its arithmetic is gone: `6.1e-17` is `0` at fifteen, and `110.00000000000001`
-/// is `110`. The digits lost are past what a float holds, so only a number
-/// rounded away to nought is marked (see [`shown_cleaned`]). A number with fewer digits than
+/// is `110`. The digits lost are past what a float holds, but a number they
+/// changed is still marked, `110·` (see [`shown_cleaned`]). A number with fewer digits than
 /// that before its point has no more than a float holds, and is left as it is.
 fn to_places(f: f64, style: &Style) -> f64 {
     let Some(places) = style.float_places else {
@@ -2209,6 +2258,34 @@ pub(crate) fn scientific_literal(v: f64, s: f64) -> String {
     format_uncertain(v, s, &f, None)
 }
 
+/// A point in degrees, minutes and seconds, with `places` of a second:
+/// `51°30′26.6″N 0°7′40.1″W`. The seconds are rounded once, so one that
+/// rounds up to 60 carries into the minute.
+pub fn gps_dms(lat: &Dec, lon: &Dec, places: usize) -> String {
+    let part = |d: &Dec, pos: char, neg: char| {
+        let scale = Rat::from_i64(10)
+            .powi(places as i32)
+            .unwrap_or_else(|| Rat::from_i64(1));
+        let total = Rat::from_dec(d.checked_abs().unwrap_or(*d))
+            .mul(&Rat::from_i64(3600))
+            .mul(&scale)
+            .round()
+            .to_i64()
+            .unwrap_or(0);
+        let unit = 10_i64.pow(places as u32);
+        let (deg, rest) = (total / (3600 * unit), total % (3600 * unit));
+        let (min, sec) = (rest / (60 * unit), rest % (60 * unit));
+        let secs = if places == 0 {
+            sec.to_string()
+        } else {
+            format!("{}.{:0width$}", sec / unit, sec % unit, width = places)
+        };
+        let hemisphere = if d.is_negative() { neg } else { pos };
+        format!("{deg}°{min}′{secs}″{hemisphere}")
+    };
+    format!("{} {}", part(lat, 'N', 'S'), part(lon, 'E', 'W'))
+}
+
 /// type-spike: a value as the `general` format shows it, by the rules for
 /// breaking and rounding numbers; any other value as with no format.
 pub fn format_general(v: &Value, quoted: bool, style: &Style) -> String {
@@ -2225,9 +2302,18 @@ pub fn format_general(v: &Value, quoted: bool, style: &Style) -> String {
         Value::Float(f) => localised(shown_cleaned(*f, style), style),
         Value::Scientific(v, s) => format_scientific(*v, *s, &SciFormat::default(), style),
         Value::Quantity(q) => crate::quantity::format(q, &SciFormat::default(), style, false),
+        // One mark at the very end, after the `i`, where either part was
+        // cut or its noise cleaned away: `exp(i*pi)` is `-1+0i·`.
         Value::Complex(re, im) => {
-            let (re, im) = (to_places(*re, style), to_places(*im, style));
-            localised(format_complex(re, im, false, group(style)), style)
+            let (cre, cim) = (to_places(*re, style), to_places(*im, style));
+            let text = format_complex(cre, cim, false, group(style));
+            let changed = cre != *re || cim != *im;
+            let text = if changed && !text.ends_with(MORE) {
+                format!("{text}{MORE}")
+            } else {
+                text
+            };
+            localised(text, style)
         }
         other => format_value(other, quoted, style, false),
     }
@@ -2281,11 +2367,13 @@ pub(crate) fn format_value(v: &Value, quoted: bool, style: &Style, exact: bool) 
         Value::Quantity(q) => crate::quantity::format(q, &SciFormat::default(), style, true),
         Value::Complex(re, im) if exact => format_complex(*re, *im, true, None),
         Value::Complex(re, im) => complex_literal(*re, *im),
+        Value::Gps(lat, lon) => omasheet_omx::convert::gps_text(lat, lon),
+        Value::Color(c) => c.text(),
         Value::String(s, _) if quoted => omasheet_omx::lexer::quoted(s),
         Value::String(s, _) => s.to_string(),
         Value::Boolean(b) => b.to_string(),
         Value::Date(d) => style.date(*d),
-        Value::Time(t) => style.time(*t),
+        Value::Clock(t) => style.time(*t),
         Value::Datetime(t, None) => style.datetime(*t),
         Value::Duration(t) => duration::format(*t),
         // `2025-01-31T09:30+09:00`, to tell it from the file's own zone.
@@ -2346,6 +2434,12 @@ mod tests {
         assert_eq!(format_exact(&hex(-255), false, &Style::ISO), "-0xff");
         assert_eq!(shown(&Value::Int(15, Base::Oct)), "0o17");
         assert_eq!(shown(&Value::Int(5, Base::Bin)), "0b101");
+        // `Rgb` is hex with six digits at least, as CSS writes a color.
+        assert_eq!(shown(&Value::Int(255, Base::Rgb)), "0x0000ff");
+        assert_eq!(
+            format_exact(&Value::Int(255, Base::Rgb), false, &Style::ISO),
+            "0x0000ff"
+        );
         // One base gives that base; a mix gives an `Integer`.
         let sum = arith(BinOp::Add, &hex(0xF0), &hex(0x0F)).unwrap();
         assert!(matches!(sum, Value::Int(255, Base::Hex)));
@@ -2399,6 +2493,29 @@ mod tests {
             bitwise(BinOp::BitAnd, &Value::Null, &Value::int(6)),
             Ok(Value::Null)
         ));
+    }
+
+    #[test]
+    fn a_point_in_degrees_minutes_and_seconds() {
+        let d = |s: &str| Dec::parse(s).unwrap();
+        assert_eq!(
+            gps_dms(&d("51.5074"), &d("-0.1278"), 0),
+            "51°30′27″N 0°7′40″W"
+        );
+        assert_eq!(
+            gps_dms(&d("51.5074"), &d("-0.1278"), 1),
+            "51°30′26.6″N 0°7′40.1″W"
+        );
+        assert_eq!(
+            gps_dms(&d("-33.8688"), &d("151.2093"), 0),
+            "33°52′8″S 151°12′33″E"
+        );
+        assert_eq!(gps_dms(&d("0"), &d("0"), 2), "0°0′0.00″N 0°0′0.00″E");
+        // Seconds that round up to sixty carry into the minute and the degree.
+        assert_eq!(
+            gps_dms(&d("10.99999"), &d("-10.99999"), 0),
+            "11°0′0″N 11°0′0″W"
+        );
     }
 
     #[test]
@@ -2485,12 +2602,17 @@ mod tests {
     }
 
     #[test]
-    fn general_marks_a_float_rounded_to_nought() {
+    fn general_marks_a_float_its_cleaning_changed() {
         let shown = |f| format_general(&Value::Float(f), false, &Style::ISO);
         assert_eq!(shown(4e-16), "0·");
         assert_eq!(shown(-1.602176634e-19), "0·");
         assert_eq!(shown(0.0), "0");
-        assert_eq!(shown(110.00000000000001), "110");
+        assert_eq!(shown(0.5), "0.5");
+        assert_eq!(shown(0.49999999999999994), "0.5·");
+        assert_eq!(shown(110.00000000000001), "110·");
+        let complex = |re, im| format_general(&Value::Complex(re, im), false, &Style::ISO);
+        assert_eq!(complex(-1.0, 1.2246467991473532e-16), "-1+0i·");
+        assert_eq!(complex(0.5, 2.0), "0.5+2i");
     }
 
     #[test]
@@ -2502,21 +2624,41 @@ mod tests {
     }
 
     #[test]
-    fn general_breaks_at_nine_places() {
+    fn general_breaks_at_thirteen_places() {
         let shown = |s: &str| {
             let v = Value::Decimal(Dec::parse(s).expect("parses"));
             format_general(&v, false, &Style::ISO)
         };
-        assert_eq!(shown("9999999999"), "9999999999");
-        assert_eq!(shown("10000000000"), "1e10");
-        assert_eq!(shown("9999999999.123"), "9999999999.123");
-        assert_eq!(shown("0.000000001"), "0.000000001");
-        assert_eq!(shown("0.000000000999"), "9.99e-10");
-        assert_eq!(shown("0.0000000012345"), "0.00000000123·");
+        assert_eq!(shown("1000000000000"), "1000000000000");
+        assert_eq!(shown("9999999999999"), "9999999999999");
+        assert_eq!(shown("10000000000000"), "1e13");
+        assert_eq!(shown("9999999999999.123"), "9999999999999·");
+        assert_eq!(shown("0.0000000000001"), "0.0000000000001");
+        assert_eq!(shown("0.0000000000000999"), "9.99e-14");
+        assert_eq!(shown("0.00000000000012345"), "0.000000000000123·");
         assert_eq!(shown("0.00009999000099990001"), "0.000100·");
         assert_eq!(shown("0.099999"), "0.100·");
         assert_eq!(shown("0.0012345"), "0.00123·");
         assert_eq!(shown("0.99999"), "1.000·");
+    }
+
+    #[test]
+    fn general_drops_places_as_the_whole_part_grows() {
+        let shown = |s: &str| {
+            let v = Value::Decimal(Dec::parse(s).expect("parses"));
+            format_general(&v, false, &Style::ISO)
+        };
+        assert_eq!(shown("12.34567"), "12.346·");
+        assert_eq!(shown("123.45678"), "123.46·");
+        assert_eq!(shown("1234.5678"), "1234.6·");
+        assert_eq!(shown("12675.235"), "12675·");
+        assert_eq!(shown("12675.5"), "12676·");
+        assert_eq!(shown("12674.5"), "12674·");
+        assert_eq!(shown("99999.7"), "100000·");
+        assert_eq!(shown("1234567.891"), "1234568·");
+        // Nothing is cut where what goes is noughts.
+        assert_eq!(shown("12675.000"), "12675");
+        assert_eq!(shown("1234.5"), "1234.5");
     }
 
     #[test]
@@ -2773,7 +2915,7 @@ mod tests {
 
     #[test]
     fn two_of_a_kind_differ_by_a_duration() {
-        let at = |h: i64, m: i64| Value::Time(date::time_from(h, m, 0).unwrap());
+        let at = |h: i64, m: i64| Value::Clock(date::time_from(h, m, 0).unwrap());
         let ymd = |y, m, d| Value::Date(date::from_ymd(y, m, d).unwrap());
         let shown = |op, a: &Value, b: &Value| format_scalar(&arith(op, a, b).unwrap(), false);
         let year = arith(BinOp::Sub, &ymd(2025, 3, 1), &ymd(2024, 3, 1)).unwrap();
@@ -2810,21 +2952,21 @@ mod tests {
             "P20119D"
         );
         assert_eq!(
-            shown(BinOp::Sub, &Value::Time(60 * date::NANOS), &int(120)),
+            shown(BinOp::Sub, &Value::Clock(60 * date::NANOS), &int(120)),
             "23:59"
         );
         assert_eq!(
             shown(
                 BinOp::Add,
                 &Value::Date(day),
-                &Value::Time(34_200 * date::NANOS)
+                &Value::Clock(34_200 * date::NANOS)
             ),
             "2025-01-31T09:30"
         );
         let noon = arith(
             BinOp::Add,
             &Value::Date(day),
-            &Value::Time(43_200 * date::NANOS),
+            &Value::Clock(43_200 * date::NANOS),
         )
         .unwrap();
         assert_eq!(shown(BinOp::Add, &noon, &int(86_400)), "2025-02-01T12:00");

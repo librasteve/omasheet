@@ -43,7 +43,7 @@ A tie is a value exactly half way between two results, so `0.125` to two places,
 
 A number shown by a column's format, `'.2f`, or by `.fmt()`, is rounded the same way, which is what C's `printf` does. So `Decimal[.2f]` shows `0.125` as `0.12` and `0.375` as `0.38`, and `2.675` as `2.68`. A `Float` is shown from its binary value, which is rarely a tie: `2.675` as a `Float` is a little below it, and is shown as `2.67`, as `printf` shows it. Showing does not change the value, which the cell editor, the file and `--exact` hold in full.
 
-`round(x)` and `round(x, n)` of a `Decimal` follow Polars: a tie goes to the even digit, so `round(2.5)` is `2.0`, `round(3.5)` is `4.0`, `round(0.125, 2)` is `0.12` and `round(2.785, 2)` is `2.78`. A `Float` is rounded from its binary value, where `round(2.5e0)` is `3e0`.
+`round(x)` and `round(x, n)` of a `Decimal` follow Polars: a tie goes to the even digit, so `round(2.5)` is `2.0`, `round(3.5)` is `4.0`, `round(0.125, 2)` is `0.12` and `round(2.785, 2)` is `2.78`. A `Float` does the same, `round(2.5e0)` is `2e0`, from its binary value. A `Fraction` is the one exception: its half goes away from zero, `round(<5/2>)` is `3`. `round_ties_even(x)` is the even tie for every type, a `Fraction` included: `round_ties_even(<5/2>)` is `2`.
 
 To round a value, and not only show it, use `round(x, n)`: for a `Decimal` it ties the same way `.2f` shows, and it changes the value in the file, whatever the column shows. A shown total of shown prices can still differ by a cent from the sum of what was shown; sum the rounded values, `Price.round(2).sum()`, when the shown ones must add up.
 
@@ -90,6 +90,8 @@ A power with a whole exponent is exact; with any other, `2 ** 0.5`, it is a
 `+ - * / **`, `== != =~= < > <= >=`, `and or not`, `in`, and `a // b` (b when a
 is empty). `if c then a else b`.
 
+`c ?? a !! b` is the same as `if c then a else b`, written as Raku writes its conditional. It binds more loosely than `or`, so the condition is everything before `??`: `x > 0 and y > 0 ?? 'both' !! 'not both'`. Unlike Raku, where `and` and `or` are looser still, there is no need for brackets around a condition joined by them. It nests to the right, `a ?? 1 !! b ?? 2 !! 3`, and the `!!` is required.
+
 Comparisons chain, as in Raku: `0 < x <= 10` is `0 < x and x <= 10`, and
 `a < b < c < d` tests each pair in turn. `in` takes one side each.
 
@@ -134,9 +136,25 @@ of the number it shifts. Anything but a whole number is an error, `true +& 6`
 included. In a table, a `+|` in a cell that starts with `=` stays in the
 cell. An XLSX Workbook export writes the values of these formulas.
 
+### Repeating and joining: `xx` and `++`
+
+`a xx n` is `a`, `n` times over, as Raku writes it, and `a ++ b` is `a` and then `b`. Each side may be a value, a vector or a range, and a vector or a range is laid out value by value, so the result is one flat vector.
+
+| Written | Gives |
+|---|---|
+| `'Q' xx 3` | `['Q', 'Q', 'Q']` |
+| `[1, 2] xx 3` | `[1, 2, 1, 2, 1, 2]` |
+| `(1..3) xx 2` | `[1, 2, 3, 1, 2, 3]` |
+| `[1, 2] ++ 0 xx 2` | `[1, 2, 0, 0]` |
+| `Sales.Month.head(2) ++ ('' xx 2)` | two months, then two empty texts |
+
+`xx` binds more loosely than `+` and `++` more loosely than `xx`, and a range more loosely than both: `1 + 1 xx 3` is `[2, 2, 2]`, and `(1..3) xx 2` needs its brackets. The left of `xx` is worked out afresh each time, as in Raku, so `(1..6).roll() xx 4` is four rolls of a die rather than one roll four times. The count is a whole number, 0 or more; 0 gives an empty vector. `++` joins values that mix as a vector's do, so `[1] ++ 'a'` is an error.
+
+A cell holds one value, so in a cell a vector made this way is aggregated, `(1 xx 3).sum()`. A computed column's formula is different: one that gives a whole vector or a range, and reads no row of its own, fills the column from the top, `Flag := 'Q' xx 6` (see the [format](format.md#sheets)). In a table, `xx N` after a row repeats the row.
+
 ## Converting
 
-The name of a type converts to it, written `x.Integer()` or `Integer(x)`. A
+The name of a type converts to it, written `x.Integer()` or `Integer(x)`, with the brackets: `x.Integer` is an error. A
 vector is converted value by value.
 
 | Written | Gives |
@@ -146,9 +164,11 @@ vector is converted value by value.
 | `x.Percent()` | the same number as a percentage: `0.4` gives `40%`, `5/12` gives `41.67%` |
 | `x.Float()` | a floating-point number; of a `Complex`, its real part, where its imaginary part is zero, and otherwise an error |
 | `x.Complex()`, `Complex(re, im)` | a complex number from a real one, or from two |
+| `x.GPS()`, `GPS(lat, lon)` | a `GPS` point from text such as `'51.5,-0.1'`, or from a latitude and a longitude, as numbers or angles in degrees; see the `GPS` type in [the file format](format.md) |
+| `x.Color()`, `Color(text)`, `oklch(l, c, h)` | a `Color` from CSS text, or from its OKLCH parts; see the `Color` type in [the file format](format.md) |
 | `x.String()` | any value as text, written the way a file writes it |
 | `x.Boolean()` | `false` for zero, `true` for any other number |
-| `x.Date()`, `x.Time()` | that half of a `Datetime` |
+| `x.Date()`, `x.Clock()` | that half of a `Datetime` |
 | `x.Datetime()` | a `Date` at midnight |
 
 Text is read the way a cell is: `'42'.Integer()` is `42`, `'20%'.Decimal()` is `0.2`,
@@ -156,6 +176,35 @@ Text is read the way a cell is: `'42'.Integer()` is `42`, `'20%'.Decimal()` is `
 `1`. To round rather than drop the fraction, use `round(x)`; `round(x, 2)`
 rounds to two decimal places. For the nearest hundred, divide, round and
 multiply back: `round(x / 100) * 100`.
+
+Which type converts to which, `=` being the type itself:
+
+| From ↓ / To → | Int | Hex/Rgb/Oct/Bin | Frac | Dec | Pct | Float | Sci | Cplx | Bool | Str | Date | Clock | Datetime | Duration | Time | Color |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| **Integer** | = | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |
+| **Hex/Rgb/Oct/Bin** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓³ |
+| **Fraction** | ✓ | ✓ | = | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |
+| **Decimal** | ✓ | ✓ | ✓ | = | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |
+| **Percent** | ✓ | ✓ | ✓ | ✓ | = | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |
+| **Float** | ✓ | ✓ | ✓ | ✓ | ✓ | = | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |
+| **Scientific** |  |  |  |  |  | ✓ | = | ✓ |  | ✓ |  |  |  |  | ✓ |  |
+| **Complex** | ✓¹ | ✓¹ | ✓¹ | ✓¹ | ✓¹ | ✓¹ |  | = | ✓ | ✓ |  |  |  |  |  |  |
+| **Boolean** | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ | ✓ | = | ✓ |  |  |  |  |  |  |
+| **String** | ² | ² | ² | ² | ² | ² | ² | ² | ² | = | ² | ² | ² | ² | ² | ² |
+| **Date** |  |  |  |  |  |  |  |  |  | ✓ | = |  | ✓ |  |  |  |
+| **Clock** |  |  |  |  |  |  |  |  |  | ✓ |  | = |  |  |  |  |
+| **Datetime** |  |  |  |  |  |  |  |  |  | ✓ | ✓ | ✓ | = |  |  |  |
+| **Duration** |  |  |  |  |  |  |  |  |  | ✓ |  |  |  | = | ✓ |  |
+| **Time** |  |  |  |  |  |  |  |  |  | ✓ |  |  |  | ✓ | = |  |
+| **Color** | ✓ | ✓³ |  |  |  |  |  |  |  | ✓ |  |  |  |  |  | = |
+
+¹ only if the imaginary part is zero · ² if the text reads as that type · ³ as `0xrrggbb`, no alpha; from `Color` it is `.Rgb()` or `.Hex()` only, not `.Octal()` or `.Binary()`
+
+## Template strings
+
+A string in backticks, `` `hi I am {Name}` ``, writes the value of an expression into its text where `{}` is. What is between the braces is any expression, in the context of the formula: in a column's formula a column is this row's value, and a template may hold another. A text goes in as it is, without quotes, and any other value as `String()` writes it, exact and the same wherever it is read: `` `{5kg} {1/3} {<1.5,2.5>}` `` is `5kg 1/3 1.5,2.5`. Nothing is rounded or put in a locale, so a format is asked for with `fmt`, `` `{Price.fmt('.2f')} each` ``. An empty value is no text, and an error in a part is an error in the cell. A part that is a column makes a column of text, and a scalar beside it is repeated.
+
+`\{` and `\}` are braces that are only text, and `\`` a backtick, with `\\`, `\n` and `\t` as in a string in single quotes. A line break in a template, and the indent after it, is layout and not text, so a long one can be laid out over lines; `\n` is a newline that is text. A single-quoted string takes `{` as it is, so nothing already written changes. A template is the function `concat`, which takes its parts as arguments and writes them the same way: `concat('n=', 5)` is `n=5`. Because a quantity is written with its unit, a bare number of an angle is `(Where.lat() / 1°)`: `` `mlat={Where.lat() / 1°}` ``. Unlike other text a formula makes, a template's text is read as Markdown where it is shown, so it can build a link: `` `[map](https://www.openstreetmap.org/?mlat={Where.lat() / 1°}&mlon={Where.lon() / 1°})` ``.
 
 ## Scientific numbers
 
@@ -192,6 +241,8 @@ alone. A comparison and a sort use the values. A first-order answer is poor
 where the uncertainty is large beside the distance to the edge of a
 function's domain, as `ln(0.1 ± 0.5)`.
 
+Each side of `±` may be a column, so two columns make a measurement: with `Value` and `Sigma` columns, `Measure := Value ± Sigma` is a `Scientific` for each row. The same joins quantities, `Weighed := Weight ± Tolerance` with `5kg` and `100g` gives `5.00(10)e3g`, in the unit of the left side (`examples/types.omx`, the `Joined` sheet).
+
 A column's format, in brackets after its type, is a number format as a `Float` takes (see [the file format](format.md)), with `±` before it for `value ± uncertainty`: `f` for a number of places, `e` for an exponent, `g` for whichever reads better, and the flags `+`, space, `0`, `-`, `'` and a width. `Length : Scientific[e-3]` puts every value of the column at one exponent, `Scientific[.4f]` gives them all four places, so that the brackets stand in line, `Scientific[±]` shows each as `11.000 ± 0.082`, and `Scientific[±.2e]` as `(1.21 ± 0.03)e-2`. What a format does
 not name is worked out for each value from its own uncertainty. A value with
 no uncertainty keeps every digit it has under a format, with `(0)` for an
@@ -221,6 +272,8 @@ A quantity to a whole power, `3m ** 2` or `2m ** 4`, has its unit to that power.
 
 An angle has the radian `rad`, the steradian `sr` (a radian squared) and the degree `°`, the minute `′` and the second `″` of arc, and the lumen `lm` and the lux `lx` that need it. Degrees, minutes and seconds are written together, `45°30′30″` or `-12°30′`, and `º`, `'` and `"` do for the marks; minutes and seconds are under 60 and only the last part may have a point. `45°` is a degree and `20°C` is Celsius. `sin`, `cos` and `tan` take an angle in any unit (a plain number is in radians), and `arcsin`, `arccos` and `arctan` give one back in `rad`, so `arcsin(0.5).to('°') =~= 30°` and `sin(arcsin(0.5)) =~= 0.5` is true; `degrees(x)` takes such an angle too, and gives the number of degrees. An `arcsin` of a number beyond -1 to 1 is a `Complex`, with no unit. `dms` writes an angle out: `45.5°.dms()` is `45°30′0″`, and `dms(x, 2)` keeps two places of seconds.
 
+A level has the bel `Bel` and the decibel `dB`, a tenth of a bel, of the kind `Level`. A level is the logarithm of a ratio, so it is a dimension of its own: `3dB + 3dB` is `6dB`, `5dB * 2` is `10dB`, and a level is never a plain number. `B` is the byte, so the bel is spelled out and `dB` is a unit of its own; the byte takes the SI prefixes from `k` up, so there is no deci-byte to read it as. `x.dB()` and `x.Bel()` make a level from a ratio of powers, `10 log10`, or with `'amplitude'` from a ratio of amplitudes, a voltage or a pressure, `20 log10`: `100.dB()` is `20dB` and `10.dB('amplitude')` is `20dB`. `L.ratio()` and `L.ratio('amplitude')` go back: `20dB.ratio()` is `100`. A ratio at or below zero is an error. A level against a reference, `dBm` or `dBV`, is not a unit yet.
+
 Data has two units, the bit `b` and the byte `B` (eight bits). Each takes the SI
 prefixes, where `kB` is 1000 B, and the binary ones `Ki Mi Gi Ti Pi Ei Zi Yi Ri
 Qi`, where `KiB` is 1024 B: `4GiB`, `100Mb`. A rate needs no unit of its own,
@@ -229,7 +282,7 @@ Qi`, where `KiB` is 1024 B: `4GiB`, `100Mb`. A rate needs no unit of its own,
 
 For computing there are `tok` (token), `flop` (floating point operation), `op` (any other operation) and `px` (pixel), each counted apart, so that tokens are not added to flops. The rates have names too: `FLOPS` is `flop.s^-1`, `OPS` and `IOPS` are `op.s^-1`, and `bps` is `b.s^-1`; tokens a second are written `tok.s^-1`. All take the SI prefixes, `Mtok`, `PFLOPS`, `TOPS`, `Mpx`, and `bps` the binary ones too. Their kinds are `Tokens`, `TokenRate`, `Flops`, `FlopRate`, `Operations`, `OperationRate` and `Pixels`. They combine with any other unit, as a price, `3USD.Mtok^-1`, or an efficiency, `flop.J^-1`.
 
-Money is a kind of quantity too, `Currency`, of its own dimension `$`, with the US dollar `USD` for its unit. Every currency in [currency-api](https://latest.currency-api.pages.dev/v1/currencies/usd.json), about 340 of them with the crypto ones (`BTC`, `ETH`), is a unit by its code, `5GBP`, and the signs `$ € £ ¥ ￥ ₹ ₩ ฿ ₽ ₺ ₪ ₱ ₴ ₫ ₦` and `A$ C$ HK$ NZ$ S$` are a code each, written after the number, `5€`, or before it, `€5.50`. `$-1` is still the term before in a sequence, so a negative amount is `-$5`. A sum converts the right side to the unit of the left by the rates in use, and money mixes with the other units, `1GiB / $5` is `0.2GiB.USD^-1`. The rates change about once a day: the program has a snapshot of its own, a copy of the last fetch is kept in its cache directory, `omasheet rates` says what date they are as of and `omasheet rates update` fetches the latest; the app does so itself while a file with money in it is open, and says `rates 2026-11-18 (today)` in its status bar, `(cached)` or `(bundled)` for rates of an earlier day. A column `Price : Currency[EUR]` shows and holds euros, reads a bare number in them, and shows two places, or more for a unit worth more, unless the format gives places, `Currency[EUR; .4f]`; `$` in the format puts each amount down by its sign, `Currency[EUR; $]` is `€4.50`, and by its code where it has no sign, `3.00CHF`; `$>` puts it after the amount, `Currency[JPY; $>.0f]` is `144¥`, and `$>_` sets it apart by a space.
+Money is a kind of quantity too, `Currency`, of its own dimension `$`, with the US dollar `USD` for its unit. Every currency in [currency-api](https://latest.currency-api.pages.dev/v1/currencies/usd.json), about 340 of them with the crypto ones (`BTC`, `ETH`), is a unit by its code, `5GBP`, and the signs `$ € £ ¥ ￥ ₹ ₩ ฿ ₽ ₺ ₪ ₱ ₴ ₫ ₦` and `A$ C$ HK$ NZ$ S$` are a code each, written after the number, `5€`, or before it, `€5.50`. `$-1` is still the term before in a sequence, so a negative amount is `-$5`. An amount is a `Decimal`, so `$0.1 + $0.2 == $0.3`. A sum converts the right side to the unit of the left by the rates in use, and money mixes with the other units, `1GiB / $5` is `0.2GiB.USD^-1`. The rates change about once a day: the program has a snapshot of its own, a copy of the last fetch is kept in its cache directory, `omasheet rates` says what date they are as of and `omasheet rates update` fetches the latest; the app does so itself while a file with money in it is open, and says `rates 2026-11-18 (today)` in its status bar, `(cached)` or `(bundled)` for rates of an earlier day. A column `Price : Currency[EUR]` shows and holds euros, reads a bare number in them, and shows two places, or more for a unit worth more, unless the format gives places, `Currency[EUR; .4f]`; `$` in the format puts each amount down by its sign, `Currency[EUR; $]` is `€4.50`, and by its code where it has no sign, `3.00CHF`; `$>` puts it after the amount, `Currency[JPY; $>.0f]` is `144¥`, and `$>_` sets it apart by a space.
 
 ```
 5kg + 300g           5.3e0kg        the right side is converted to the left's unit
@@ -262,12 +315,14 @@ dimension. `x.unit()` gives the unit as text, `5kg.unit()` is `kg`, and
 `x.value()` gives the number in that unit without its uncertainty, as a
 `Float`: `10.5(3)kg.value()` is `1.05e1`. It takes a plain number too: a
 `Scientific` gives its base number, `10.5(3).value()` is `1.05e1`, and any other
-is unchanged. Together they take a quantity
+is unchanged. `x.uncertainty()` gives the
+uncertainty that `value()` leaves behind, as a `Float` in the same unit:
+`10.5(3)kg.uncertainty()` is `3e-1`, and a number with none gives `0`. Together they take a quantity
 apart, and `x.to('g').value()` is its number of grams.
 
-A kind of quantity, such as `Length`, `Mass` or `Energy`, and `Duration` are also
-functions that give a value of that kind, in a call or as a method. A number, or
-text that reads as one, takes the kind's own unit, seconds for a `Duration`, or
+A kind of quantity, such as `Length`, `Mass`, `Time` or `Energy`, is also a
+function that gives a value of that kind, in a call or as a method. A number, or
+text that reads as one, takes the kind's own unit, seconds for a `Time`, or
 the unit given as a second argument: `Length(2.5)` is `2.5e0m`, `Length(2.5, 'km')`
 is `2.5e0km` and `Length('5km')` is `5e0km`. A quantity of that kind is converted to
 the unit given, `(5km).Length('mi')` is `3.1068559611866697e0mi`, and otherwise kept in its own
@@ -325,10 +380,12 @@ A real argument outside the function's real domain gives the principal
 `0e0+3.141592653589793e0i`, and `(-2) ** 0.5` is `1.414…i` (with a real part
 of rounding error). The
 edge of the domain stays real (`ln(0)` is `-Inf`, `arctanh(1)` is `Inf`), and a
-`NaN` stays `NaN`. The type checker still calls the result a `Float`, so the
-`Complex` shows in the value: an undeclared column holding one is `Complex`, a
-column declared `Float` rejects the cell (`declared Float but this is Complex`),
-and `sqrt(-4).Float()` is an error. A `Scientific` stays real: `sqrt(-4 ± 0.4)` is
+`NaN` stays `NaN`. Which a result is waits for the value: `sqrt(-4).type()` is
+`Complex` and `sqrt(4).type()` is `Float`, as `arcsin(2).type()` is `Complex`
+and `arcsin(0.5).type()` an `Angle`, and so for `ln`, `log10`, `log2`,
+`arccos`, `arccosh`, `arctanh` and a power that is not whole. An undeclared
+column holding one is `Complex`, a column declared `Float` rejects the cell
+(`declared Float but this is Complex`), and `sqrt(-4).Float()` is an error. A `Scientific` stays real: `sqrt(-4 ± 0.4)` is
 `NaN ± NaN`.
 
 A `Complex` has no order: `1i < 2i` is an error. `=` and `!=` compare both
@@ -588,6 +645,8 @@ which gives the last day of a date's month:
 
 Called as `sum(x)`, `x.sum()` or `x |> sum()`.
 
+A function is always called with brackets, even with no argument: `x.sum()`, `5.5.Integer()`, `100.dB()`. A name after a `.` with no brackets is never a function. It is a column or field of a sheet or a row, `Sales.Revenue` and `.Revenue`, or, straight after a number and a unit, the next term of the unit, `9.81m.s^-2` and `5kg.min` (kilogram minutes), where `5kg.min()` is the call. Anything else, `5.5.Integer` or `[1, 2].sum`, is an error that says to write `()`. A level is `100dB`, with no dot, and `100.dB()` is the ratio 100 as a level.
+
 - Vectors: `sum mean min max count len median product first last`, of one
   vector or several taken together, with single values among them:
   `sum([A; 0..3], [A; 7..9], 5)`. A block of cells counts every cell:
@@ -641,11 +700,11 @@ Called as `sum(x)`, `x.sum()` or `x |> sum()`.
   and stay `Complex`; a real argument past the domain gives one (`sqrt(-4)`)
 - Complex: `re im conj arg sign`, with `abs` and every function above except `round floor ceil radians degrees` for a `Complex` too
 - Counting up: `succ` — a number plus one, or the next text, `AZ` to `BA`
-- Converting: `Integer Decimal Percent Float String Boolean Date Time Datetime
-  Duration`,
+- Converting: `Integer Decimal Percent Float String Boolean Date Clock Datetime
+  Duration Time`,
   each also written `cast(x, Integer)`
 - Dates: `today() now() year month day weekday quarter week ordinal_day
-  hour minute second millisecond microsecond nanosecond date time
+  hour minute second millisecond microsecond nanosecond date clock
   is_leap_year`
 - Durations: `total_days total_hours total_minutes total_seconds`, each an
   exact number: `PT1H30M.total_hours()` is `1.5`
@@ -662,25 +721,31 @@ The app lists them all under `fn()` (F1).
 
 ## Dates and times
 
-- A whole number is days next to a `Date`, seconds next to a `Time` or
+There are three kinds of time. A `Clock` is a time of day, `09:30`. A `Duration` is the exact span between two moments, held to the microsecond and written in ISO 8601, `PT1H30M`. A `Time` is a quantity of time, as a `Length` is of distance: `90min`, `1.5h`, `250ns` or a signed clock `+01:30`, with a unit, an uncertainty if it has one, and no limit but a float's.
+
+- A whole number is days next to a `Date`, seconds next to a `Clock` or
   `Datetime`: `2025-01-31 + 1` is `2025-02-01`.
 - Two of a kind subtract to a `Duration`: `2025-03-01 - 2024-03-01` is
   `P365D`, and `09:00 - 10:30` is `-PT1H30M`.
-- A `Duration` adds to and subtracts from a date or a time, `09:00 + PT1H30M`
+- A `Duration` adds to and subtracts from a date or a clock, `09:00 + PT1H30M`
   is `10:30`; beside a `Date` only its whole days count. Two add up, and one
   is multiplied or divided by a number, `PT1H * 3` is `PT3H`. `sum`, `mean`
-  and `median` of them are durations.
-- A quantity of time is a `Duration` beside a date, a time or a `Duration`:
-  `17:05:00 + 10s` is `17:05:10`, `10s + 17:05:00` is the same, and `PT1H + 30s`
-  is `PT1H30S`. Any other unit is an error, `17:05:00 + 5kg`. A distance over a
-  `Duration` is a speed, `8610km / PT11H10M`, in `km.s^-1` until it is `.to('m.s^-1')`.
-  A `Duration` is itself a quantity of time, so there is nothing to convert
-  between them. Two durations over each other are a number, `PT1H / PT30M` is `2`.
-  Two durations multiplied, `PT1M * PT1M`, or one raised to a whole power, `PT1M ** 2`, are a quantity of seconds to that power, `3600s²`; the root takes it back, `(PT1M ** 2) ** (1/2)` is `60s`, and so do `1/3` and `1/4` for the cube and the fourth power. Any whole power is taken, `PT2S ** -1` being `0.5s⁻¹`, and a real number over a duration is a rate per second, a `Frequency`: `10 / PT2S` is `5s⁻¹`, and `(10 / PT2S).to('Hz')` is `5Hz`. A quantity of time works wherever a `Duration` does.
-- A duration may be written with a sign and a colon, `+01:30` or `-0:00:30.5`.
-  After an operand a `+` or `-` is the operator, so `09:00 + +01:30` is `10:30`,
-  and `09:00 +01:30` is two times added. See `examples/durations.omx`.
-- `Date + Time` is a `Datetime`.
+  and `median` of them are durations. Two durations over each other are a
+  number, `PT1H / PT30M` is `2`. A product of two, a power, or a number over
+  one is an error: it is a quantity, so take `.Time()` first.
+- `.Duration()` casts a `Time` to a `Duration`, and `.Time()` a `Duration` to a
+  `Time` of seconds: `(90min).Duration()` is `PT1H30M` and `PT1H30M.Time()` is
+  `5400s`. `.Duration()` of a time finer than a microsecond, `(1ns).Duration()`,
+  or with an uncertainty, is an error, a `Duration` being exact.
+- A `Time` is not added to a date, a clock or a `Duration` until it is cast:
+  `17:05:00 + (10s).Duration()` is `17:05:10`, and `17:05:00 + 10s` is an error
+  whose help says so. A distance over a `Time` is a speed, `8610km / 11h`, and
+  `(8610km / PT11H10M.Time()).to('m.s^-1')` is the same over a `Duration`. A
+  `Time` converts, `x.to('h')`, and multiplies and divides as any quantity does.
+- A `Time` may be written with a sign and a colon, `+01:30` or `-0:00:30.5`.
+  After an operand a `+` or `-` is the operator, so `+01:30 + +00:30` is a
+  `Time` of two hours. See `examples/units.omx`.
+- `Date + Clock` is a `Datetime`.
 - Across time zones, comparison and subtraction use the instant.
 
 ---

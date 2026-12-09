@@ -1,0 +1,22 @@
+const Signed = -4
+
+sheet Registers
+
+Name    | Addr   | Flags  | Mode  | Wide             | Next   | Plain | Count | Others | Owner | Other | Exec
+--------|--------|--------|-------|------------------|--------|-------|-------|--------|-------|-------|------
+control | 0x4000 |    0b1 | 0o644 |         000000FF | 0x4004 | 16385 | 16384 |  0x1a4 |   0o6 |   0o4 | false
+status  | 0x4004 | 0b1010 | 0o755 |         000000FF | 0x4008 | 16389 | 16388 |  0x1ed |   0o7 |   0o5 | true
+data    | 0x4008 |  0b100 | 0o600 | FFFFFFFFFFFFFFFF | 0x400c | 16393 | 16392 |  0x180 |   0o6 |   0o0 | false
+
+sheet Words
+
+Word   | Swapped | Flipped            | Masked
+-------|---------|--------------------|-------
+0x1234 |  0x3412 | 0xffffffffffffedcb | 0xedcb
+0xbeef |  0xefbe | 0xffffffffffff4110 | 0x4110
+
+sheet Totals
+
+All    | Top    | Neg                | Bin   | Public
+-------|--------|--------------------|-------|-------
+0b1111 | 0x4008 | 0xffffffffffffff01 | 0b101 |  0o644

@@ -95,6 +95,42 @@ pub enum Ir {
     /// A vector used where one value is needed: empty gives empty, one
     /// element gives that element, more is an error.
     Single(Box<Node>),
+    /// A computed column's formula that gives the whole column, worked out
+    /// once: its value at the current row, empty past its end. One value
+    /// is every row's, as `Single` gives it.
+    Fill(Box<Node>),
+}
+
+/// Whether `n` reads the row it is worked out for, `depth` frames out, or
+/// might: anything not known to be the same for every row is taken to.
+pub fn reads_row(n: &Node, depth: usize) -> bool {
+    let rec = |m: &Node| reads_row(m, depth);
+    let bound = |b: &Bound| match b {
+        Bound::Abs(m) => rec(m),
+        Bound::Cursor(_) => true,
+    };
+    match &n.kind {
+        Ir::RowCol { depth: d, .. } | Ir::RowIndex { depth: d } => *d >= depth,
+        Ir::GroupCol(_) | Ir::GroupSheet | Ir::GroupApply { .. } => true,
+        Ir::Error | Ir::Lit(_) | Ir::Const(_) | Ir::Sheet(_) | Ir::Column { .. } | Ir::Empty | Ir::Arg(_) => false,
+        Ir::Unary(_, a) | Ir::Single(a) | Ir::Fill(a) | Ir::Field { base: a, .. } => rec(a),
+        Ir::Binary(_, a, b) => rec(a) || rec(b),
+        Ir::If(c, a, b) => rec(c) || rec(a) || rec(b),
+        Ir::VecLit(items) | Ir::Call(_, items) => items.iter().any(rec),
+        Ir::Apply { args, body, .. } => args.iter().any(rec) || rec(body),
+        Ir::Index { base, rows, .. } => {
+            rec(base)
+                || match rows {
+                    RowSel::All | RowSel::Order { .. } => false,
+                    RowSel::Pos(m) | RowSel::RangeVal(m) | RowSel::Mask(m) => rec(m),
+                    RowSel::Cursor(_) | RowSel::CursorBy { .. } | RowSel::Block { .. } => true,
+                    RowSel::Range { lo, hi, .. } => bound(lo) || bound(hi),
+                    // A condition is worked out on each row it picks from,
+                    // a frame further in.
+                    RowSel::Pred(m) => reads_row(m, depth + 1),
+                }
+        }
+    }
 }
 
 /// A cursor position: the current row, optionally moved by an offset.
@@ -189,6 +225,22 @@ pub enum Func {
     TypeOf,
     /// `Complex(re, im)`: a complex number from its two parts.
     Complex,
+    /// `GPS(lat, lon)`: a point on the Earth from its two parts.
+    GpsNew,
+    /// The latitude and the longitude of a point, in degrees.
+    Lat,
+    Lon,
+    /// The great-circle distance between two points, as a length, and the
+    /// bearing from the first to the second, an angle in degrees.
+    Distance,
+    Bearing,
+    /// `oklch(l, c, h)`, with an alpha.
+    ColorNew,
+    Lightness,
+    Chroma,
+    Hue,
+    Alpha,
+    Mix,
     /// The next value after this one: a number plus one, or the next text
     /// in the way letters and digits count up, `AZ` to `BA`.
     Succ,
@@ -225,6 +277,11 @@ pub enum Func {
     /// back after it is taken, and `pick`, which does not put it back.
     Roll,
     Pick,
+    /// `a xx n`: the first argument, worked out afresh `n` times and laid
+    /// end to end, as Raku's `xx` does.
+    Repeat,
+    /// `a ++ b`: the values of each, one after the other.
+    Concat,
     /// Whether a text starts with, ends with or holds another, literally.
     StartsWith,
     EndsWith,
@@ -276,9 +333,23 @@ pub enum Func {
     /// The number of a quantity in its own unit, as a `Float` without its
     /// uncertainty: `10.5(3)kg.value()` is `10.5`. A plain number is its own.
     ValueOf,
+    /// Its arguments written as text and joined, a text as it is: a template
+    /// string, `` `hi {x}` ``, is `concat('hi ', x)`. A vector argument makes
+    /// a vector, a scalar beside it repeated; an empty value is no text.
+    Interpolate,
+    /// The uncertainty of a quantity or a `Scientific` as a `Float`, in the
+    /// unit `value` gives: `10.5(3)kg.uncertainty()` is `0.3`. Zero for a
+    /// number that has none.
+    UncertaintyOf,
     /// An angle as text in degrees, minutes and seconds: `45.5°.dms()` is
     /// `45°30′0″`. An optional second argument is the places of the seconds.
     Dms,
+    /// A ratio as a level, `x.dB()` and `x.Bel()`, and a level as the ratio
+    /// it stands for, `L.ratio()`. An optional second argument is `'power'`
+    /// (the default) or `'amplitude'`.
+    Db,
+    Bel,
+    Ratio,
     /// The same instant on the clocks of a named time zone.
     ToZone,
     Utc,

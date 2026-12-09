@@ -21,7 +21,7 @@ fn load(path: &str) -> Result<(String, String), String> {
         "Sales.omx" => Ok((path.to_string(), SALES.to_string())),
         "Runs.omx" => Ok((
             path.to_string(),
-            "sheet Runs\n\nBurn : Duration[s; .0f]\nLap : Duration[h; .1f]\n\n| Burn | Lap |\n| - | - |\n| 139s | 90min |\n"
+            "sheet Runs\n\nBurn : Time[s; .0f]\nLap : Time[h; .1f]\n\n| Burn | Lap |\n| - | - |\n| 139s | 90min |\n"
                 .to_string(),
         )),
         "London.omx" => Ok((
@@ -348,7 +348,7 @@ fn a_cell_of_a_date_column_is_shown_by_its_format() {
 }
 
 #[test]
-fn a_cell_of_a_duration_column_is_shown_in_its_unit() {
+fn a_cell_of_a_time_column_is_shown_in_its_unit() {
     let out = markdown(
         "---\nfiles: [Runs.omx]\n---\n\nBurn {{ Runs[Burn; 0] }}, lap {{ Runs[Lap; 0] }}.\n",
     );
@@ -437,8 +437,8 @@ fn a_plot_with_a_mistake_is_reported_where_it_is() {
         e.contains("`radar` is not a kind of plot") && e.contains("report.md:9"),
         "{e}"
     );
-    let e = errors(&PLOTS.replace("title: Revenue", "colour: red"));
-    assert!(e.contains("`colour` is not a control"), "{e}");
+    let e = errors(&PLOTS.replace("title: Revenue", "shade: red"));
+    assert!(e.contains("`shade` is not a control"), "{e}");
     let e = errors(&PLOTS.replace("data: Sales", "data: Sales\ny: Cost"));
     assert!(
         e.contains("no column `Cost`") && e.contains("Month, Revenue"),

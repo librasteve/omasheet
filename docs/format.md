@@ -44,6 +44,8 @@ Gross  := WithTax(Revenue)
 - A computed column may be written as a
   [sequence](expressions.md#sequences-with-), `Odd := 1, 3 ... Inf`, which
   fills it from the terms given.
+- A computed column's formula that gives a whole vector or a range, and reads no row of its own, fills the column from the top: `Flag := 'Q' xx 6`, `N := 1..12`, `Copy := Sales.Revenue`. It is worked out once, not once a row, so `(1..6).roll() xx 6` is six rolls down the column. Shorter than the sheet, the rows after it are empty; longer is an error. One value is every row's, and a formula that reads its own row is one value a row, as before.
+- A row followed by `xx N` after its last pipe is that row `N` times: `| * | * | xx 12` is twelve rows, so a sheet of computed columns says how long it is in one line. `N` is from 1 to 1,000,000, and the table needs its outer pipes. The row may hold text and numbers as well as `*`, but not a formula cell, which would be the same formula in each. The app writes a run of rows of `*` this way, and keeps a row written with `xx` together until one of its cells is changed, which splits it around that row.
 - An empty cell is `Null`, and shown as nothing. Arithmetic with it gives
   `Null`, comparison with it is neither true nor false, and an aggregate
   passes over it rather than counting it as zero.
@@ -63,6 +65,22 @@ Tax    := Profit * 20%
 `Profit` is the third column and `Tax` the fifth. A formula with no column
 of its name in the header row is an error, and so is anything but `*` in a
 cell of a computed column.
+
+```omx
+sheet Loan
+
+| Month | Opening | Interest | Payment | Closing |
+| ----- | ------- | -------- | ------- | ------- |
+| *     | *       | *        | *       | *       | xx 12
+
+Month    := 'Jan', 'Feb' ... Inf
+Opening  := [Closing; *-1] // 10000
+Interest := Opening * 0.5%
+Payment  := 300
+Closing  := Opening + Interest - Payment
+```
+
+`xx 12` makes the sheet twelve rows long, one for each month.
 
 ### Styling
 
@@ -119,9 +137,9 @@ sheet Sales
 ```
 
 - In the app a block shows a caret on its head, which folds the lines under it away. A row's caret stands in the row numbers and points down when the block is open and right when it is closed; a column's stands in its header and points right when open and down when closed. Both are stepped in by how many blocks they are inside, and Alt-click folds a block and the blocks inside it. The corner has a line of numbered buttons for the columns and another for the rows, each showing that dimension down to a depth on its own; 0 closes every block, 1 opens the top level, and the last number opens every block.
-- The style bar reads, left to right, ↶ ↷ (undo and redo, style changes included), then B, I, H (heading level), Σ (summary), alignment, width and wrap, which are stored in the file, then ❄, ⊘ and ✕, which are not. ✕ clears the selection's styles and column width after asking. B, I, H and Σ need whole rows or columns selected; on a block of cells they say so in the message bar.
+- The style bar reads, left to right, ↶ ↷ (undo and redo, style changes included), on Omarchy an eyedropper (pick a color, load the theme or apply a sheet as a theme: see Color below), then B, I, H (heading level), Σ (summary), alignment, width and wrap, which are stored in the file, then ❄, ⊘ and ✕, which are not. ✕ clears the selection's styles and column width after asking. B, I, H and Σ need whole rows or columns selected; on a block of cells they say so in the message bar.
 - ❄ freezes the rows above and the columns to the left of the selected cell, so that they stay in view as the rest scrolls; pressed again it thaws them. With columns frozen, sideways scrolling rests with the left of a column against them, and goes on until the last column is there. Like hiding, it belongs to the view and is not kept in the file.
-- The style bar's ⊘ menu hides the selected columns, or rows when whole rows are selected, and a double line marks where something is hidden. Each hide is a step: Show last undoes the latest, Show all brings everything back, and Hide again puts back what Show all took off. Hide empty hides in one step every row with nothing in it but its leftmost cell, and every column with nothing in it, which takes away the empty head column of a block; a closed block whose head is hidden shows its own summary in its place. Like folding, hiding is the view's alone and is not kept in the file. The ⇔ menu sets the selected columns' width, 4 to 160 characters, `full` to fill the window's width beside the row numbers, or auto to fit the cells, and that is kept in the file as the length of the column's `---` line: a rule wider or narrower than the cells need is a width, and one as wide as they need (as a tidy table has) is auto. A rule shorter than four characters is never a width. The ⇢ menu next to it sets what a long text does at its column's edge, ⇢ spill (the default), ⇥ clip or ↵ wrap, for the selected text columns, and writes it as the column's `String[clip]` or `String[wrap]`; a row with wrapped text is as tall as its longest one needs. A sheet read from a file, or of more than 3000 rows, does not wrap: its long text stays on one line. In an `.xlsx` export a wrapped column is a workbook's wrapped text. A column inside a block of columns with nothing in it is hidden by itself; a head and a summary column stay.
+- The style bar's ⊘ menu hides the selected columns, or rows when whole rows are selected, and a double line marks where something is hidden. Each hide is a step: Show last undoes the latest, Show all brings everything back, and Hide again puts back what Show all took off. Hide empty hides in one step every row with nothing in it but its leftmost cell, and every column with nothing in it, which takes away the empty head column of a block; a closed block whose head is hidden shows its own summary in its place. Like folding, hiding is the view's alone and is not kept in the file. The ⇔ menu sets the selected columns' width, 4 to 160 characters, `full` to fill the window's width beside the row numbers, or auto to fit the cells, and that is kept in the file as the length of the column's `---` line: a rule wider or narrower than the cells need is a width, and one as wide as they need (as a tidy table has) is auto. A rule shorter than four characters is never a width. A width as wide as the cells is written with its rule touching the pipes, `|------------|`, which fills the spaces beside it too and so says two less: under cells of ten characters it is a width of 10, not auto. The ⇢ menu next to it sets what a long text does at its column's edge, ⇢ spill (the default), ⇥ clip or ↵ wrap, for the selected text columns, and writes it as the column's `String[clip]` or `String[wrap]`; a row with wrapped text is as tall as its longest one needs. A sheet read from a file, or of more than 3000 rows, does not wrap: its long text stays on one line. In an `.xlsx` export a wrapped column is a workbook's wrapped text. A column inside a block of columns with nothing in it is hidden by itself; a head and a summary column stay.
 - Folding only hides. Hidden cells still calculate, and a formula over them includes them. Which blocks are folded is not kept in the file.
 - A block of rows or columns is drawn in the app as a box: the outermost in a full line and the block inside it in a fainter, stepped-in one, and never more than two levels. A rendered page marks a block's edge with a slightly fatter gridline.
 - A sheet with blocks is not sorted or filtered, and the controls for them are muted.
@@ -291,9 +309,9 @@ sheet's rows were derived.
 
 ## Types
 
-`Integer`, `Hex`, `Octal`, `Binary`, `Decimal`, `Fraction`, `Percent`,
-`Float`, `String`, `Boolean`, `Date`, `Time`, `Datetime`, `Duration`, `Url`,
-`Email`, `Uuid`.
+`Integer`, `Hex`, `Rgb`, `Octal`, `Binary`, `Decimal`, `Fraction`, `Percent`,
+`Float`, `String`, `Boolean`, `Date`, `Clock`, `Datetime`, `Duration`, `Url`,
+`Email`, `Uuid`, `GPS`, `Color`, and `Quantity` or a kind of it, `Time` among them.
 A column with no `Name : Type` line takes its type from its cells.
 A `Name : Type` line makes the column strict: a cell written in it, an imported value and a formula's result must be of that type ([Law 4](https://omasheet.org/type-laws/#law-4-typed-columns-are-strict)). Nothing is converted for you: `1` is not a `Decimal`, which is written `1.0`, and a formula that gives another type needs the conversion written, `(Profit / Revenue).Percent()`. Setting a type in the app writes the line and leaves the cells as they are, so one that does not fit is an error to put right. A column with no type line takes the narrowest type that holds all its cells, each shown as its own contents give it ([Law 4](https://omasheet.org/type-laws/#law-4-typed-columns-are-strict)). The file keeps each cell as it was entered.
 `Integer` was called `Int` before, and a column declared that way is still
@@ -303,6 +321,7 @@ read as one; `Integer` is what is written.
 |---|---|
 | `Integer` | `42`, `1_000_000` |
 | `Hex` | `0xff`, `0xFF_FF` — an `Integer` shown in base 16 |
+| `Rgb` | `0x0000ff`, `0xff` — a `Hex` shown with six digits at least, as CSS writes a color |
 | `Octal` | `0o17` — an `Integer` shown in base 8 |
 | `Binary` | `0b101` — an `Integer` shown in base 2 |
 | `Decimal` | `19.99`, `1.0`, always with a point — exact to [eighteen places](https://omasheet.org/type-laws/#lemma-decimal-scale), with 20 digits before the point; more is a `Fraction`. A format says how many are shown, `Decimal[.2f]`, and changes only that |
@@ -310,17 +329,20 @@ read as one; `Integer` is what is written.
 | `Percent` | `20%`, `12.5%` — exact, shown as a percentage, to two places unless it has a format: a `Decimal`'s, as `Percent[.1f]`, which shows `41.7%` for `41.667%` |
 | `Float` | `1.5e3`, `Inf`, `-Inf`, `NaN` — floating point |
 | `Scientific` | `10.5(3)`, `10 ± 0.3` — a value with its measurement uncertainty, each a `Float`; one with no uncertainty is written `10.5(0)`. Its format, in brackets, is a number format as for a `Float`: with nothing before it the value is shown as `10.5(3)`, with `±` before it as `value ± uncertainty`, and with `~` before it as the value alone, at the places the uncertainty gives: `Length : Scientific[.4f]`, `Scientific[±.3e-3]`, `Scientific[~.2f]`. The conversion `s` lets the uncertainty lead: a value with one is shown by it, whatever the precision, and a value with none is shown to the precision as significant digits, in `g` form: `Scientific[.9s]` shows `1.0545718176e-34` as `1.05457182e-34` and `6.674 30(15)e-11` as it is |
-| `Quantity` and its kinds | `5kg`, `300cm`, `9.81m.s^-2`, `10.5(3)e-3kg`, `20°C` — a number and an SI unit, written with no space; a `Scientific` magnitude, so it carries an uncertainty. A column is declared `Quantity` for any dimension, or one of its kinds (`Length`, `Mass`, `Force`, `Energy`, `Pressure`, ...), which admits only a unit of that dimension: `Load : Mass`. `Angle` holds `rad`, `°` or `45°30′`; `SolidAngle`, `AngularSpeed`, `LuminousFlux` and `Illuminance` hold `sr`, `rad.s^-1`, `lm` and `lx`. `Data`, `DataRate` and `DataDensity` hold `B`, `GiB`, `Mb`, `MiB.s^-1` or `Gbps`, and `Gb.m^-2`. `Tokens`, `TokenRate`, `Flops`, `FlopRate`, `Operations`, `OperationRate` and `Pixels` hold `tok`, `tok.s^-1`, `flop`, `FLOPS`, `op`, `OPS` or `IOPS`, and `px`. A cell in another unit of it is converted to the column's unit, which is the preferred unit of the kind (`kg` for `Mass`) or the one in brackets, `Load : Mass[g]`; a bare number is read in that unit. The column's head says its unit once, `Mass[kg]`, in full whatever the width it takes, and its cells are numbers: `5`, `0.3`, `7.50(20)e-3`. After a `;` a number format as a `Scientific` takes may follow: `Mass[mg; .1f]`. A `v` before the conversion, `Mass[g; v.1f]`, puts the unit down in each row too, `5000.0g`; the head still says it, `Mass[g]`. A `*` before a metric unit, `Length[*m]`, shows each value with the prefix that gives it the shortest form, a power of a thousand, in each row: `1.5km`, `2mm`; the head holds no unit. It takes the unit without a prefix (`*g`, not `*kg`), and a bare `*` of a kind takes its preferred unit. The bit and the byte take the binary prefixes, powers of 1024, `Data[*B]`: `1536B` is `1.5KiB`. The unit may be left out before the `;`, `Quantity[; .10s]`, and each value is then shown in its own unit, as it has no one unit for a head, and `v` is an error there; with the conversion `s`, a derived value with no uncertainty is shown in ten significant digits, as `1.054571818e-34J.s`, rather than as `0J.s·`. A `_` before the conversion, `Quantity[; _.10s]`, sets the unit apart from its number by a space, `6.022e+23 mol^-1`; with a unit in the head it is written `v_`, `Mass[g; v_.1f]`; a number shown cut has its `·` after the unit. A unit is shown as the SI recommends, `m⋅s⁻¹` and `kg⋅m²`, in the head and in each row, and is read in that form as well as `m.s^-1`; a `^` after the `v` or `_`, `Speed[m.s^-1; ^]`, shows it as it is written in a file instead. A table printed or put in Markdown names the unit after the column, `Load [kg]`, and a value in a sentence keeps its unit. See *Units* in the expressions guide |
+| `Quantity` and its kinds | `5kg`, `300cm`, `9.81m.s^-2`, `10.5(3)e-3kg`, `20°C` — a number and an SI unit, written with no space; a `Scientific` magnitude, so it carries an uncertainty. A column is declared `Quantity` for any dimension, or one of its kinds (`Length`, `Mass`, `Force`, `Energy`, `Pressure`, ...), which admits only a unit of that dimension: `Load : Mass`. `Angle` holds `rad`, `°` or `45°30′`, and a bare `Angle` is in degrees shown to three places in each row, `Angle[°; v.3f]`; `Angle[dms]` shows degrees, minutes and seconds, `45°30′30″`, and `Angle[dms.1]` a place of a second; `SolidAngle`, `AngularSpeed`, `LuminousFlux` and `Illuminance` hold `sr`, `rad.s^-1`, `lm` and `lx`. `Data`, `DataRate` and `DataDensity` hold `B`, `GiB`, `Mb`, `MiB.s^-1` or `Gbps`, and `Gb.m^-2`. `Tokens`, `TokenRate`, `Flops`, `FlopRate`, `Operations`, `OperationRate` and `Pixels` hold `tok`, `tok.s^-1`, `flop`, `FLOPS`, `op`, `OPS` or `IOPS`, and `px`. A cell in another unit of it is converted to the column's unit, which is the preferred unit of the kind (`kg` for `Mass`) or the one in brackets, `Load : Mass[g]`; a bare number is read in that unit. The column's head says its unit once, `Mass[kg]`, in full whatever the width it takes, and its cells are numbers: `5`, `0.3`, `7.50(20)e-3`. After a `;` a number format as a `Scientific` takes may follow: `Mass[mg; .1f]`. A `v` before the conversion, `Mass[g; v.1f]`, puts the unit down in each row too, `5000.0g`; the head still says it, `Mass[g]`. A `*` before a metric unit, `Length[*m]`, shows each value with the prefix that gives it the shortest form, a power of a thousand, in each row: `1.5km`, `2mm`; the head holds no unit. It takes the unit without a prefix (`*g`, not `*kg`), and a bare `*` of a kind takes its preferred unit. The bit and the byte take the binary prefixes, powers of 1024, `Data[*B]`: `1536B` is `1.5KiB`. The unit may be left out before the `;`, `Quantity[; .10s]`, and each value is then shown in its own unit, as it has no one unit for a head, and `v` is an error there; with the conversion `s`, a derived value with no uncertainty is shown in ten significant digits, as `1.054571818e-34J.s`, rather than as `0J.s·`. A `_` before the conversion, `Quantity[; _.10s]`, sets the unit apart from its number by a space, `6.022e+23 mol^-1`; with a unit in the head it is written `v_`, `Mass[g; v_.1f]`; a number shown cut has its `·` after the unit. A unit is shown as the SI recommends, `m⋅s⁻¹` and `kg⋅m²`, in the head and in each row, and is read in that form as well as `m.s^-1`; a `^` after the `v` or `_`, `Speed[m.s^-1; ^]`, shows it as it is written in a file instead. A table printed or put in Markdown names the unit after the column, `Load [kg]`, and a value in a sentence keeps its unit. See *Units* in the expressions guide |
 | `Complex` | `3+4i`, `-1.5-2i`, `2i` — a real and an imaginary part, each a `Float`; a real number is written with both, `3+0i` |
 | `String` | `hi` or `"hi"`  (escape \|). Its format, in brackets, says what a cell wider than its column does: nothing said, the text spills over the empty cells to its right; `String[clip]` cuts it off at the column's edge; `String[wrap]` carries it on to more lines inside the column. `Url` and `Email` take them too |
 | `Boolean` | `true`, `false`; a `Boolean` column also reads `1` and `0`, `x` and `o`, `X` and `O`. Its format, in brackets, is any two different characters, the symbol for true and then for false: `Boolean[10]`, `Boolean[xo]`, `Boolean[XO]`, `Boolean[✓✗]` (not a space, `]` or `%`), and the column reads its own two as well; with none it shows `true` and `false` |
 | `Date` | `2025-01-31` |
-| `Time` | `09:30`, `09:30:15`, `09:30:15.5` |
+| `Clock` | `09:30`, `09:30:15`, `09:30:15.5` — a time of day |
 | `Datetime` | `2025-01-31T09:30`, `2025-01-31T09:30:15.123456` |
-| `Duration` | `PT1H30M`, `P1DT6H`, `-PT30M` (ISO 8601), `139s` (a quantity of time) or `+11:30`, `-0:00:30.5`, `+128:04:15` (a sign, then hours, minutes and perhaps seconds) — a kind of `Quantity` for time. Its head shows the unit, `Duration[s]`, and the cells are numbers, `5400`; `Duration[h; .2f]` shows hours, `Duration[iso]` shows `PT1H30M` and `Duration[%H:%M:%S]` shows `+01:30:00`, with hours past 24; any of `%H`, `%M` and `%S` may be used, as `%H:%M` or `%M:%S` |
+| `Duration` | `PT1H30M`, `P1DT6H`, `-PT30M` (ISO 8601 only) — the exact span between two moments, held to the microsecond, and shown as ISO 8601. It has no unit and takes no number format; a quantity of time is a `Time`, and `.Duration()` and `.Time()` cast between them |
+| `Time` | `139s`, `90min`, `1.5h`, `250ns`, `10.5(3)s`, or `+11:30`, `-0:00:30.5`, `+128:04:15` (a sign, then hours, minutes and perhaps seconds) — a quantity of time, a kind of `Quantity` as `Length` is, held as a float with its uncertainty. Its head shows the unit, `Time[s]`, and the cells are numbers; `Time[h; .2f]` shows hours, and `Time[%H:%M:%S]` shows `+01:30:00` |
 | `Url` | `https://example.com`, `mailto:name@example.com` |
 | `Email` | `name@example.com` |
 | `Uuid` | `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f` |
+| `GPS` | `51.5074,-0.1278`, and `<51.5074,-0.1278>` in a formula — a point on the Earth: latitude then longitude in decimal degrees, each an exact `Decimal`, within 90 and 180. A cell is read as one when both parts have a decimal point (so `1,000` and `3,4` stay what they were); in a column declared `GPS` a whole number is a part too, `51,0`, and a space after the comma is allowed and not kept. It is a value of its own, not text: it has no arithmetic or order, and is equal to another at the same place. A Parquet file holds it as a struct of two `Decimal`s, `lat` and `lon`. Its format, in brackets, is `dms`, which shows degrees, minutes and seconds, `GPS[dms]`: `51°30′27″N 0°7′40″W`, and `dms.1` gives places of a second, `51°30′26.6″N 0°7′40.1″W` |
+| `Color` | `#ff8800`, `oklch(70% 0.15 30)`, `oklab()`, `lch()`, `lab()` (CIE, D50), `rgb()`, `hsl()` and `<red>`, as CSS Color Level 4 writes them, each with `/ alpha`. A named color is written in angle brackets, so `red` is not a literal. A column declared `Color` also reads a short hex, `#f80`; an undeclared column does not, so `#123` stays text. Text read as a color, by `Color(text)` or from a file of data, may be a bare name. A lightness out of range, a negative chroma or an alpha outside 0 to 1 is an error. A cell is shown as written, with a swatch in the app; `Color[oklch]` or `Color[hex]` shows it in one form, a color outside sRGB brought into it as CSS has it, and `Color[fill]` fills the cell with it in the app, with no text (elsewhere it is shown as written). No order; two are equal when they are the same color. Parquet, CSV, JSON and XLSX hold the text, and a view may declare a column of text `Color` |
 
 A division by zero is `Inf`, `-Inf` or `NaN`, which are `Float`s. A column
 left to its cells is as wide as they are, so one that holds such a value is a
@@ -347,21 +369,28 @@ shows the number by its conversion instead: `Hex[08X]` shows 255 as
 `000000FF`. `Hex(x)`, `Octal(x)` and `Binary(x)` convert as `Integer(x)`
 does.
 
-A `Time` and a `Datetime` may carry a fraction of a second after the
+`Rgb` is `Hex` shown with six digits at least, `0x0000ff`, as CSS writes a
+color: `<blue>.Rgb()` is `0x0000ff` where `<blue>.Hex()` is `0xff`. It has
+no literal of its own: an `Rgb` column takes any hex cell, `0xff` or
+`0x0000ff`, and shows it with six digits. `Rgb(x)` converts as `Hex(x)` does.
+
+A `Clock` and a `Datetime` may carry a fraction of a second after the
 seconds: `09:30:15.5`, `2025-01-31T09:30:15.123456`. The fraction always
 goes with the seconds, since `09:30.5` would say which of minutes or seconds
-it belonged to only by convention. A `Time` is held in nanoseconds and takes
+it belonged to only by convention. A `Clock` is held in nanoseconds and takes
 up to nine digits; a `Datetime` is held in microseconds and takes six, and a
 seventh is reported rather than quietly dropped. What is shown is the digits
 held and no more, so `09:30:15.5` comes back as it was written.
 `millisecond`, `microsecond` and `nanosecond` give what is left after the
 second.
 
-A `Duration` is a length of time and a kind of `Quantity`, of the dimension of time, with the unit `s`. It is written three ways: in ISO 8601, `P`, then weeks and days, then `T` and hours, minutes and seconds, each number before its letter; as a quantity of time, `139s`, `90min`, `2h`, `1.5d`; or with a sign and a colon, `+hh:mm:ss.x`, where the sign is what makes it a duration and not a time of day, `+11:30` is 11 hours 30 minutes and `-0:00:30.5` is minus half a minute and a half; the hours may pass 24, `+128:04:15`, but minutes and seconds are below 60. `min`, `h`, `d` and `wk` are units of 60, 3600, 86400 and 604800 seconds. In ISO only those units are taken; `P1Y` and `P1M` are refused, since a year and a month are not a fixed length. Only the seconds take a fraction, to six digits. It is held in microseconds, as a Polars `Duration`, whatever unit the column shows it in. A value may have an uncertainty, `10.5(3)s`, or a part finer than a microsecond, `54ps`, neither of which a whole number of microseconds can hold, so it is held as a quantity of seconds, to the precision of floating point, and the column is calculated by the engine rather than Polars; it cannot move a date or a time. Scaling a `Duration` by a plain number, `PT1S / 3`, still gives whole microseconds. A Parquet file holds a `Duration` as a Parquet duration, and one with an uncertainty as the numbers of its unit with a `sigma`, as a quantity is; a bare number in a `Duration` column is read in its unit. A bare `Duration` column is `Duration[s]`: its head says `Duration[s]` and its cells are numbers of seconds. `Duration[h; .2f]` shows hours to two places, `Duration[iso]` shows `P1DT10H5M30S` (days and the time after them; none is `PT0S`) and `Duration[%H:%M:%S]` shows `+34:05:30`; each of those reads back as the same duration. A format may have any of `%H`, `%M` and `%S`, each once, with any text between them: `%H:%M`, `%M:%S`, `%Hh %Mm`. The largest one it has is not capped, so `%M:%S` shows 90 minutes as `+90:00`; what is finer than the smallest is cut off; and a fraction of a second follows `%S`. Such a format is for showing only: a cell is still written in one of the forms above, and a copy of one takes the whole `+hh:mm:ss`. A name shaped as an ISO duration, such as `P1D`, is read as one.
+A `Duration` is the exact span between two moments, held in microseconds as a Polars `Duration`. It is written and shown in ISO 8601 only: `P`, then weeks and days, then `T` and hours, minutes and seconds, each number before its letter. Only weeks, days, hours, minutes and seconds are taken; `P1Y` and `P1M` are refused, since a year and a month are not a fixed length. Only the seconds take a fraction, to six digits. A `Duration` has no unit, so `139s` is not one: it is a `Time`, and the cell says so. Scaling a `Duration` by a plain number, `PT1S / 3`, still gives whole microseconds. A Parquet file holds it as a Parquet duration. A name shaped as an ISO duration, such as `P1D`, is read as one.
+
+A `Time` is a quantity of time: a number and a unit of time, `s`, `min`, `h`, `d`, `wk`, `yr` and every prefix of the second, `ms`, `μs`, `ns`, `ps`, `fs`, or a signed clock, `+hh:mm:ss.x`, where the sign is what makes it a time and not a time of day: `+11:30` is 11 hours 30 minutes and `-0:00:30.5` is minus half a minute and a half; the hours may pass 24, `+128:04:15`, but minutes and seconds are below 60. It is a kind of `Quantity` of the dimension of time, with the unit `s`, and is handled as a `Length` is: a bare `Time` column is `Time[s]`, with its head saying so and its cells numbers; `Time[h; .2f]` shows hours to two places; a bare number in a `Time[min]` column is read in minutes; and a value may have an uncertainty, `10.5(3)s`. `Time[%H:%M:%S]` shows `+34:05:30`. A format may have any of `%H`, `%M` and `%S`, each once, with any text between them: `%H:%M`, `%M:%S`, `%Hh %Mm`. The largest one it has is not capped, so `%M:%S` shows 90 minutes as `+90:00`, and the time is rounded to the smallest, so `%H:%M:%S` is whole seconds and `%H:%M` whole minutes. A fraction of a second is shown by `%.f` after `%S`, in as many digits as it needs and none for a whole second, or by `%.3f`, in three (one to six): `%H:%M:%S%.3f` shows `+00:00:30.500`. Such a format is for showing only, and a copy of a cell takes the whole `+hh:mm:ss`. A column left to its cells, one of them written as a clock, is shown as clocks. It is held as a float, so it has no limit but a float's, and it is calculated by the engine rather than Polars. `.Duration()` makes a `Duration` of a `Time` where it is exact to the microsecond and has no uncertainty, and `.Time()` makes a `Time` of seconds of a `Duration`; the two are not added or compared until one is cast.
 
 A cell's written form says its type: `true`, `42`, `19.99`, `1/7`, `1.5e3`,
 `20%`, `2025-01-31` and `09:30` read as a `Boolean`, an `Integer`, a
-`Decimal`, a `Fraction`, a `Float`, a `Percent`, a `Date` and a `Time`
+`Decimal`, a `Fraction`, a `Float`, a `Percent`, a `Date` and a `Clock`
 wherever they stand. A `Name : Type` line is what holds the whole column to one
 type, and gives it a format. The app shows a type
 [muted](app.md#the-app) where it comes from the cells and plain where it is
@@ -391,7 +420,13 @@ form, `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`, in either case. None of them
 may hold a space. Only `.omx` keeps which one a column is: through CSV, an
 XLSX Workbook, JSON or Parquet the text goes out and comes back as text.
 
-A few columns read more than their own literal. A column of a [kind of quantity](https://omasheet.org/type-laws/#lemma-quantity-units) reads a bare number in its unit, as a `Duration` or a `Currency` column does, and a `Boolean` column reads the symbols described below. A column of numbers and text is of any type, and each cell is as it was written. What a file keeps of a cell is the text that was entered: a number as it was written, or the text of a formula.
+A `GPS` point is a value of its own, not text. `p.lat()` and `p.lon()` give its parts as angles in degrees, held exact as a `Decimal` is, so `p.lat() == 51.5074°` and `p.lat() + 1°` are exact and `sin(p.lat())` and `dms(p.lat(), 1)` work on them, `GPS(lat, lon)` makes one, and `<51.5074,-0.1278>` is one written out in a formula. `a.distance(b)` is the great-circle distance between two points as a `Length`, by the haversine on a sphere of radius 6371.0088 km, so a few tenths of a percent from the distance over the ellipsoid, and `a.bearing(b)` is the initial bearing from `a` to `b` as an `Angle` in degrees from north, 0 to 360. A point is read from text with `.GPS()`: `'51.5,-0.1'.GPS()`. A CSV, an XLSX workbook or JSON has it as the text it is written as; Parquet keeps the struct.
+
+A `Color` is a point in OKLab, which OKLCH writes as lightness, chroma and hue, and arithmetic works on those coordinates and the alpha: `a + b`, `a - b`, `-a`, `a * n`, `n * a`, `a / n`, `sum` and `mean`, so `0.3*a + 0.7*b` is a blend. Nothing is clipped until it is drawn, so `a - b` of two opaque colors has alpha 0. `oklch(l, c, h)` or `oklch(l, c, h, alpha)` makes one, `Color(text)` and `x.Color()` read one, `x.Rgb()` gives its sRGB as an `Rgb` number, `0xrrggbb`, without the alpha, `x.Hex()` the same as a plain `Hex`, `x.Integer()` the same number in decimal, and a whole number up to `0xffffff` gives the color back with `.Color()`, `.lightness()`, `.chroma()` and `.alpha()` are its parts as `Float`s and `.hue()` as an `Angle` in degrees, which `oklch` takes back, `a.mix(b, share)` mixes a share of `b` into `a`, and `a.distance(b)` is the difference, ΔE in OKLab.
+
+On [Omarchy](https://omarchy.org/), the style bar has an eyedropper. **Pick color** picks one from anywhere on the screen, with `hyprpicker`, puts it on the clipboard and writes it into the cells selected. **Load theme** puts in, after the sheet shown, a sheet of the colors of the theme in use, a row for each role of its `colors.toml`: `Role`, `Group`, `Tint : Color` and a swatch. It is called `Theme`, or `Theme_001`, `Theme_002` and on, as a copied sheet is numbered. **Apply as theme** makes a new theme of the user's, in `~/.config/omarchy/themes/<name>/`, from the `Role` and `Tint` columns of the sheet shown, worked out, so a `Tint` may be a formula; the theme in use gives any role the sheet leaves out, and its backgrounds. A role Omarchy does not know is left out, and a changed `background` sets the theme's `mode`, dark or light. The new theme is put in use. A stock theme is never changed, and a theme of the user's is replaced only if omasheet made it: its `colors.toml` begins `# Made with omasheet`. The name offered is the theme in use where omasheet made it, so applying again replaces it, and `<theme>-omasheet` otherwise. To go back, `omarchy theme set` the theme you had. From the command line, `omasheet theme load` prints the sheet and `omasheet theme apply FILE --name NAME` applies it.
+
+A few columns read more than their own literal. A column of a [kind of quantity](https://omasheet.org/type-laws/#lemma-quantity-units) reads a bare number in its unit, as a `Time` or a `Currency` column does, and a `Boolean` column reads the symbols described below. A column of numbers and text is of any type, and each cell is as it was written. What a file keeps of a cell is the text that was entered: a number as it was written, or the text of a formula.
 
 How the number types relate, and what a mix of them gives, is in [Choosing a number type](number-types.md#when-types-meet).
 
@@ -408,6 +443,8 @@ Price : Decimal[general]
 Mass  : Mass[g; general]
 Total : [general]
 ```
+
+It may be written short as `·`, the mark it puts after what it cuts: `Decimal[·]`, `Mass[g; ·]`, `[·]`. A column's head in the app shows it that way, `Decimal[·]`, where another format shows only as `[]`. Setting it in the app writes `general`.
 
 ### Column formats
 
@@ -450,12 +487,12 @@ does not take, is an error where it is written.
 
 A `Boolean` column takes two characters (see `examples/booleans.omx`). It reads `1`, `0`, `x`, `o`, `X`, `O` and the format's own two as well as `true` and `false`, in a declared column only: a bare `1` elsewhere is an `Integer`. The value is unchanged, and the file keeps the cell as it was entered.
 
-A `Date`, `Time` or `Datetime` column may say how it is shown too, after
+A `Date`, `Clock` or `Datetime` column may say how it is shown too, after
 its type in brackets, as a C `strftime` format, `%` and all:
 
 ```omx
 Due   : Date[%a %-d %b %Y]
-Start : Time[%-I:%M %p]
+Start : Clock[%-I:%M %p]
 At    : Datetime[%d/%m/%Y %H:%M %Z]
 ```
 
@@ -482,7 +519,7 @@ are your locale's.
 Between the `%` and its letter, `-` leaves a number unpadded (`%-d` is
 `5`), `_` pads it with spaces, `0` with zeros, `^` puts a name in capitals,
 and a number is the width, at least. A `Date` takes no time of day and a
-`Time` no day; `%c`, `%z`, `%Z` and `%s` are a `Datetime`'s alone, in the
+`Clock` no day; `%c`, `%z`, `%Z` and `%s` are a `Datetime`'s alone, in the
 file's zone. A format that does not read, or that the column's type does
 not take, is an error where it is written.
 
@@ -535,6 +572,7 @@ title: Value and limit
 | `data` | An expression that gives a sheet: `Readings`, or `Readings \|> filter(Site == 'North') \|> select(Time, Value)`. On one line. Required. A plot takes fewer than 10,000 rows: reduce a longer sheet with `head`, `filter` or `group_by` |
 | `x` | The column of labels. The first column of `data` if left out |
 | `y` | The columns of values, `Revenue, Cost`. All the others if left out |
+| `y2` | Columns drawn against an axis of their own, y′, `Total`: on the right of a line, step, scatter, bar or area plot, and along the top of an `hbar`, as x′. One column at least stays on the first axis. They are drawn whether or not `y` names them. Bars and areas stand on zero on both axes. `units`, `ticks`, `origin` and `logy` are for both axes, and a fit's equation is in the column's own scale, `y′ = …`, over its axis |
 | `title` | A title above the plot |
 | `width`, `height` | In pixels, 100 to 4000; 640 and 360 if left out |
 | `bins` | For `histogram`: how many bins, 1 to 200. From the number of values if left out |
@@ -544,8 +582,8 @@ title: Value and limit
 | `units` | `x`, `y` or `both` writes the unit of a column of quantities (or of durations, `s`) at that axis; `y` also puts it after the column's name in the legend |
 | `origin` | `x`, `y` or `both` makes that axis reach zero, whatever the values are. Not on a log axis |
 | `logx`, `logy` | `true` makes the axis logarithmic: `x` for a line, step, area, scatter or bubble plot with numbers in `x`, `y` for a line, step, scatter or bubble. A value not above zero is left out, and error bars are not drawn |
-| `fit` | `none`, `straight`, `quadratic` or `bezier` (`true` is `straight`): `none` joins the points by straight segments, and is what any plot but a line has when `fit` is left out, while a line is `bezier`. The others draw a dashed curve through each series of a line, step, area, scatter or bubble plot: the least-squares line or parabola, with its equation, or a smooth curve through the points. On log axes a line is a power law or an exponential |
-| `palette` | The colours: `classic` (the default), `vivid`, `pastel`, `earth`, `cool`, `warm` or `mono`, eight each, the first the major one |
+| `fit` | `none`, `polyline`, `straight`, `quadratic` or `bezier` (`true` is `straight`): `none` draws the points alone, and is what a plot has when `fit` is left out; `polyline` joins them in order by straight segments, the line of a line plot. The others draw a dashed curve through each series of a line, step, area, scatter or bubble plot: the least-squares line or parabola, with its equation, or a smooth curve through the points. A step or an area keeps its own shape whatever the fit. On log axes a line is a power law or an exponential |
+| `palette` | The colors: `classic` (the default), `vivid`, `pastel`, `earth`, `cool`, `warm` or `mono`, eight each, the first the major one |
 | `legend` | `true` or `false` shows or hides the legend. Left out, there is one where there are several columns of values |
 
 - A plot has a name of its own: not that of a sheet, a constant or another plot. It may come before or after the sheet it reads.
@@ -570,3 +608,5 @@ title: Value and limit
 ---
 
 Copyright (c) 2026 Stephen Roe. MIT licence.
+
+`color: Column` names a `Color` column of the data, and each point, bar or slice of a `scatter`, `bubble`, `bar`, `hbar`, `pie` or `donut` takes its row's color. It needs one `y` column (a `bubble` its two); an empty cell takes the palette's color.

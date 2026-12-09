@@ -1,6 +1,6 @@
 # Styling a report
 
-`omasheet render --html` writes a complete page with a small default style: the system font, a readable width, and light and dark colours that follow the reader's setting. To make a report look like it belongs to your team, give it a theme.
+`omasheet render --html` writes a complete page with a small default style: the system font, a readable width, and light and dark colors that follow the reader's setting. To make a report look like it belongs to your team, give it a theme.
 
 ## A theme is a stylesheet
 
@@ -20,7 +20,7 @@ The `<link>` lands in the page's body, and the browser applies the stylesheet fr
 
 ## What to style
 
-The rendered page is plain HTML: `h1` and `h2`, paragraphs, `code`, `table` with `thead` and `tbody`, and links. A theme sets colours, fonts and spacing on these elements, and can number the headings and add a letterhead or footer with CSS alone:
+The rendered page is plain HTML: `h1` and `h2`, paragraphs, `code`, `table` with `thead` and `tbody`, and links. A theme sets colors, fonts and spacing on these elements, and can number the headings and add a letterhead or footer with CSS alone:
 
 ```css
 :root { color-scheme: dark; --bg: #0b0f14; --fg: #d6dee8; --accent: #38bdf8; }

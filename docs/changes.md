@@ -8,6 +8,7 @@ Each release's notes are in `docs/releases/`:
 
 | Notes | Covers |
 |---|---|
+| [0.1.14](releases/0.1.14.md) | `Color` and a color picker with Omarchy themes, `Bel` and `dB`, `??`/`!!`, template strings, the `Clock`, `Duration` and `Time` split |
 | [0.1.13](releases/0.1.13.md) | plots with curve fitting, imperial and other non-SI units, durations, the type laws |
 | [0.1.8 to 0.1.12](releases/0.1.12.md) | five releases: units, `Decimal` scale and exact `Fraction`, windowed columns in Polars, `Boolean` formats and logic, built-in constants |
 | [0.1.11](releases/0.1.11.md), [0.1.10](releases/0.1.10.md), [0.1.9](releases/0.1.9.md), [0.1.8](releases/0.1.8.md) | each release on its own |
@@ -18,13 +19,12 @@ The releases page on GitHub has the installers: <https://github.com/librasteve/o
 
 A file written for an older version may need the changes below. `omasheet lint file.omx` reports what no longer reads, with the line and usually a `help:` line that says what to write.
 
-### In the next release
+### In 0.1.14
 
+- **A cell written as a CSS color is a `Color`**, not text: `#ff8800` (six or eight digits), `rgb()`, `hsl()`, `lab()`, `lch()`, `oklab()`, `oklch()` and `<red>`. Quote one that is meant as text, `"#ff8800"`.
 - **A comment line is `//`, not `#`.** A `#` line is a heading in Markdown, so an `.omx` read as Markdown showed its comments as headings. There is no compatibility form: change `# note` to `// note`.
 - **`Decimal` has one scale**, eighteen places with twenty digits before the point. A product or a quotient is rounded once to eighteen places, a tie to even. A format only shows places, `Decimal[.2f]`; round a value with `round(x, 2)`. A cell that does not fit is refused in a `Decimal` column and is a `Fraction` in an undeclared one.
-- **`Duration` is a kind of `Quantity`, for time.** A bare `Duration` column now shows seconds, `Duration[s]`, where it showed `PT1H30M`. Ask for the old look with `Duration[iso]`.
-- **`.Quantity` and `.Duration` are gone.** A `Duration` is already a quantity of time, so there is nothing to convert. There is no compatibility form.
-- **An uncertainty on a `Duration`** (`10.5(3)s`) is held as seconds and the column is calculated by the engine.
+- **A time of day is a `Clock`, a quantity of time is a `Time`, and a `Duration` is only the exact span.** The type that was `Time`, `09:30`, is now `Clock`: change `At : Time` to `At : Clock`. A `Duration` is held to the microsecond and written in ISO 8601 only, `PT1H30M`, with no unit: `139s` and the signed clock `+01:30` are a `Time`, a kind of `Quantity` as a `Length` is, so a column that said `Duration[h; .2f]` or `Duration[%H:%M]` says `Time[h; .2f]` or `Time[%H:%M]`. `.Duration()` casts a `Time` to a `Duration`, and `.Time()` a `Duration` to a `Time`; a date or a `Duration` beside a `Time` is an error until it is cast. A time of day was read with `.Time()`; it is `.Clock()` now. There is no compatibility form.
 
 ### In 0.1.6
 

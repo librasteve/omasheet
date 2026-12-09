@@ -90,7 +90,7 @@ fn examples_match_their_expected_output() {
         // A column's format shows its numbers as the locale writes them:
         // the `C` locale writes them as the expected output does.
         let out = Command::new(program())
-            .args(["print", path.to_str().unwrap()])
+            .args(["print", "--seed", "1", path.to_str().unwrap()])
             .current_dir(root())
             .env("LC_ALL", "C")
             // And the rates bundled in the program, not a cache of later ones.
@@ -124,6 +124,16 @@ fn eval_pure_arithmetic() {
     assert_eq!(stdout(&out), "18446744073709551616/1\n");
     let out = omasheet(&["eval", "--exact", "2 ** 64"]);
     assert_eq!(stdout(&out), "18446744073709551616\n");
+}
+
+#[test]
+fn arcsin_and_arccos_beyond_one_are_complex() {
+    let ty = |e: &str| stdout(&omasheet(&["eval", e])).trim().to_string();
+    assert_eq!(ty("arcsin(2).type()"), "Complex");
+    assert_eq!(ty("arccos(-4).type()"), "Complex");
+    assert_eq!(ty("arcsin(0.5).type()"), "Angle");
+    assert_eq!(ty("arccos(1).type()"), "Angle");
+    assert_eq!(ty("arctan(2).type()"), "Angle");
 }
 
 #[test]
@@ -752,5 +762,5 @@ fn render_matches_the_expected_plots() {
     assert!(out.status.success(), "{}", stderr(&out));
     let expected = std::fs::read_to_string(root().join("examples/plots-report.expected")).unwrap();
     assert_eq!(stdout(&out), expected);
-    assert_eq!(expected.matches("<svg").count(), 17);
+    assert_eq!(expected.matches("<svg").count(), 18);
 }

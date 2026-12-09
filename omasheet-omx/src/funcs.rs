@@ -11,6 +11,7 @@ pub enum MathFn {
     Abs,
     Sign,
     Round,
+    RoundTiesEven,
     Floor,
     Ceil,
     Sqrt,
@@ -63,6 +64,7 @@ impl MathFn {
             MathFn::Abs
                 | MathFn::Sign
                 | MathFn::Round
+                | MathFn::RoundTiesEven
                 | MathFn::Floor
                 | MathFn::Ceil
                 | MathFn::Re
@@ -108,6 +110,22 @@ impl MathFn {
         )
     }
 
+    /// Whether some real argument is outside the function's real domain,
+    /// so that the result of a real number may be a `Complex`.
+    pub fn may_leave_domain(self) -> bool {
+        matches!(
+            self,
+            MathFn::Sqrt
+                | MathFn::Ln
+                | MathFn::Log10
+                | MathFn::Log2
+                | MathFn::Arcsin
+                | MathFn::Arccos
+                | MathFn::Arctanh
+                | MathFn::Arccosh
+        )
+    }
+
     /// Whether a real argument is outside the function's real domain, where
     /// the principal value is a complex number. The boundary is inside (`ln(0)`
     /// is `-Inf`), and a `NaN` is outside nothing.
@@ -125,9 +143,12 @@ impl MathFn {
     pub fn of_complex(self) -> Option<S> {
         match self {
             MathFn::Abs | MathFn::Re | MathFn::Im | MathFn::Arg => Some(S::Float),
-            MathFn::Round | MathFn::Floor | MathFn::Ceil | MathFn::Radians | MathFn::Degrees => {
-                None
-            }
+            MathFn::Round
+            | MathFn::RoundTiesEven
+            | MathFn::Floor
+            | MathFn::Ceil
+            | MathFn::Radians
+            | MathFn::Degrees => None,
             _ => Some(S::Complex),
         }
     }
@@ -141,6 +162,7 @@ impl MathFn {
             MathFn::Abs => x.signum(),
             MathFn::Sign
             | MathFn::Round
+            | MathFn::RoundTiesEven
             | MathFn::Floor
             | MathFn::Ceil
             | MathFn::Im
@@ -173,7 +195,8 @@ impl MathFn {
             MathFn::Abs => x.abs(),
             MathFn::Sign if x == 0.0 => 0.0,
             MathFn::Sign => x.signum(),
-            MathFn::Round => x.round(),
+            MathFn::Round => x.round_ties_even(),
+            MathFn::RoundTiesEven => x.round_ties_even(),
             MathFn::Floor => x.floor(),
             MathFn::Ceil => x.ceil(),
             MathFn::Sqrt => x.sqrt(),
@@ -262,6 +285,8 @@ const LOGIC: &str = "Logic";
 const COMPARE: &str = "Compare";
 const TEXT: &str = "Text";
 const WINDOW: &str = "Window";
+const GEO: &str = "GPS";
+const COLOR: &str = "Color";
 
 /// What the function directory says first: how a function is written.
 pub const INTRO: &str = "Functions are written =sum(x), many can also be used a method applied to an object e.g. \
@@ -294,7 +319,15 @@ pub const ABOUT: &[(&str, &str)] = &[
         COMPLEX,
         "Takes: a complex number such as 3+4i, or a real one, which has no imaginary part.",
     ),
-    (TIME, "Object: Date, Time, Datetime or Duration."),
+    (
+        GEO,
+        "Object: a GPS point such as 51.5074,-0.1278: latitude then longitude, in decimal degrees.",
+    ),
+    (
+        COLOR,
+        "Object: a Color such as #ff8800, oklch(70% 0.15 30) or <red>.",
+    ),
+    (TIME, "Object: Date, Clock, Datetime or Duration."),
     (
         WINDOW,
         "Object: a Column. A value for every row, read from the rows around it: in file order, or \
@@ -570,9 +603,19 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         MATH,
         "round",
         "round(x, 2)",
-        "The nearest whole number, or the nearest at count decimal places. A half rounds away from \
-         zero.",
+        "The nearest whole number, or the nearest at count decimal places. A half goes to the even \
+         digit, as Polars rounds: `round(2.5)` is 2, `round(3.5)` is 4 and `round(0.125, 2)` is \
+         0.12. A fraction is the exception: its half goes away from zero, `round(<5/2>)` is 3.",
         MathFn::Round,
+    ),
+    math_doc(
+        MATH,
+        "round_ties_even",
+        "round_ties_even(x)",
+        "The nearest whole number, a half to the even one, of a fraction too: \
+         `round_ties_even(<5/2>)` is 2 and `round_ties_even(<7/2>)` is 4. It is `round` made the same \
+         for every type.",
+        MathFn::RoundTiesEven,
     ),
     math_doc(
         MATH,
@@ -639,6 +682,13 @@ pub const FUNCTIONS: &[FuncDoc] = &[
     ),
     doc(
         CONVERT,
+        "Rgb",
+        ".Rgb()",
+        "A whole number shown in hex with six digits at least, as CSS writes a color: \
+         <blue>.Rgb() gives 0x0000ff, and 0x0000ff.Color() goes back. Also written Rgb(x).",
+    ),
+    doc(
+        CONVERT,
         "Octal",
         ".Octal()",
         "A whole number shown in octal, as Integer(x) gives it: 15 gives 0o17. Also written \
@@ -685,9 +735,21 @@ pub const FUNCTIONS: &[FuncDoc] = &[
     ),
     doc(
         CONVERT,
+        "Clock",
+        ".Clock()",
+        "The Clock (time of day) of a Datetime, or of text such as '09:30'.",
+    ),
+    doc(
+        CONVERT,
+        "Duration",
+        ".Duration()",
+        "A Time, or a number of seconds, as an exact Duration: (90min).Duration() is PT1H30M.",
+    ),
+    doc(
+        CONVERT,
         "Time",
         ".Time()",
-        "The Time of a Datetime, or of text such as '09:30'.",
+        "A Duration as a Time of seconds, or a number given a unit of time: PT1H.Time() is 3600s.",
     ),
     doc(
         CONVERT,
@@ -857,6 +919,74 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         MathFn::Arg,
     ),
     doc(
+        GEO,
+        "GPS",
+        "GPS(lat, lon)",
+        "A point from its latitude and longitude in decimal degrees, or from text: x.GPS().",
+    ),
+    doc(
+        GEO,
+        "lat",
+        "Here.lat()",
+        "The latitude of a point, in degrees.",
+    ),
+    doc(
+        GEO,
+        "lon",
+        "Here.lon()",
+        "The longitude of a point, in degrees.",
+    ),
+    doc(
+        GEO,
+        "distance",
+        "Here.distance(There)",
+        "The great-circle distance between two points, as a length (haversine, on a sphere of \
+         radius 6371.0088 km). Of two colors, their difference in OKLab (ΔE OK).",
+    ),
+    doc(
+        GEO,
+        "bearing",
+        "Here.bearing(There)",
+        "The initial bearing from one point to another, an Angle in degrees from north, 0 to 360.",
+    ),
+    doc(
+        COLOR,
+        "Color",
+        "Color('#ff8800')",
+        "A color from CSS text: hex, rgb(), hsl(), lab(), lch(), oklab(), oklch() or a name; also x.Color().",
+    ),
+    doc(
+        COLOR,
+        "oklch",
+        "oklch(0.7, 0.15, 30)",
+        "A color from its lightness (0 to 1), chroma, hue in degrees and, if given, alpha.",
+    ),
+    doc(
+        COLOR,
+        "lightness",
+        "Tint.lightness()",
+        "The OKLCH lightness, 0 to 1.",
+    ),
+    doc(
+        COLOR,
+        "chroma",
+        "Tint.chroma()",
+        "The OKLCH chroma: 0 is grey.",
+    ),
+    doc(
+        COLOR,
+        "hue",
+        "Tint.hue()",
+        "The OKLCH hue, an Angle in degrees, 0 to 360.",
+    ),
+    doc(COLOR, "alpha", "Tint.alpha()", "The opacity, 0 to 1."),
+    doc(
+        COLOR,
+        "mix",
+        "Tint.mix(<white>, 0.5)",
+        "A share of another color mixed in, in OKLab.",
+    ),
+    doc(
         TEXT,
         "starts_with",
         "Name.starts_with('A')",
@@ -898,6 +1028,12 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "to_lowercase",
         "Name.to_lowercase()",
         "Text in lower case: Name.to_lowercase().starts_with('a') ignores case.",
+    ),
+    doc(
+        TEXT,
+        "concat",
+        "concat('a', x)",
+        "Its arguments written as text and joined, a text as it is and any other value as String() writes it: concat('n=', 5) gives n=5. A template string, `n={5}`, is this.",
     ),
     doc(
         TEXT,
@@ -1040,6 +1176,30 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "value",
         ".value()",
         "The number of a quantity in its own unit, or of a plain number, without uncertainty: 10.5(3)kg.value() gives 10.5.",
+    ),
+    doc(
+        UNITS,
+        "uncertainty",
+        ".uncertainty()",
+        "The uncertainty of a quantity or a Scientific as a Float, in the unit value gives, and zero for a number with none: 10.5(3)kg.uncertainty() gives 0.3.",
+    ),
+    doc(
+        UNITS,
+        "dB",
+        ".dB('amplitude')",
+        "A ratio as a level in decibels, 10 log10 of a power ratio, or 20 log10 with 'amplitude' for a voltage or pressure ratio: 100.dB() gives 20dB.",
+    ),
+    doc(
+        UNITS,
+        "Bel",
+        ".Bel('amplitude')",
+        "A ratio as a level in bels, log10 of a power ratio, or twice that with 'amplitude': 100.Bel() gives 2Bel.",
+    ),
+    doc(
+        UNITS,
+        "ratio",
+        ".ratio('amplitude')",
+        "The ratio a level in dB or Bel stands for, of powers or with 'amplitude' of amplitudes: 20dB.ratio() gives 100.",
     ),
     doc(
         UNITS,

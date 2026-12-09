@@ -9,6 +9,17 @@ use crate::duration::{self, NotDuration};
 use crate::types::Base;
 use crate::units::{self, Tail};
 
+/// Why an amount of money cannot have an uncertainty: it is exact.
+pub const MONEY_EXACT: &str = "an amount of money is exact, so it takes no uncertainty";
+
+/// A part of a template string: its text, or the source of an expression
+/// and the byte it starts at in the file, to be parsed where it stands.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TPart {
+    Text(String),
+    Expr(String, usize),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
     /// A whole number, and the base it was written in.
@@ -27,13 +38,15 @@ pub enum Tok {
     Quantity(f64, f64, siquant::Unit),
     /// `'…'`, a string in code (D168).
     Str(String),
+    /// `` `…{expr}…` ``, a string with expressions in it, `{}` marking each.
+    Template(Vec<TPart>),
     /// `"…"`, text as a table cell writes it. Code does not take it: the
     /// parser says to use single quotes, and a cell takes only this.
     Text(String),
     /// Days since 1970-01-01.
     Date(i32),
     /// Nanoseconds since midnight, as Polars holds a `Time`.
-    Time(i64),
+    Clock(i64),
     /// Microseconds since the start of 1970-01-01, on the clocks of the
     /// file's own zone, as Polars holds a `Datetime`.
     Datetime(i64),
@@ -50,6 +63,8 @@ pub enum Tok {
     Nor,
     Not,
     In,
+    /// `xx`: a value or a vector, so many times over, as Raku writes it.
+    Xx,
     True,
     False,
     Plus,
@@ -64,6 +79,8 @@ pub enum Tok {
     /// `+<` and `+>`: the shifts.
     PlusLt,
     PlusGt,
+    /// `++`: two vectors, or values, one after the other.
+    PlusPlus,
     Star,
     Slash,
     /// `%` on its own, the remainder; after a number it is a percentage.
@@ -73,6 +90,9 @@ pub enum Tok {
     /// `=~=`: equal to within a tolerance.
     Approx,
     NotEq,
+    /// `??` and `!!`: Raku's conditional, `c ?? a !! b`.
+    Query,
+    Bang,
     Lt,
     Gt,
     Le,
@@ -111,9 +131,9 @@ impl Tok {
             | Tok::Imag(_)
             | Tok::Scientific(..) => "a number".into(),
             Tok::Quantity(..) => "a quantity".into(),
-            Tok::Str(_) | Tok::Text(_) => "a string".into(),
+            Tok::Str(_) | Tok::Text(_) | Tok::Template(_) => "a string".into(),
             Tok::Date(_) => "a date".into(),
-            Tok::Time(_) => "a time".into(),
+            Tok::Clock(_) => "a time".into(),
             Tok::Datetime(_) => "a date-time".into(),
             Tok::Duration(_) => "a duration".into(),
             Tok::Ident(name) => format!("`{name}`"),
@@ -134,6 +154,7 @@ impl Tok {
             Tok::Nor => "nor",
             Tok::Not => "not",
             Tok::In => "in",
+            Tok::Xx => "xx",
             Tok::True => "true",
             Tok::False => "false",
             Tok::Plus => "+",
@@ -144,6 +165,7 @@ impl Tok {
             Tok::PlusCaret => "+^",
             Tok::PlusLt => "+<",
             Tok::PlusGt => "+>",
+            Tok::PlusPlus => "++",
             Tok::Star => "*",
             Tok::Slash => "/",
             Tok::Rem => "%",
@@ -151,6 +173,8 @@ impl Tok {
             Tok::EqEq => "==",
             Tok::Approx => "=~=",
             Tok::NotEq => "!=",
+            Tok::Query => "??",
+            Tok::Bang => "!!",
             Tok::Lt => "<",
             Tok::Gt => ">",
             Tok::Le => "<=",
@@ -231,7 +255,10 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
             let (value, sigma) = match tok {
                 Tok::Int(n, Base::Dec) => (n as f64, 0.0),
                 Tok::Decimal(_) | Tok::Float(_) => (raw().parse().unwrap_or(f64::NAN), 0.0),
-                Tok::Scientific(v, s) => (v, s),
+                Tok::Scientific(..) => {
+                    return Err(Diagnostic::new(span(start, end), MONEY_EXACT)
+                        .with_help("write the amount alone, `€5.50`"));
+                }
                 _ => {
                     return Err(Diagnostic::new(span(start, end), "not an amount of money")
                         .with_help("write a plain number after the sign, `€5.50`"));
@@ -281,7 +308,7 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
             continue;
         }
         // A `+` or `-` after an operand is the operator, so `09:00 + +01:30`
-        // is a time plus a duration; anywhere else it signs a duration.
+        // adds a time to what is before it; anywhere else it signs one.
         if (c == b'+' || c == b'-')
             && !out.last().is_some_and(|t| ends_operand(&t.tok))
             && let Some(found) = clock_duration(text, i)
@@ -319,6 +346,7 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
                 "nor" => Tok::Nor,
                 "not" => Tok::Not,
                 "in" => Tok::In,
+                "xx" => Tok::Xx,
                 "true" => Tok::True,
                 "false" => Tok::False,
                 "Inf" | "NaN" => {
@@ -343,6 +371,103 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
             };
             out.push(Token {
                 tok,
+                span: span(start, i),
+            });
+            continue;
+        }
+        if c == b'`' {
+            // `` `text {expr} text` ``: the text up to a `{`, the source up to
+            // its `}` (a string or a pair of braces in it is skipped over),
+            // and so on to the closing backtick. `\{` and `\}` are braces.
+            let mut parts: Vec<TPart> = Vec::new();
+            let mut s = String::new();
+            i += 1;
+            loop {
+                let Some(ch) = text[i..].chars().next() else {
+                    return Err(Diagnostic::new(
+                        span(start, b.len()),
+                        "this string is never closed",
+                    ));
+                };
+                i += ch.len_utf8();
+                match ch {
+                    '`' => break,
+                    '\\' => {
+                        let Some(esc) = text[i..].chars().next() else {
+                            continue;
+                        };
+                        i += esc.len_utf8();
+                        s.push(match esc {
+                            'n' => '\n',
+                            't' => '\t',
+                            '\\' | '`' | '{' | '}' => esc,
+                            other => {
+                                return Err(Diagnostic::new(
+                                    span(i - other.len_utf8() - 1, i),
+                                    format!("unknown escape `\\{other}`"),
+                                )
+                                .with_help("the escapes are \\` \\\\ \\{ \\} \\n and \\t"));
+                            }
+                        });
+                    }
+                    '{' => {
+                        let open = i - 1;
+                        let from = i;
+                        let (mut depth, mut quote) = (1, None);
+                        loop {
+                            let Some(ch) = text[i..].chars().next() else {
+                                return Err(Diagnostic::new(
+                                    span(open, b.len()),
+                                    "this `{` is never closed",
+                                )
+                                .with_help("write \\{ for a brace that is only text"));
+                            };
+                            i += ch.len_utf8();
+                            match (quote, ch) {
+                                (Some(q), '\\') => {
+                                    let _ = q;
+                                    i += text[i..].chars().next().map_or(0, char::len_utf8);
+                                }
+                                (Some(q), c) if c == q => quote = None,
+                                (Some(_), _) => {}
+                                (None, '\'' | '"') => quote = Some(ch),
+                                (None, '{') => depth += 1,
+                                (None, '}') => {
+                                    depth -= 1;
+                                    if depth == 0 {
+                                        break;
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        if !s.is_empty() {
+                            parts.push(TPart::Text(std::mem::take(&mut s)));
+                        }
+                        parts.push(TPart::Expr(text[from..i - 1].to_string(), base + from));
+                    }
+                    '}' => {
+                        return Err(
+                            Diagnostic::new(span(i - 1, i), "a `}` with no `{` before it")
+                                .with_help("write \\} for a brace that is only text"),
+                        );
+                    }
+                    // A line break is layout, with the indent after it: a
+                    // long template can be laid out over lines, and `\n` is
+                    // the way to write a newline that is text.
+                    '\n' | '\r' => {
+                        while let Some(w) = text[i..].chars().next().filter(|c| c.is_whitespace()) {
+                            i += w.len_utf8();
+                        }
+                    }
+                    other => s.push(other),
+                }
+            }
+            if !s.is_empty() || parts.is_empty() {
+                parts.push(TPart::Text(s));
+            }
+            out.push(Token {
+                tok: Tok::Template(parts),
                 span: span(start, i),
             });
             continue;
@@ -404,6 +529,7 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
             Some(b'^') => Some(Tok::PlusCaret),
             Some(b'<') => Some(Tok::PlusLt),
             Some(b'>') => Some(Tok::PlusGt),
+            Some(b'+') => Some(Tok::PlusPlus),
             _ => None,
         };
         let (tok, len) = if let Some(tok) = bitwise {
@@ -428,6 +554,10 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
             (Tok::EqEq, 2)
         } else if rest.starts_with("!=") {
             (Tok::NotEq, 2)
+        } else if rest.starts_with("??") {
+            (Tok::Query, 2)
+        } else if rest.starts_with("!!") {
+            (Tok::Bang, 2)
         } else if rest.starts_with("<=") {
             (Tok::Le, 2)
         } else if rest.starts_with(">=") {
@@ -540,9 +670,10 @@ fn ends_operand(t: &Tok) -> bool {
             | Tok::Scientific(..)
             | Tok::Quantity(..)
             | Tok::Str(_)
+            | Tok::Template(_)
             | Tok::Text(_)
             | Tok::Date(_)
-            | Tok::Time(_)
+            | Tok::Clock(_)
             | Tok::Datetime(_)
             | Tok::Duration(_)
             | Tok::Ident(_)
@@ -553,7 +684,7 @@ fn ends_operand(t: &Tok) -> bool {
     )
 }
 
-/// Lex a duration in the signed colon form, `+11:30` or `-0:00:30.5`, if one
+/// Lex a time in the signed colon form, `+11:30` or `-0:00:30.5`, if one
 /// starts at `i`, which is a `+` or `-`.
 fn clock_duration(text: &str, i: usize) -> Option<Result<(Tok, usize), NumErr>> {
     let b = text.as_bytes();
@@ -577,11 +708,10 @@ fn clock_duration(text: &str, i: usize) -> Option<Result<(Tok, usize), NumErr>> 
         if !run(&mut end) {
             return None;
         }
-        if b.get(end) == Some(&b'.') {
+        // A point with no digit after it begins a method, `.Duration()`.
+        if b.get(end) == Some(&b'.') && b.get(end + 1).is_some_and(u8::is_ascii_digit) {
             end += 1;
-            if !run(&mut end) {
-                return None;
-            }
+            run(&mut end);
         }
     }
     // Followed by a letter or digit it is something else.
@@ -591,7 +721,11 @@ fn clock_duration(text: &str, i: usize) -> Option<Result<(Tok, usize), NumErr>> 
         return None;
     }
     match duration::parse_clock(&text[i..end]) {
-        Ok(micros) => Some(Ok((Tok::Duration(micros), end))),
+        // The signed clock form is a quantity of time, a `Time`.
+        Ok(micros) => {
+            let seconds = siquant::Unit::parse("s", siquant::Scope::Any).ok()?;
+            Some(Ok((Tok::Quantity(micros as f64 / 1e6, 0.0, seconds), end)))
+        }
         Err(NotDuration::Says(msg)) => Some(Err((msg, i, end))),
         Err(NotDuration::Shape) => None,
     }
@@ -716,7 +850,7 @@ fn number(text: &str, i: usize, units: bool) -> Result<(Tok, usize), NumErr> {
             let part = |s: usize| text[i + s..i + s + 2].parse::<i64>().unwrap();
             let secs = if seconds { part(6) } else { 0 };
             return match date::time_from(part(0), part(3), secs) {
-                Some(t) => Ok((Tok::Time(t + frac), end)),
+                Some(t) => Ok((Tok::Clock(t + frac), end)),
                 None => Err((format!("`{}` is not a real time", &text[i..end]), i, end)),
             };
         }
@@ -787,6 +921,11 @@ fn number(text: &str, i: usize, units: bool) -> Result<(Tok, usize), NumErr> {
             && units::starts_one(text, j)
             && let Some((tail, end)) = units::tail(text, j)
         {
+            if let Tail::Unit(unit) = &tail
+                && unit.dims() == siquant::Dim::of(siquant::Base::Currency)
+            {
+                return Err((MONEY_EXACT.to_string(), i, end));
+            }
             return Ok((
                 match tail {
                     Tail::Unit(unit) => Tok::Quantity(value, sigma, unit),
@@ -941,6 +1080,33 @@ mod tests {
     }
 
     #[test]
+    fn a_template_string_is_its_text_and_the_source_of_its_expressions() {
+        use super::TPart::{Expr, Text};
+        assert_eq!(
+            toks("`hi {x + 1}!`")[0],
+            Tok::Template(vec![
+                Text("hi ".into()),
+                Expr("x + 1".into(), 5),
+                Text("!".into())
+            ])
+        );
+        assert_eq!(toks("``")[0], Tok::Template(vec![Text(String::new())]));
+        // A brace, a quote and a string in an expression do not end it.
+        assert_eq!(
+            toks("`{f('}')}`")[0],
+            Tok::Template(vec![Expr("f('}')".into(), 2)])
+        );
+        // Escaped braces and a backtick are only text.
+        assert_eq!(
+            toks("`\\{a\\} \\``")[0],
+            Tok::Template(vec![Text("{a} `".into())])
+        );
+        for bad in ["`a {b", "`a } b`", "`a \\q`", "`never"] {
+            assert!(lex(bad, 0, 0).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn strings_in_code_and_text_in_a_cell() {
         // Code quotes with `'`, a cell with `"` (D168); each escapes its own.
         assert_eq!(toks("'it\\'s'")[0], Tok::Str("it's".into()));
@@ -992,9 +1158,9 @@ mod tests {
         // A time is nanoseconds of day, so nine digits of a second.
         assert_eq!(
             toks("09:30:00.5")[0],
-            Tok::Time(date::time_from(9, 30, 0).unwrap() + 500_000_000)
+            Tok::Clock(date::time_from(9, 30, 0).unwrap() + 500_000_000)
         );
-        assert_eq!(toks("00:00:00.000000001")[0], Tok::Time(1));
+        assert_eq!(toks("00:00:00.000000001")[0], Tok::Clock(1));
         // A date-time is microseconds, so six.
         let day = date::from_ymd(2025, 1, 31).unwrap();
         let noon = date::datetime_from(day, 12, 0, 0).unwrap();
@@ -1079,6 +1245,36 @@ mod tests {
     }
 
     #[test]
+    fn repeat_and_concat() {
+        assert_eq!(
+            toks("a xx 2 ++ b"),
+            vec![
+                Tok::Ident("a".into()),
+                Tok::Xx,
+                Tok::Int(2, Base::Dec),
+                Tok::PlusPlus,
+                Tok::Ident("b".into()),
+                Tok::Eof
+            ]
+        );
+        // A longer name is a name.
+        assert_eq!(toks("xxl")[0], Tok::Ident("xxl".into()));
+    }
+
+    #[test]
+    fn conditional() {
+        assert_eq!(
+            toks("a ?? 1 !! 2")[1..5],
+            [
+                Tok::Query,
+                Tok::Int(1, Base::Dec),
+                Tok::Bang,
+                Tok::Int(2, Base::Dec)
+            ]
+        );
+    }
+
+    #[test]
     fn based_integers() {
         assert_eq!(toks("0xFF")[0], Tok::Int(255, Base::Hex));
         assert_eq!(toks("0Xff")[0], Tok::Int(255, Base::Hex));
@@ -1118,9 +1314,9 @@ mod tests {
         assert!(lex("2025-01-01T09:30:1", 0, 0).is_err());
         assert_eq!(
             toks("09:30")[0],
-            Tok::Time((9 * 3600 + 30 * 60) * date::NANOS)
+            Tok::Clock((9 * 3600 + 30 * 60) * date::NANOS)
         );
-        assert_eq!(toks("23:59:59")[0], Tok::Time(86_399 * date::NANOS));
+        assert_eq!(toks("23:59:59")[0], Tok::Clock(86_399 * date::NANOS));
         assert!(lex("24:00", 0, 0).is_err());
         assert!(lex("9:30", 0, 0).is_err());
         assert!(lex("09:30:1", 0, 0).is_err());
@@ -1147,7 +1343,9 @@ mod tests {
         assert_eq!(quantity("$5"), (5.0, 0.0, "USD".into()));
         assert_eq!(quantity("£1_000.50"), (1000.5, 0.0, "GBP".into()));
         assert_eq!(quantity("\u{ffe5}100"), (100.0, 0.0, "JPY".into()));
-        assert_eq!(quantity("€3.5(2)"), (3.5, 0.2, "EUR".into()));
+        // Money is exact: it takes no uncertainty, either way round.
+        assert!(lex("€3.5(2)", 0, 0).is_err());
+        assert!(lex("3.5(2)EUR", 0, 0).is_err());
         // Money per something is a unit like any other.
         assert_eq!(quantity("5KiB.$^-1"), (5.0, 0.0, "KiB.USD^-1".into()));
         // `$-1` is a term counted back in a sequence, not money.
@@ -1324,7 +1522,9 @@ mod tests {
             // `min` is the minute too. A function is called with brackets, and
             // after a number `.` continues a unit only where no `(` follows
             // (D237): `5kg.min()` is the call, `5kg.min` kilogram minutes.
-            if f.name == "min" {
+            // `dB` and `Bel` are the same: `100.dB()` makes a level, and after
+            // a unit `5m.dB` would be metre decibels.
+            if matches!(f.name, "min" | "dB" | "Bel") {
                 continue;
             }
             assert!(
@@ -1337,6 +1537,7 @@ mod tests {
             "Integer",
             "Int",
             "Hex",
+            "Rgb",
             "Octal",
             "Binary",
             "Decimal",
@@ -1348,12 +1549,15 @@ mod tests {
             "String",
             "Date",
             "Time",
+            "Clock",
             "Datetime",
             "Duration",
             "Boolean",
             "Url",
             "Email",
             "Uuid",
+            "GPS",
+            "Color",
             "Quantity",
         ] {
             assert!(
