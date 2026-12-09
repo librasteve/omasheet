@@ -8,6 +8,7 @@ Each release's notes are in `docs/releases/`:
 
 | Notes | Covers |
 |---|---|
+| [0.1.14](releases/0.1.14.md) | `Color` and a color picker with Omarchy themes, `Bel` and `dB`, `??`/`!!`, template strings, the `Clock`, `Duration` and `Time` split |
 | [0.1.13](releases/0.1.13.md) | plots with curve fitting, imperial and other non-SI units, durations, the type laws |
 | [0.1.8 to 0.1.12](releases/0.1.12.md) | five releases: units, `Decimal` scale and exact `Fraction`, windowed columns in Polars, `Boolean` formats and logic, built-in constants |
 | [0.1.11](releases/0.1.11.md), [0.1.10](releases/0.1.10.md), [0.1.9](releases/0.1.9.md), [0.1.8](releases/0.1.8.md) | each release on its own |
@@ -18,7 +19,7 @@ The releases page on GitHub has the installers: <https://github.com/librasteve/o
 
 A file written for an older version may need the changes below. `omasheet lint file.omx` reports what no longer reads, with the line and usually a `help:` line that says what to write.
 
-### In the next release
+### In 0.1.14
 
 - **A cell written as a CSS color is a `Color`**, not text: `#ff8800` (six or eight digits), `rgb()`, `hsl()`, `lab()`, `lch()`, `oklab()`, `oklch()` and `<red>`. Quote one that is meant as text, `"#ff8800"`.
 - **A comment line is `//`, not `#`.** A `#` line is a heading in Markdown, so an `.omx` read as Markdown showed its comments as headings. There is no compatibility form: change `# note` to `// note`.
