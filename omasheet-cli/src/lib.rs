@@ -287,7 +287,8 @@ fn theme(action: ThemeAction) -> Result<ExitCode, ExitCode> {
     }
     match action {
         ThemeAction::Load { sheet, output } => {
-            let made = omarchy::current().and_then(|(name, toml)| omarchy::sheet(&sheet, &name, &toml));
+            let made =
+                omarchy::current().and_then(|(name, toml)| omarchy::sheet(&sheet, &name, &toml));
             let text = match made {
                 Ok(text) => text,
                 Err(why) => {
@@ -316,7 +317,14 @@ fn theme(action: ThemeAction) -> Result<ExitCode, ExitCode> {
                 }
                 Err(errors) => {
                     for e in errors {
-                        eprint!("{}", if e.ends_with('\n') { e } else { format!("omasheet: {e}\n") });
+                        eprint!(
+                            "{}",
+                            if e.ends_with('\n') {
+                                e
+                            } else {
+                                format!("omasheet: {e}\n")
+                            }
+                        );
                     }
                     Ok(ExitCode::FAILURE)
                 }
@@ -504,7 +512,13 @@ fn plot(
     let shown = file.to_string_lossy().into_owned();
     let load = |_: &str| Ok((shown.clone(), text.clone()));
     let document = format!("---\nfiles: [plot.omx]\n---\n\n{{{{ {name} }}}}\n");
-    let mut outcome = omasheet_md::render("plot.md", &document, &load, omasheet_md::Format::Markdown, options);
+    let mut outcome = omasheet_md::render(
+        "plot.md",
+        &document,
+        &load,
+        omasheet_md::Format::Markdown,
+        options,
+    );
     if outcome.ok() {
         let svg = outcome.output.trim();
         let svg = svg.find("<svg").map(|i| &svg[i..]).unwrap_or(svg);

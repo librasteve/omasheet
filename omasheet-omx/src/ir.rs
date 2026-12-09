@@ -112,7 +112,13 @@ pub fn reads_row(n: &Node, depth: usize) -> bool {
     match &n.kind {
         Ir::RowCol { depth: d, .. } | Ir::RowIndex { depth: d } => *d >= depth,
         Ir::GroupCol(_) | Ir::GroupSheet | Ir::GroupApply { .. } => true,
-        Ir::Error | Ir::Lit(_) | Ir::Const(_) | Ir::Sheet(_) | Ir::Column { .. } | Ir::Empty | Ir::Arg(_) => false,
+        Ir::Error
+        | Ir::Lit(_)
+        | Ir::Const(_)
+        | Ir::Sheet(_)
+        | Ir::Column { .. }
+        | Ir::Empty
+        | Ir::Arg(_) => false,
         Ir::Unary(_, a) | Ir::Single(a) | Ir::Fill(a) | Ir::Field { base: a, .. } => rec(a),
         Ir::Binary(_, a, b) => rec(a) || rec(b),
         Ir::If(c, a, b) => rec(c) || rec(a) || rec(b),

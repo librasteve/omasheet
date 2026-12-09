@@ -123,10 +123,7 @@ fn a_control_is_refused_what_does_not_fit() {
             .is_err()
     );
     assert!(doc.set_plot_control("Trend", "type", None).is_err());
-    assert!(
-        doc.set_plot_control("Trend", "color", Some("red"))
-            .is_err()
-    );
+    assert!(doc.set_plot_control("Trend", "color", Some("red")).is_err());
     assert!(
         doc.set_plot_control("Trend", "y", Some("Profit"))
             .unwrap_err()
@@ -285,7 +282,8 @@ fn y2_draws_its_columns_against_an_axis_on_the_right() {
 
 #[test]
 fn a_new_plot_has_one_column_of_values() {
-    let mut doc = Document::from_text("sheet S\n\nM | A | B | C\nJan | 1 | 2 | 3\nFeb | 2 | 3 | 4\n");
+    let mut doc =
+        Document::from_text("sheet S\n\nM | A | B | C\nJan | 1 | 2 | 3\nFeb | 2 | 3 | 4\n");
     doc.add_plot("P", "line", "S").unwrap();
     assert_eq!(doc.plot_drawn_columns("P"), ["A", "M"]);
     // One edit, undone at once.

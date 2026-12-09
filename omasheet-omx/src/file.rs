@@ -364,7 +364,10 @@ pub fn repeat_suffix(line: &str) -> Option<(&str, &str, usize)> {
     let after = &end[pipe + 1..];
     let rest = after.trim_start().strip_prefix("xx")?;
     let count = rest.trim_start();
-    if count.len() == rest.len() || count.is_empty() || !count.bytes().all(|b| b.is_ascii_digit() || b == b'_') {
+    if count.len() == rest.len()
+        || count.is_empty()
+        || !count.bytes().all(|b| b.is_ascii_digit() || b == b'_')
+    {
         return None;
     }
     Some((&line[..=pipe], count, end.len() - count.len()))
@@ -1032,13 +1035,19 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
         let mut times = 1;
         let (inside, cells_text) = match repeat_suffix(line.text).filter(|_| outer) {
             Some((body, count, count_at)) => {
-                let count_span = Span::new(src, line.start + count_at, line.start + count_at + count.len());
+                let count_span = Span::new(
+                    src,
+                    line.start + count_at,
+                    line.start + count_at + count.len(),
+                );
                 match count.replace('_', "").parse::<usize>() {
                     Ok(n) if (1..=MAX_REPEAT).contains(&n) => times = n,
                     _ => diags.push(
                         Diagnostic::new(
                             count_span,
-                            format!("a row is repeated from 1 to {MAX_REPEAT} times, not `{count}`"),
+                            format!(
+                                "a row is repeated from 1 to {MAX_REPEAT} times, not `{count}`"
+                            ),
                         )
                         .with_help("write the count after the row: `| * | * | xx 12`"),
                     ),
@@ -1080,8 +1089,11 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                 && let Some(cell) = cells.iter().find(|c| c.text.starts_with('='))
             {
                 diags.push(
-                    Diagnostic::new(cell.span, "a row repeated with `xx` cannot hold a formula cell")
-                        .with_help("make it a computed column, `Name := …`, with `*` in its cells"),
+                    Diagnostic::new(
+                        cell.span,
+                        "a row repeated with `xx` cannot hold a formula cell",
+                    )
+                    .with_help("make it a computed column, `Name := …`, with `*` in its cells"),
                 );
             }
             for _ in 1..times {
@@ -1351,12 +1363,22 @@ mod tests {
         assert_eq!(t.row_lines[0], t.row_lines[2]);
         assert_ne!(t.row_lines[2], t.row_lines[3]);
         let line = t.row_lines[0];
-        assert_eq!(&src[line.start as usize..line.end as usize], "| 1 | * | xx 3");
+        assert_eq!(
+            &src[line.start as usize..line.end as usize],
+            "| 1 | * | xx 3"
+        );
 
         // A count of none, and a formula cell written for many rows.
-        for (row, says) in [("| 1 | * | xx 0", "from 1 to"), ("| = 1 | * | xx 2", "formula cell")] {
+        for (row, says) in [
+            ("| 1 | * | xx 0", "from 1 to"),
+            ("| = 1 | * | xx 2", "formula cell"),
+        ] {
             let mut diags = Vec::new();
-            parse_file(&format!("sheet T\n\n| A | B |\n| - | - |\n{row}\n\nB := 1\n"), 0, &mut diags);
+            parse_file(
+                &format!("sheet T\n\n| A | B |\n| - | - |\n{row}\n\nB := 1\n"),
+                0,
+                &mut diags,
+            );
             assert_eq!(diags.len(), 1, "{diags:?}");
             assert!(diags[0].message.contains(says), "{}", diags[0].message);
         }

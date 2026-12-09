@@ -161,7 +161,11 @@ impl Rat {
             Ordering::Greater => true,
             Ordering::Equal => !floor.to_integer().is_even(),
         };
-        Rat(if up { floor + BigRational::one() } else { floor })
+        Rat(if up {
+            floor + BigRational::one()
+        } else {
+            floor
+        })
     }
 
     pub fn to_i64(&self) -> Option<i64> {

@@ -279,9 +279,13 @@ pub fn format_pattern(micros: i64, pattern: &str) -> String {
     let n = (n / step + u64::from(n % step >= step.div_ceil(2))) * step;
     let mut rest = n / second;
     let mut values = [0; 3];
-    for (k, (c, size)) in [(Conv::Hours, 3_600), (Conv::Minutes, 60), (Conv::Seconds, 1)]
-        .into_iter()
-        .enumerate()
+    for (k, (c, size)) in [
+        (Conv::Hours, 3_600),
+        (Conv::Minutes, 60),
+        (Conv::Seconds, 1),
+    ]
+    .into_iter()
+    .enumerate()
     {
         if found.contains(&c) {
             values[k] = rest / size;
@@ -451,12 +455,20 @@ mod tests {
         }
         assert_eq!(format_pattern(-90 * 60 * MICROS, "%M"), "-90");
         // Rounded to the smallest part shown, which carries into the next.
-        assert_eq!(format_pattern(59 * 60 * MICROS + 59_600_000, "%H:%M:%S"), "+01:00:00");
-        assert_eq!(format_pattern(29 * 60 * MICROS + 40 * MICROS, "%H:%M"), "+00:30");
+        assert_eq!(
+            format_pattern(59 * 60 * MICROS + 59_600_000, "%H:%M:%S"),
+            "+01:00:00"
+        );
+        assert_eq!(
+            format_pattern(29 * 60 * MICROS + 40 * MICROS, "%H:%M"),
+            "+00:30"
+        );
         assert_eq!(format_pattern(-20 * MICROS, "%H:%M"), "+00:00");
         assert_eq!(format_pattern(5 * MICROS, "%S%.f"), "+05");
         assert_eq!(format_pattern(1_234_567, "%S%.2f"), "+01.23");
-        for bad in ["", "H", "%d", "%H:%H", "%H %", "%%", "%H%.f", "%S%.7f", "%S%.0f", "%S%.f%.f", "%S%.3"] {
+        for bad in [
+            "", "H", "%d", "%H:%H", "%H %", "%%", "%H%.f", "%S%.7f", "%S%.0f", "%S%.f%.f", "%S%.3",
+        ] {
             assert!(!is_pattern(bad), "{bad}");
         }
     }
