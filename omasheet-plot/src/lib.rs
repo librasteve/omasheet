@@ -846,7 +846,7 @@ fn cartesian(
             let down = if ylo < 0.0 { a.min(0.0) / ylo } else { 0.0 };
             let m = up.max(down);
             let m = if m > 0.0 && m.is_finite() { m } else { 1.0 };
-            a.is_finite().then(|| (ylo * m, yhi * m))
+            a.is_finite().then_some((ylo * m, yhi * m))
         } else {
             if spec.origin.y && !prep.logy {
                 (a, b) = (a.min(0.0), b.max(0.0));
@@ -855,7 +855,7 @@ fn cartesian(
                 (a, b) = (a - 1.0, b + 1.0);
             }
             a.is_finite()
-                .then(|| (a - (b - a) * 0.05, b + (b - a) * 0.05))
+                .then_some((a - (b - a) * 0.05, b + (b - a) * 0.05))
         }
     } else {
         None

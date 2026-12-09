@@ -528,9 +528,8 @@ fn plot(
         }
         outcome.output = format!("{svg}\n");
     }
-    match output.filter(|_| outcome.ok()) {
-        Some(path) => write(path, std::mem::take(&mut outcome.output).as_bytes())?,
-        None => {}
+    if let Some(path) = output.filter(|_| outcome.ok()) {
+        write(path, std::mem::take(&mut outcome.output).as_bytes())?
     }
     Ok(finish(outcome))
 }
