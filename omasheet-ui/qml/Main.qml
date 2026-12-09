@@ -10189,7 +10189,7 @@ ApplicationWindow {
         MenuRule { visible: cellMenu.columns || (win.sheet.isConsts && win.allFormattable()) }
         // The filter box from the column's header, for the one column.
         MenuEntry {
-            text: "Set filter\u2026"
+            text: "Apply filter\u2026"
             visible: cellMenu.columns && !win.sheet.isConsts
             enabled: visible && cellMenu.editable && win.selLeft === win.selRight
                 && win.sheet.columns.length > 0 && !win.hasBlocks
@@ -11448,7 +11448,7 @@ ApplicationWindow {
         back: function() { formatPopup.visible ? field.forceActiveFocus() : grid.forceActiveFocus(); }
     }
 
-    // The operators, from `Set filter…`: `resources/filter_help.txt`.
+    // The operators, from `Apply filter…`: `resources/filter_help.txt`.
     LegendPopup {
         id: filterHelp
         readonly property string kind: columnPopup.col >= 0 && win.sheet.columns[columnPopup.col]
