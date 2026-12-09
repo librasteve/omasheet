@@ -23,7 +23,7 @@ ApplicationWindow {
     readonly property color accentColor: file.themeAccent
     readonly property color selectionFill: file.themeSelection
     readonly property color mutedColor: file.themeMuted
-    // A unit shown after its number: the text colour, slightly muted.
+    // A unit shown after its number: the text color, slightly muted.
     readonly property color unitColor: Qt.tint(textColor, Qt.rgba(mutedColor.r, mutedColor.g, mutedColor.b, 0.65))
     // `code` in Markdown text: monospace, in the accent leaning on the text.
     readonly property color codeColor: Qt.tint(textColor, Qt.rgba(accentColor.r, accentColor.g, accentColor.b, 0.8))
@@ -1269,7 +1269,7 @@ ApplicationWindow {
     }
     onColStopsChanged: Qt.callLater(snapX)
     onColDragChanged: Qt.callLater(snapX)
-    // The colour of a margin that stays put as the sheet scrolls under it:
+    // The color of a margin that stays put as the sheet scrolls under it:
     // laid on the page, since the margins' own tints are see-through.
     function pinnedFill(pinned, tint) { return pinned ? Qt.tint(overColor, tint) : tint; }
     readonly property bool frozen: frozenRows > 0 || frozenCols > 0
@@ -2364,6 +2364,68 @@ ApplicationWindow {
     }
     property int refusalRev: 0
 
+    // Omarchy's theme and color picker, where there are those.
+    readonly property bool omarchy: file.omarchyAvailable()
+    readonly property bool canPickColor: omarchy && file.canPickColor()
+    // A color is being picked from the screen.
+    property bool colorPicking: false
+    function pickScreenColor() {
+        if (colorPicking || !canPickColor)
+            return;
+        colorPicking = true;
+        file.status = "Click a color anywhere on the screen, or Esc to give up";
+        file.pickColor();
+    }
+    // A color picked goes on the clipboard, and into the cells selected.
+    function colorPicked(hex, problem) {
+        colorPicking = false;
+        if (problem.length > 0) {
+            file.status = problem;
+            return;
+        }
+        if (hex.length === 0) {
+            file.status = "";
+            return;
+        }
+        clipboard.put(hex);
+        var cells = (selBottom - selTop + 1) * (selRight - selLeft + 1);
+        if (!canStyle || sheet.isConsts || selKind !== "cells" || disjoint || cells > 1000
+                || readOnlyWhy().length > 0) {
+            file.status = "Picked " + hex + ", on the clipboard";
+            return;
+        }
+        var mark = file.undoMark();
+        for (var r = selTop; r <= selBottom; r++)
+            for (var c = selLeft; c <= selRight; c++)
+                writeCell(r, c, hex);
+        file.joinSince(mark);
+        file.status = "Picked " + hex;
+    }
+    // The theme in use, as a new sheet after this one.
+    function loadOmarchyTheme() {
+        var at = tab + 1;
+        var problem = file.loadOmarchyTheme(at);
+        if (problem.length > 0) {
+            file.status = problem;
+            return;
+        }
+        switchTab(Math.min(at, snap.sheets.length - 1));
+        file.status = "Loaded the theme in use: change a Tint, then Apply as theme";
+    }
+    function askApplyTheme() {
+        themeName.text = file.suggestedThemeName();
+        themeDialog.open();
+    }
+    function themeApplied(name, problem, notes) {
+        file.status = problem.length > 0 ? problem
+            : "Theme " + name + " in use" + (notes.length > 0 ? ". " + notes : "");
+    }
+    Connections {
+        target: file
+        function onColorPicked(hex, problem) { win.colorPicked(hex, problem); }
+        function onThemeApplied(name, problem, notes) { win.themeApplied(name, problem, notes); }
+    }
+
     // Whether column `col` has a name of its own to change: not where the
     // sheet is a file's or calculated, whose columns are not ours.
     // True if its name was refused, with the bar lit to say why.
@@ -2424,7 +2486,7 @@ ApplicationWindow {
         stopPicking();
     }
 
-    // The colours of the references in a formula being edited, in the order
+    // The colors of the references in a formula being edited, in the order
     // they are written, one each and then round again (gui-precedents).
     readonly property var refPalette: ["#e5484d", "#3e63dd", "#30a46c", "#f76b15", "#8e4ec6", "#12a594"]
 
@@ -2525,7 +2587,7 @@ ApplicationWindow {
             }
         }
         // Another sheet's cells are not on this grid: its tab is marked in
-        // the reference's colour instead.
+        // the reference's color instead.
         for (var t = 0; t < tabs.length; t++) {
             var other = tabs[t].name;
             if (tabs[t].isConsts || other === sheet.name || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(other))
@@ -2568,7 +2630,7 @@ ApplicationWindow {
     }
     // Move the grabbed reference so that it keeps its shape and the cell
     // it was taken at is now at `(row, col)`. The old cells are not kept: the
-    // reference is rewritten where it stands, and so is the colour.
+    // reference is rewritten where it stands, and so is the color.
     function moveRef(row, col) {
         var g = refGrab, b = g.box;
         var dr = row - g.row, dc = col - g.col;
@@ -2584,7 +2646,7 @@ ApplicationWindow {
         pickCol = col;
     }
 
-    // The colour of the first reference to the cell, or "".
+    // The color of the first reference to the cell, or "".
     function refColorAt(row, col) {
         var boxes = refBoxes;
         for (var i = 0; i < boxes.length; i++) {
@@ -2594,7 +2656,7 @@ ApplicationWindow {
         }
         return "";
     }
-    // The colour of the first reference to the sheet called `name`, or "".
+    // The color of the first reference to the sheet called `name`, or "".
     function refColorOfSheet(name) {
         var boxes = refBoxes;
         for (var i = 0; i < boxes.length; i++) {
@@ -2670,7 +2732,7 @@ ApplicationWindow {
         }
     }
 
-    // Marks under the references in a formula's text, each in the colour
+    // Marks under the references in a formula's text, each in the color
     // its cells have on the grid. Put in a text control as a child.
     // A chevron drawn as the sort caret is, so the two match: `dir` is
     // where it points, 0 up, 90 right, 180 down.
@@ -5416,6 +5478,64 @@ ApplicationWindow {
                     StyleButton { label: "\u21B6"; enabled: file.canUndo; onPressed: file.undo() }
                     StyleButton { label: "\u21B7"; enabled: file.canRedo; onPressed: file.redo() }
                     Item { width: Math.round(win.fontSize * 0.6); height: 1 }
+                    // On Omarchy: a color picked from the screen, and the
+                    // theme in use loaded as a sheet or made anew from one.
+                    StyleButton {
+                        id: pickButton
+                        visible: win.omarchy
+                        label: "   \u25BE"
+                        wide: true
+                        active: win.colorPicking
+                        onPressed: pickMenu.popup(pickButton, 0, pickButton.height)
+                        // An eyedropper, drawn in the text's color.
+                        Canvas {
+                            id: dropper
+                            readonly property color ink: win.textColor
+                            onInkChanged: requestPaint()
+                            width: Math.round(pickButton.height * 0.62)
+                            height: width
+                            x: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            onPaint: {
+                                var g = getContext("2d"), n = width;
+                                g.reset();
+                                g.strokeStyle = ink;
+                                g.fillStyle = ink;
+                                g.lineCap = "round";
+                                // The bulb, top right.
+                                g.beginPath();
+                                g.arc(n * 0.76, n * 0.24, n * 0.17, 0, 2 * Math.PI);
+                                g.fill();
+                                // The collar across the tube.
+                                g.lineWidth = Math.max(1.5, n * 0.13);
+                                g.beginPath();
+                                g.moveTo(n * 0.46, n * 0.36);
+                                g.lineTo(n * 0.64, n * 0.54);
+                                g.stroke();
+                                // The tube, down to the tip.
+                                g.lineWidth = Math.max(1, n * 0.09);
+                                g.beginPath();
+                                g.moveTo(n * 0.58, n * 0.42);
+                                g.lineTo(n * 0.16, n * 0.84);
+                                g.stroke();
+                                g.lineWidth = Math.max(1, n * 0.06);
+                                g.beginPath();
+                                g.moveTo(n * 0.16, n * 0.84);
+                                g.lineTo(n * 0.06, n * 0.94);
+                                g.stroke();
+                            }
+                        }
+                    }
+                    Menu {
+                        topPadding: 2
+                        bottomPadding: 2
+                        id: pickMenu
+                        width: Math.round(win.fontSize * 11)
+                        onClosed: grid.forceActiveFocus()
+                        StyleEntry { text: "Pick color"; enabled: win.canPickColor && !win.colorPicking; onTriggered: win.pickScreenColor() }
+                        StyleEntry { text: "Load theme"; onTriggered: win.loadOmarchyTheme() }
+                        StyleEntry { text: "Apply as theme\u2026"; onTriggered: win.askApplyTheme() }
+                    }
                     StyleButton {
                         id: styleMoreButton
                         visible: win.compactBar
@@ -5923,7 +6043,7 @@ ApplicationWindow {
                                         elide: Text.ElideRight
                                     }
                                     // The type, always muted, with a mark right before it in
-                                    // the accent colour: `:` where the type is set, `=` in a
+                                    // the accent color: `:` where the type is set, `=` in a
                                     // formula column, and `:=` where it is both. `[]` follows
                                     // it where it has a format, which the context menu shows
                                     // and changes.
@@ -6489,7 +6609,7 @@ ApplicationWindow {
                                             return t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
                                         }
                                         // Styled text has no `<code>`: it is set in
-                                        // teletype, in the code colour.
+                                        // teletype, in the code color.
                                         text: marked ? cellItem.cell.h
                                                 .replace(/<code>/g, "<tt><font color=\"" + win.codeColor + "\">")
                                                 .replace(/<\/code>/g, "</font></tt>")
@@ -6520,7 +6640,7 @@ ApplicationWindow {
                                         elide: opened || flow === "clip" ? Text.ElideNone : Text.ElideRight
                                     }
 
-                                    // The colour a `Color` cell holds, beside its text,
+                                    // The color a `Color` cell holds, beside its text,
                                     // or by the format `fill` in place of it.
                                     Rectangle {
                                         id: swatch
@@ -7239,7 +7359,7 @@ ApplicationWindow {
                                 MarkEdge { visible: tabButton.marked; dashed: win.sheetMark !== null && win.sheetMark.cut; anchors.bottom: parent.bottom; width: parent.width; height: 1 }
                                 MarkEdge { visible: tabButton.marked; dashed: win.sheetMark !== null && win.sheetMark.cut; width: 1; height: parent.height }
                                 MarkEdge { visible: tabButton.marked; dashed: win.sheetMark !== null && win.sheetMark.cut; anchors.right: parent.right; width: 1; height: parent.height }
-                                // Read by the formula being edited, in its colour.
+                                // Read by the formula being edited, in its color.
                                 readonly property string readColor: win.refBoxes.length > 0
                                     ? win.refColorOfSheet(win.tabs[index].name) : ""
                                 Rectangle {
@@ -8506,7 +8626,7 @@ ApplicationWindow {
                     }
                 }
 
-                // A `Color` column of the data may colour the marks.
+                // A `Color` column of the data may color the marks.
                 Column {
                     visible: axes.colorOk
                     width: parent.width
@@ -8531,7 +8651,7 @@ ApplicationWindow {
                     }
                 }
 
-                // The colours: a palette as a tile of its swatches, the first the major one.
+                // The colors: a palette as a tile of its swatches, the first the major one.
                 Column {
                     width: parent.width
                     spacing: 6
@@ -8583,12 +8703,12 @@ ApplicationWindow {
                                     y: 8
                                     spacing: 2
                                     Repeater {
-                                        model: palBox.modelData.colours
+                                        model: palBox.modelData.colors
                                         Rectangle {
                                             required property string modelData
                                             required property int index
                                             width: Math.floor((palBox.width - 24) / 8)
-                                            // The first, the major colour, is the tallest.
+                                            // The first, the major color, is the tallest.
                                             height: index === 0 ? 18 : 12
                                             y: index === 0 ? 0 : 6
                                             radius: 2
@@ -9399,7 +9519,7 @@ ApplicationWindow {
         property bool quiet: false
         // Three bars drawn in place of the label: a chart, for the plot pane.
         property bool bars: false
-        // The bars in the accent colour, open or not: there is a plot to see.
+        // The bars in the accent color, open or not: there is a plot to see.
         property bool lit: false
         property color textColor: win.textColor
         // Said in the footer while the pointer is on it, where there is anything to say.
@@ -12363,6 +12483,45 @@ ApplicationWindow {
             font.pixelSize: win.dialogSize
         }
         onAccepted: win.setStyle("clear", 0)
+        onClosed: grid.forceActiveFocus()
+    }
+
+    // A sheet's colors as a new Omarchy theme, put in use.
+    Dialog {
+        font.pixelSize: win.dialogSize
+        id: themeDialog
+        anchors.centerIn: parent
+        modal: true
+        width: 480
+        focus: true
+        title: "Apply as theme"
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onOpened: { themeName.forceActiveFocus(); themeName.selectAll(); }
+        Column {
+            width: parent.width
+            spacing: 10
+            Label {
+                width: parent.width
+                text: "A new Omarchy theme from the Role and Tint columns of " + win.sheet.name
+                    + ". The theme in use gives any color the sheet leaves out."
+                wrapMode: Text.Wrap
+                font.family: win.font.family
+                font.features: win.font.features
+                font.pixelSize: win.dialogSize
+            }
+            TextField {
+                id: themeName
+                width: parent.width
+                placeholderText: "Theme name"
+                font.family: win.font.family
+                font.pixelSize: win.dialogSize
+                onAccepted: themeDialog.accept()
+            }
+        }
+        onAccepted: {
+            file.status = "Applying the theme " + themeName.text.trim() + "\u2026";
+            file.applyOmarchyTheme(win.tab, themeName.text);
+        }
         onClosed: grid.forceActiveFocus()
     }
 

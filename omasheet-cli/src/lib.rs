@@ -223,7 +223,7 @@ enum Command {
     /// Draw one plot of a file as an SVG
     ///
     /// The plot is the `plot Name` declared in the file. The SVG is printed,
-    /// or written to a file; its ink is the page's text colour on a clear
+    /// or written to a file; its ink is the page's text color on a clear
     /// background, as it is in a report.
     Plot {
         /// The .omx file that declares the plot
@@ -239,6 +239,90 @@ enum Command {
         #[command(flatten)]
         env: Env,
     },
+    /// Read the Omarchy theme in use as a sheet, or make a sheet a new theme
+    ///
+    /// `omasheet theme load` prints a sheet of the theme's colors, one row
+    /// a role, from its colors.toml. `omasheet theme apply FILE --name NAME`
+    /// makes a new theme of the user's from a sheet with a `Role` and a
+    /// `Color` column, the theme in use giving the colors it leaves out,
+    /// and puts it in use. A stock theme is never changed.
+    Theme {
+        #[command(subcommand)]
+        action: ThemeAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum ThemeAction {
+    /// Print the colors of the theme in use as a sheet
+    Load {
+        /// What the sheet is called
+        #[arg(long, default_value = "Theme")]
+        sheet: String,
+
+        /// Write to this file rather than printing
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+    },
+    /// Make a sheet's colors a new theme, and put it in use
+    Apply {
+        /// The .omx file with the sheet
+        file: PathBuf,
+
+        /// The name of the new theme, as `tokyo-dusk`
+        #[arg(long)]
+        name: String,
+
+        /// The sheet of colors
+        #[arg(long, default_value = "Theme")]
+        sheet: String,
+    },
+}
+
+fn theme(action: ThemeAction) -> Result<ExitCode, ExitCode> {
+    use omasheet_interop::omarchy;
+    if !omarchy::available() {
+        eprintln!("omasheet: themes are Omarchy's, and there is no Omarchy theme in use here");
+        return Ok(ExitCode::FAILURE);
+    }
+    match action {
+        ThemeAction::Load { sheet, output } => {
+            let made = omarchy::current().and_then(|(name, toml)| omarchy::sheet(&sheet, &name, &toml));
+            let text = match made {
+                Ok(text) => text,
+                Err(why) => {
+                    eprintln!("omasheet: {why}");
+                    return Ok(ExitCode::FAILURE);
+                }
+            };
+            match output {
+                Some(path) => std::fs::write(&path, text).map_err(|e| {
+                    eprintln!("omasheet: cannot write {}: {e}", path.display());
+                    ExitCode::from(2)
+                })?,
+                None => print!("{text}"),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        ThemeAction::Apply { file, name, sheet } => {
+            let text = read(&file)?;
+            let shown = file.to_string_lossy();
+            match omarchy::apply(&shown, &text, &sheet, &name) {
+                Ok(notices) => {
+                    for n in notices {
+                        eprintln!("omasheet: {n}");
+                    }
+                    Ok(ExitCode::SUCCESS)
+                }
+                Err(errors) => {
+                    for e in errors {
+                        eprint!("{}", if e.ends_with('\n') { e } else { format!("omasheet: {e}\n") });
+                    }
+                    Ok(ExitCode::FAILURE)
+                }
+            }
+        }
+    }
 }
 
 fn read(path: &Path) -> Result<String, ExitCode> {
@@ -576,6 +660,7 @@ fn run(cli: Cli, open: impl FnOnce(Option<&Path>) -> ExitCode) -> Result<ExitCod
             options.base = Some(beside(&file));
             plot(&file, &name, output.as_deref(), options)
         }
+        Some(Command::Theme { action }) => theme(action),
         None => Ok(open(cli.file.as_deref())),
         Some(Command::Print { file, env }) => {
             let mut options = env.options()?;

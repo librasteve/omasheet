@@ -179,10 +179,10 @@ multiply back: `round(x / 100) * 100`.
 
 Which type converts to which, `=` being the type itself:
 
-| From ↓ / To → | Int | Hex/Oct/Bin | Frac | Dec | Pct | Float | Sci | Cplx | Bool | Str | Date | Clock | Datetime | Duration | Time | Color |
+| From ↓ / To → | Int | Hex/Rgb/Oct/Bin | Frac | Dec | Pct | Float | Sci | Cplx | Bool | Str | Date | Clock | Datetime | Duration | Time | Color |
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | **Integer** | = | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |
-| **Hex/Oct/Bin** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓³ |
+| **Hex/Rgb/Oct/Bin** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓³ |
 | **Fraction** | ✓ | ✓ | = | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |
 | **Decimal** | ✓ | ✓ | ✓ | = | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |
 | **Percent** | ✓ | ✓ | ✓ | ✓ | = | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |
@@ -198,7 +198,7 @@ Which type converts to which, `=` being the type itself:
 | **Time** |  |  |  |  |  |  |  |  |  | ✓ |  |  |  | ✓ | = |  |
 | **Color** | ✓ | ✓³ |  |  |  |  |  |  |  | ✓ |  |  |  |  |  | = |
 
-¹ only if the imaginary part is zero · ² if the text reads as that type · ³ as `0xrrggbb`, no alpha; from `Color` it is `.Hex()` only, not `.Octal()` or `.Binary()`
+¹ only if the imaginary part is zero · ² if the text reads as that type · ³ as `0xrrggbb`, no alpha; from `Color` it is `.Rgb()` or `.Hex()` only, not `.Octal()` or `.Binary()`
 
 ## Template strings
 

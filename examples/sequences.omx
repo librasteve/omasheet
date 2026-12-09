@@ -117,7 +117,7 @@ sheet Symbols
 Greek  := 'α' ... 'ω'
 
 // So do signs: the twelve of the zodiac are side by side. The selector that
-// asks for the coloured emoji stays on each.
+// asks for the colored emoji stays on each.
 Zodiac := '♈️' ... '♓️'
 
 sheet Units

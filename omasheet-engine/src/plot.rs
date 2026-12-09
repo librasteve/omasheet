@@ -65,7 +65,7 @@ fn sub_mark(col: &omasheet_omx::check::Column, unit: &str) -> Option<&'static st
     })
 }
 
-/// The palettes a plot may be drawn in, each with its colours as `#rrggbb`.
+/// The palettes a plot may be drawn in, each with its colors as `#rrggbb`.
 pub fn palettes() -> Vec<(&'static str, Vec<String>)> {
     omasheet_plot::palettes()
 }
@@ -125,7 +125,7 @@ fn chosen(
             })
             .collect();
         let mut found = if numbers.is_empty() { rest } else { numbers };
-        // Coloured, there is one column of values, and a bubble's sizes.
+        // Colored, there is one column of values, and a bubble's sizes.
         if tint.is_some() {
             found.truncate(if plot.kind == "bubble" { 2 } else { 1 });
         }
@@ -188,7 +188,7 @@ pub fn numeric_columns(engine: &Engine, program: &Program, plot: &Plot) -> Vec<S
     }
 }
 
-/// The columns of that sheet that hold colours, as far as the first rows say.
+/// The columns of that sheet that hold colors, as far as the first rows say.
 pub fn color_columns(engine: &Engine, program: &Program, plot: &Plot) -> Vec<String> {
     match engine.eval_top(&plot.data) {
         Some(Value::Sheet(view)) => view

@@ -5,6 +5,7 @@
 - [x] 1.2 `S::Color`, `Value::Color`, literals, inference, declared columns and range validation
 - [x] 1.3 Constructors, accessors, `mix`, `distance` and equality
 - [x] 1.4 Vector arithmetic in OKLab, `sum` and `mean`
+- [x] 1.5 `Rgb` and `.Rgb()`, `.Hex()` plain
 
 ## 2. Showing and exchange
 - [x] 2.1 The column formats, type menu, entry hint and format help
@@ -16,4 +17,4 @@
 - [x] 3.2 The plot settings pane offers the `Color` columns
 
 ## 4. Docs
-- [x] 4.1 Docs, skill, app guide and an example with a coloured plot
+- [x] 4.1 Docs, skill, app guide and an example with a colored plot

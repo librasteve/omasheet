@@ -863,17 +863,21 @@ fn unit_named(word: &str) -> Option<String> {
             .find(|u| u.name.to_lowercase() == name)
             .map(|u| u.symbol.to_string())
     };
-    [Some(word.as_str()), word.strip_suffix('s'), word.strip_suffix("es")]
-        .into_iter()
-        .flatten()
-        .find_map(|w| {
-            named(w).or_else(|| {
-                reg.prefixes().find_map(|p| {
-                    let symbol = format!("{}{}", p.symbol, named(w.strip_prefix(p.name)?)?);
-                    parses(&symbol).then_some(symbol)
-                })
+    [
+        Some(word.as_str()),
+        word.strip_suffix('s'),
+        word.strip_suffix("es"),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(|w| {
+        named(w).or_else(|| {
+            reg.prefixes().find_map(|p| {
+                let symbol = format!("{}{}", p.symbol, named(w.strip_prefix(p.name)?)?);
+                parses(&symbol).then_some(symbol)
             })
         })
+    })
 }
 
 /// Formats to offer a column of type `ty`, `(format, what it shows)`, for the
@@ -897,7 +901,7 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
         .map(|u| format!("*{u}"))
         .find(|f| Format::parse(f, s).is_ok_and(|parsed| parsed.takes(s)));
     let mut list: Vec<(String, &str)> = match s {
-        S::Int | S::Binary | S::Octal | S::Hex => vec![
+        S::Int | S::Binary | S::Octal | S::Hex | S::Rgb => vec![
             ("'d".into(), "grouped in threes"),
             ("x".into(), "hex"),
             ("#x".into(), "hex with 0x"),
@@ -4476,7 +4480,8 @@ impl Document {
             let format = column.format.as_deref().map(str::trim).unwrap_or("");
             // The unit a quantity's format names: what is before its `;`, or
             // all of it with none.
-            let unit = ty.is_quantity()
+            let unit = ty
+                .is_quantity()
                 .then(|| format.split(';').next().unwrap_or("").trim())
                 .filter(|u| !u.is_empty() && !omasheet_omx::colfmt::is_general(u));
             let now = omasheet_omx::colfmt::is_general(format)
@@ -6077,6 +6082,21 @@ impl Document {
         self.insert_block(at, &name, block)
     }
 
+    /// Put in before sheet `at`, or last if there is none there, a sheet
+    /// called `name` written out in full as `block`: its declaration, its
+    /// schema, its grid and its formulas. It is refused if it does not
+    /// read as a file would.
+    pub fn insert_sheet_source(&mut self, at: usize, name: &str, block: &str) -> Result<(), String> {
+        let name = valid_name(name)?.to_string();
+        let mut sources = omasheet_omx::Sources::new();
+        let src = sources.add("sheet", block);
+        let (_, diags) = omasheet_omx::compile(block, src);
+        if let Some(d) = diags.first() {
+            return Err(sources.render(d));
+        }
+        self.insert_block(at, &name, format!("{}\n", block.trim_end()))
+    }
+
     /// Put in before sheet `at` a view of the Parquet or CSV file at
     /// `path`. Its columns are written as schema lines, named by `naming`
     /// from the file's own, so that other sheets can refer to them: a
@@ -6252,7 +6272,7 @@ impl Document {
             .unwrap_or_default()
     }
 
-    /// Which of those columns hold colours, for a plot's marks.
+    /// Which of those columns hold colors, for a plot's marks.
     pub fn plot_color_columns(&self, name: &str) -> Vec<String> {
         let Some(engine) = self.engine.as_ref() else {
             return Vec::new();
@@ -9554,7 +9574,10 @@ mod tests {
         assert_eq!(doc.set_sheet_general(0, false), Ok(()));
         // Cleared, the types and units stay.
         let text = doc.text().to_string();
-        assert!(text.contains("L : Length[mm]\nM : Mass\nN : Decimal\n"), "{text}");
+        assert!(
+            text.contains("L : Length[mm]\nM : Mass\nN : Decimal\n"),
+            "{text}"
+        );
         assert!(!doc.sheet_general(0));
         // One step each.
         assert!(doc.undo());
@@ -10213,9 +10236,8 @@ mod tests {
         assert_eq!(names(&doc), ["Profit", "Tax"]);
         assert_eq!(doc.snapshot().sheets[0].rows.len(), 2);
         assert!(
-            doc.text().contains(
-                "| Profit | Tax |\n| ------ | --- |\n| *      | *   | xx 2\n"
-            ),
+            doc.text()
+                .contains("| Profit | Tax |\n| ------ | --- |\n| *      | *   | xx 2\n"),
             "{}",
             doc.text()
         );
@@ -10319,7 +10341,9 @@ mod tests {
         assert_eq!(row[2].display, "true");
         // A declared column takes whole numbers, and refuses a point out of
         // range.
-        let doc = Document::from_text("sheet T\n\nWhere : GPS\n\n| Where |\n| ----- |\n| 51,0 |\n| 91.0,0.0 |\n");
+        let doc = Document::from_text(
+            "sheet T\n\nWhere : GPS\n\n| Where |\n| ----- |\n| 51,0 |\n| 91.0,0.0 |\n",
+        );
         let rows = &doc.snapshot().sheets[0].rows;
         assert_eq!(rows[0][0].display, "51,0");
         assert!(!doc.snapshot().problems.is_empty());
@@ -11771,12 +11795,31 @@ mod declare_view_columns_tests {
         assert_eq!(doc.snapshot().sheets[0].nrows, 5);
         // A cell changed in a repeated row splits it, the rest kept.
         assert!(doc.set_cell(0, 1, 0, "9"));
-        let rows: Vec<&str> = doc.text().lines().filter(|l| l.starts_with("| ") && !l.contains('-')).skip(1).collect();
-        assert_eq!(rows, ["| 1   | *   |", "| 9   | *   |", "| 1   | *   |", "| *   | *   | xx 2"]);
+        let rows: Vec<&str> = doc
+            .text()
+            .lines()
+            .filter(|l| l.starts_with("| ") && !l.contains('-'))
+            .skip(1)
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "| 1   | *   |",
+                "| 9   | *   |",
+                "| 1   | *   |",
+                "| *   | *   | xx 2"
+            ]
+        );
         // A row of `*` added to a run of them makes it longer.
-        let mut doc = Document::from_text("sheet T\n\n| A | B |\n| - | - |\n| * | * | xx 2\n\nA := 1\nB := 2\n");
+        let mut doc = Document::from_text(
+            "sheet T\n\n| A | B |\n| - | - |\n| * | * | xx 2\n\nA := 1\nB := 2\n",
+        );
         assert!(doc.insert_rows(0, 2, 1));
-        assert!(doc.text().contains("| *   | *   | xx 3\n"), "{}", doc.text());
+        assert!(
+            doc.text().contains("| *   | *   | xx 3\n"),
+            "{}",
+            doc.text()
+        );
         assert_eq!(doc.snapshot().sheets[0].nrows, 3);
         assert!(doc.delete_rows(0, 0, 2));
         assert!(doc.text().contains("| *   | *   |\n"), "{}", doc.text());
@@ -11800,9 +11843,8 @@ mod declare_view_columns_tests {
 
     #[test]
     fn declarations_are_written_with_no_blank_line_between() {
-        let mut doc = super::Document::from_text(
-            "sheet T\n\n| A | B | C |\n| - | - | - |\n| 1 | 2 | 3 |\n",
-        );
+        let mut doc =
+            super::Document::from_text("sheet T\n\n| A | B | C |\n| - | - | - |\n| 1 | 2 | 3 |\n");
         for col in [1, 0, 2] {
             doc.set_column_format(0, &[col], Some("general")).unwrap();
         }

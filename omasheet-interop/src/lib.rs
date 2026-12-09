@@ -9,6 +9,7 @@
 pub mod csv;
 pub mod formula;
 pub mod json;
+pub mod omarchy;
 pub mod parquet;
 pub mod xlsx;
 

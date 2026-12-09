@@ -198,6 +198,7 @@ impl Value {
             Value::Int(_, b) => match b {
                 Base::Dec => "Integer",
                 Base::Hex => "Hex",
+                Base::Rgb => "Rgb",
                 Base::Oct => "Octal",
                 Base::Bin => "Binary",
             },
@@ -272,7 +273,7 @@ impl Value {
         let fits = match (self, to) {
             (Value::Null, _) | (_, S::Any) => true,
             (Value::Datetime(_, Some(_)), S::Datetime) | (Value::String(..), S::String) => true,
-            (Value::Int(_, b), to) if to.is_int() => *b == Base::of(to),
+            (Value::Int(_, b), to) if to.is_int() => b.ty() == to,
             (Value::Decimal(_), S::Decimal) => true,
             (Value::Fraction(_), S::Fraction) => true,
             (Value::Percent(_), S::Percent) => true,
@@ -287,7 +288,9 @@ impl Value {
         }
         // A number or text as a quantity kind, a quantity of time as a
         // `Duration`, and a text `Duration` such as `PT90M`.
-        if matches!(to, S::Quantity(_)) || (to == S::Duration && !matches!(self, Value::Duration(_))) {
+        if matches!(to, S::Quantity(_))
+            || (to == S::Duration && !matches!(self, Value::Duration(_)))
+        {
             let iso = matches!((self, to), (Value::String(..), S::Duration))
                 .then(|| self.to_lit().and_then(|l| convert::convert(&l, to).ok()))
                 .flatten();
@@ -1437,7 +1440,7 @@ pub fn sort_order(a: &Value, b: &Value) -> Result<Ordering, String> {
     })
 }
 
-/// A colour is a vector of OKLab coordinates and alpha: colours add and
+/// A color is a vector of OKLab coordinates and alpha: colors add and
 /// subtract, and a number scales one. Nothing is clipped.
 fn color_arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
     let wrong = || {
@@ -1459,7 +1462,7 @@ fn color_arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
         (BinOp::Div, Value::Color(x), n) => {
             let n = by(n)?;
             if n == 0.0 {
-                return Err("a colour cannot be divided by zero".to_string());
+                return Err("a color cannot be divided by zero".to_string());
             }
             x.scale(1.0 / n)
         }
@@ -1470,7 +1473,7 @@ fn color_arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
 
 /// Equality of two single values. `None` if either is empty.
 pub fn equal(a: &Value, b: &Value) -> Result<Option<bool>, String> {
-    // Nor has a colour, which is the same one whatever form wrote it.
+    // Nor has a color, which is the same one whatever form wrote it.
     if let (Value::Color(a), Value::Color(b)) = (a, b) {
         return Ok(Some(a.same(b)));
     }
@@ -2260,7 +2263,9 @@ pub(crate) fn scientific_literal(v: f64, s: f64) -> String {
 /// rounds up to 60 carries into the minute.
 pub fn gps_dms(lat: &Dec, lon: &Dec, places: usize) -> String {
     let part = |d: &Dec, pos: char, neg: char| {
-        let scale = Rat::from_i64(10).powi(places as i32).unwrap_or_else(|| Rat::from_i64(1));
+        let scale = Rat::from_i64(10)
+            .powi(places as i32)
+            .unwrap_or_else(|| Rat::from_i64(1));
         let total = Rat::from_dec(d.checked_abs().unwrap_or(*d))
             .mul(&Rat::from_i64(3600))
             .mul(&scale)
@@ -2429,6 +2434,12 @@ mod tests {
         assert_eq!(format_exact(&hex(-255), false, &Style::ISO), "-0xff");
         assert_eq!(shown(&Value::Int(15, Base::Oct)), "0o17");
         assert_eq!(shown(&Value::Int(5, Base::Bin)), "0b101");
+        // `Rgb` is hex with six digits at least, as CSS writes a color.
+        assert_eq!(shown(&Value::Int(255, Base::Rgb)), "0x0000ff");
+        assert_eq!(
+            format_exact(&Value::Int(255, Base::Rgb), false, &Style::ISO),
+            "0x0000ff"
+        );
         // One base gives that base; a mix gives an `Integer`.
         let sum = arith(BinOp::Add, &hex(0xF0), &hex(0x0F)).unwrap();
         assert!(matches!(sum, Value::Int(255, Base::Hex)));
@@ -2487,15 +2498,24 @@ mod tests {
     #[test]
     fn a_point_in_degrees_minutes_and_seconds() {
         let d = |s: &str| Dec::parse(s).unwrap();
-        assert_eq!(gps_dms(&d("51.5074"), &d("-0.1278"), 0), "51°30′27″N 0°7′40″W");
+        assert_eq!(
+            gps_dms(&d("51.5074"), &d("-0.1278"), 0),
+            "51°30′27″N 0°7′40″W"
+        );
         assert_eq!(
             gps_dms(&d("51.5074"), &d("-0.1278"), 1),
             "51°30′26.6″N 0°7′40.1″W"
         );
-        assert_eq!(gps_dms(&d("-33.8688"), &d("151.2093"), 0), "33°52′8″S 151°12′33″E");
+        assert_eq!(
+            gps_dms(&d("-33.8688"), &d("151.2093"), 0),
+            "33°52′8″S 151°12′33″E"
+        );
         assert_eq!(gps_dms(&d("0"), &d("0"), 2), "0°0′0.00″N 0°0′0.00″E");
         // Seconds that round up to sixty carry into the minute and the degree.
-        assert_eq!(gps_dms(&d("10.99999"), &d("-10.99999"), 0), "11°0′0″N 11°0′0″W");
+        assert_eq!(
+            gps_dms(&d("10.99999"), &d("-10.99999"), 0),
+            "11°0′0″N 11°0′0″W"
+        );
     }
 
     #[test]

@@ -200,7 +200,7 @@ pub struct Series {
     /// Whole numbers only, as a column of `Integer`: its axis steps by one
     /// at the least.
     pub whole: bool,
-    /// A colour for each mark, red, green, blue and alpha, where the data
+    /// A color for each mark, red, green, blue and alpha, where the data
     /// gives one: `None` takes the palette's.
     pub colors: Vec<Option<[u8; 4]>>,
 }
@@ -219,7 +219,7 @@ pub struct Table {
     pub x_whole: bool,
 }
 
-/// The palettes a plot may be drawn in: a name and eight colours, the first
+/// The palettes a plot may be drawn in: a name and eight colors, the first
 /// of which is the major one. The first is the default.
 const PALETTES: [(&str, [u32; 8]); 7] = [
     (
@@ -266,11 +266,11 @@ const PALETTES: [(&str, [u32; 8]); 7] = [
     ),
 ];
 
-/// The names of the palettes and their colours as `#rrggbb`.
+/// The names of the palettes and their colors as `#rrggbb`.
 pub fn palettes() -> Vec<(&'static str, Vec<String>)> {
     PALETTES
         .iter()
-        .map(|(name, colours)| (*name, colours.iter().map(|c| format!("#{c:06x}")).collect()))
+        .map(|(name, colors)| (*name, colors.iter().map(|c| format!("#{c:06x}")).collect()))
         .collect()
 }
 
@@ -284,7 +284,7 @@ fn pick(i: usize) -> (u8, u8, u8) {
     ((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
-fn colour(i: usize) -> RGBColor {
+fn color(i: usize) -> RGBColor {
     let (r, g, b) = pick(i);
     RGBColor(r, g, b)
 }
@@ -294,14 +294,14 @@ fn hex(i: usize) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-/// The colour of the mark of row `i` and its opacity: the row's own, or the
+/// The color of the mark of row `i` and its opacity: the row's own, or the
 /// palette's `p`. Pure black is nudged, which is what the ink is written as
 /// before it is made to follow the page.
 fn mark(s: &Series, i: usize, p: usize) -> (RGBColor, f64) {
     match s.colors.get(i).copied().flatten() {
         Some([0, 0, 0, a]) => (RGBColor(0, 0, 1), f64::from(a) / 255.0),
         Some([r, g, b, a]) => (RGBColor(r, g, b), f64::from(a) / 255.0),
-        None => (colour(p), 1.0),
+        None => (color(p), 1.0),
     }
 }
 
@@ -1055,7 +1055,7 @@ fn cartesian(
         );
     }
     if let Some(ticks) = &rticks {
-        // In the series' own colour, where the right axis has one.
+        // In the series' own color, where the right axis has one.
         let ink = match right_series.len() {
             1 => series
                 .iter()
@@ -1186,7 +1186,7 @@ fn cartesian(
     match kind {
         Kind::Line | Kind::Step | Kind::Area => {
             for (si, s) in series.iter().enumerate() {
-                let c = colour(si);
+                let c = color(si);
                 // A gap breaks the line.
                 let mut runs: Vec<Vec<(f64, f64)>> = vec![Vec::new()];
                 for (i, v) in s.values.iter().enumerate() {
@@ -1249,7 +1249,7 @@ fn cartesian(
         }
         Kind::Scatter => {
             for (si, s) in series.iter().enumerate() {
-                let c = colour(si);
+                let c = color(si);
                 chart
                     .draw_series(s.values.iter().enumerate().filter_map(|(i, v)| {
                         let v = (*v)?;
@@ -1348,7 +1348,7 @@ fn cartesian(
                     chart
                         .draw_series(std::iter::once(Rectangle::new(
                             [(i as f64 - 0.4, from), (i as f64 + 0.4, to)],
-                            colour(si).filled(),
+                            color(si).filled(),
                         )))
                         .map_err(|x| e(&x))?;
                 }
@@ -1358,11 +1358,11 @@ fn cartesian(
             let last = prep.bars.len() - 1;
             for (i, (from, to)) in prep.bars.iter().enumerate() {
                 let c = if i == last {
-                    colour(0)
+                    color(0)
                 } else if to >= from {
-                    colour(2)
+                    color(2)
                 } else {
-                    colour(3)
+                    color(3)
                 };
                 chart
                     .draw_series(std::iter::once(Rectangle::new(
@@ -1382,7 +1382,7 @@ fn cartesian(
         }
         Kind::Box => {
             for (i, b) in prep.boxes.iter().enumerate() {
-                let c = colour(i);
+                let c = color(i);
                 let x = i as f64;
                 let ink = BLACK.mix(0.8).stroke_width(1);
                 let lines = [
@@ -1424,7 +1424,7 @@ fn cartesian(
             }
         }
         Kind::Candle => {
-            let (up, down) = (colour(2), colour(3));
+            let (up, down) = (color(2), color(3));
             // A body a third of its slot wide, and the value's tick across it.
             let unit = (width - left - right) / (x1 - x0);
             let body = (unit / 3.0).clamp(6.0, 40.0).round();
@@ -1440,7 +1440,7 @@ fn cartesian(
                 } else {
                     let Some(v) = get(0) else { continue };
                     let sigma = series[0].sigma.get(i).copied().unwrap_or(0.0);
-                    let c = colour(0).filled();
+                    let c = color(0).filled();
                     (
                         v - spec.k * sigma,
                         v + 2.0 * spec.k * sigma,
@@ -2303,7 +2303,7 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
             left + pw
         );
     }
-    // The axis along the top, in the series' own colour where it has one.
+    // The axis along the top, in the series' own color where it has one.
     if dual {
         let ink = match top_series.len() {
             1 => table
@@ -2469,7 +2469,7 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
 
 fn pie(spec: &Spec, table: &Table, hole: f64, text: &mut String) -> Result<(), String> {
     let s = &table.series[0];
-    // The row of each slice, for its colour.
+    // The row of each slice, for its color.
     let (rows, items): (Vec<usize>, Vec<(&str, f64)>) = table
         .labels
         .iter()
@@ -2625,7 +2625,7 @@ mod tests {
         let one = svg(Kind::Line, &t);
         t.series[1].right = true;
         let two = svg(Kind::Line, &t);
-        // Its own labels on the right, in its colour, and an arrow in the legend.
+        // Its own labels on the right, in its color, and an arrow in the legend.
         assert!(!one.contains("opacity=\"0.75\">9000<"), "{one}");
         assert!(two.contains(&format!("fill=\"{}\" opacity=\"0.75\">9000<", hex(1))), "{two}");
         assert!(two.contains(">Cost (y′)<"), "{two}");
@@ -2670,7 +2670,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mark_takes_the_colour_of_its_row() {
+    fn a_mark_takes_the_color_of_its_row() {
         for kind in [Kind::Bar, Kind::Hbar, Kind::Pie, Kind::Donut, Kind::Scatter] {
             let mut t = table();
             t.series.truncate(1);

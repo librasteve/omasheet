@@ -2171,7 +2171,7 @@ impl<'p> Engine<'p> {
         if (col.ty == S::Scientific || quantity.is_some()) && !matches!(col.kind, ColKind::Frame) {
             return self.uncertain_column(t, c, quantity.as_ref());
         }
-        // A colour is text to Polars, which would compare and sort it as that.
+        // A color is text to Polars, which would compare and sort it as that.
         if col.ty == S::Color {
             return None;
         }
@@ -2830,7 +2830,7 @@ impl<'p> Engine<'p> {
                     | (_, S::Any)
                     | (
                         Value::Int(..),
-                        S::Int | S::Hex | S::Octal | S::Binary | S::Decimal
+                        S::Int | S::Hex | S::Rgb | S::Octal | S::Binary | S::Decimal
                     )
                     | (Value::Decimal(_), S::Decimal)
                     | (Value::Fraction(_), S::Fraction)
@@ -4054,7 +4054,12 @@ impl<'p> Engine<'p> {
                     Some(items) => Rc::new(items?),
                     None => match self.eval(inner, fr)? {
                         Value::Vector(items) => items,
-                        Value::Range { lo, hi, after, exclusive } => {
+                        Value::Range {
+                            lo,
+                            hi,
+                            after,
+                            exclusive,
+                        } => {
                             let start = lo.saturating_add(after as i64);
                             let end = if exclusive { hi } else { hi.saturating_add(1) };
                             if end.saturating_sub(start) > LIST_MAX as i64 {
@@ -4088,7 +4093,7 @@ impl<'p> Engine<'p> {
         })
     }
 
-    /// `oklch(l, c, h)`, the parts of a colour and `mix`.
+    /// `oklch(l, c, h)`, the parts of a color and `mix`.
     fn color(&self, func: Func, args: &[Node], span: Span, fr: &mut Frames) -> R {
         let mut values = Vec::new();
         for arg in args {
@@ -4231,8 +4236,7 @@ impl<'p> Engine<'p> {
             };
         }
         let (a, b) = (self.eval(&args[0], fr)?, self.eval(&args[1], fr)?);
-        if func == Func::Distance
-            && (matches!(a, Value::Color(_)) || matches!(b, Value::Color(_)))
+        if func == Func::Distance && (matches!(a, Value::Color(_)) || matches!(b, Value::Color(_)))
         {
             if matches!(a, Value::Null) || matches!(b, Value::Null) {
                 return Ok(Value::Null);
@@ -4280,6 +4284,7 @@ impl<'p> Engine<'p> {
                 Value::Null => return Ok(Value::Null),
                 Value::Int(_, Base::Dec) => S::Int,
                 Value::Int(_, Base::Hex) => S::Hex,
+                Value::Int(_, Base::Rgb) => S::Rgb,
                 Value::Int(_, Base::Oct) => S::Octal,
                 Value::Int(_, Base::Bin) => S::Binary,
                 Value::Decimal(_) => S::Decimal,
@@ -5065,16 +5070,32 @@ impl<'p> Engine<'p> {
                     match p {
                         Value::Null => String::new(),
                         Value::String(s, _) => s.to_string(),
-                        other => crate::value::format_exact(other, false, &omasheet_omx::date::Style::ISO),
+                        other => crate::value::format_exact(
+                            other,
+                            false,
+                            &omasheet_omx::date::Style::ISO,
+                        ),
                     }
                 };
                 match len {
                     Some(n) => Ok(Value::Vector(Rc::new(
                         (0..n)
-                            .map(|row| Value::String(parts.iter().map(|p| text(p, row)).collect::<String>().into(), true))
+                            .map(|row| {
+                                Value::String(
+                                    parts
+                                        .iter()
+                                        .map(|p| text(p, row))
+                                        .collect::<String>()
+                                        .into(),
+                                    true,
+                                )
+                            })
                             .collect(),
                     ))),
-                    None => Ok(Value::String(parts.iter().map(|p| text(p, 0)).collect::<String>().into(), true)),
+                    None => Ok(Value::String(
+                        parts.iter().map(|p| text(p, 0)).collect::<String>().into(),
+                        true,
+                    )),
                 }
             }
             Func::UnitOf | Func::ValueOf | Func::UncertaintyOf => {
@@ -6170,16 +6191,16 @@ pub(crate) fn average(total: &Value, n: i64) -> Result<Value, String> {
     })
 }
 
-/// A colour, or text that reads as one.
+/// A color, or text that reads as one.
 fn as_color(v: &Value, at: Span) -> R<std::sync::Arc<omasheet_omx::color::Color>> {
     match v {
         Value::Color(c) => Ok(c.clone()),
         Value::String(s, _) => match omasheet_omx::color::read(s) {
             Some(Ok(c)) => Ok(std::sync::Arc::new(c)),
-            Some(Err(why)) => fail(at, format!("`{s}` is not a colour: {why}")),
-            None => fail(at, format!("`{s}` is not a colour")),
+            Some(Err(why)) => fail(at, format!("`{s}` is not a color: {why}")),
+            None => fail(at, format!("`{s}` is not a color")),
         },
-        other => fail(at, format!("expected a colour, found {}", other.kind())),
+        other => fail(at, format!("expected a color, found {}", other.kind())),
     }
 }
 

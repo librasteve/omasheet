@@ -437,8 +437,8 @@ fn a_plot_with_a_mistake_is_reported_where_it_is() {
         e.contains("`radar` is not a kind of plot") && e.contains("report.md:9"),
         "{e}"
     );
-    let e = errors(&PLOTS.replace("title: Revenue", "colour: red"));
-    assert!(e.contains("`colour` is not a control"), "{e}");
+    let e = errors(&PLOTS.replace("title: Revenue", "shade: red"));
+    assert!(e.contains("`shade` is not a control"), "{e}");
     let e = errors(&PLOTS.replace("data: Sales", "data: Sales\ny: Cost"));
     assert!(
         e.contains("no column `Cost`") && e.contains("Month, Revenue"),

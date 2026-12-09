@@ -4,7 +4,7 @@
 
 ### Requirement: Color
 
-`Color` SHALL read the CSS Color Level 4 forms `oklch()`, `oklab()`, `lch()`, `lab()`, `rgb()`, `hsl()` `#rgb[a]` or `#rrggbb[aa]`, and a named colour as `<name>`, never bare. It SHALL be canonical in OKLCH with an alpha and have no order. An undeclared column SHALL NOT take a three or four digit hex as a colour.
+`Color` SHALL read the CSS Color Level 4 forms `oklch()`, `oklab()`, `lch()`, `lab()`, `rgb()`, `hsl()` `#rgb[a]` or `#rrggbb[aa]`, and a named color as `<name>`, never bare. It SHALL be canonical in OKLCH with an alpha and have no order. An undeclared column SHALL NOT take a three or four digit hex as a color.
 
 #### Scenario: Inferred from a functional or hex form
 
@@ -26,7 +26,7 @@
 
 ### Requirement: Color validation
 
-A written or constructed colour with a lightness outside its form's range, a negative chroma or an alpha outside 0 to 1 SHALL be an error. A hue SHALL be any number of degrees. What arithmetic gives is not checked, only clipped when drawn.
+A written or constructed color with a lightness outside its form's range, a negative chroma or an alpha outside 0 to 1 SHALL be an error. A hue SHALL be any number of degrees. What arithmetic gives is not checked, only clipped when drawn.
 
 #### Scenario: Out of range
 
@@ -36,9 +36,9 @@ A written or constructed colour with a lightness outside its form's range, a neg
 
 ### Requirement: Color in sRGB
 
-The swatch, `Color[hex]` and plots SHALL show a colour outside sRGB by the CSS Color 4 gamut mapping, leaving the value itself unchanged.
+The swatch, `Color[hex]` and plots SHALL show a color outside sRGB by the CSS Color 4 gamut mapping, leaving the value itself unchanged.
 
-#### Scenario: Hex of a wide colour
+#### Scenario: Hex of a wide color
 
 - **GIVEN** a `Color[hex]` column holding `oklch(70% 0.4 150)`
 - **WHEN** it is shown
@@ -46,7 +46,7 @@ The swatch, `Color[hex]` and plots SHALL show a colour outside sRGB by the CSS C
 
 ### Requirement: Color and Hex
 
-`.Hex()` of a `Color` SHALL be its sRGB as `0xrrggbb` without alpha, `.Integer()` SHALL be the same number as an `Integer`, and `.Color()` of a whole number from 0 to `0xffffff` SHALL be that colour; another number is an error.
+`.Rgb()` of a `Color` SHALL be its sRGB as an `Rgb`, `0xrrggbb` with all six digits, without alpha. `.Hex()` SHALL be the same number as a plain `Hex`, with no leading zeros, and `.Integer()` as an `Integer`. `.Color()` of a whole number from 0 to `0xffffff` SHALL be that color; another number is an error.
 
 #### Scenario: There and back
 
@@ -54,9 +54,25 @@ The swatch, `Color[hex]` and plots SHALL show a colour outside sRGB by the CSS C
 - **WHEN** `.Color().Hex()` is worked out
 - **THEN** it is `0xff8800`
 
+#### Scenario: Six digits
+
+- **GIVEN** `<blue>`
+- **WHEN** `.Rgb()` and `.Hex()` are worked out
+- **THEN** they are `0x0000ff` and `0xff`
+
+### Requirement: Rgb
+
+`Rgb` SHALL be a whole number shown in hex with six digits at least, as `Hex` is in every other way. It SHALL have no literal of its own: a column declared `Rgb` SHALL take any hex cell and show it with six digits, and a decimal cell there SHALL be an error that gives the hex to write.
+
+#### Scenario: A short hex cell
+
+- **GIVEN** a column `C : Rgb` holding `0xff`
+- **WHEN** the sheet is shown
+- **THEN** the cell shows `0x0000ff`
+
 ### Requirement: Color arithmetic
 
-`+`, `-`, negation, `*` and `/` by a number, `sum` and `mean` SHALL work on the OKLab coordinates and alpha of a `Color`, with no clipping of what they give; a result is shown in OKLCH unless its column says otherwise. A product of two colours and a number added to one SHALL be errors.
+`+`, `-`, negation, `*` and `/` by a number, `sum` and `mean` SHALL work on the OKLab coordinates and alpha of a `Color`, with no clipping of what they give; a result is shown in OKLCH unless its column says otherwise. A product of two colors and a number added to one SHALL be errors.
 
 #### Scenario: A blend
 
@@ -66,6 +82,6 @@ The swatch, `Color[hex]` and plots SHALL show a colour outside sRGB by the CSS C
 
 #### Scenario: A difference
 
-- **GIVEN** two equal colours
+- **GIVEN** two equal colors
 - **WHEN** `a.distance(b)` is worked out
 - **THEN** it is 0

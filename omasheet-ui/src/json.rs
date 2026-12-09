@@ -61,14 +61,14 @@ pub fn plot_info(
         "}},\"originIn\":{{\"x\":{},\"y\":{}}},\"palettes\":[",
         origin_in.0, origin_in.1
     ));
-    for (i, (name, colours)) in omasheet_engine::plot::palettes().iter().enumerate() {
+    for (i, (name, colors)) in omasheet_engine::plot::palettes().iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
         out.push_str("{\"name\":");
         string(&mut out, name);
-        out.push_str(",\"colours\":");
-        out.push_str(&strings(colours));
+        out.push_str(",\"colors\":");
+        out.push_str(&strings(colors));
         out.push('}');
     }
     out.push_str("]}");
@@ -125,7 +125,7 @@ fn cell_rows(out: &mut String, rows: &[Vec<CellSnap>]) {
             field(out, "s", &cell.source);
             out.push(',');
             field(out, "e", cell.error.as_deref().unwrap_or(""));
-            // The swatch of a colour, as Qt writes one: alpha first.
+            // The swatch of a color, as Qt writes one: alpha first.
             if let omasheet_engine::Value::Color(c) = &cell.value {
                 let [r, g, b] = c.to_srgb();
                 let a = (c.alpha.clamp(0.0, 1.0) * 255.0).round() as u8;

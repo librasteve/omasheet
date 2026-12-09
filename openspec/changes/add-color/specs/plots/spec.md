@@ -2,11 +2,11 @@
 
 ## ADDED Requirements
 
-### Requirement: Colour from a column
+### Requirement: Color from a column
 
-A plot SHALL take `color: Column`, naming a `Color` column of its data, for `scatter`, `bubble`, `bar`, `hbar`, `pie` and `donut`. Each mark takes its row's colour; the column is not a series, and an empty cell takes the palette's colour. A colour outside sRGB SHALL be drawn as the CSS Color 4 gamut mapping of it, written `#rrggbb`.
+A plot SHALL take `color: Column`, naming a `Color` column of its data, for `scatter`, `bubble`, `bar`, `hbar`, `pie` and `donut`. Each mark takes its row's color; the column is not a series, and an empty cell takes the palette's color. A color outside sRGB SHALL be drawn as the CSS Color 4 gamut mapping of it, written `#rrggbb`.
 
-#### Scenario: Coloured points
+#### Scenario: Colored points
 
 - **GIVEN** a scatter plot with `color: Tint`
 - **WHEN** it is drawn

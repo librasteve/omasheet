@@ -447,8 +447,10 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
                         parts.push(TPart::Expr(text[from..i - 1].to_string(), base + from));
                     }
                     '}' => {
-                        return Err(Diagnostic::new(span(i - 1, i), "a `}` with no `{` before it")
-                            .with_help("write \\} for a brace that is only text"));
+                        return Err(
+                            Diagnostic::new(span(i - 1, i), "a `}` with no `{` before it")
+                                .with_help("write \\} for a brace that is only text"),
+                        );
                     }
                     // A line break is layout, with the indent after it: a
                     // long template can be laid out over lines, and `\n` is
@@ -1082,7 +1084,11 @@ mod tests {
         use super::TPart::{Expr, Text};
         assert_eq!(
             toks("`hi {x + 1}!`")[0],
-            Tok::Template(vec![Text("hi ".into()), Expr("x + 1".into(), 5), Text("!".into())])
+            Tok::Template(vec![
+                Text("hi ".into()),
+                Expr("x + 1".into(), 5),
+                Text("!".into())
+            ])
         );
         assert_eq!(toks("``")[0], Tok::Template(vec![Text(String::new())]));
         // A brace, a quote and a string in an expression do not end it.
@@ -1259,7 +1265,12 @@ mod tests {
     fn conditional() {
         assert_eq!(
             toks("a ?? 1 !! 2")[1..5],
-            [Tok::Query, Tok::Int(1, Base::Dec), Tok::Bang, Tok::Int(2, Base::Dec)]
+            [
+                Tok::Query,
+                Tok::Int(1, Base::Dec),
+                Tok::Bang,
+                Tok::Int(2, Base::Dec)
+            ]
         );
     }
 
@@ -1526,6 +1537,7 @@ mod tests {
             "Integer",
             "Int",
             "Hex",
+            "Rgb",
             "Octal",
             "Binary",
             "Decimal",

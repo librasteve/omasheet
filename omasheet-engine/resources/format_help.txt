@@ -110,8 +110,8 @@ dms.1 | with places of a second, up to 9 | dms.1 → 51°30′26.6″N 0°7′40
 clip | cut off at the edge of the column | clip → a long no
 wrap | carried on to more lines inside the column | wrap → a long / note
 
-== Colour | Color
-: With no format a colour is shown as it was written, and one a formula made in OKLCH.
+== Color | Color
+: With no format a color is shown as it was written, and one a formula made in OKLCH.
 oklch | lightness, chroma and hue | oklch → oklch(62.796% 0.25768 29.234)
 hex | the sRGB of it, brought into gamut | hex → #ff0000
 fill | the cell filled with it and no text, in the app | fill → a red cell

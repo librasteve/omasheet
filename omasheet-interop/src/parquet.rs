@@ -125,7 +125,7 @@ fn frame(
         };
         // A whole column of nulls has no type of its own to write.
         let series = match ty {
-            S::Int | S::Hex | S::Octal | S::Binary => {
+            S::Int | S::Hex | S::Rgb | S::Octal | S::Binary => {
                 let v: Vec<Option<i64>> = cells
                     .iter()
                     .map(|v| match v {
@@ -230,7 +230,9 @@ fn frame(
                     let v: Vec<Option<i128>> = cells
                         .iter()
                         .map(|v| match v {
-                            Value::Gps(lat, lon) => pick(lat, lon).rescale(18).map(|d| d.unscaled()),
+                            Value::Gps(lat, lon) => {
+                                pick(lat, lon).rescale(18).map(|d| d.unscaled())
+                            }
                             _ => None,
                         })
                         .collect();
@@ -381,7 +383,7 @@ fn frame(
                     .cast(&DataType::Datetime(TimeUnit::Microseconds, None))
                     .map_err(|e| e.to_string())?
             }
-            // A colour is its text, with the type in the metadata.
+            // A color is its text, with the type in the metadata.
             S::Color => {
                 kinds.push((col.name.clone(), "Color".to_string()));
                 let v: Vec<Option<String>> = cells
@@ -740,10 +742,9 @@ fn cell(value: AnyValue<'_>, ty: S) -> Datum {
         // A `GPS` point: a struct of `lat` and `lon`, written as `lat,lon`.
         value @ (AnyValue::Struct(..) | AnyValue::StructOwned(_)) if ty == S::Gps => {
             match omasheet_engine::dtype::gps_parts(value) {
-                Some((Some(lat), Some(lon))) => Datum::Lit(
-                    omasheet_engine::omx::convert::gps_text(&lat, &lon),
-                    S::Gps,
-                ),
+                Some((Some(lat), Some(lon))) => {
+                    Datum::Lit(omasheet_engine::omx::convert::gps_text(&lat, &lon), S::Gps)
+                }
                 _ => Datum::Empty,
             }
         }

@@ -124,7 +124,7 @@ fn a_control_is_refused_what_does_not_fit() {
     );
     assert!(doc.set_plot_control("Trend", "type", None).is_err());
     assert!(
-        doc.set_plot_control("Trend", "colour", Some("red"))
+        doc.set_plot_control("Trend", "color", Some("red"))
             .is_err()
     );
     assert!(

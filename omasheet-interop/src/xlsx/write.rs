@@ -160,6 +160,7 @@ fn kind_of(s: S) -> Kind {
     match s {
         S::Int
         | S::Hex
+        | S::Rgb
         | S::Octal
         | S::Binary
         | S::Decimal
@@ -689,7 +690,9 @@ impl Writer<'_> {
                 kind: Kind::Datetime,
                 ..x.clone()
             },
-            Func::To(S::Int | S::Hex | S::Octal | S::Binary) if number => of("TRUNC", Kind::Number),
+            Func::To(S::Int | S::Hex | S::Rgb | S::Octal | S::Binary) if number => {
+                of("TRUNC", Kind::Number)
+            }
             Func::To(S::Decimal | S::Percent | S::Float) if number => x.clone(),
             Func::To(S::Int | S::Decimal | S::Float) if x.kind == Kind::Bool => {
                 Expr::atom(format!("IF({},1,0)", x.text), Kind::Number)

@@ -339,7 +339,7 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
     if let Lit::Fraction(r) = lit {
         let plain = match to {
             S::Float => Lit::Float(r.to_f64()),
-            S::Int | S::Hex | S::Octal | S::Binary => match r.trunc().to_i64() {
+            S::Int | S::Hex | S::Rgb | S::Octal | S::Binary => match r.trunc().to_i64() {
                 Some(n) => Lit::Int(n, Base::Dec),
                 None => return Err("the number is too large for an Integer".to_string()),
             },
@@ -367,8 +367,8 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
     {
         return convert(&Lit::Int(*n, Base::Dec), to);
     }
-    // A colour as a number is its sRGB, `0xrrggbb`, with no alpha.
-    if let (Lit::Color(c), S::Int | S::Hex) = (lit, to) {
+    // A color as a number is its sRGB, `0xrrggbb`, with no alpha.
+    if let (Lit::Color(c), S::Int | S::Hex | S::Rgb) = (lit, to) {
         let [r, g, b] = c.to_srgb().map(i64::from);
         return Ok(Lit::Int(r << 16 | g << 8 | b, Base::of(to)));
     }
@@ -499,9 +499,10 @@ mod tests {
         assert_eq!(parse_literal("'x'"), None);
     }
 
-    const TYPES: [S; 18] = [
+    const TYPES: [S; 19] = [
         S::Int,
         S::Hex,
+        S::Rgb,
         S::Octal,
         S::Binary,
         S::Decimal,
@@ -582,6 +583,12 @@ mod tests {
         assert!(convert(&Lit::Float(f64::NAN), S::Int).is_err());
         // The bases hold the same whole numbers.
         assert_eq!(convert(&lit("255"), S::Hex), Ok(Lit::Int(255, Base::Hex)));
+        // `Rgb` is hex with six digits at least, as CSS writes a color.
+        assert_eq!(convert(&lit("255"), S::Rgb), Ok(Lit::Int(255, Base::Rgb)));
+        assert_eq!(convert(&lit("0xff"), S::Rgb), Ok(Lit::Int(255, Base::Rgb)));
+        assert_eq!(Base::Rgb.write(255), "0x0000ff");
+        assert_eq!(Base::Rgb.write(0x1a1b26), "0x1a1b26");
+        assert_eq!(Base::Hex.write(255), "0xff");
         assert_eq!(convert(&lit("0xff"), S::Int), Ok(lit("255")));
         assert_eq!(convert(&lit("0xff"), S::Binary), Ok(lit("0b11111111")));
         assert_eq!(convert(&lit("19.99"), S::Octal), Ok(lit("0o23")));

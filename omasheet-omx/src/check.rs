@@ -57,7 +57,7 @@ pub struct Plot {
     pub y: Vec<String>,
     /// The columns drawn against an axis of their own, on the right.
     pub y2: Vec<String>,
-    /// A `Color` column that colours each point, bar or slice.
+    /// A `Color` column that colors each point, bar or slice.
     pub color: Option<String>,
     pub title: Option<String>,
     pub width: Option<u32>,
@@ -79,7 +79,7 @@ pub struct Plot {
     /// `None` is the plot's own choice: a legend where there are several
     /// columns of values.
     pub legend: Option<bool>,
-    /// The palette its colours come from; empty for the first.
+    /// The palette its colors come from; empty for the first.
     pub palette: String,
     /// The sheet its `data` is a view of, where it is known: its parent.
     pub sheet: Option<usize>,
@@ -154,9 +154,7 @@ impl Column {
         // `general` on a quantity or duration keeps the unit it has with no
         // format, and asks for a number format, the usual one, so that the
         // number is rounded rather than shown in full.
-        if matches!(self.format, Some(Format::General))
-            && matches!(self.ty, S::Quantity(_))
-        {
+        if matches!(self.format, Some(Format::General)) && matches!(self.ty, S::Quantity(_)) {
             let unit = match self.format_as(None).as_deref() {
                 Some(Format::Quantity(q)) => q.unit.clone(),
                 _ => None,
@@ -1944,7 +1942,10 @@ impl<'a> Checker<'a> {
                     }
                     if let Some((n, at)) = &color {
                         let found = shape.cols.iter().copied().find(|&c| {
-                            self.sheets[shape.sheet].cols.get(c).is_some_and(|i| i.name == *n)
+                            self.sheets[shape.sheet]
+                                .cols
+                                .get(c)
+                                .is_some_and(|i| i.name == *n)
                         });
                         let ty = found.map(|c| self.col_type(shape.sheet, c));
                         if ty.is_some_and(|t| !matches!(t, S::Color | S::Any)) {
@@ -1980,7 +1981,7 @@ impl<'a> Checker<'a> {
                 self.err_help(
                     *at,
                     format!("a {kind} plot takes no `color`"),
-                    "colour scatter, bubble, bar, hbar, pie and donut",
+                    "color scatter, bubble, bar, hbar, pie and donut",
                 );
             }
             // A bubble's second column is its size.
@@ -3407,6 +3408,8 @@ impl<'a> Checker<'a> {
         let fitted = match (parsed, want) {
             // A whole number is written in the base of its column.
             (Some(l @ Lit::Int(_, base)), want) if want.is_int() && base.ty() == want => Some(l),
+            // `Rgb` has no literal of its own: it is written in hex.
+            (Some(Lit::Int(n, Base::Hex)), S::Rgb) => Some(Lit::Int(n, Base::Rgb)),
             (Some(l @ Lit::Fraction(_)), S::Fraction) => Some(l),
             (Some(l @ Lit::Decimal(r)), S::Decimal) => {
                 // A cell is held exactly or refused, not rounded.
@@ -3511,7 +3514,7 @@ impl<'a> Checker<'a> {
                 };
                 crate::text::parse_gps(&held).map(|(_, lat, lon)| Lit::Gps(lat, lon))
             }
-            // A colour column also reads a short hex. A name is `<red>`.
+            // A color column also reads a short hex. A name is `<red>`.
             (parsed, S::Color) => {
                 let held = match parsed {
                     Some(Lit::Color(c)) => return Some(Lit::Color(c)),
@@ -3560,7 +3563,7 @@ impl<'a> Checker<'a> {
                     _ => None,
                 };
                 let a = |t: S| {
-                    if matches!(t, S::Int | S::Octal) {
+                    if matches!(t, S::Int | S::Octal | S::Rgb) {
                         "an"
                     } else {
                         "a"
@@ -3568,6 +3571,13 @@ impl<'a> Checker<'a> {
                 };
                 let help = match written {
                     Some(w) => format!("write `{w}`, or use `{found}`"),
+                    None if want == S::Rgb => format!(
+                        "write it in hex, `0x{:06x}`, or use `{found}`",
+                        match l {
+                            Lit::Int(n, _) => *n,
+                            _ => 0,
+                        }
+                    ),
                     None => format!("use `{found}`, or write a `{want}` literal"),
                 };
                 self.err_help(
@@ -3592,6 +3602,7 @@ impl<'a> Checker<'a> {
                 match want {
                     S::Int => "enter a whole number such as `42`, or start the cell with `=` for a formula",
                     S::Hex => "enter a whole number such as `0xff`, or start the cell with `=` for a formula",
+                    S::Rgb => "enter a whole number such as `0x0000ff`, or start the cell with `=` for a formula",
                     S::Octal => "enter a whole number such as `0o17`, or start the cell with `=` for a formula",
                     S::Binary => "enter a whole number such as `0b101`, or start the cell with `=` for a formula",
                     S::Decimal => "enter a number such as `19.99`, or start the cell with `=` for a formula",
@@ -3610,7 +3621,7 @@ impl<'a> Checker<'a> {
                     S::Email => "enter an email address such as `name@example.com`, or start the cell with `=` for a formula",
                     S::Uuid => "enter a UUID such as `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`, or start the cell with `=` for a formula",
                     S::Gps => "enter a latitude and longitude in decimal degrees such as `51.5074,-0.1278`, or start the cell with `=` for a formula",
-                    S::Color => "enter a colour such as `#ff8800`, `oklch(70% 0.15 30)` or `<red>`, or start the cell with `=` for a formula",
+                    S::Color => "enter a color such as `#ff8800`, `oklch(70% 0.15 30)` or `<red>`, or start the cell with `=` for a formula",
                     _ => "a formula cell starts with `=`",
                 },
             );
@@ -3620,7 +3631,7 @@ impl<'a> Checker<'a> {
 
     // ---- expressions -------------------------------------------------------
 
-    /// Whether `distance` here is between colours rather than points. The
+    /// Whether `distance` here is between colors rather than points. The
     /// arguments are lowered again afterwards, so nothing said here is kept.
     fn is_color_distance(&mut self, args: &[Expr], sc: &mut Scope) -> bool {
         let said = self.done.len();
@@ -4172,7 +4183,7 @@ impl<'a> Checker<'a> {
         let elem = if unknown_span {
             S::Any
         } else if op.is_arithmetic() && (a == S::Color || b == S::Color) {
-            // A colour is a vector in OKLab: added to another, or scaled.
+            // A color is a vector in OKLab: added to another, or scaled.
             let n = |s: S| s == S::Any || (s.is_numeric() && s != S::Complex);
             let color = |s: S| s == S::Color || s == S::Any;
             let ok = match op {
@@ -4185,7 +4196,7 @@ impl<'a> Checker<'a> {
                 self.err_help(
                     span,
                     format!("cannot apply `{sym}` to {a} and {b}"),
-                    "add or subtract two colours, or multiply or divide one by a number",
+                    "add or subtract two colors, or multiply or divide one by a number",
                 );
                 return fail;
             }
@@ -4745,7 +4756,10 @@ impl<'a> Checker<'a> {
                     if !matches!(node.kind, Ir::Error) {
                         ck.err_help(
                             e.span,
-                            format!("`{name}` takes values, vectors and ranges, but this is {}", other.describe()),
+                            format!(
+                                "`{name}` takes values, vectors and ranges, but this is {}",
+                                other.describe()
+                            ),
                             "take a column of a sheet with `.Name`",
                         );
                     }
@@ -4763,7 +4777,10 @@ impl<'a> Checker<'a> {
                 if !matches!(count.kind, Ir::Error) {
                     self.err_help(
                         args[1].span,
-                        format!("`xx` needs a whole number of times, but this is {}", cty.describe()),
+                        format!(
+                            "`xx` needs a whole number of times, but this is {}",
+                            cty.describe()
+                        ),
                         "usage: `'Q' xx 3`, `[1, 2] xx 2`",
                     );
                 }
@@ -4774,7 +4791,8 @@ impl<'a> Checker<'a> {
                 Ty::Vector(s, None),
             );
         }
-        let (Some((a, sa)), Some((b, sb))) = (part(self, sc, &args[0]), part(self, sc, &args[1])) else {
+        let (Some((a, sa)), Some((b, sb))) = (part(self, sc, &args[0]), part(self, sc, &args[1]))
+        else {
             return fail;
         };
         let s = match sa.join(sb) {
@@ -4784,7 +4802,10 @@ impl<'a> Checker<'a> {
                 return fail;
             }
         };
-        (Node::new(Ir::Call(Func::Concat, vec![a, b]), span), Ty::Vector(s, None))
+        (
+            Node::new(Ir::Call(Func::Concat, vec![a, b]), span),
+            Ty::Vector(s, None),
+        )
     }
 
     fn lower_fmt(&mut self, args: &[Expr], span: Span, sc: &mut Scope) -> (Node, Ty) {
@@ -5257,7 +5278,7 @@ impl<'a> Checker<'a> {
                     Func::Count | Func::Len => S::Int,
                     // A length of time adds up, and has an average.
                     Func::Sum | Func::Mean | Func::Median if s == S::Duration => s,
-                    // Colours add up as vectors do.
+                    // Colors add up as vectors do.
                     Func::Sum | Func::Mean if s == S::Color => s,
                     // Quantities add up, and have a mean and a middle, in a
                     // unit (add-si-units); their product has another.
@@ -5877,7 +5898,10 @@ impl<'a> Checker<'a> {
                             if !matches!(node.kind, Ir::Error) {
                                 self.err(
                                     arg.span,
-                                    format!("`concat` joins values, but this is {}", other.describe()),
+                                    format!(
+                                        "`concat` joins values, but this is {}",
+                                        other.describe()
+                                    ),
                                 );
                             }
                             return fail;
@@ -5962,7 +5986,10 @@ impl<'a> Checker<'a> {
                         if !matches!(arg.kind, Ir::Error) {
                             self.err(
                                 args[0].span,
-                                format!("`{name}` needs a number, but this is {}", other.describe()),
+                                format!(
+                                    "`{name}` needs a number, but this is {}",
+                                    other.describe()
+                                ),
                             );
                         }
                         return fail;
@@ -6241,6 +6268,7 @@ impl<'a> Checker<'a> {
                                 S::Any
                                     | S::Int
                                     | S::Hex
+                                    | S::Rgb
                                     | S::Octal
                                     | S::Binary
                                     | S::Decimal
@@ -6300,7 +6328,7 @@ impl<'a> Checker<'a> {
                     Ty::Scalar(S::Gps),
                 )
             }
-            // `oklch(l, c, h)` and the parts of a colour.
+            // `oklch(l, c, h)` and the parts of a color.
             "oklch" | "lightness" | "chroma" | "hue" | "alpha" | "mix" => {
                 let (func, usage, takes): (Func, &str, &[usize]) = match name {
                     "oklch" => (Func::ColorNew, "oklch(0.7, 0.15, 30)", &[3, 4]),
@@ -6336,7 +6364,7 @@ impl<'a> Checker<'a> {
                         Ty::Scalar(s) if fits(s) => {}
                         Ty::Vector(s, n) if fits(s) && takes == [1] => vector = Some(n),
                         other => {
-                            let wants = if color { "a colour" } else { "a number" };
+                            let wants = if color { "a color" } else { "a number" };
                             self.err_help(
                                 a.span,
                                 format!("`{name}` takes {wants}, found {}", other.describe()),
@@ -6349,7 +6377,9 @@ impl<'a> Checker<'a> {
                 }
                 let part = match func {
                     Func::ColorNew | Func::Mix => S::Color,
-                    Func::Hue => crate::types::QId::from_name("Angle").map_or(S::Float, S::Quantity),
+                    Func::Hue => {
+                        crate::types::QId::from_name("Angle").map_or(S::Float, S::Quantity)
+                    }
                     _ => S::Float,
                 };
                 let ty = match vector {
@@ -6358,7 +6388,7 @@ impl<'a> Checker<'a> {
                 };
                 (Node::new(Ir::Call(func, nodes), span), ty)
             }
-            // Of two colours it is the difference between them.
+            // Of two colors it is the difference between them.
             "distance" if self.is_color_distance(args, sc) => {
                 if !arity(self, 2, "Tint.distance(<red>)") {
                     return fail;

@@ -1,13 +1,13 @@
-//! Colours as CSS Color Level 4 has them, held in OKLab with an alpha.
+//! Colors as CSS Color Level 4 has them, held in OKLab with an alpha.
 //!
 //! OKLCH is the same space with `a` and `b` written as a chroma and a hue.
 //! The numbers of the conversions are those of the CSS sample code.
 
 use std::sync::Arc;
 
-/// A colour: OKLab lightness, `a`, `b` and an alpha, and the text it was
+/// A color: OKLab lightness, `a`, `b` and an alpha, and the text it was
 /// written as, if it was written. Arithmetic does not clip, so any of the
-/// four may be out of range until the colour is drawn.
+/// four may be out of range until the color is drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Color {
     pub l: f64,
@@ -17,7 +17,7 @@ pub struct Color {
     pub written: Option<Arc<str>>,
 }
 
-/// How near two coordinates are to be the same colour.
+/// How near two coordinates are to be the same color.
 const SAME: f64 = 1e-7;
 
 type M = [[f64; 3]; 3];
@@ -141,7 +141,7 @@ impl Color {
     }
 
     /// The sRGB channels, which are outside 0 to 1 where sRGB has not got
-    /// the colour.
+    /// the color.
     fn channels(l: f64, a: f64, b: f64) -> [f64; 3] {
         let lms = times(&OKLAB_TO_LMS, [l, a, b]).map(|v| v.powi(3));
         times(&XYZ_TO_SRGB, times(&LMS_TO_XYZ, lms)).map(from_linear)
@@ -159,7 +159,7 @@ impl Color {
         self.b.atan2(self.a).to_degrees().rem_euclid(360.0)
     }
 
-    /// The difference of two colours, ΔE OK: the distance in OKLab.
+    /// The difference of two colors, ΔE OK: the distance in OKLab.
     pub fn distance(&self, other: &Color) -> f64 {
         let (l, a, b) = (self.l - other.l, self.a - other.a, self.b - other.b);
         (l * l + a * a + b * b).sqrt()
@@ -195,7 +195,7 @@ impl Color {
         .all(|d| d.abs() < SAME)
     }
 
-    /// The colour in sRGB, by the CSS Color 4 gamut mapping: the chroma is
+    /// The color in sRGB, by the CSS Color 4 gamut mapping: the chroma is
     /// reduced until clipping what is left is not seen.
     pub fn to_srgb(&self) -> [u8; 3] {
         let byte = |c: [f64; 3]| c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
@@ -247,7 +247,7 @@ impl Color {
         byte(clipped)
     }
 
-    /// `#rrggbb`, with `aa` where the colour is not opaque.
+    /// `#rrggbb`, with `aa` where the color is not opaque.
     pub fn hex(&self) -> String {
         let [r, g, b] = self.to_srgb();
         let alpha = (self.alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -303,8 +303,8 @@ fn check(what: &str, v: f64, most: f64) -> Result<(), String> {
     }
 }
 
-/// A colour as a cell writes it: `#ff8800`, `oklch(70% 0.15 30)`, `<red>`.
-/// `None` if the text is not of a colour's form, and the reason if it is but
+/// A color as a cell writes it: `#ff8800`, `oklch(70% 0.15 30)`, `<red>`.
+/// `None` if the text is not of a color's form, and the reason if it is but
 /// a part of it is wrong.
 pub fn parse(text: &str) -> Option<Result<Color, String>> {
     let text = text.trim();
@@ -323,7 +323,7 @@ pub fn parse(text: &str) -> Option<Result<Color, String>> {
     }))
 }
 
-/// As [`parse`], for where a colour is what was asked for: a bare name is
+/// As [`parse`], for where a color is what was asked for: a bare name is
 /// one too.
 pub fn read(text: &str) -> Option<Result<Color, String>> {
     let text = text.trim();
@@ -334,7 +334,7 @@ pub fn read(text: &str) -> Option<Result<Color, String>> {
     })
 }
 
-/// Whether an undeclared cell of this text is a colour. `#123` and `#add`
+/// Whether an undeclared cell of this text is a color. `#123` and `#add`
 /// are more often something else, so a short hex needs a `Color` column.
 pub fn inferred(text: &str) -> Option<Color> {
     let text = text.trim();
@@ -468,7 +468,7 @@ fn of_function(name: &str, body: &str) -> Option<Result<Color, String>> {
     })
 }
 
-/// A CSS named colour.
+/// A CSS named color.
 pub fn named(name: &str) -> Option<Color> {
     let name = name.to_ascii_lowercase();
     if name == "transparent" {
@@ -558,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_colour_is_brought_into_srgb() {
+    fn a_wide_color_is_brought_into_srgb() {
         let wide = c("oklch(70% 0.4 150)");
         let mapped = c(&wide.hex());
         assert!((mapped.l - 0.7).abs() < 0.03 && (mapped.hue() - 150.0).abs() < 5.0);

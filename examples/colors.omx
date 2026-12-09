@@ -1,9 +1,9 @@
-// A colour is a point in OKLab, written as CSS writes one.
+// A color is a point in OKLab, written as CSS writes one.
 sheet Fruit
 
 Tint : Color
 Pale : Color[fill]
-Code : Hex
+Code : Rgb
 Back : Color[hex]
 
 | Name   | Sold | Tint               | Pale | Code | Back |
@@ -14,7 +14,7 @@ Back : Color[hex]
 | Plum   | 30   | <rebeccapurple>    | *    | *    | *    |
 
 Pale := Tint.mix(<white>, 0.6)
-Code := Tint.Hex()
+Code := Tint.Rgb()
 Back := Code.Color()
 
 sheet Blends

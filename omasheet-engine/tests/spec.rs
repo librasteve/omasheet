@@ -975,7 +975,10 @@ fn math_functions() {
     );
     assert_eq!(calc("[sign(-3), sign(0), sign(1/2)]"), "[-1, 0, 1]");
     // A tie goes to the even number, as Polars rounds, a Fraction apart.
-    assert_eq!(calc("[round(2.5e0), round(3.5e0), round(-2.5e0)]"), "[2, 4, -2]");
+    assert_eq!(
+        calc("[round(2.5e0), round(3.5e0), round(-2.5e0)]"),
+        "[2, 4, -2]"
+    );
     assert_eq!(calc("[round(2.5), round(3.5)]"), "[2, 4]");
     assert_eq!(
         calc("[round_ties_even(5/2), round_ties_even(7/2), round_ties_even(-5/2)]"),
@@ -4486,5 +4489,25 @@ F := rand() xx 4
     // Longer than the sheet is an error.
     let long = "sheet T\n\n| A |\n| - |\n| * | xx 2\n\nA := 1 xx 3\n";
     let why = calc_err(Some(long), "T.A.sum()");
-    assert!(why.contains("gives 3 values, but sheet `T` has 2 rows"), "{why}");
+    assert!(
+        why.contains("gives 3 values, but sheet `T` has 2 rows"),
+        "{why}"
+    );
+}
+
+#[test]
+fn rgb_is_hex_with_six_digits() {
+    // `.Rgb()` writes a color's number as CSS does; `.Hex()` stays plain.
+    assert_eq!(calc("<blue>.Rgb()"), "0x0000ff");
+    assert_eq!(calc("<blue>.Hex()"), "0xff");
+    assert_eq!(calc("Rgb(255)"), "0x0000ff");
+    assert_eq!(calc("0x0000ff.Rgb().Color()"), "#0000ff");
+    // An `Rgb` column takes a hex cell, and shows it with six digits.
+    let file = "sheet S\n\nC : Rgb\n\n| C    |\n| ---- |\n| 0xff |\n";
+    assert!(shown(file).contains("0x0000ff"));
+    // A decimal cell is refused, with the hex to write instead.
+    let bad = "sheet S\n\nC : Rgb\n\n| C   |\n| --- |\n| 255 |\n";
+    let errors = lint_errors(bad).join("\n");
+    assert!(errors.contains("not an `Rgb`"), "{errors}");
+    assert!(errors.contains("`0x0000ff`"), "{errors}");
 }

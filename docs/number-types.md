@@ -11,7 +11,7 @@ Omasheet has several kinds of number, and which one a value is decides how exact
 | `Scientific` | ℝ | two `f64`s | `1.01(01)e0`, `1 ± 0.01` | - |
 | `Complex` | ℂ | two `f64`s | `3+4i` | - |
 
-The group is the number system the type belongs to: ℤ the integers, ℚ the rationals, ℝ the reals and ℂ the complex numbers. A representation is the same kind of number written another way, with a type name of its own: `Hex`, `Octal`, `Binary` and `Percent`.
+The group is the number system the type belongs to: ℤ the integers, ℚ the rationals, ℝ the reals and ℂ the complex numbers. A representation is the same kind of number written another way, with a type name of its own: `Hex`, `Rgb` (hex with six digits at least, `0x0000ff`, as CSS writes a color), `Octal`, `Binary` and `Percent`.
 
 ## Which to use
 

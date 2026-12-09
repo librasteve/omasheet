@@ -45,7 +45,7 @@ pub fn type_of(dtype: &DataType) -> Option<S> {
     })
 }
 
-/// A colour a file holds as text.
+/// A color a file holds as text.
 fn color_cell(text: &str) -> Cell {
     match omasheet_omx::color::read(text) {
         Some(Ok(c)) => Cell::Lit(Lit::Color(std::sync::Arc::new(c))),
@@ -246,7 +246,7 @@ pub fn dtype(ty: S, scale: u32) -> Option<DataType> {
     Some(match ty {
         // A whole number in any base is the same `Int64`; the base is the
         // column's, from its type.
-        S::Int | S::Hex | S::Octal | S::Binary => DataType::Int64,
+        S::Int | S::Hex | S::Rgb | S::Octal | S::Binary => DataType::Int64,
         S::Decimal | S::Fraction | S::Percent => decimal(scale),
         S::Float => DataType::Float64,
         S::Complex => complex_dtype(),
@@ -294,9 +294,7 @@ pub fn gps_parts(value: AnyValue<'_>) -> Option<(Option<Dec>, Option<Dec>)> {
         return None;
     };
     let part = |v: &AnyValue<'_>| match v {
-        AnyValue::Decimal(unscaled, _, scale) => {
-            Dec::new(*unscaled, *scale as i32).map(Some)
-        }
+        AnyValue::Decimal(unscaled, _, scale) => Dec::new(*unscaled, *scale as i32).map(Some),
         AnyValue::Null => Some(None),
         _ => None,
     };
@@ -457,7 +455,7 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
         )
     };
     let series = match ty {
-        S::Int | S::Hex | S::Octal | S::Binary => Series::new(
+        S::Int | S::Hex | S::Rgb | S::Octal | S::Binary => Series::new(
             name,
             all(&|v| match v {
                 Value::Int(n, _) => Some(Some(*n)),
@@ -566,7 +564,7 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
         S::Complex => return None,
         // Nor for a `GPS` point, a struct of two decimals.
         S::Gps => return None,
-        // Nor for a colour, which Polars knows only as text.
+        // Nor for a color, which Polars knows only as text.
         S::Color => return None,
         // Nor for a `Scientific`, nor for a quantity.
         S::Scientific | S::Quantity(_) => return None,

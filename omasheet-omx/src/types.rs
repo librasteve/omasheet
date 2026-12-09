@@ -63,6 +63,10 @@ pub enum S {
     /// A whole number shown in base 16: `0xff`. It holds whatever an `Int`
     /// does.
     Hex,
+    /// A whole number shown in base 16 with six digits at least,
+    /// `0x0000ff`: a color's number as CSS writes it, `.Rgb()`. It holds
+    /// whatever an `Int` does.
+    Rgb,
     /// A whole number shown in base 8: `0o17`. It holds whatever an `Int`
     /// does.
     Octal,
@@ -111,7 +115,7 @@ pub enum S {
     /// longitude in decimal degrees, each an exact `Decimal`. It is a value
     /// of its own, not text, and has no arithmetic or order.
     Gps,
-    /// A colour, as CSS Color Level 4 writes one.
+    /// A color, as CSS Color Level 4 writes one.
     Color,
 }
 
@@ -129,6 +133,7 @@ impl S {
             // so that a file written then still opens. It is not written.
             "Int" => S::Int,
             "Hex" => S::Hex,
+            "Rgb" => S::Rgb,
             "Octal" => S::Octal,
             "Binary" => S::Binary,
             "Decimal" => S::Decimal,
@@ -158,6 +163,7 @@ impl S {
             S::Any
                 | S::Int
                 | S::Hex
+                | S::Rgb
                 | S::Octal
                 | S::Binary
                 | S::Decimal
@@ -176,7 +182,7 @@ impl S {
 
     /// A whole number, in whichever base it is shown.
     pub fn is_int(self) -> bool {
-        matches!(self, S::Int | S::Hex | S::Octal | S::Binary)
+        matches!(self, S::Int | S::Hex | S::Rgb | S::Octal | S::Binary)
     }
 
     /// An exact number: a whole number, `Decimal`, `Fraction` or `Percent`.
@@ -215,7 +221,14 @@ impl S {
 
     fn rank(self) -> u8 {
         match self {
-            S::Int | S::Hex | S::Octal | S::Binary | S::Decimal | S::Fraction | S::Percent => 0,
+            S::Int
+            | S::Hex
+            | S::Rgb
+            | S::Octal
+            | S::Binary
+            | S::Decimal
+            | S::Fraction
+            | S::Percent => 0,
             S::Float => 1,
             S::Scientific => 2,
             S::Complex => 3,
@@ -284,11 +297,12 @@ impl S {
                 S::Any | S::String => true,
                 // Only text reads as one of these, and text is taken above.
                 S::Url | S::Email | S::Uuid | S::Gps => false,
-                // A whole number is `0xrrggbb`, and a colour is one too.
+                // A whole number is `0xrrggbb`, and a color is one too.
                 S::Color => self.is_int(),
-                S::Int | S::Hex if self == S::Color => true,
+                S::Int | S::Hex | S::Rgb if self == S::Color => true,
                 S::Int
                 | S::Hex
+                | S::Rgb
                 | S::Octal
                 | S::Binary
                 | S::Decimal
@@ -332,7 +346,7 @@ impl S {
         self.assignable_to(to)
             || (self.is_exact() && to.is_exact() && (!to.is_int() || self.is_int()))
             || (self.is_text() && to == S::String)
-            // A colour is held as its text.
+            // A color is held as its text.
             || (self == S::String && to == S::Color)
     }
 }
@@ -346,6 +360,7 @@ impl fmt::Display for S {
             S::Any => "Any",
             S::Int => "Integer",
             S::Hex => "Hex",
+            S::Rgb => "Rgb",
             S::Octal => "Octal",
             S::Binary => "Binary",
             S::Decimal => "Decimal",
@@ -379,6 +394,8 @@ pub enum Base {
     Hex,
     Oct,
     Bin,
+    /// Hexadecimal with six digits at least, `0x0000ff`: the type `Rgb`.
+    Rgb,
 }
 
 impl Base {
@@ -387,6 +404,7 @@ impl Base {
     pub fn of(s: S) -> Base {
         match s {
             S::Hex => Base::Hex,
+            S::Rgb => Base::Rgb,
             S::Octal => Base::Oct,
             S::Binary => Base::Bin,
             _ => Base::Dec,
@@ -398,6 +416,7 @@ impl Base {
         match self {
             Base::Dec => S::Int,
             Base::Hex => S::Hex,
+            Base::Rgb => S::Rgb,
             Base::Oct => S::Octal,
             Base::Bin => S::Binary,
         }
@@ -406,7 +425,7 @@ impl Base {
     pub fn radix(self) -> u32 {
         match self {
             Base::Dec => 10,
-            Base::Hex => 16,
+            Base::Hex | Base::Rgb => 16,
             Base::Oct => 8,
             Base::Bin => 2,
         }
@@ -417,7 +436,7 @@ impl Base {
     pub fn prefix(self) -> &'static str {
         match self {
             Base::Dec => "",
-            Base::Hex => "0x",
+            Base::Hex | Base::Rgb => "0x",
             Base::Oct => "0o",
             Base::Bin => "0b",
         }
@@ -432,6 +451,7 @@ impl Base {
         let digits = match self {
             Base::Dec => m.to_string(),
             Base::Hex => format!("{m:x}"),
+            Base::Rgb => format!("{m:06x}"),
             Base::Oct => format!("{m:o}"),
             Base::Bin => format!("{m:b}"),
         };
@@ -444,6 +464,7 @@ impl Base {
         match self {
             Base::Dec => n.to_string(),
             Base::Hex => format!("0x{n:x}"),
+            Base::Rgb => format!("0x{n:06x}"),
             Base::Oct => format!("0o{n:o}"),
             Base::Bin => format!("0b{n:b}"),
         }
