@@ -1057,11 +1057,29 @@ ApplicationWindow {
         else
             settingsStep(1);
     }
+    // Closes the Set panels and says which were open.
     function closeMeta() {
+        var was = [];
         for (var i = 0; i < metaPanels.length; i++) {
             var panel = metaPanel(metaPanels[i]);
-            if (panel.visible)
+            if (panel.visible) {
+                was.push(metaPanels[i]);
                 panel.close();
+            }
+        }
+        return was;
+    }
+    // Opens again, beside the selected column, the panels `closeMeta` found
+    // open, so a click on another header carries them over to it; one that
+    // does not take the new selection stays shut.
+    function reopenMeta(was) {
+        for (var i = 0; i < was.length; i++) {
+            if (!metaAvailable(was[i]))
+                continue;
+            if (was[i] === "filter")
+                columnPopup.openFor(selLeft, headCells.itemAt(selLeft));
+            else
+                pickFor(metaPanel(was[i]));
         }
     }
 
@@ -6196,8 +6214,7 @@ ApplicationWindow {
                                     function selectHere(mouse) {
                                         // Select the whole column.
                                         win.commitEditing();
-                                        if (mouse.button === Qt.LeftButton)
-                                            win.closeMeta();
+                                        var was = mouse.button === Qt.LeftButton ? win.closeMeta() : [];
                                         if (!(mouse.modifiers & Qt.ShiftModifier))
                                             win.extraLines = [];
                                         win.byRow = false;
@@ -6207,6 +6224,7 @@ ApplicationWindow {
                                         win.anchorCol = (mouse.modifiers & Qt.ShiftModifier) ? win.anchorCol : headCell.index;
                                         win.curRow = 0;
                                         win.curCol = headCell.index;
+                                        win.reopenMeta(was);
                                     }
                                     onPressed: function(mouse) {
                                         if (mouse.button === Qt.RightButton) {
