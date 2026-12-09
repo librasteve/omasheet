@@ -6086,7 +6086,12 @@ impl Document {
     /// called `name` written out in full as `block`: its declaration, its
     /// schema, its grid and its formulas. It is refused if it does not
     /// read as a file would.
-    pub fn insert_sheet_source(&mut self, at: usize, name: &str, block: &str) -> Result<(), String> {
+    pub fn insert_sheet_source(
+        &mut self,
+        at: usize,
+        name: &str,
+        block: &str,
+    ) -> Result<(), String> {
         let name = valid_name(name)?.to_string();
         let mut sources = omasheet_omx::Sources::new();
         let src = sources.add("sheet", block);

@@ -360,7 +360,9 @@ fn axis_ticks(lo: f64, hi: f64, n: usize, log: bool, whole: bool) -> Vec<(f64, S
         // Whole numbers have no labels between them.
         if whole && step < 1.0 {
             step = 1.0;
-            ticks = ((lo.ceil() as i64)..=(hi.floor() as i64)).map(|i| i as f64).collect();
+            ticks = ((lo.ceil() as i64)..=(hi.floor() as i64))
+                .map(|i| i as f64)
+                .collect();
         }
         return ticks.into_iter().map(|v| (v, tick_text(v, step))).collect();
     }
@@ -754,8 +756,10 @@ fn cartesian(
         &series[..]
     };
     // Series on an axis of their own on the right, beside those on the left.
-    let dual = matches!(kind, Kind::Line | Kind::Step | Kind::Scatter | Kind::Bar | Kind::Area)
-        && series.iter().any(|s| s.right)
+    let dual = matches!(
+        kind,
+        Kind::Line | Kind::Step | Kind::Scatter | Kind::Bar | Kind::Area
+    ) && series.iter().any(|s| s.right)
         && series.iter().any(|s| !s.right);
     let on_left = |s: &Series| !dual || !s.right;
     match kind {
@@ -828,7 +832,9 @@ fn cartesian(
             for (i, v) in s.values.iter().enumerate() {
                 let Some(v) = v else { continue };
                 let sigma = match kind {
-                    Kind::Line | Kind::Scatter | Kind::Bar => s.sigma.get(i).copied().unwrap_or(0.0),
+                    Kind::Line | Kind::Scatter | Kind::Bar => {
+                        s.sigma.get(i).copied().unwrap_or(0.0)
+                    }
                     _ => 0.0,
                 };
                 (a, b) = (a.min(v - sigma), b.max(v + sigma));
@@ -848,7 +854,8 @@ fn cartesian(
             if a == b {
                 (a, b) = (a - 1.0, b + 1.0);
             }
-            a.is_finite().then(|| (a - (b - a) * 0.05, b + (b - a) * 0.05))
+            a.is_finite()
+                .then(|| (a - (b - a) * 0.05, b + (b - a) * 0.05))
         }
     } else {
         None
@@ -869,7 +876,11 @@ fn cartesian(
     } else {
         &series[..]
     };
-    let left_series: Vec<Series> = value_unit_series.iter().filter(|s| on_left(s)).cloned().collect();
+    let left_series: Vec<Series> = value_unit_series
+        .iter()
+        .filter(|s| on_left(s))
+        .cloned()
+        .collect();
     let right_series: Vec<Series> = series.iter().filter(|s| dual && s.right).cloned().collect();
     let yunit = if spec.units.y {
         common_unit(&left_series)
@@ -949,7 +960,11 @@ fn cartesian(
             (true, _) => 52.0,
             (false, true) => 34.0,
             _ => 12.0,
-        } + if yunit.is_some() || y2unit.is_some() { 12.0 } else { 0.0 },
+        } + if yunit.is_some() || y2unit.is_some() {
+            12.0
+        } else {
+            0.0
+        },
         30.0 + if xunit.is_some() { 12.0 } else { 0.0 },
     );
     let (x0, x1) = if numeric_x {
@@ -1746,7 +1761,9 @@ fn cartesian(
             let mut runs: Vec<Vec<(f64, f64)>> = vec![Vec::new()];
             for (i, v) in s.values.iter().enumerate() {
                 match v {
-                    Some(v) if xat(i).is_finite() => runs.last_mut().unwrap().push(px(&chart, xat(i), *v)),
+                    Some(v) if xat(i).is_finite() => {
+                        runs.last_mut().unwrap().push(px(&chart, xat(i), *v))
+                    }
                     _ => runs.push(Vec::new()),
                 }
             }
@@ -2157,9 +2174,8 @@ fn heatmap(
 fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> Result<(), String> {
     let stacked = spec.kind == Kind::Hstacked;
     // Series on an axis of their own along the top, beside those on the bottom.
-    let dual = !stacked
-        && table.series.iter().any(|s| s.right)
-        && table.series.iter().any(|s| !s.right);
+    let dual =
+        !stacked && table.series.iter().any(|s| s.right) && table.series.iter().any(|s| !s.right);
     // The values and their uncertainties reach from zero; stacked, their sums.
     let (mut lo, mut hi, mut any) = (0f64, 0f64, false);
     for i in 0..table.labels.len() {
@@ -2193,7 +2209,9 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
         let (mut a, mut b) = (0f64, 0f64);
         for s in table.series.iter().filter(|s| s.right) {
             for (i, v) in s.values.iter().enumerate() {
-                let Some(v) = v.filter(|v| v.is_finite()) else { continue };
+                let Some(v) = v.filter(|v| v.is_finite()) else {
+                    continue;
+                };
                 let sigma = s.sigma.get(i).copied().unwrap_or(0.0);
                 (a, b) = (a.min(v - sigma), b.max(v + sigma));
             }
@@ -2222,8 +2240,11 @@ fn hbar(spec: &Spec, table: &Table, text: &mut String, hits: &mut Vec<Hit>) -> R
     let rows = table.labels.len();
     let n = table.series.len();
     let keyed = spec.legend.unwrap_or(n > 1);
-    let (bottom_series, top_series): (Vec<Series>, Vec<Series>) =
-        table.series.iter().cloned().partition(|s| !dual || !s.right);
+    let (bottom_series, top_series): (Vec<Series>, Vec<Series>) = table
+        .series
+        .iter()
+        .cloned()
+        .partition(|s| !dual || !s.right);
     let unit = if spec.units.y {
         common_unit(&bottom_series)
     } else {
@@ -2604,7 +2625,11 @@ mod tests {
     fn line_is_a_polyline_for_each_run_with_a_legend() {
         let mut spec = Spec::new(Kind::Line);
         spec.title = Some("A & B".into());
-        assert!(!render(&spec, &table()).unwrap().contains("stroke-width=\"2\""));
+        assert!(
+            !render(&spec, &table())
+                .unwrap()
+                .contains("stroke-width=\"2\"")
+        );
         spec.fit = Fit::Polyline;
         let s = render(&spec, &table()).unwrap();
         assert!(s.starts_with("<svg"), "{s}");
@@ -2627,7 +2652,10 @@ mod tests {
         let two = svg(Kind::Line, &t);
         // Its own labels on the right, in its color, and an arrow in the legend.
         assert!(!one.contains("opacity=\"0.75\">9000<"), "{one}");
-        assert!(two.contains(&format!("fill=\"{}\" opacity=\"0.75\">9000<", hex(1))), "{two}");
+        assert!(
+            two.contains(&format!("fill=\"{}\" opacity=\"0.75\">9000<", hex(1))),
+            "{two}"
+        );
         assert!(two.contains(">Cost (y′)<"), "{two}");
         // Its last point is at the top of the plot, as Revenue's is.
         let tops = |s: &str| {
@@ -2644,7 +2672,10 @@ mod tests {
         assert!(svg(Kind::Bar, &t).contains(">Cost (y′)<"));
         assert!(!svg(Kind::Stacked, &t).contains("(y′)"));
         let across = svg(Kind::Hbar, &t);
-        assert!(across.contains(">Cost (x′)<") && across.contains(">8000<"), "{across}");
+        assert!(
+            across.contains(">Cost (x′)<") && across.contains(">8000<"),
+            "{across}"
+        );
     }
 
     #[test]
@@ -2679,7 +2710,10 @@ mod tests {
                 t.xs = Some(vec![Some(1.0), Some(2.0), Some(3.0)]);
             }
             let out = svg(kind, &t).to_lowercase();
-            assert!(out.contains("#010203") && out.contains("#000001"), "{kind:?}: {out}");
+            assert!(
+                out.contains("#010203") && out.contains("#000001"),
+                "{kind:?}: {out}"
+            );
         }
     }
 

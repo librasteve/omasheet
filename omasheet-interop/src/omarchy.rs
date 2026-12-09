@@ -93,9 +93,8 @@ fn stock_themes() -> PathBuf {
 }
 
 fn on_path(program: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|path| {
-        std::env::split_paths(&path).any(|dir| dir.join(program).is_file())
-    })
+    std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
 
 /// Whether this is an Omarchy desktop with a theme in use.
@@ -192,7 +191,9 @@ pub fn sheet(name: &str, theme: &str, toml: &str) -> Result<String, String> {
     if rows.is_empty() {
         return Err(format!("the theme `{theme}` has no colors to read"));
     }
-    let width = |head: &str, cells: &mut dyn Iterator<Item = usize>| cells.chain([head.len()]).max().unwrap_or(0);
+    let width = |head: &str, cells: &mut dyn Iterator<Item = usize>| {
+        cells.chain([head.len()]).max().unwrap_or(0)
+    };
     let wr = width("Role", &mut rows.iter().map(|r| r.0.len()));
     let wg = width("Group", &mut rows.iter().map(|r| r.1.len()));
     let wt = width("Tint", &mut rows.iter().map(|r| r.2.len()));
@@ -202,9 +203,15 @@ pub fn sheet(name: &str, theme: &str, toml: &str) -> Result<String, String> {
          // Change a Tint, then apply the sheet as a new theme.\n\
          sheet {name}\n\nTint   : Color\nSwatch : Color[fill]\n\n"
     );
-    let line = |a: &str, b: &str, c: &str, d: &str| format!("| {a:wr$} | {b:wg$} | {c:wt$} | {d:ws$} |\n");
+    let line =
+        |a: &str, b: &str, c: &str, d: &str| format!("| {a:wr$} | {b:wg$} | {c:wt$} | {d:ws$} |\n");
     out.push_str(&line("Role", "Group", "Tint", "Swatch"));
-    out.push_str(&line(&"-".repeat(wr), &"-".repeat(wg), &"-".repeat(wt), &"-".repeat(ws)));
+    out.push_str(&line(
+        &"-".repeat(wr),
+        &"-".repeat(wg),
+        &"-".repeat(wt),
+        &"-".repeat(ws),
+    ));
     for (role, g, tint) in &rows {
         out.push_str(&line(role, g, tint, "*"));
     }
@@ -215,15 +222,15 @@ pub fn sheet(name: &str, theme: &str, toml: &str) -> Result<String, String> {
 /// The colors sheet `sheet` of a file gives, as `(role, #rrggbb)`: its
 /// `Role` column and its `Tint` column, or its first `Color` column, as
 /// they are calculated. Notices say what was left out.
-pub fn colors_of(
-    file_name: &str,
-    text: &str,
-    sheet: &str,
-) -> Result<Colors, Vec<String>> {
+pub fn colors_of(file_name: &str, text: &str, sheet: &str) -> Result<Colors, Vec<String>> {
     crate::with_file(file_name, text, Some(sheet), Options::default(), |file| {
         let t = file.sheets[0];
         let s = &file.program.sheets[t];
-        let col = |name: &str| s.cols.iter().position(|c| c.name.eq_ignore_ascii_case(name));
+        let col = |name: &str| {
+            s.cols
+                .iter()
+                .position(|c| c.name.eq_ignore_ascii_case(name))
+        };
         let role = col("Role").ok_or(format!("`{sheet}` has no `Role` column"))?;
         let tint = col("Tint")
             .filter(|&c| s.cols[c].ty == S::Color)
@@ -244,7 +251,9 @@ pub fn colors_of(
                 continue;
             }
             if !ROLES.contains(&name.as_str()) {
-                notices.push(format!("`{name}` is not a role an Omarchy theme has, so it was left out"));
+                notices.push(format!(
+                    "`{name}` is not a role an Omarchy theme has, so it was left out"
+                ));
                 continue;
             }
             match file.engine.cell_shown(t, tint, r) {
@@ -263,7 +272,13 @@ pub fn colors_of(
 /// where it was, and any role it did not have added at the end. A changed
 /// background says whether the theme is dark or light.
 pub fn merged(toml: &str, colors: &[(String, String)]) -> String {
-    let given = |key: &str| colors.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+    let given = |key: &str| {
+        colors
+            .iter()
+            .rev()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    };
     let mut out = format!("{MARK}\n");
     let mut seen = Vec::new();
     for line in toml.lines() {
@@ -279,7 +294,10 @@ pub fn merged(toml: &str, colors: &[(String, String)]) -> String {
                 out.push_str(&format!("mode = \"{mode}\"\n"));
             }
             Some((key, _)) if given(&key).is_some() => {
-                out.push_str(&format!("{key} = \"{}\"\n", given(&key).unwrap_or_default()));
+                out.push_str(&format!(
+                    "{key} = \"{}\"\n",
+                    given(&key).unwrap_or_default()
+                ));
                 seen.push(key);
             }
             _ => {
@@ -308,9 +326,13 @@ pub fn valid_name(name: &str) -> Result<String, String> {
     let name = name.trim().to_lowercase().replace([' ', '_'], "-");
     if name.is_empty()
         || name.starts_with('-')
-        || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     {
-        return Err(format!("`{name}` is not a theme name: use letters, digits and hyphens"));
+        return Err(format!(
+            "`{name}` is not a theme name: use letters, digits and hyphens"
+        ));
     }
     Ok(name)
 }
@@ -345,7 +367,8 @@ pub fn write(name: &str, toml: &str) -> Result<PathBuf, String> {
         && let Some(from) = state().map(|s| s.join("theme/backgrounds"))
         && from.is_dir()
     {
-        copy_dir(&from, &backgrounds).map_err(|e| format!("the backgrounds could not be copied: {e}"))?;
+        copy_dir(&from, &backgrounds)
+            .map_err(|e| format!("the backgrounds could not be copied: {e}"))?;
     }
     Ok(dir)
 }
@@ -388,7 +411,12 @@ pub fn set(name: &str) -> Result<(), String> {
 /// Sheet `sheet` of a file as the new theme `name`, put in use: the theme
 /// in use with the sheet's colors in place of its own. Notices say what
 /// was left out.
-pub fn apply(file_name: &str, text: &str, sheet: &str, name: &str) -> Result<Vec<String>, Vec<String>> {
+pub fn apply(
+    file_name: &str,
+    text: &str,
+    sheet: &str,
+    name: &str,
+) -> Result<Vec<String>, Vec<String>> {
     let (colors, notices) = colors_of(file_name, text, sheet)?;
     if colors.is_empty() {
         return Err(vec![format!("`{sheet}` has no colors for a theme")]);
@@ -412,7 +440,9 @@ pub fn pick() -> Result<Option<String>, String> {
     let text = String::from_utf8_lossy(&out.stdout);
     Ok(text
         .split_whitespace()
-        .find(|w| w.starts_with('#') && w.len() == 7 && w[1..].bytes().all(|b| b.is_ascii_hexdigit()))
+        .find(|w| {
+            w.starts_with('#') && w.len() == 7 && w[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        })
         .map(str::to_lowercase))
 }
 
@@ -438,7 +468,10 @@ mod tests {
     #[test]
     fn a_theme_is_a_sheet_that_reads_back() {
         let text = sheet("Theme", "tokyo-night", TOML).unwrap();
-        assert!(text.contains("| red        | normal     | #f7768e | *      |"), "{text}");
+        assert!(
+            text.contains("| red        | normal     | #f7768e | *      |"),
+            "{text}"
+        );
         assert!(!text.contains("mode"));
         let (colors, notices) = colors_of("t.omx", &text, "Theme").unwrap();
         assert!(notices.is_empty(), "{notices:?}");

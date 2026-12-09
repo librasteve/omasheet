@@ -1170,7 +1170,10 @@ pub fn ratio(v: &Value, amplitude: bool) -> Result<Value, String> {
         Value::Quantity(q) => {
             let bel = Unit::parse("Bel", Scope::Live).map_err(said)?;
             let bels = q.convert(&bel).map_err(|_| {
-                format!("`ratio` needs a level, in dB or Bel, found {}", kind_of(q.unit().dims()))
+                format!(
+                    "`ratio` needs a level, in dB or Bel, found {}",
+                    kind_of(q.unit().dims())
+                )
             })?;
             let n = bels.value() / if amplitude { 2.0 } else { 1.0 };
             Ok(Value::Float(10f64.powf(n)))

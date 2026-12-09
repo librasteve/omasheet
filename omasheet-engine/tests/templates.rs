@@ -26,7 +26,10 @@ fn an_expression_is_written_into_the_text() {
 
 #[test]
 fn a_value_is_written_as_string_writes_it() {
-    assert_eq!(shown("`{5kg} {1/3} {0.10} {<1.5,2.5>} {true}`"), "5kg 1/3 0.1 1.5,2.5 true");
+    assert_eq!(
+        shown("`{5kg} {1/3} {0.10} {<1.5,2.5>} {true}`"),
+        "5kg 1/3 0.1 1.5,2.5 true"
+    );
     assert_eq!(shown("`{(51.5074°) / 1°}`"), "51.5074");
     // A text goes in as it is, not quoted, and a format is asked for.
     assert_eq!(shown("`<{'a b'}>`"), "<a b>");
@@ -54,7 +57,10 @@ fn a_vector_makes_a_vector_of_text() {
 #[test]
 fn a_mistake_is_said_where_it_is() {
     let missing = error("`a {1`");
-    assert!(missing.contains("never closed") && missing.contains("1:4"), "{missing}");
+    assert!(
+        missing.contains("never closed") && missing.contains("1:4"),
+        "{missing}"
+    );
     assert!(error("`a } b`").contains("no `{`"));
     assert!(error("`{}`").contains("expected an expression"));
     assert!(error("`{1 +}`").contains("1:6"));

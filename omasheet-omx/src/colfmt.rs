@@ -680,7 +680,10 @@ impl Format {
         }
         match ty {
             S::Scientific => SciFormat::parse(text).map(Format::Scientific),
-            S::Quantity(id) if is_angle(id) && let Some(places) = dms_places(text) => {
+            S::Quantity(id)
+                if is_angle(id)
+                    && let Some(places) = dms_places(text) =>
+            {
                 places.map(Format::Dms)
             }
             S::Quantity(id) if is_time(id) && text.contains('%') => {
@@ -810,9 +813,7 @@ impl Format {
             S::Quantity(_) => {
                 "a quantity format is a unit, as `g`, which may be followed by `;` and a number format, as `g; ±.3e-3`; an `Angle` also takes `dms`, or `dms.1` with places of a second"
             }
-            S::Duration => {
-                "a `Duration` format is `iso`"
-            }
+            S::Duration => "a `Duration` format is `iso`",
             S::Gps => {
                 "a `GPS` format is `dms`, which shows degrees, minutes and seconds, `51°30′26″N 0°7′40″W`, or `dms.1` with places of a second"
             }
@@ -949,10 +950,18 @@ mod tests {
     #[test]
     fn the_dot_is_general_written_short() {
         for text in ["general", "·", " · "] {
-            assert_eq!(Format::parse(text, S::Decimal), Ok(Format::General), "{text}");
+            assert_eq!(
+                Format::parse(text, S::Decimal),
+                Ok(Format::General),
+                "{text}"
+            );
         }
-        let long = Format::parse("g; general", S::Quantity(QId::from_name("Mass").unwrap())).unwrap();
-        assert_eq!(Format::parse("g; ·", S::Quantity(QId::from_name("Mass").unwrap())), Ok(long));
+        let long =
+            Format::parse("g; general", S::Quantity(QId::from_name("Mass").unwrap())).unwrap();
+        assert_eq!(
+            Format::parse("g; ·", S::Quantity(QId::from_name("Mass").unwrap())),
+            Ok(long)
+        );
     }
 
     #[test]

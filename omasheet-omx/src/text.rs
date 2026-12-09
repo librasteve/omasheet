@@ -43,7 +43,11 @@ pub fn parse_gps(s: &str) -> Option<(String, crate::Dec, crate::Dec)> {
             && digits.bytes().filter(|&b| b == b'.').count() <= 1
             && !digits.starts_with('.')
             && !digits.ends_with('.');
-        let d = if plain { crate::Dec::parse(p)? } else { return None };
+        let d = if plain {
+            crate::Dec::parse(p)?
+        } else {
+            return None;
+        };
         (d.to_f64().abs() <= limit).then_some((p.to_string(), d))
     };
     let (lat_text, lat) = part(lat, 90.0)?;

@@ -1990,7 +1990,13 @@ impl qobject::File {
                 .collect()
         };
         let name = (0..)
-            .map(|n| if n == 0 { "Theme".to_string() } else { format!("Theme_{n:03}") })
+            .map(|n| {
+                if n == 0 {
+                    "Theme".to_string()
+                } else {
+                    format!("Theme_{n:03}")
+                }
+            })
             .find(|n| !taken.contains(n))
             .unwrap_or_default();
         let block = match omarchy::sheet(&name, &theme, &toml) {

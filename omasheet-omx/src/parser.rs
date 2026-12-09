@@ -625,7 +625,10 @@ impl Parser {
         }
         // `<red>`: a CSS named color.
         if let Some(Tok::Ident(name)) = self.toks.get(self.pos + 1).map(|t| t.tok.clone())
-            && self.toks.get(self.pos + 2).is_some_and(|t| t.tok == Tok::Gt)
+            && self
+                .toks
+                .get(self.pos + 2)
+                .is_some_and(|t| t.tok == Tok::Gt)
         {
             let Some(mut color) = crate::color::named(&name) else {
                 return Err(Diagnostic::new(
@@ -694,7 +697,9 @@ impl Parser {
             let negative = self.eat(&Tok::Minus);
             let from = self.span();
             let lit = match self.peek().clone() {
-                Tok::Int(n, crate::types::Base::Dec) => Lit::Int(if negative { -n } else { n }, crate::types::Base::Dec),
+                Tok::Int(n, crate::types::Base::Dec) => {
+                    Lit::Int(if negative { -n } else { n }, crate::types::Base::Dec)
+                }
                 Tok::Decimal(r) => match if negative { r.checked_neg() } else { Some(r) } {
                     Some(r) => Lit::Decimal(r),
                     None => return bad(self),
@@ -714,8 +719,16 @@ impl Parser {
             return Err(self.unexpected("`>` to close the point"));
         }
         let span = start.to(self.bump().span);
-        let (Some(Expr { kind: ExprKind::Lit(lat), .. }), Some(Expr { kind: ExprKind::Lit(lon), .. })) =
-            (parts.first().cloned(), parts.get(1).cloned())
+        let (
+            Some(Expr {
+                kind: ExprKind::Lit(lat),
+                ..
+            }),
+            Some(Expr {
+                kind: ExprKind::Lit(lon),
+                ..
+            }),
+        ) = (parts.first().cloned(), parts.get(1).cloned())
         else {
             return bad(self);
         };
