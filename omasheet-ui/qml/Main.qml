@@ -1070,9 +1070,11 @@ ApplicationWindow {
         return was;
     }
     // Opens again, beside the selected column, the panels `closeMeta` found
-    // open, so a click on another header carries them over to it; one that
-    // does not take the new selection stays shut.
+    // open, so a click on another header carries it over to that column; only
+    // when exactly one was open, and not if it does not take the new selection.
     function reopenMeta(was) {
+        if (was.length !== 1)
+            return;
         for (var i = 0; i < was.length; i++) {
             if (!metaAvailable(was[i]))
                 continue;

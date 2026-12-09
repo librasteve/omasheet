@@ -19,7 +19,7 @@ flowchart TD
     Type -.->|"unit not available: popup closes"| Done
     Unit -.->|"format not available: popup closes"| Done
 
-    Header["Click another column's header"] -->|"every open, available popup reopens beside it"| Type
+    Header["Click another column's header"] -->|"the single open popup reopens beside it"| Type
     Header --> Unit
     Header --> Format
 
@@ -59,8 +59,8 @@ Type and Unit have a Next button, to the right of Close. Format has none, as it 
 ## Clicking another column while a popup is open
 
 - The caret of another column's header reopens the filter on that column.
-- Anywhere else on another column's header selects that column and carries every open Set popup over to it. Each popup available for the new selection reopens beside the new column; one that is not stays shut.
-- Shift-click (several columns) keeps the open popups for the range, except Filter, which closes because it takes one column.
+- Anywhere else on another column's header selects that column and carries the open Set popup over to it, but only when exactly one popup is open. It reopens beside the new column if it is available for the new selection, otherwise it stays shut. With two or more open, the click just closes them.
+- Shift-click (several columns) carries the single open popup over for the range, except Filter, which closes because it takes one column.
 - Right-click on a header does not carry popups over.
 - Clicking a cell, not a header, does not carry popups over. **CONFIRM.**
 
