@@ -63,8 +63,8 @@ A popup that is not available is greyed out in the column menu and skipped by F4
 - **Filter**: exactly one column selected, no blocks, not the constants sheet.
 - **Type**: always, for whole columns (not the constants sheet).
 - **Unit**: only when every selected column is declared as a quantity type (Quantity, Mass, Length, …). Undeclared columns, and types such as Decimal or String, grey it out.
-- **Format**: only when every selected column has a type (declared, or inferred from its cells; an undeclared column offers `general` only) **and** every selected column has a unit set. **CONFIRM:** as written this greys out Set format for ordinary Decimal, Date, Percent and String columns, which have no unit, so they cannot be formatted from the menu. The earlier rule was that only a bare Quantity with no unit yet waits for a unit. Choose which one is wanted.
-- **Constants sheet**: only Format is offered, on the Value column, and it is exempt from the unit rule.
+- **Format**: always available for whole columns. A declared column is offered the formats of its type; an undeclared column is offered `general` only (and nothing where `general` does not apply, such as a column of text), because any other format needs a declared type. A cell later entered in a declared column that does not fit its type is refused, so a format never becomes invalid.
+- **Constants sheet**: only Format is offered, on the Value column.
 
 ## The Next button
 
@@ -80,7 +80,7 @@ Type and Unit have a Next button, to the right of Close. Format has none, as it 
 ## Clicking another column while a popup is open
 
 - The caret of another column's header reopens the filter on that column.
-- Anywhere else on another column's header selects that column and carries the open popup over to it (the Header diagram), but only when exactly one popup is open. Type always reopens; Unit reopens if the new column's type is Quantity; Format reopens for any other type (see *When each is available*). A popup not available for the new selection stays shut. With two or more open, the click just closes them.
+- Anywhere else on another column's header selects that column and carries the open popup over to it (the Header diagram), but only when exactly one popup is open. Type always reopens; Unit reopens if the new column's type is Quantity; Format reopens for any other type. A popup not available for the new selection stays shut. With two or more open, the click just closes them.
 - Shift-click (several columns) carries the single open popup over for the range, except Filter, which closes because it takes one column.
 - Right-click on a header does not carry popups over.
 - Clicking a cell, not a header, does not carry popups over. **CONFIRM.**
@@ -96,7 +96,7 @@ F4 steps through the available popups in a loop, as the F4 diagram shows: filter
 
 ## Open questions
 
-1. Format needing a unit: all columns, or only quantity columns (see *When each is available*).
+1. Should Set format on an undeclared text column, where nothing is offered, say why?
 2. Should clicking a cell also carry the popups over to that cell's column?
 3. Should Next on Type for a non-quantity type skip a Format that is not available, or close?
 4. Should Format have a Previous / Back button?
