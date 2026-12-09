@@ -2606,6 +2606,20 @@ fn takes_general(ty: S) -> bool {
     ty.is_numeric() || ty.is_quantity() || ty == S::Duration
 }
 
+/// [`read_column_format`], except that an undeclared column takes `general`
+/// whatever its cells are, text included: it is written as the format alone.
+fn read_column_format_of(
+    declared: bool,
+    name: &str,
+    ty: S,
+    format: Option<&str>,
+) -> Result<Option<Format>, String> {
+    if !declared && format.is_some_and(omasheet_omx::colfmt::is_general) {
+        return Ok(Some(Format::General));
+    }
+    read_column_format(name, ty, format)
+}
+
 /// `format` read for a column of type `ty`: `None` for no format; an error
 /// says what the type takes where it does not read.
 fn read_column_format(name: &str, ty: S, format: Option<&str>) -> Result<Option<Format>, String> {
@@ -4526,7 +4540,7 @@ impl Document {
             .filter_map(|&(c, f)| snap.columns.get(c).map(|col| (col, f)))
         {
             let ty = type_spec(&column.ty).map_or(S::Any, |(ty, _)| ty);
-            let found = read_column_format(&column.name, ty, format)?;
+            let found = read_column_format_of(column.declared, &column.name, ty, format)?;
             if !column.declared && found.as_ref().is_some_and(|f| *f != Format::General) {
                 return Err(ONLY_GENERAL.into());
             }
@@ -4570,7 +4584,7 @@ impl Document {
         let snap = self.snapshot.sheets.get(sheet).ok_or_else(String::new)?;
         for column in cols.iter().filter_map(|&c| snap.columns.get(c)) {
             let ty = type_spec(&column.ty).map_or(S::Any, |(ty, _)| ty);
-            let found = read_column_format(&column.name, ty, format)?;
+            let found = read_column_format_of(column.declared, &column.name, ty, format)?;
             if !column.declared && found.is_some_and(|f| f != Format::General) {
                 return Err(ONLY_GENERAL.into());
             }

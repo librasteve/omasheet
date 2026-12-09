@@ -63,19 +63,19 @@ A popup that is not available is greyed out in the column menu and skipped by F4
 - **Filter**: exactly one column selected, no blocks, not the constants sheet.
 - **Type**: always, for whole columns (not the constants sheet).
 - **Unit**: only when every selected column is declared as a quantity type (Quantity, Mass, Length, …). Undeclared columns, and types such as Decimal or String, grey it out.
-- **Format**: always available for whole columns. A declared column is offered the formats of its type; an undeclared column is offered `general` only (and nothing where `general` does not apply, such as a column of text), because any other format needs a declared type. A cell later entered in a declared column that does not fit its type is refused, so a format never becomes invalid.
+- **Format**: always available for whole columns. A declared column is offered the formats of its type; an undeclared column is offered `general` only, whatever its cells hold (text included), because any other format needs a declared type. A cell later entered in a declared column that does not fit its type is refused, so a format never becomes invalid.
 - **Constants sheet**: only Format is offered, on the Value column.
 
 ## The Next button
 
-Type and Unit have a Next button, to the right of Close. Format has none, as it is the end of the flow.
+Type and Unit have a Next button, to the left of Close. Format has none, as it is the end of the flow.
 
 - Type → Next goes to Unit if the type is Quantity, otherwise to Format.
 - Unit → Next goes to Format.
 - If a different entry is marked but not applied, Next applies it first. If the apply is refused (an error is shown), the popup stays and nothing moves on.
 - The popup Next leads to opens beside the same column. If it is not available, the current popup just closes.
 - Currency and Duration are entries of their own in the type list, so Type → Next for them goes to Format, not Unit.
-- Left and Right arrow keys move between Apply, Close and Next.
+- Left and Right arrow keys move between Apply, Next and Close.
 
 ## Clicking another column while a popup is open
 
@@ -96,7 +96,6 @@ F4 steps through the available popups in a loop, as the F4 diagram shows: filter
 
 ## Open questions
 
-1. Should Set format on an undeclared text column, where nothing is offered, say why?
-2. Should clicking a cell also carry the popups over to that cell's column?
-3. Should Next on Type for a non-quantity type skip a Format that is not available, or close?
-4. Should Format have a Previous / Back button?
+1. Should clicking a cell also carry the popups over to that cell's column?
+2. Should Next on Type for a non-quantity type skip a Format that is not available, or close?
+3. Should Format have a Previous / Back button?

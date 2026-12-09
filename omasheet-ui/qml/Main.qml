@@ -10975,16 +10975,7 @@ ApplicationWindow {
                         picker.apply();
                         search.forceActiveFocus();
                     }
-                    Keys.onRightPressed: pickClose.forceActiveFocus()
-                    Keys.onUpPressed: search.forceActiveFocus()
-                }
-                PopupButton {
-                    id: pickClose
-                    text: "Close"
-                    primary: !picker.changed
-                    onClicked: picker.close()
-                    Keys.onLeftPressed: if (pickApply.enabled) pickApply.forceActiveFocus()
-                    Keys.onRightPressed: if (pickNext.visible) pickNext.forceActiveFocus()
+                    Keys.onRightPressed: if (pickNext.visible) pickNext.forceActiveFocus(); else pickClose.forceActiveFocus()
                     Keys.onUpPressed: search.forceActiveFocus()
                 }
                 PopupButton {
@@ -10997,7 +10988,16 @@ ApplicationWindow {
                         if (picker.error.length === 0)
                             win.nextMeta(picker.nextFrom);
                     }
-                    Keys.onLeftPressed: pickClose.forceActiveFocus()
+                    Keys.onLeftPressed: if (pickApply.enabled) pickApply.forceActiveFocus()
+                    Keys.onRightPressed: pickClose.forceActiveFocus()
+                    Keys.onUpPressed: search.forceActiveFocus()
+                }
+                PopupButton {
+                    id: pickClose
+                    text: "Close"
+                    primary: !picker.changed
+                    onClicked: picker.close()
+                    Keys.onLeftPressed: if (pickNext.visible) pickNext.forceActiveFocus(); else if (pickApply.enabled) pickApply.forceActiveFocus()
                     Keys.onUpPressed: search.forceActiveFocus()
                 }
             }
