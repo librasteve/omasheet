@@ -84,7 +84,7 @@ Type and Unit have a Next button, to the left of Close. Format has none, as it i
 - Shift-click (a range of columns) and Ctrl-click (columns picked one by one) both carry the single open popup over to the whole selection, except Filter, which closes because it takes one column.
 - Type, unit and format act on every selected column, picked one by one or in a range, and are undone in one step. The popups can also be opened (menu, F4) on a selection of several columns, picked either way.
 - Right-click on a header does not carry popups over.
-- Clicking a cell, not a header, does not carry popups over. (Confirmed.)
+- Clicking a cell, not a header, does not carry popups over.
 
 ## F4 and Shift+F4
 

@@ -10568,8 +10568,17 @@ ApplicationWindow {
                 take(index);
             else if (changed)
                 apply();
+            else if (nextFrom.length > 0)
+                next();
             else
                 close();
+        }
+        // The Next button: applies what is marked first, and stays if refused.
+        function next() {
+            if (changed)
+                apply();
+            if (error.length === 0)
+                win.nextMeta(nextFrom);
         }
         // Complete what is typed: as far as the entries that begin with it
         // agree, then to the one marked.
@@ -10649,7 +10658,7 @@ ApplicationWindow {
         }
         contentItem: ColumnLayout {
             // Tab goes round these, the text box and then the buttons.
-            function ring() { return [search, pickClear, pickHelp, pickApply, pickClose]; }
+            function ring() { return [search, pickClear, pickHelp, pickApply, pickNext, pickClose]; }
             // F4 goes on to the next Set panel. The window's shortcut does not reach
             // here while a box has the keyboard, so the key is taken as it comes up
             // from the control that has it.
@@ -10788,6 +10797,8 @@ ApplicationWindow {
                             listView.currentIndex++;
                         else if (pickApply.enabled)
                             pickApply.forceActiveFocus();
+                        else if (pickNext.visible)
+                            pickNext.forceActiveFocus();
                         else
                             pickClose.forceActiveFocus();
                     }
@@ -11005,22 +11016,18 @@ ApplicationWindow {
                     id: pickNext
                     text: "Next"
                     visible: picker.nextFrom.length > 0
-                    onClicked: {
-                        if (picker.changed)
-                            picker.apply();
-                        if (picker.error.length === 0)
-                            win.nextMeta(picker.nextFrom);
-                    }
+                    primary: !picker.changed
+                    onClicked: picker.next()
                     Keys.onLeftPressed: if (pickApply.enabled) pickApply.forceActiveFocus()
-                    Keys.onRightPressed: pickClose.forceActiveFocus()
                     Keys.onUpPressed: search.forceActiveFocus()
                 }
                 PopupButton {
                     id: pickClose
                     text: "Close"
+                    visible: picker.nextFrom.length === 0
                     primary: !picker.changed
                     onClicked: picker.close()
-                    Keys.onLeftPressed: if (pickNext.visible) pickNext.forceActiveFocus(); else if (pickApply.enabled) pickApply.forceActiveFocus()
+                    Keys.onLeftPressed: if (pickApply.enabled) pickApply.forceActiveFocus()
                     Keys.onUpPressed: search.forceActiveFocus()
                 }
             }
