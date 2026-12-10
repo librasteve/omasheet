@@ -11706,6 +11706,8 @@ ApplicationWindow {
         property string applied: ""
         property string fault: ""
         property var choices: []
+        // Whether a column picked declares no type, which the labels then say.
+        property bool untyped: false
         // How much taller than usual the list has been stretched.
         property real stretch: 0
         // Room added under the list, which makes the box about a fifth taller.
@@ -11754,6 +11756,7 @@ ApplicationWindow {
             for (var s = 0; !win.sheet.isConsts && s < picked.length; s++)
                 undeclared = undeclared || !!(win.sheet.columns[picked[s]] && !win.sheet.columns[picked[s]].declared);
             var general = undeclared && win.checkFormatOf("general").length === 0;
+            untyped = undeclared;
             if (undeclared)
                 list = general ? [{format: "general", shows: "rounded, mixed (e,f) notation"}] : [];
             choices = list;
@@ -11887,7 +11890,8 @@ ApplicationWindow {
                 Layout.maximumWidth: formatPopup.availableWidth
                 elide: Text.ElideRight
                 text: "Format of " + (win.sheet.columns[formatPopup.col] ? win.sheet.columns[formatPopup.col].name : "")
-                    + " (" + formatPopup.type + (formatPopup.unit ? ", " + formatPopup.unit : "") + ")"
+                    + (formatPopup.untyped ? ":"
+                        : " (" + formatPopup.type + (formatPopup.unit ? ", " + formatPopup.unit : "") + ")")
                 color: win.mutedColor
                 font.family: win.font.family
                 font.pixelSize: win.smallSize
@@ -11975,7 +11979,7 @@ ApplicationWindow {
             Text {
                 visible: formatPopup.choices.length > 0
                 Layout.topMargin: 2
-                text: "Format examples for " + formatPopup.type + ":"
+                text: "Format examples for " + (formatPopup.untyped ? "[type not set]" : formatPopup.type) + ":"
                 color: win.mutedColor
                 font.family: win.font.family
                 font.pixelSize: win.smallSize
