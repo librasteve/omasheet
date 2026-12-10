@@ -1027,6 +1027,18 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
     {
         list.insert(1, (star, "the prefix that suits each"));
     }
+    if let S::Quantity(id) = s
+        && omasheet_omx::colfmt::is_angle(id)
+    {
+        let at = list.len().min(1);
+        list.splice(
+            at..at,
+            [
+                ("dms".into(), "45°30′30″"),
+                ("dms.1".into(), "45°30′30.0″"),
+            ],
+        );
+    }
     let rest = list
         .into_iter()
         .filter(|(f, _)| Format::parse(f, s).is_ok_and(|parsed| parsed.takes(s)))
@@ -9722,6 +9734,10 @@ mod tests {
                 .all(|f| f.0 == "general")
         );
         assert!(!format_suggestions("Quantity", "").is_empty());
+        let angle = format_suggestions("Angle", "°");
+        for dms in ["dms", "dms.1"] {
+            assert!(angle.iter().any(|f| f.0 == dms), "{angle:?}");
+        }
         for ty in ["String", "Boolean", "Date"] {
             let offered = format_suggestions(ty, "");
             assert!(offered.iter().all(|f| f.0 != "general"), "{ty}");
