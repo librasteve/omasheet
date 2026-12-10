@@ -222,6 +222,10 @@ impl NumFormat {
     /// `Float` one of a number with places.
     pub fn takes(&self, ty: S) -> bool {
         match ty {
+            // A type with a base of its own takes only that base.
+            S::Hex | S::Rgb => matches!(self.conv, Conv::Hex { .. }),
+            S::Octal => self.conv == Conv::Oct,
+            S::Binary => matches!(self.conv, Conv::Bin { .. }),
             s if s.is_int() => self.conv.is_integer(),
             S::Percent => !self.conv.is_integer() && self.scale.is_none(),
             S::Decimal | S::Fraction | S::Float => !self.conv.is_integer(),
@@ -233,6 +237,9 @@ impl NumFormat {
     /// `None` for a type that takes no format.
     pub fn conversions_of(ty: S) -> Option<&'static str> {
         match ty {
+            S::Hex | S::Rgb => Some("`x` or `X`"),
+            S::Octal => Some("`o`"),
+            S::Binary => Some("`b` or `B`"),
             s if s.is_int() => Some("`d`, `i`, `x`, `X`, `o`, `b` or `B`"),
             S::Decimal | S::Fraction | S::Float | S::Percent => {
                 Some("`f`, `F`, `e`, `E`, `g` or `G`")
@@ -309,8 +316,13 @@ mod tests {
     #[test]
     fn says_which_types_take_it() {
         assert!(read("x").takes(S::Int));
-        // A subtype of `Integer` takes the `Integer` formats (D129).
+        // A type with a base of its own takes only that base.
         assert!(read("08X").takes(S::Hex));
+        assert!(read("08b").takes(S::Binary));
+        assert!(read("#o").takes(S::Octal));
+        for (format, ty) in [("d", S::Binary), ("x", S::Binary), ("b", S::Octal), ("o", S::Hex)] {
+            assert!(!read(format).takes(ty), "{format}");
+        }
         assert!(!read(".2f").takes(S::Binary));
         assert!(!read("x").takes(S::Float));
         assert!(read(".2f").takes(S::Decimal));

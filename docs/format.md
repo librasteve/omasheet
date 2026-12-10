@@ -366,7 +366,7 @@ with `.Hex()` and the like. Arithmetic on two of one
 base gives that base, but for `/`, and on any other mix gives an `Integer`:
 `0xF0 + 0x0F` is `0xff` and `0xF0 + 1` is `241`. A format on the column
 shows the number by its conversion instead: `Hex[08X]` shows 255 as
-`000000FF`. `Hex(x)`, `Octal(x)` and `Binary(x)` convert as `Integer(x)`
+`000000FF`. The conversion is one of the column's own base: `x` or `X` for `Hex`, `o` for `Octal`, `b` or `B` for `Binary`, and any other is an error. `Hex(x)`, `Octal(x)` and `Binary(x)` convert as `Integer(x)`
 does.
 
 `Rgb` is `Hex` shown with six digits at least, `0x0000ff`, as CSS writes a

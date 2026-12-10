@@ -901,7 +901,23 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
         .map(|u| format!("*{u}"))
         .find(|f| Format::parse(f, s).is_ok_and(|parsed| parsed.takes(s)));
     let mut list: Vec<(String, &str)> = match s {
-        S::Int | S::Binary | S::Octal | S::Hex | S::Rgb => vec![
+        S::Hex | S::Rgb => vec![
+            ("x".into(), "hex, no prefix"),
+            ("#x".into(), "hex with 0x"),
+            ("#08x".into(), "hex, eight digits"),
+            ("08X".into(), "eight digits, capitals"),
+        ],
+        S::Octal => vec![
+            ("o".into(), "octal, no prefix"),
+            ("#o".into(), "octal with a leading 0"),
+            ("03o".into(), "three digits at least"),
+        ],
+        S::Binary => vec![
+            ("b".into(), "binary, no prefix"),
+            ("#b".into(), "binary with 0b"),
+            ("08b".into(), "eight digits"),
+        ],
+        S::Int => vec![
             ("'d".into(), "grouped in threes"),
             ("x".into(), "hex"),
             ("#x".into(), "hex with 0x"),
@@ -9685,7 +9701,9 @@ mod tests {
     fn every_format_offered_is_one_the_column_takes() {
         for (ty, unit, at_least) in [
             ("Integer", "", 4),
-            ("Hex", "", 2),
+            ("Hex", "", 4),
+            ("Octal", "", 3),
+            ("Binary", "", 3),
             ("Decimal", "", 4),
             ("Float", "", 4),
             ("Scientific", "", 3),
