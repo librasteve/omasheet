@@ -11465,21 +11465,27 @@ ApplicationWindow {
         }
     }
 
+    // Opened by a press, the cell menu may not have the keyboard.
+    Shortcut { sequence: "Esc"; enabled: cellMenu.visible; onActivated: cellMenu.close() }
+
     // A press outside every Set popup and help pane closes them all. Over the
     // popups so as to see each press, which it only watches and lets through.
-    // A left press on a column header is the header's, which closes the popup
-    // or carries it over to that column.
+    // A press on a column header is the header's: a left one closes the popup
+    // or carries it over to that column, a right one leaves it open.
     Item {
         id: outsidePress
         parent: Overlay.overlay
         anchors.fill: parent
         z: 100000
+        // There only while one of them is open: over a menu, it would keep
+        // a click outside from closing it.
+        visible: !cellMenu.visible && helps.concat(panels).some(function(p) { return p.visible; })
         readonly property var helps: [filterHelp, formatHelp, prefixHelp]
         readonly property var panels: [columnPopup, typePopup, unitPopup, formatPopup]
         function within(item, at) {
             return !!item && item.contains(item.mapFromItem(null, at.x, at.y));
         }
-        function pressed(at, button) {
+        function pressed(at) {
             var all = helps.concat(panels);
             for (var i = 0; i < all.length; i++)
                 if (all[i].visible && within(all[i].contentItem.parent, at))
@@ -11489,12 +11495,12 @@ ApplicationWindow {
             for (var h = 0; h < helps.length; h++)
                 if (helps[h].visible)
                     helps[h].close();
-            if (!(button === Qt.LeftButton && within(headRow, at)))
+            if (!within(headRow, at))
                 win.closeMeta();
         }
         PointHandler {
             acceptedButtons: Qt.LeftButton | Qt.RightButton
-            onActiveChanged: if (active) outsidePress.pressed(point.scenePosition, point.pressedButtons)
+            onActiveChanged: if (active) outsidePress.pressed(point.scenePosition)
         }
     }
 
