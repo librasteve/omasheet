@@ -42,13 +42,13 @@ A tie goes to the even digit, so `2.0625` is `2.062·`. A whole part of five dig
 
 ## Literals a typed column cannot hold
 
-A typed column takes only [its own type's literal](format.md#types). The error says what the cell is, and the help what to write or declare instead.
+A typed column takes only [its own type's literal](format.md#types). The error says what the cell is, and the help gives an example of what to write instead.
 
 | Cell | Column | Error | Help |
 |---|---|---|---|
-| `1` | `Decimal` | `1` is an `Integer` literal, not a `Decimal` | write `1.0`, or use `Integer` |
-| `1/7` | `Decimal` | `1/7` is a `Fraction` literal, not a `Decimal` | use `Fraction`, or write a `Decimal` literal |
-| `1.5e-3` | `Integer` | `1.5e-3` is a `Float` literal, not an `Integer` | use `Float`, or write a `Integer` literal |
+| `1` | `Decimal` | `1` is an `Integer` literal, not a `Decimal` | write e.g. `1.0` |
+| `1/7` | `Decimal` | `1/7` is a `Fraction` literal, not a `Decimal` | write e.g. `1.5` |
+| `1.5e-3` | `Integer` | `1.5e-3` is a `Float` literal, not an `Integer` | write e.g. `42` |
 | `0.0000000000000000001` | `Decimal` | has more places than `Decimal` keeps, which is 18 | use `Fraction` |
 | `100000000000000000000.0` | `Decimal` | is too large for `Decimal`, which holds 20 digits before the point | use `Fraction` |
 | `10000000000000000000` | `Integer` | is too large for `Integer`, which holds 64 bits: up to about 9.2e18 | use `Fraction` |

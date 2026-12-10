@@ -3560,6 +3560,7 @@ impl<'a> Checker<'a> {
                     (Lit::Int(..), S::Float) => Some(format!("{text}e0")),
                     (Lit::Int(..), S::Fraction) => Some(format!("{text}/1")),
                     (Lit::Decimal(_), S::Float) => Some(format!("{text}e0")),
+                    (Lit::Int(n, _), S::Rgb) => Some(format!("0x{n:06x}")),
                     _ => None,
                 };
                 let a = |t: S| {
@@ -3569,20 +3570,25 @@ impl<'a> Checker<'a> {
                         "a"
                     }
                 };
-                let help = match written {
-                    Some(w) => format!("write `{w}`, or use `{found}`"),
-                    None if want == S::Rgb => format!(
-                        "write it in hex, `0x{:06x}`, or use `{found}`",
-                        match l {
-                            Lit::Int(n, _) => *n,
-                            _ => 0,
-                        }
-                    ),
-                    None if want == S::Binary => "write e.g. `0b1011`".into(),
-                    None if want == S::Octal => "write e.g. `0o17`".into(),
-                    None if want == S::Hex => "write e.g. `0xff`".into(),
-                    None => format!("use `{found}`, or write a `{want}` literal"),
-                };
+                // One short example of what the column takes: the cell's own
+                // number where it can be rewritten as that.
+                let example = written.unwrap_or_else(|| match want {
+                    S::Int => "42".into(),
+                    S::Decimal => "1.5".into(),
+                    S::Float => "1.5e0".into(),
+                    S::Fraction => "1/2".into(),
+                    S::Percent => "50%".into(),
+                    S::Scientific => "1.5(2)".into(),
+                    S::Complex => "1+2i".into(),
+                    S::Hex => "0xff".into(),
+                    S::Rgb => "0xff8800".into(),
+                    S::Octal => "0o17".into(),
+                    S::Binary => "0b1011".into(),
+                    S::Quantity(id) => crate::units::preferred(id)
+                        .map_or("5kg".into(), |u| format!("5{u}")),
+                    _ => format!("a `{want}`"),
+                });
+                let help = format!("write e.g. `{example}`");
                 self.err_help(
                     span,
                     format!(

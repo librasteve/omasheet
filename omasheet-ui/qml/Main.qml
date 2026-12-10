@@ -11516,7 +11516,7 @@ ApplicationWindow {
     // The formats, from `Set format…`: `resources/format_help.txt` in the engine.
     LegendPopup {
         id: formatHelp
-        title: "Formats for " + formatPopup.type
+        title: "Formats"
         source: function() { return file.formatHelp(formatPopup.type); }
         back: function() { formatPopup.visible ? field.forceActiveFocus() : grid.forceActiveFocus(); }
     }
