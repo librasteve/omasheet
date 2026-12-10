@@ -68,14 +68,16 @@ A popup that is not available is greyed out in the column menu and skipped by F4
 
 ## The Next button
 
-Type and Unit have a Next button, to the left of Close. Format has none, as it is the end of the flow.
+Each popup has Apply and then one more button: Type and Unit have Next, and Format, the end of the flow, has Close. Escape closes any of them.
+
+The first Enter applies what is marked; a second Enter presses Next (or Close). With nothing to apply, one Enter does so. Tab visits Next or Close after Apply.
 
 - Type → Next goes to Unit if the type is Quantity, otherwise to Format.
 - Unit → Next goes to Format.
 - If a different entry is marked but not applied, Next applies it first. If the apply is refused (an error is shown), the popup stays and nothing moves on.
 - The popup Next leads to opens beside the same column. If it is not available, the current popup just closes.
 - Currency and Duration are entries of their own in the type list, so Type → Next for them goes to Format, not Unit.
-- Left and Right arrow keys move between Apply, Next and Close.
+- Left and Right arrow keys move between Apply and Next or Close.
 
 ## Clicking another column while a popup is open
 
@@ -93,7 +95,7 @@ F4 steps through the available popups in a loop, as the F4 diagram shows: filter
 ## Position and closing
 
 - Each popup sits beside its column, overlapping its right edge by 1-2px and never covering it; where there is no room on the right it goes on the left, over the column.
-- Escape closes a popup. Apply keeps it open; Close closes it.
+- Escape closes a popup. Apply keeps it open; Close, where there is one, closes it.
 
 ## Decisions
 
