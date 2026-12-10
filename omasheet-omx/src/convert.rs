@@ -127,6 +127,25 @@ pub fn parse_literal_with(text: &str, units: bool) -> Option<Lit> {
         [Tok::Quantity(v, s, u), Tok::Eof] => {
             return Some(Lit::Quantity(sign * v, *s, u.clone()));
         }
+        // A quantity and its uncertainty: `90° ± 1°`, `5kg ± 300g`, and with
+        // the unit on one side only, `90 ± 1°` or `90° ± 1`.
+        [Tok::Quantity(v, v_s, u), Tok::PlusMinus, Tok::Quantity(s, s_s, su), Tok::Eof] => {
+            // Money is not converted here: it takes the one currency.
+            let money = siquant::Registry::builtin().rate(&u.to_string()).is_some();
+            if *v_s != 0.0 || *s_s != 0.0 || u.dims() != su.dims() || (money && u != su) {
+                return None;
+            }
+            let s = if u == su { *s } else { s * su.factor() / u.factor() };
+            return (s >= 0.0).then(|| Lit::Quantity(sign * v, s, u.clone()));
+        }
+        [v, Tok::PlusMinus, Tok::Quantity(s, s_s, u), Tok::Eof] => {
+            let v = real(v)?;
+            return (*s_s == 0.0 && *s >= 0.0).then(|| Lit::Quantity(sign * v, *s, u.clone()));
+        }
+        [Tok::Quantity(v, v_s, u), Tok::PlusMinus, s, Tok::Eof] => {
+            let s = real(s)?;
+            return (*v_s == 0.0 && s >= 0.0).then(|| Lit::Quantity(sign * v, s, u.clone()));
+        }
         [v, Tok::PlusMinus, s, Tok::Eof] => {
             let s = real(s)?;
             return (s >= 0.0)
@@ -487,6 +506,19 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_quantity_takes_a_plus_minus() {
+        let read = |t| super::parse_literal_with(t, true);
+        let want = read("90(1)°");
+        assert!(want.is_some());
+        for text in ["90° ± 1°", "90°± 1º", "90±1°", "90 ± 1°", "90° ± 1"] {
+            assert_eq!(read(text), want, "{text}");
+        }
+        assert_eq!(read("5kg ± 1000g"), read("5kg ± 1kg"));
+        assert!(read("5kg ± 1kg").is_some());
+        assert!(!matches!(read("5kg ± 1m"), Some(super::Lit::Quantity(..))));
+    }
+
     use super::*;
 
     #[test]
