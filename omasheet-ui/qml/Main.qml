@@ -9351,6 +9351,15 @@ ApplicationWindow {
         }
     }
 
+    // Text of a Set popup or help pane, to be selected with the mouse and copied.
+    component SelectText: TextEdit {
+        readOnly: true
+        selectByMouse: true
+        selectionColor: win.accentColor
+        selectedTextColor: win.pageColor
+        textFormat: TextEdit.PlainText
+    }
+
     // A small button of the column popup, which looks like one whether the
     // mouse is over it or not: filled with the accent when it is the one
     // Enter would mean, outlined otherwise.
@@ -9880,7 +9889,7 @@ ApplicationWindow {
                 height: 1
                 color: win.lineColor
             }
-            Text {
+            SelectText {
                 Layout.fillWidth: true
                 Layout.maximumWidth: columnPopup.availableWidth
                 Layout.topMargin: 4
@@ -10861,11 +10870,11 @@ ApplicationWindow {
                     }
                 }
             }
-            Text {
+            SelectText {
                 visible: picker.note.length > 0
                 Layout.fillWidth: true
                 Layout.maximumWidth: picker.availableWidth
-                elide: Text.ElideRight
+                clip: true
                 text: "Set: " + picker.note
                 color: win.mutedColor
                 font.family: win.font.family
@@ -10948,23 +10957,23 @@ ApplicationWindow {
                 }
                 ScrollBar.vertical: ScrollBar {}
             }
-            Text {
+            SelectText {
                 visible: picker.error.length > 0
                 Layout.fillWidth: true
                 Layout.maximumWidth: picker.availableWidth
-                wrapMode: Text.Wrap
+                wrapMode: TextEdit.Wrap
                 text: picker.error
                 color: win.errorColor
                 font.family: win.font.family
                 font.pixelSize: win.smallSize
             }
-            Text {
+            SelectText {
                 // A fault shows as the box turning red, not as words while
                 // it is typed, as in the filter box.
                 visible: picker.rows.length === 0 && picker.fault.length === 0
                 Layout.fillWidth: true
                 Layout.maximumWidth: picker.availableWidth
-                wrapMode: Text.Wrap
+                wrapMode: TextEdit.Wrap
                 text: "Nothing matches"
                 color: win.mutedColor
                 font.family: win.font.family
@@ -11324,7 +11333,7 @@ ApplicationWindow {
             Keys.onEscapePressed: legend.close()
             Keys.onReturnPressed: legend.close()
             Keys.onEnterPressed: legend.close()
-            Text {
+            SelectText {
                 Layout.fillWidth: true
                 text: legend.title
                 color: win.textColor
@@ -11355,7 +11364,7 @@ ApplicationWindow {
                     height: head ? Math.round(win.fontSize * 2.1)
                         : note ? noteText.implicitHeight + 8
                         : symbolText.implicitHeight + meaningText.implicitHeight + 8
-                    Text {
+                    SelectText {
                         visible: legendRow.head
                         anchors.left: parent.left
                         anchors.bottom: parent.bottom
@@ -11366,53 +11375,53 @@ ApplicationWindow {
                         font.pixelSize: win.smallSize
                         font.bold: true
                     }
-                    Text {
+                    SelectText {
                         id: noteText
                         visible: legendRow.note
                         anchors.left: parent.left
                         anchors.top: parent.top
                         anchors.topMargin: 2
                         width: legendRow.room
-                        wrapMode: Text.Wrap
+                        wrapMode: TextEdit.Wrap
                         text: legendRow.note ? legendRow.modelData.note : ""
                         color: win.textColor
                         font.family: win.font.family
                         font.pixelSize: win.smallSize
                     }
-                    Text {
+                    SelectText {
                         id: symbolText
                         visible: !legendRow.head && !legendRow.note
                         anchors.left: parent.left
                         anchors.top: parent.top
                         anchors.topMargin: 2
                         width: Math.min(implicitWidth, legendRow.room)
-                        elide: Text.ElideRight
+                        clip: true
                         text: visible ? legendRow.modelData.symbol : ""
                         color: win.textColor
                         font.family: win.monoFamily
                         font.pixelSize: win.smallSize
                     }
-                    Text {
+                    SelectText {
                         visible: symbolText.visible
                         anchors.right: parent.right
                         anchors.rightMargin: 14
                         anchors.top: parent.top
                         anchors.topMargin: 2
                         width: Math.min(implicitWidth, legendRow.room - symbolText.width - 12)
-                        elide: Text.ElideRight
-                        horizontalAlignment: Text.AlignRight
+                        clip: true
+                        horizontalAlignment: TextEdit.AlignRight
                         text: visible ? legendRow.modelData.example : ""
                         color: win.mutedColor
                         font.family: win.monoFamily
                         font.pixelSize: win.smallSize
                     }
-                    Text {
+                    SelectText {
                         id: meaningText
                         visible: symbolText.visible
                         anchors.left: parent.left
                         anchors.top: symbolText.bottom
                         width: legendRow.room
-                        wrapMode: Text.Wrap
+                        wrapMode: TextEdit.Wrap
                         text: visible ? legendRow.modelData.meaning : ""
                         color: win.mutedColor
                         font.family: win.font.family
@@ -11608,7 +11617,7 @@ ApplicationWindow {
             Keys.onEscapePressed: prefixHelp.close()
             Keys.onReturnPressed: prefixHelp.close()
             Keys.onEnterPressed: prefixHelp.close()
-            Text {
+            SelectText {
                 Layout.fillWidth: true
                 text: "Prefixes"
                 color: win.textColor
@@ -11616,10 +11625,10 @@ ApplicationWindow {
                 font.pixelSize: win.fontSize
                 font.bold: true
             }
-            Text {
+            SelectText {
                 Layout.fillWidth: true
                 Layout.maximumWidth: prefixHelp.availableWidth
-                wrapMode: Text.Wrap
+                wrapMode: TextEdit.Wrap
                 text: "Put before a unit: 1km is 1000m. Use binary ones for data: 1Kib is 1024b. Use with a dot for numbers: 1M. is 1,000,000."
                 color: win.mutedColor
                 font.family: win.font.family
@@ -11632,14 +11641,14 @@ ApplicationWindow {
                 implicitHeight: Math.round(win.smallSize * 1.8)
                 Repeater {
                     model: ["Symbol", "Name", "Power", "Size"]
-                    Text {
+                    SelectText {
                         required property int index
                         required property string modelData
                         x: prefixHelp.colX(index)
                         width: prefixHelp.colW(index)
                         anchors.verticalCenter: parent.verticalCenter
-                        horizontalAlignment: Text.AlignLeft
-                        elide: Text.ElideRight
+                        horizontalAlignment: TextEdit.AlignLeft
+                        clip: true
                         text: modelData
                         color: win.mutedColor
                         font.family: win.font.family
@@ -11670,14 +11679,14 @@ ApplicationWindow {
                             [prefixHelp.power(prefixRow.modelData), false],
                             [prefixHelp.value(prefixRow.modelData), false]
                         ]
-                        Text {
+                        SelectText {
                             required property int index
                             required property var modelData
                             x: prefixHelp.colX(index)
                             width: prefixHelp.colW(index)
                             anchors.verticalCenter: parent.verticalCenter
-                            horizontalAlignment: Text.AlignLeft
-                            elide: Text.ElideRight
+                            horizontalAlignment: TextEdit.AlignLeft
+                            clip: true
                             text: modelData[0]
                             color: win.textColor
                             font.family: modelData[1] ? win.monoFamily : win.font.family
@@ -11927,10 +11936,10 @@ ApplicationWindow {
                     }
                 }
             }
-            Text {
+            SelectText {
                 Layout.fillWidth: true
                 Layout.maximumWidth: formatPopup.availableWidth
-                elide: Text.ElideRight
+                clip: true
                 text: "Format of " + (win.sheet.columns[formatPopup.col] ? win.sheet.columns[formatPopup.col].name : "")
                     + (formatPopup.untyped ? ":"
                         : " (" + formatPopup.type + (formatPopup.unit ? ", " + formatPopup.unit : "") + ")")
@@ -12006,19 +12015,19 @@ ApplicationWindow {
                 }
             }
             // What is wrong with it, or what reads.
-            Text {
+            SelectText {
                 visible: formatPopup.fault.length > 0
                 Layout.fillWidth: true
                 Layout.maximumWidth: formatPopup.availableWidth
                 // One line: a fault is a few words, and past the width of the
                 // pane it is cut short.
-                elide: Text.ElideRight
+                clip: true
                 text: formatPopup.fault
                 color: win.errorColor
                 font.family: win.font.family
                 font.pixelSize: win.smallSize
             }
-            Text {
+            SelectText {
                 visible: formatPopup.choices.length > 0
                 Layout.topMargin: 2
                 text: "Format examples for " + (formatPopup.untyped ? "[type not set]" : formatPopup.type) + ":"
