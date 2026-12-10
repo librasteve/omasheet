@@ -11465,6 +11465,39 @@ ApplicationWindow {
         }
     }
 
+    // A press outside every Set popup and help pane closes them all. Over the
+    // popups so as to see each press, which it only watches and lets through.
+    // A left press on a column header is the header's, which closes the popup
+    // or carries it over to that column.
+    Item {
+        id: outsidePress
+        parent: Overlay.overlay
+        anchors.fill: parent
+        z: 100000
+        readonly property var helps: [filterHelp, formatHelp, prefixHelp]
+        readonly property var panels: [columnPopup, typePopup, unitPopup, formatPopup]
+        function within(item, at) {
+            return !!item && item.contains(item.mapFromItem(null, at.x, at.y));
+        }
+        function pressed(at, button) {
+            var all = helps.concat(panels);
+            for (var i = 0; i < all.length; i++)
+                if (all[i].visible && within(all[i].contentItem.parent, at))
+                    return;
+            if (unitsDialog.visible)
+                return;
+            for (var h = 0; h < helps.length; h++)
+                if (helps[h].visible)
+                    helps[h].close();
+            if (!(button === Qt.LeftButton && within(headRow, at)))
+                win.closeMeta();
+        }
+        PointHandler {
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onActiveChanged: if (active) outsidePress.pressed(point.scenePosition, point.pressedButtons)
+        }
+    }
+
     // The formats, from `Set format…`: `resources/format_help.txt` in the engine.
     LegendPopup {
         id: formatHelp

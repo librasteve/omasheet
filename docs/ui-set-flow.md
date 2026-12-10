@@ -85,7 +85,7 @@ The first Enter applies what is marked; a second Enter presses Next (or Close). 
 - Anywhere else on another column's header selects that column and carries the open popup over to it (the Header diagram), but only when exactly one popup is open. Type always reopens; Unit reopens if the new column's type is Quantity; Format reopens for any other type. A popup not available for the new selection stays shut. With two or more open, the click just closes them.
 - Shift-click (a range of columns) and Ctrl-click (columns picked one by one) both carry the single open popup over to the whole selection, except Filter, which closes because it takes one column.
 - Type, unit and format act on every selected column, picked one by one or in a range, and are undone in one step. The popups can also be opened (menu, F4) on a selection of several columns, picked either way.
-- Right-click on a header does not carry popups over.
+- Right-click on a header does not carry popups over: it closes them.
 - Clicking a cell, not a header, does not carry popups over.
 
 ## F4 and Shift+F4
@@ -95,7 +95,7 @@ F4 steps through the available popups in a loop, as the F4 diagram shows: filter
 ## Position and closing
 
 - Each popup sits beside its column, overlapping its right edge by 1-2px and never covering it; where there is no room on the right it goes on the left, over the column.
-- Escape closes a popup. Apply keeps it open; Close, where there is one, closes it.
+- Escape closes a popup or help pane, the help pane first where both are open. A click outside every popup and help pane closes them all; a left click on a column header instead carries a single open popup over, as above. A click inside a popup but outside its help pane closes the help pane. Apply keeps it open; Close, where there is one, closes it.
 
 ## Decisions
 
