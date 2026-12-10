@@ -11279,6 +11279,8 @@ ApplicationWindow {
         property real stretch: 0
         property var source: function() { return ""; }
         property var back: function() { grid.forceActiveFocus(); }
+        // Always above the Set popups, whichever opened or was used last.
+        z: 10
         padding: 8
         width: Math.min(Math.round(win.fontSize * 32), win.width - 16)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -11486,6 +11488,7 @@ ApplicationWindow {
     // alone, powers of two.
     Popup {
         id: prefixHelp
+        z: 10
         padding: 8
         width: Math.min(Math.round(win.fontSize * 24), win.width - 16)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
