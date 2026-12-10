@@ -1048,7 +1048,7 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
     let general = takes_general(s).then(|| {
         let kept = format!("{unit}; {}", omasheet_omx::colfmt::GENERAL);
         if !unit.is_empty() && Format::parse(&kept, s).is_ok_and(|parsed| parsed.takes(s)) {
-            (kept, "the unit, rounded, mixed (e,f)".to_string())
+            (kept, "adjusts & rounds for legibility".to_string())
         } else {
             general
         }
