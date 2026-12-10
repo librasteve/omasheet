@@ -3578,6 +3578,9 @@ impl<'a> Checker<'a> {
                             _ => 0,
                         }
                     ),
+                    None if want == S::Binary => "write e.g. `0b1011`".into(),
+                    None if want == S::Octal => "write e.g. `0o17`".into(),
+                    None if want == S::Hex => "write e.g. `0xff`".into(),
                     None => format!("use `{found}`, or write a `{want}` literal"),
                 };
                 self.err_help(
