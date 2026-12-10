@@ -887,7 +887,7 @@ fn unit_named(word: &str) -> Option<String> {
 pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
     let general = (
         omasheet_omx::colfmt::GENERAL.to_string(),
-        "rounded, mixed (e,f) notation".to_string(),
+        "adjusts & rounds for legibility".to_string(),
     );
     let Some(s) = S::from_name(ty) else {
         return vec![general];

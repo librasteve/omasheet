@@ -11809,7 +11809,7 @@ ApplicationWindow {
             var general = undeclared && win.checkFormatOf("general").length === 0;
             untyped = undeclared;
             if (undeclared)
-                list = general ? [{format: "general", shows: "rounded, mixed (e,f) notation"}] : [];
+                list = general ? [{format: "general", shows: "adjusts & rounds for legibility"}] : [];
             choices = list;
             applied = now();
             // What is in force, or the first of those the type takes, never
