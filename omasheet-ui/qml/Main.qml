@@ -11708,6 +11708,8 @@ ApplicationWindow {
         property var choices: []
         // How much taller than usual the list has been stretched.
         property real stretch: 0
+        // Room added under the list, which makes the box about a fifth taller.
+        readonly property int extra: Math.round(win.fontSize * 4.5)
         readonly property bool changed: fault.length === 0 && field.text.trim() !== applied
         padding: 8
         width: win.setPopupWidth
@@ -11982,7 +11984,7 @@ ApplicationWindow {
                 id: choiceList
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(Math.round(win.fontSize * 4), Math.min(
-                    Math.min(contentHeight, Math.round(win.fontSize * 12)) + formatPopup.stretch,
+                    Math.min(contentHeight, Math.round(win.fontSize * 12)) + formatPopup.extra + formatPopup.stretch,
                     Math.round(win.height * 0.7), win.roomFor(choiceList, formatPopup.y, Math.round(win.fontSize * 7))))
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
@@ -12113,7 +12115,7 @@ ApplicationWindow {
                         if (!pressed)
                             return;
                         var most = win.roomFor(choiceList, formatPopup.y, Math.round(win.fontSize * 7))
-                            - Math.min(choiceList.contentHeight, Math.round(win.fontSize * 12));
+                            - Math.min(choiceList.contentHeight, Math.round(win.fontSize * 12)) - formatPopup.extra;
                         formatPopup.stretch = Math.min(Math.max(0, most), Math.max(-Math.round(win.fontSize * 6),
                             was + mapToItem(null, mouse.x, mouse.y).y - fromY));
                     }
