@@ -12,6 +12,7 @@ pub enum MathFn {
     Sign,
     Round,
     RoundTiesEven,
+    RoundTiesAway,
     Floor,
     Ceil,
     Sqrt,
@@ -65,6 +66,7 @@ impl MathFn {
                 | MathFn::Sign
                 | MathFn::Round
                 | MathFn::RoundTiesEven
+                | MathFn::RoundTiesAway
                 | MathFn::Floor
                 | MathFn::Ceil
                 | MathFn::Re
@@ -145,6 +147,7 @@ impl MathFn {
             MathFn::Abs | MathFn::Re | MathFn::Im | MathFn::Arg => Some(S::Float),
             MathFn::Round
             | MathFn::RoundTiesEven
+            | MathFn::RoundTiesAway
             | MathFn::Floor
             | MathFn::Ceil
             | MathFn::Radians
@@ -163,6 +166,7 @@ impl MathFn {
             MathFn::Sign
             | MathFn::Round
             | MathFn::RoundTiesEven
+            | MathFn::RoundTiesAway
             | MathFn::Floor
             | MathFn::Ceil
             | MathFn::Im
@@ -197,6 +201,7 @@ impl MathFn {
             MathFn::Sign => x.signum(),
             MathFn::Round => x.round_ties_even(),
             MathFn::RoundTiesEven => x.round_ties_even(),
+            MathFn::RoundTiesAway => x.round(),
             MathFn::Floor => x.floor(),
             MathFn::Ceil => x.ceil(),
             MathFn::Sqrt => x.sqrt(),
@@ -616,6 +621,14 @@ pub const FUNCTIONS: &[FuncDoc] = &[
          `round_ties_even(<5/2>)` is 2 and `round_ties_even(<7/2>)` is 4. It is `round` made the same \
          for every type.",
         MathFn::RoundTiesEven,
+    ),
+    math_doc(
+        MATH,
+        "round_ties_away",
+        "round_ties_away(x)",
+        "The nearest whole number, a half away from zero: `round_ties_away(2.5)` is 3 and \
+         `round_ties_away(-2.5)` is -3.",
+        MathFn::RoundTiesAway,
     ),
     math_doc(
         MATH,

@@ -1148,15 +1148,20 @@ fn math_of(m: MathFn, v: &Value) -> Result<Value, String> {
         (Value::Fraction(r), MathFn::Sign) => return Ok(Value::int(i64::from(r.signum()))),
         (Value::Decimal(r), MathFn::Round) => return Ok(whole(r.round())),
         (Value::Decimal(r), MathFn::RoundTiesEven) => return Ok(whole(r.round())),
+        (Value::Decimal(r), MathFn::RoundTiesAway) => return Ok(whole(r.round_ties_away())),
         (Value::Decimal(r), MathFn::Floor) => return Ok(whole(r.floor())),
         (Value::Decimal(r), MathFn::Ceil) => return Ok(whole(r.ceil())),
         // A whole number of a fraction: an `Integer` where it fits one.
         (
             Value::Fraction(r),
-            MathFn::Round | MathFn::RoundTiesEven | MathFn::Floor | MathFn::Ceil,
+            MathFn::Round
+            | MathFn::RoundTiesEven
+            | MathFn::RoundTiesAway
+            | MathFn::Floor
+            | MathFn::Ceil,
         ) => {
             let n = match m {
-                MathFn::Round => r.round(),
+                MathFn::Round | MathFn::RoundTiesAway => r.round(),
                 MathFn::RoundTiesEven => r.round_ties_even(),
                 MathFn::Floor => r.floor(),
                 _ => r.ceil(),
@@ -1311,6 +1316,7 @@ fn complex_math(m: MathFn, re: f64, im: f64) -> Result<Value, String> {
         MathFn::Arctanh => c_atanh(z),
         MathFn::Round
         | MathFn::RoundTiesEven
+        | MathFn::RoundTiesAway
         | MathFn::Floor
         | MathFn::Ceil
         | MathFn::Radians

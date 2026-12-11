@@ -985,6 +985,15 @@ fn math_functions() {
         "[2, 4, -2]"
     );
     assert_eq!(calc("round_ties_even(2.5e0)"), "2");
+    assert_eq!(
+        calc("[round_ties_away(5/2), round_ties_away(-5/2), round_ties_away(7)]"),
+        "[3, -3, 7]"
+    );
+    assert_eq!(
+        calc("[round_ties_away(2.5), round_ties_away(-2.5), round_ties_away(2.25)]"),
+        "[3, -3, 2]"
+    );
+    assert_eq!(calc("round_ties_away(2.5e0)"), "3");
     // With a second argument, to that many decimal places, as Polars has
     // it. The number keeps its own type, and a Decimal's tie goes to the even digit.
     assert_eq!(calc("round(3.14159, 2)"), "3.14");

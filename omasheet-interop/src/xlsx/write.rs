@@ -723,7 +723,7 @@ impl Writer<'_> {
                     MathFn::Radians => "RADIANS",
                     MathFn::Degrees => "DEGREES",
                     // A half goes away from zero, as in a file.
-                    MathFn::Round => {
+                    MathFn::Round | MathFn::RoundTiesAway => {
                         return Ok(Some(Expr::atom(
                             format!("ROUND({},0)", x.text),
                             Kind::Number,
