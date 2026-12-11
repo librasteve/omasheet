@@ -39,7 +39,7 @@ To round to cents, say so: `round(Price * Qty, 2)`.
 
 ### Rounding
 
-Polars' defaults to round-to-nearest,  ties-to-even for Float (binary) and Decimal types. Omasheet does that too, including for Fractions. This is what Rust uses for `f64` arithmetic and conversions, but the Rust `f64::round()` method is the exception: it rounds ties away from zero. Omasheet offers the `round_ties_away()` variation of the `round()` function if that's what you want.
+Polars' defaults to round-to-nearest, ties-to-even for Float (binary) and Decimal types. Omasheet does that too, including for Fractions. This is what Rust uses for `f64` arithmetic and conversions, but the Rust `f64::round()` method is the exception: it rounds ties away from zero. Omasheet offers the `round_ties_away()` variation of the `round()` function if that's what you want.
 
 A tie is a value exactly half way between two results, for example `0.125` to two places (and not `0.1250001`, which is simply nearer one of them). A tie goes to the even digit ("banker's rounding") for a `Decimal`, a `Percent`, a quotient, a product that has to fit eighteen places, a conversion to fewer places, a `Fraction` turned into a `Decimal`, and in what is displayed. So `0.125` to two places is `0.12` and `0.375` is `0.38`. The same holds when Polars calculates the column (see Calculated in Polars).
 
