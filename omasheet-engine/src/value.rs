@@ -1147,7 +1147,6 @@ fn math_of(m: MathFn, v: &Value) -> Result<Value, String> {
         }
         (Value::Fraction(r), MathFn::Sign) => return Ok(Value::int(i64::from(r.signum()))),
         (Value::Decimal(r), MathFn::Round) => return Ok(whole(r.round())),
-        (Value::Decimal(r), MathFn::RoundTiesEven) => return Ok(whole(r.round())),
         (Value::Decimal(r), MathFn::RoundTiesAway) => return Ok(whole(r.round_ties_away())),
         (Value::Decimal(r), MathFn::Floor) => return Ok(whole(r.floor())),
         (Value::Decimal(r), MathFn::Ceil) => return Ok(whole(r.ceil())),
@@ -1155,14 +1154,13 @@ fn math_of(m: MathFn, v: &Value) -> Result<Value, String> {
         (
             Value::Fraction(r),
             MathFn::Round
-            | MathFn::RoundTiesEven
             | MathFn::RoundTiesAway
             | MathFn::Floor
             | MathFn::Ceil,
         ) => {
             let n = match m {
-                MathFn::Round | MathFn::RoundTiesAway => r.round(),
-                MathFn::RoundTiesEven => r.round_ties_even(),
+                MathFn::Round => r.round_ties_even(),
+                MathFn::RoundTiesAway => r.round(),
                 MathFn::Floor => r.floor(),
                 _ => r.ceil(),
             };
@@ -1315,7 +1313,6 @@ fn complex_math(m: MathFn, re: f64, im: f64) -> Result<Value, String> {
         MathFn::Arccosh => c_acosh(z),
         MathFn::Arctanh => c_atanh(z),
         MathFn::Round
-        | MathFn::RoundTiesEven
         | MathFn::RoundTiesAway
         | MathFn::Floor
         | MathFn::Ceil
@@ -1325,6 +1322,15 @@ fn complex_math(m: MathFn, re: f64, im: f64) -> Result<Value, String> {
         }
     };
     Ok(Value::Complex(c.0, c.1))
+}
+
+/// A float to `places` decimal places, judged on its binary value, a tie to
+/// the even digit, as it is shown. Multiplying by a power of ten first would
+/// make ties of numbers that are not, such as `2.785`.
+fn nearest(f: f64, places: i32) -> f64 {
+    format!("{f:.*}", places.min(17) as usize)
+        .parse()
+        .unwrap_or(f)
 }
 
 /// The nearest multiple of `scale`, which is what `round(x, 0.01)` means:
@@ -1346,7 +1352,7 @@ pub fn round_digits(x: &Value, places: i64) -> Result<Value, String> {
             let factor = Rat::from_i64(10)
                 .powi(places)
                 .ok_or_else(|| TOO_LARGE.to_string())?;
-            let rounded = r.mul(&factor).round();
+            let rounded = r.mul(&factor).round_ties_even();
             Value::Fraction(Rc::new(
                 rounded.div(&factor).ok_or_else(|| TOO_LARGE.to_string())?,
             ))
@@ -1355,12 +1361,10 @@ pub fn round_digits(x: &Value, places: i64) -> Result<Value, String> {
         // An infinity and a `NaN` have no places to round to.
         Value::Float(f) if !f.is_finite() => Value::Float(*f),
         Value::Float(f) => {
-            let factor = 10f64.powi(places.min(17));
-            Value::Float((f * factor).round() / factor)
+            Value::Float(nearest(*f, places))
         }
         Value::Scientific(v, s) => {
-            let factor = 10f64.powi(places.min(17));
-            Value::Scientific((v * factor).round() / factor, *s)
+            Value::Scientific(nearest(*v, places), *s)
         }
         other => return Err(format!("cannot round {}", other.kind())),
     })

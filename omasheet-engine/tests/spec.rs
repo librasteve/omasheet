@@ -971,20 +971,17 @@ fn math_functions() {
     assert_eq!(calc("abs(-7.0/2)"), "3.5");
     assert_eq!(
         calc("[round(5/2), round(-5/2), floor(-7/2), ceil(7/2)]"),
-        "[3, -3, -4, 4]"
+        "[2, -2, -4, 4]"
     );
     assert_eq!(calc("[sign(-3), sign(0), sign(1/2)]"), "[-1, 0, 1]");
-    // A tie goes to the even number, as Polars rounds, a Fraction apart.
+    // A tie goes to the even number, as Polars rounds.
     assert_eq!(
         calc("[round(2.5e0), round(3.5e0), round(-2.5e0)]"),
         "[2, 4, -2]"
     );
     assert_eq!(calc("[round(2.5), round(3.5)]"), "[2, 4]");
-    assert_eq!(
-        calc("[round_ties_even(5/2), round_ties_even(7/2), round_ties_even(-5/2)]"),
-        "[2, 4, -2]"
-    );
-    assert_eq!(calc("round_ties_even(2.5e0)"), "2");
+    assert_eq!(calc("round(0.125e0, 2) == 0.12e0"), "true");
+    assert_eq!(calc("round(<1/8>, 2) == <3/25>"), "true");
     assert_eq!(
         calc("[round_ties_away(5/2), round_ties_away(-5/2), round_ties_away(7)]"),
         "[3, -3, 7]"
@@ -1014,7 +1011,7 @@ fn math_functions() {
     assert_eq!(calc("round(1234, 2)"), "1234");
     assert_eq!(calc("round(1/0, 2)"), "Inf");
     // The nearest hundred is said as the arithmetic it is.
-    assert_eq!(calc("round(1250 / 100) * 100"), "1300");
+    assert_eq!(calc("round(1250 / 100) * 100"), "1200");
     assert!(calc_err(None, "round(1, 2, 3)").contains("`round` takes 1 or 2 arguments"));
     assert!(calc_err(None, "round(1, 0.01)").contains("number of decimal places"));
     assert!(calc_err(None, "round(1, 'a')").contains("number of decimal places"));

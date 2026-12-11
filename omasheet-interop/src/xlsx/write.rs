@@ -729,8 +729,6 @@ impl Writer<'_> {
                             Kind::Number,
                         )));
                     }
-                    // A file has no round to even.
-                    MathFn::RoundTiesEven => return Ok(None),
                     // `INT` goes down, whatever the sign.
                     MathFn::Floor => "INT",
                     MathFn::Ceil => {

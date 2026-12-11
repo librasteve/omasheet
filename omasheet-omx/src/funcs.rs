@@ -11,7 +11,6 @@ pub enum MathFn {
     Abs,
     Sign,
     Round,
-    RoundTiesEven,
     RoundTiesAway,
     Floor,
     Ceil,
@@ -65,7 +64,6 @@ impl MathFn {
             MathFn::Abs
                 | MathFn::Sign
                 | MathFn::Round
-                | MathFn::RoundTiesEven
                 | MathFn::RoundTiesAway
                 | MathFn::Floor
                 | MathFn::Ceil
@@ -146,7 +144,6 @@ impl MathFn {
         match self {
             MathFn::Abs | MathFn::Re | MathFn::Im | MathFn::Arg => Some(S::Float),
             MathFn::Round
-            | MathFn::RoundTiesEven
             | MathFn::RoundTiesAway
             | MathFn::Floor
             | MathFn::Ceil
@@ -165,7 +162,6 @@ impl MathFn {
             MathFn::Abs => x.signum(),
             MathFn::Sign
             | MathFn::Round
-            | MathFn::RoundTiesEven
             | MathFn::RoundTiesAway
             | MathFn::Floor
             | MathFn::Ceil
@@ -200,7 +196,6 @@ impl MathFn {
             MathFn::Sign if x == 0.0 => 0.0,
             MathFn::Sign => x.signum(),
             MathFn::Round => x.round_ties_even(),
-            MathFn::RoundTiesEven => x.round_ties_even(),
             MathFn::RoundTiesAway => x.round(),
             MathFn::Floor => x.floor(),
             MathFn::Ceil => x.ceil(),
@@ -610,17 +605,8 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "round(x, 2)",
         "The nearest whole number, or the nearest at count decimal places. A half goes to the even \
          digit, as Polars rounds: `round(2.5)` is 2, `round(3.5)` is 4 and `round(0.125, 2)` is \
-         0.12. A fraction is the exception: its half goes away from zero, `round(<5/2>)` is 3.",
+         0.12.",
         MathFn::Round,
-    ),
-    math_doc(
-        MATH,
-        "round_ties_even",
-        "round_ties_even(x)",
-        "The nearest whole number, a half to the even one, of a fraction too: \
-         `round_ties_even(<5/2>)` is 2 and `round_ties_even(<7/2>)` is 4. It is `round` made the same \
-         for every type.",
-        MathFn::RoundTiesEven,
     ),
     math_doc(
         MATH,

@@ -39,20 +39,27 @@ To round to cents, say so: `round(Price * Qty, 2)`.
 
 ### Rounding
 
+Polars' defaults to round-to-nearest,  ties-to-even for Float (binary) and Decimal types. Omasheet does that too, including for Fractions. This is what Rust uses for `f64` arithmetic and conversions, but the Rust `f64::round()` method is the exception: it rounds ties away from zero. Omasheet offers the `round_ties_away()` variation of the `round()` function if that's what you want.
+
 A tie is a value exactly half way between two results, for example `0.125` to two places (and not `0.1250001`, which is simply nearer one of them). A tie goes to the even digit ("banker's rounding") for a `Decimal`, a `Percent`, a quotient, a product that has to fit eighteen places, a conversion to fewer places, a `Fraction` turned into a `Decimal`, and in what is displayed. So `0.125` to two places is `0.12` and `0.375` is `0.38`. The same holds when Polars calculates the column (see Calculated in Polars).
 
 A number shown by a column's format, `'.2f`, or by `.fmt()`, is rounded the same way, which is what C's `printf` does. So `Decimal[.2f]` shows `0.125` as `0.12` and `0.375` as `0.38`, and `2.675` as `2.68`. A `Float` is shown from its binary value, which is rarely a tie: `2.675` as a `Float` is a little below it, and is shown as `2.67`, as `printf` shows it. Showing does not change the value, which the cell editor, the file and `--exact` hold in full.
 
-`round(x)` and `round(x, n)` of a `Decimal` follow Polars: a tie goes to the even digit, so `round(2.5)` is `2.0`, `round(3.5)` is `4.0`, `round(0.125, 2)` is `0.12` and `round(2.785, 2)` is `2.78`. A `Float` does the same, `round(2.5e0)` is `2e0`, from its binary value. A `Fraction` is the one exception: its half goes away from zero, `round(<5/2>)` is `3`. `round_ties_even(x)` is the even tie for every type, a `Fraction` included: `round_ties_even(<5/2>)` is `2`. `round_ties_away(x)` is the tie away from zero for every type: `round_ties_away(2.5)` is `3` and `round_ties_away(-2.5)` is `-3`.
+`round(x)` and `round(x, n)` of a `Decimal` follow Polars: a tie goes to the even digit, so `round(2.5)` is `2.0`, `round(3.5)` is `4.0`, `round(0.125, 2)` is `0.12` and `round(2.785, 2)` is `2.78`. A `Float` does the same, `round(2.5e0)` is `2e0`, from its binary value, and so does a `Fraction`: `round(<5/2>)` is `2`.
 
-To round a value, and not only show it, use `round(x, n)`: for a `Decimal` it ties the same way `.2f` shows, and it changes the value in the file, whatever the column shows. A shown total of shown prices can still differ by a cent from the sum of what was shown; sum the rounded values, `Price.round(2).sum()`, when the shown ones must add up.
+`round_ties_away(x)` is the tie away from zero for every type: `round_ties_away(2.5)` is `3` and `round_ties_away(-2.5)` is `-3`.
 
-A `Percent` is an exact number shown as so many in a hundred: `20%` is `1/5`.
+To round a value, use `round(x, n)`: for a `Decimal` it ties the same way `.2f` shows, and it changes the value in the file, whatever the column shows. A shown total of shown prices can still differ by a cent from the sum of what was shown: sum the rounded values, `Price.round(2).sum()`, when the shown ones must add up.
+
+A `Percent` is an decimal number shown as so many in a hundred: `20%` is `0.20`, rounded
+at two decimal places (`20.25%`).
+
+### Combining
 
 A quotient of whole numbers is a `Fraction`, exact whether or not it would end
 as a decimal, `7 / 4` is `7/4`; where it divides exactly it is an `Integer`,
-`4/2` is `2`. A quotient with a decimal in it is a `Decimal`: `7.0 / 4` is
-`1.75`.
+`4/2` is `2`. A quotient with a decimal as argument to a division
+operator produces a `Decimal`: `7.0 / 4` is `1.75`.
 
 `x.Fraction()` is the fraction of the number `x` is: `3/2` for `1.5`, and for a
 decimal quotient the fraction of what it was rounded to, so `(1.0/7).Fraction()`
