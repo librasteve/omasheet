@@ -9360,6 +9360,44 @@ ApplicationWindow {
         textFormat: TextEdit.PlainText
     }
 
+    // Over a list row whose text can be copied: a drag selects within the text
+    // it started on, and only a click that did not drag picks the row.
+    component RowSelect: MouseArea {
+        id: rowSelect
+        property var texts: []
+        property var from: null
+        property int anchor: 0
+        property real pressX: 0
+        property bool dragged: false
+        signal picked()
+        signal chosen()
+        function at(text, x) { return text.positionAt(text.mapFromItem(rowSelect, x, 0).x, text.height / 2); }
+        hoverEnabled: true
+        preventStealing: true
+        onPressed: function(mouse) {
+            dragged = false;
+            pressX = mouse.x;
+            from = null;
+            for (var i = 0; i < texts.length; i++) {
+                texts[i].deselect();
+                var x = texts[i].mapFromItem(rowSelect, mouse.x, 0).x;
+                if (texts[i].visible && x >= 0 && x <= texts[i].width) {
+                    from = texts[i];
+                    anchor = at(from, mouse.x);
+                }
+            }
+        }
+        onPositionChanged: function(mouse) {
+            if (!pressed || !from || (!dragged && Math.abs(mouse.x - pressX) < 4))
+                return;
+            dragged = true;
+            from.forceActiveFocus();
+            from.select(anchor, at(from, mouse.x));
+        }
+        onClicked: if (!dragged) picked()
+        onDoubleClicked: chosen()
+    }
+
     // A small button of the column popup, which looks like one whether the
     // mouse is over it or not: filled with the accent when it is the one
     // Enter would mean, outlined otherwise.
@@ -10905,11 +10943,12 @@ ApplicationWindow {
                         ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.22)
                         : rowArea.containsMouse ? Qt.rgba(win.textColor.r, win.textColor.g, win.textColor.b, 0.08)
                         : "transparent"
-                    Text {
+                    SelectText {
+                        id: rowName
                         anchors.verticalCenter: parent.verticalCenter
                         x: row.head ? 4 : 8 + (modelData.group ? Math.round(win.fontSize * 1.2) : 0)
                         width: row.width - x - (hint.visible ? hint.implicitWidth + 12 : 8) - (row.ticked ? tickMark.width + 4 : 0)
-                        elide: Text.ElideRight
+                        clip: true
                         text: row.head
                             ? (picker.closed[modelData.group] && search.text.trim().length === 0 ? "▸ " : "▾ ")
                                 + modelData.group + "  (" + modelData.count + ")"
@@ -10932,7 +10971,7 @@ ApplicationWindow {
                         font.family: win.font.family
                         font.pixelSize: win.fontSize
                     }
-                    Text {
+                    SelectText {
                         id: hint
                         visible: !row.head && !!modelData.hint
                         anchors.verticalCenter: parent.verticalCenter
@@ -10943,12 +10982,12 @@ ApplicationWindow {
                         font.family: win.font.family
                         font.pixelSize: win.smallSize
                     }
-                    MouseArea {
+                    RowSelect {
                         id: rowArea
                         anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: picker.take(row.index)
-                        onDoubleClicked: {
+                        texts: [rowName, hint]
+                        onPicked: picker.take(row.index)
+                        onChosen: {
                             picker.take(row.index);
                             if (!row.head)
                                 picker.apply();
@@ -12060,38 +12099,37 @@ ApplicationWindow {
                         : "transparent"
                     // The format in a column of its own, and what it shows beside
                     // it, cut short rather than past the edge.
-                    Text {
+                    SelectText {
                         id: formatText
                         x: 8
                         anchors.verticalCenter: parent.verticalCenter
                         // As wide as the longest format, but never past 45% of the row.
                         width: Math.min(formatPopup.formatWidth, Math.round(parent.width * 0.45))
-                        elide: Text.ElideRight
                         clip: true
                         text: choice.modelData.format
                         color: win.textColor
                         font.family: win.monoFamily
                         font.pixelSize: win.smallSize
                     }
-                    Text {
+                    SelectText {
+                        id: showsText
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: formatText.right
                         anchors.leftMargin: 8
                         anchors.right: parent.right
                         anchors.rightMargin: 8
-                        elide: Text.ElideRight
                         clip: true
                         text: choice.modelData.shows
                         color: win.mutedColor
                         font.family: win.font.family
                         font.pixelSize: win.smallSize
                     }
-                    MouseArea {
+                    RowSelect {
                         id: choiceArea
                         anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: formatPopup.take(choice.index)
-                        onDoubleClicked: {
+                        texts: [formatText, showsText]
+                        onPicked: formatPopup.take(choice.index)
+                        onChosen: {
                             formatPopup.take(choice.index);
                             formatPopup.apply();
                         }
