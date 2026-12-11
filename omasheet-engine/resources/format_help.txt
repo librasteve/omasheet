@@ -10,9 +10,9 @@
 # below, so the meaning may be long; keep the symbol and the example short.
 
 == general | Number Scientific Quantity Duration
-: With no format a number is shown in full, in the literal form of its type. general rounds it for reading instead, and marks · where it cuts. A column with no type takes only general.
+: With no format a number is shown in full, in the literal form of its type. general adjusts & rounds it for legibility instead, and marks · where it cuts. A column with no type takes only general.
 general | rounded to 3 places, long numbers in e notation | general → 0.333·
-; | on a quantity column, after the unit | g; general → 12.346·
+; | on a quantity column, after the unit | m; general → 12.346·
 
 == Shape of a format | Number Scientific Quantity
 : A format is flags, a width, .places and a conversion, in that order. Only the conversion is needed. `08.2f` is zero fill, width 8, 2 places, fixed: 00012.50.
@@ -23,6 +23,24 @@ general | rounded to 3 places, long numbers in e notation | general → 0.333·
 (space) | a space where a + would go | " .1f" → " 2.5"
 0 | fill the width with zeros | 08.2f → 00012.50
 - | align left in the width | -8.1f → 2.5
+
+== Flags | Scientific Quantity
+: The flags from here come before those above, in the order listed.
+± | value ± uncertainty | ±.2f → 10.50 ± 0.30
+~ | the value alone, with no uncertainty | ~.2f → 10.50
+
+== Flags | Quantity
+v | the unit in each row instead of the head | m; v.1f → 10.5m
+_ | a space before the unit in each row: after v or $ | m; v_.1f → 10.5 m
+^ | the unit as the parser reads it, m.s^-1, not m⋅s⁻¹ | m.s^-1; v^.1f → 9.8m.s^-1
+
+== Flags | Money
+$ | its sign before the number in each row, its code after where it has none | EUR; $ → €4.55
+$> | as $, with the sign after the number | JPY; $>.0f → 144¥
+p c | pence or cents; with $, in each row | GBP; $p → 24.5p
+
+== Flags | Metric
+* | goes before the unit, not here: each value with the prefix that suits it | *m → 1.5km
 
 == Width and places | Number Scientific Quantity
 8 | at least 8 characters wide | 8.1f → "     2.5"

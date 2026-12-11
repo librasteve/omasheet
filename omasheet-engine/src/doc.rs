@@ -714,6 +714,8 @@ pub fn entry_hint(style: &Style, ty: &str) -> String {
 fn legend(text: &str, families_of_column: &[&str], samples: (&str, &str)) -> String {
     let mut out = Vec::new();
     let mut shown = false;
+    // Sections of one title, for different families, show under one heading.
+    let mut last = "";
     for line in text.lines() {
         let line = line.trim_end();
         if line.is_empty() || line.starts_with('#') {
@@ -731,8 +733,9 @@ fn legend(text: &str, families_of_column: &[&str], samples: (&str, &str)) -> Str
             shown = families
                 .split_whitespace()
                 .any(|f| f == "Any" || families_of_column.contains(&f));
-            if shown {
-                out.push(format!("#\t{}", title.trim()));
+            if shown && title.trim() != last {
+                last = title.trim();
+                out.push(format!("#\t{last}"));
             }
         } else if shown {
             if let Some(note) = line.strip_prefix(": ") {

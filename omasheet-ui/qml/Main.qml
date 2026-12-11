@@ -11330,7 +11330,7 @@ ApplicationWindow {
         // Always above the Set popups, whichever opened or was used last.
         z: 10
         padding: 8
-        width: Math.min(Math.round(win.fontSize * 32), win.width - 16)
+        width: Math.min(Math.round(win.fontSize * 33.5), win.width - 16)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         focus: true
         // The lines of the legend: `{title}` for a heading, else `{symbol, meaning, example}`.
@@ -11398,7 +11398,7 @@ ApplicationWindow {
                     required property var modelData
                     readonly property bool head: modelData.title !== undefined
                     readonly property bool note: modelData.note !== undefined
-                    readonly property real room: width - 14
+                    readonly property real room: width - 24
                     width: ListView.view.width
                     height: head ? Math.round(win.fontSize * 2.1)
                         : note ? noteText.implicitHeight + 8
@@ -11443,7 +11443,7 @@ ApplicationWindow {
                     SelectText {
                         visible: symbolText.visible
                         anchors.right: parent.right
-                        anchors.rightMargin: 14
+                        anchors.rightMargin: 24
                         anchors.top: parent.top
                         anchors.topMargin: 2
                         width: Math.min(implicitWidth, legendRow.room - symbolText.width - 12)
