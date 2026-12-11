@@ -9360,6 +9360,45 @@ ApplicationWindow {
         textFormat: TextEdit.PlainText
     }
 
+    // The text of a help pane, all of it one text, so a drag can select any
+    // run of it; it scrolls to follow a selection dragged past an edge.
+    component HelpBody: Flickable {
+        id: help
+        property alias html: helpText.text
+        // A paragraph of `html`: `text` as it is written, spaces and all.
+        function span(text, style) {
+            return "<span style=\"white-space: pre-wrap; " + (style || "") + "\">"
+                + String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") + "</span>";
+        }
+        function para(spans, above) {
+            return "<p style=\"margin: " + (above || 0) + "px 0 0 0\">" + spans + "</p>";
+        }
+        contentWidth: width
+        contentHeight: helpText.height
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {}
+        SelectText {
+            id: helpText
+            // Clear of the scroll bar.
+            width: help.width - 24
+            textFormat: TextEdit.RichText
+            wrapMode: TextEdit.Wrap
+            color: win.textColor
+            font.family: win.font.family
+            font.pixelSize: win.smallSize
+            onCursorRectangleChanged: {
+                if (!activeFocus)
+                    return;
+                var r = cursorRectangle;
+                if (r.y < help.contentY)
+                    help.contentY = r.y;
+                else if (r.y + r.height > help.contentY + help.height)
+                    help.contentY = r.y + r.height - help.height;
+            }
+        }
+    }
+
     // Over a list row whose text can be copied: a drag selects within the text
     // it started on, and only a click that did not drag picks the row.
     component RowSelect: MouseArea {
@@ -11333,22 +11372,27 @@ ApplicationWindow {
         width: Math.min(Math.round(win.fontSize * 33.5), win.width - 16)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         focus: true
-        // The lines of the legend: `{title}` for a heading, else `{symbol, meaning, example}`.
-        property var lines: []
+        // The legend's lines are headings, notes, or a symbol, what it does and
+        // an example, tab between.
         onOpened: {
+            var muted = "color: " + win.mutedColor;
+            var mono = "font-family: '" + win.monoFamily + "'";
+            var out = legendList.para(legendList.span(legend.title,
+                "font-weight: bold; font-size: " + win.fontSize + "px"));
             var rows = legend.source().split("\n");
-            var out = [];
             for (var i = 0; i < rows.length; i++) {
                 var f = rows[i].split("\t");
                 if (f[0] === "#")
-                    out.push({title: f[1]});
+                    out += legendList.para(legendList.span(f[1], "font-weight: bold; " + muted), 10);
                 else if (f[0] === ":")
-                    out.push({note: f[1]});
+                    out += legendList.para(legendList.span(f[1]), 4);
                 else if (f.length >= 3)
-                    out.push({symbol: f[0], meaning: f[1], example: f[2]});
+                    out += legendList.para(legendList.span(f[0], mono) + legendList.span("    ")
+                            + legendList.span(f[2], mono + "; " + muted), 6)
+                        + legendList.para(legendList.span(f[1], muted));
             }
-            lines = out;
-            legendList.positionViewAtBeginning();
+            legendList.html = out;
+            legendList.contentY = 0;
         }
         onClosed: legend.back()
         // Beside the box it came from, to its right where there is room.
@@ -11372,101 +11416,12 @@ ApplicationWindow {
             Keys.onEscapePressed: legend.close()
             Keys.onReturnPressed: legend.close()
             Keys.onEnterPressed: legend.close()
-            SelectText {
-                Layout.fillWidth: true
-                text: legend.title
-                color: win.textColor
-                font.family: win.font.family
-                font.pixelSize: win.fontSize
-                font.bold: true
-            }
-            ListView {
+            HelpBody {
                 id: legendList
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(Math.round(win.fontSize * 4), Math.min(
-                    Math.min(contentHeight, Math.round(win.fontSize * 26)) + legend.stretch,
+                    Math.min(contentHeight, Math.round(win.fontSize * 28)) + legend.stretch,
                     Math.round(win.height * 0.7), win.roomFor(legendList, legend.y, Math.round(win.fontSize * 7))))
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                model: legend.lines
-                ScrollBar.vertical: ScrollBar {}
-                // A heading; a note, wrapped across the panel; or a row of two lines:
-                // the symbol and, at the right, its example, and under them what it
-                // does, wrapped. So no column has to be wide enough for the longest.
-                delegate: Item {
-                    id: legendRow
-                    required property var modelData
-                    readonly property bool head: modelData.title !== undefined
-                    readonly property bool note: modelData.note !== undefined
-                    readonly property real room: width - 24
-                    width: ListView.view.width
-                    height: head ? Math.round(win.fontSize * 2.1)
-                        : note ? noteText.implicitHeight + 8
-                        : symbolText.implicitHeight + meaningText.implicitHeight + 8
-                    SelectText {
-                        visible: legendRow.head
-                        anchors.left: parent.left
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 2
-                        text: legendRow.head ? legendRow.modelData.title : ""
-                        color: win.mutedColor
-                        font.family: win.font.family
-                        font.pixelSize: win.smallSize
-                        font.bold: true
-                    }
-                    SelectText {
-                        id: noteText
-                        visible: legendRow.note
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.topMargin: 2
-                        width: legendRow.room
-                        wrapMode: TextEdit.Wrap
-                        text: legendRow.note ? legendRow.modelData.note : ""
-                        color: win.textColor
-                        font.family: win.font.family
-                        font.pixelSize: win.smallSize
-                    }
-                    SelectText {
-                        id: symbolText
-                        visible: !legendRow.head && !legendRow.note
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.topMargin: 2
-                        width: Math.min(implicitWidth, legendRow.room)
-                        clip: true
-                        text: visible ? legendRow.modelData.symbol : ""
-                        color: win.textColor
-                        font.family: win.monoFamily
-                        font.pixelSize: win.smallSize
-                    }
-                    SelectText {
-                        visible: symbolText.visible
-                        anchors.right: parent.right
-                        anchors.rightMargin: 24
-                        anchors.top: parent.top
-                        anchors.topMargin: 2
-                        width: Math.min(implicitWidth, legendRow.room - symbolText.width - 12)
-                        clip: true
-                        horizontalAlignment: TextEdit.AlignRight
-                        text: visible ? legendRow.modelData.example : ""
-                        color: win.mutedColor
-                        font.family: win.monoFamily
-                        font.pixelSize: win.smallSize
-                    }
-                    SelectText {
-                        id: meaningText
-                        visible: symbolText.visible
-                        anchors.left: parent.left
-                        anchors.top: symbolText.bottom
-                        width: legendRow.room
-                        wrapMode: TextEdit.Wrap
-                        text: visible ? legendRow.modelData.meaning : ""
-                        color: win.mutedColor
-                        font.family: win.font.family
-                        font.pixelSize: win.smallSize
-                    }
-                }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -11504,7 +11459,7 @@ ApplicationWindow {
                         if (!pressed)
                             return;
                         var most = win.roomFor(legendList, legend.y, Math.round(win.fontSize * 7))
-                            - Math.min(legendList.contentHeight, Math.round(win.fontSize * 26));
+                            - Math.min(legendList.contentHeight, Math.round(win.fontSize * 28));
                         legend.stretch = Math.min(Math.max(0, most), Math.max(-Math.round(win.fontSize * 6),
                             was + mapToItem(null, mouse.x, mouse.y).y - fromY));
                     }
@@ -11582,27 +11537,28 @@ ApplicationWindow {
         property var table: []
         // How much taller than its usual height the list has been dragged.
         property real stretch: 0
-        // The widths of the columns, in ems of the text, for the head and the rows alike.
-        readonly property var widths: [3.6, 5, 3.2, 7]
-        function colW(i) { return Math.round(win.fontSize * widths[i]); }
-        function colX(i) {
-            var x = 0;
-            for (var k = 0; k < i; k++)
-                x += colW(k) + 8;
-            return x;
-        }
         focus: true
         onOpened: {
+            var muted = "color: " + win.mutedColor;
+            var mono = "font-family: '" + win.monoFamily + "'";
+            // Columns of one width in a fixed font, so they line up as copied too.
+            function line(cells) {
+                return cells[0].padEnd(8) + cells[1].padEnd(8) + cells[2].padEnd(8) + cells[3];
+            }
+            var out = prefixList.para(prefixList.span("Prefixes",
+                    "font-weight: bold; font-size: " + win.fontSize + "px"))
+                + prefixList.para(prefixList.span("Put before a unit: 1km is 1000m. Use binary ones for data: 1Kib is 1024b. Use with a dot for numbers: 1M. is 1,000,000.", muted), 4)
+                + prefixList.para(prefixList.span(line(["Symbol", "Name", "Power", "Size"]), mono + "; font-weight: bold; " + muted), 8);
             var rows = file.prefixTable().split("\n");
-            var out = [];
             for (var i = 0; i < rows.length; i++) {
                 var f = rows[i].split("\t");
                 if (f.length < 4)
                     continue;
-                out.push({symbol: f[0], name: f[1], base: parseInt(f[2]), exp: parseInt(f[3])});
+                var p = {base: parseInt(f[2]), exp: parseInt(f[3])};
+                out += prefixList.para(prefixList.span(line([f[0], f[1], power(p), value(p)]), mono), 2);
             }
-            table = out;
-            prefixList.positionViewAtBeginning();
+            prefixList.html = out;
+            prefixList.contentY = 0;
         }
         onClosed: unitPopup.visible ? unitPopup.focusSearch() : grid.forceActiveFocus()
         // Beside the box it came from, to its right where there is room.
@@ -11656,83 +11612,12 @@ ApplicationWindow {
             Keys.onEscapePressed: prefixHelp.close()
             Keys.onReturnPressed: prefixHelp.close()
             Keys.onEnterPressed: prefixHelp.close()
-            SelectText {
-                Layout.fillWidth: true
-                text: "Prefixes"
-                color: win.textColor
-                font.family: win.font.family
-                font.pixelSize: win.fontSize
-                font.bold: true
-            }
-            SelectText {
-                Layout.fillWidth: true
-                Layout.maximumWidth: prefixHelp.availableWidth
-                wrapMode: TextEdit.Wrap
-                text: "Put before a unit: 1km is 1000m. Use binary ones for data: 1Kib is 1024b. Use with a dot for numbers: 1M. is 1,000,000."
-                color: win.mutedColor
-                font.family: win.font.family
-                font.pixelSize: win.smallSize
-            }
-            // The head and the rows are laid out by the same fixed columns, so
-            // that they line up whatever the text in them.
-            Item {
-                Layout.fillWidth: true
-                implicitHeight: Math.round(win.smallSize * 1.8)
-                Repeater {
-                    model: ["Symbol", "Name", "Power", "Size"]
-                    SelectText {
-                        required property int index
-                        required property string modelData
-                        x: prefixHelp.colX(index)
-                        width: prefixHelp.colW(index)
-                        anchors.verticalCenter: parent.verticalCenter
-                        horizontalAlignment: TextEdit.AlignLeft
-                        clip: true
-                        text: modelData
-                        color: win.mutedColor
-                        font.family: win.font.family
-                        font.pixelSize: win.smallSize
-                        font.bold: true
-                    }
-                }
-            }
-            ListView {
+            HelpBody {
                 id: prefixList
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(Math.round(win.fontSize * 4), Math.min(
-                    Math.min(contentHeight, Math.round(win.fontSize * 22)) + prefixHelp.stretch,
+                    Math.min(contentHeight, Math.round(win.fontSize * 27)) + prefixHelp.stretch,
                     Math.round(win.height * 0.7), win.roomFor(prefixList, prefixHelp.y, Math.round(win.fontSize * 7))))
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                model: prefixHelp.table
-                ScrollBar.vertical: ScrollBar {}
-                delegate: Item {
-                    id: prefixRow
-                    required property var modelData
-                    width: ListView.view.width
-                    height: Math.round(win.fontSize * 1.6)
-                    Repeater {
-                        model: [
-                            [prefixRow.modelData.symbol, true],
-                            [prefixRow.modelData.name, false],
-                            [prefixHelp.power(prefixRow.modelData), false],
-                            [prefixHelp.value(prefixRow.modelData), false]
-                        ]
-                        SelectText {
-                            required property int index
-                            required property var modelData
-                            x: prefixHelp.colX(index)
-                            width: prefixHelp.colW(index)
-                            anchors.verticalCenter: parent.verticalCenter
-                            horizontalAlignment: TextEdit.AlignLeft
-                            clip: true
-                            text: modelData[0]
-                            color: win.textColor
-                            font.family: modelData[1] ? win.monoFamily : win.font.family
-                            font.pixelSize: win.smallSize
-                        }
-                    }
-                }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -11770,7 +11655,7 @@ ApplicationWindow {
                         if (!pressed)
                             return;
                         var most = win.roomFor(prefixList, prefixHelp.y, Math.round(win.fontSize * 7))
-                            - Math.min(prefixList.contentHeight, Math.round(win.fontSize * 22));
+                            - Math.min(prefixList.contentHeight, Math.round(win.fontSize * 27));
                         prefixHelp.stretch = Math.min(Math.max(0, most), Math.max(-Math.round(win.fontSize * 6),
                             was + mapToItem(null, mouse.x, mouse.y).y - fromY));
                     }
