@@ -1,0 +1,212 @@
+pane,type,section,format,meaning,example
+popup,[type not set],,general,adjusts & rounds for legibility,
+popup,Integer,,general,adjusts & rounds for legibility,
+popup,Integer,,'d,grouped in threes,
+popup,Integer,,x,hex,
+popup,Integer,,#x,hex with 0x,
+popup,Integer,,#08x,"hex, eight digits",
+popup,Integer,,o,octal,
+popup,Integer,,#o,octal with a leading 0,
+popup,Integer,,b,binary,
+popup,Integer,,08b,"binary, eight digits",
+popup,Decimal,,general,adjusts & rounds for legibility,
+popup,Decimal,,'.2f,"grouped, two places",
+popup,Decimal,,.2f,two places,
+popup,Decimal,,.0f,no places,
+popup,Decimal,,+.1f,"a sign, one place",
+popup,Decimal,,.3g,three significant digits,
+popup,Decimal,,.3e,"e notation, three places",
+popup,Fraction,,general,adjusts & rounds for legibility,
+popup,Fraction,,'.2f,"grouped, two places",
+popup,Fraction,,.2f,two places,
+popup,Fraction,,.0f,no places,
+popup,Fraction,,+.1f,"a sign, one place",
+popup,Fraction,,.3g,three significant digits,
+popup,Fraction,,.3e,"e notation, three places",
+popup,Percent,,general,adjusts & rounds for legibility,
+popup,Percent,,'.2f,"grouped, two places",
+popup,Percent,,.2f,two places,
+popup,Percent,,.0f,no places,
+popup,Percent,,+.1f,"a sign, one place",
+popup,Percent,,.3g,three significant digits,
+popup,Percent,,.3e,"e notation, three places",
+popup,Float,,general,adjusts & rounds for legibility,
+popup,Float,,'.2f,"grouped, two places",
+popup,Float,,.2f,two places,
+popup,Float,,.0f,no places,
+popup,Float,,+.1f,"a sign, one place",
+popup,Float,,.3g,three significant digits,
+popup,Float,,.3e,"e notation, three places",
+popup,Scientific,,general,adjusts & rounds for legibility,
+popup,Scientific,,.2f,"(nn) style, 2 places",
+popup,Scientific,,.3e-3,"(nn) style, e notation",
+popup,Scientific,,±.2f,"± uncertainty, 2 places",
+popup,Scientific,,±.3e-3,± with e notation,
+popup,Scientific,,~.2f,"value only, 2 places",
+popup,Scientific,,~.3e-3,"value only, e notation",
+popup,Complex,,general,adjusts & rounds for legibility,
+popup,Hex,,general,adjusts & rounds for legibility,
+popup,Hex,,x,"hex, no prefix",
+popup,Hex,,#x,hex with 0x,
+popup,Hex,,#08x,"hex, eight digits",
+popup,Hex,,08X,"eight digits, capitals",
+popup,Rgb,,general,adjusts & rounds for legibility,
+popup,Rgb,,x,"hex, no prefix",
+popup,Rgb,,#x,hex with 0x,
+popup,Rgb,,#08x,"hex, eight digits",
+popup,Rgb,,08X,"eight digits, capitals",
+popup,Octal,,general,adjusts & rounds for legibility,
+popup,Octal,,o,"octal, no prefix",
+popup,Octal,,#o,octal with a leading 0,
+popup,Octal,,03o,three digits at least,
+popup,Binary,,general,adjusts & rounds for legibility,
+popup,Binary,,b,"binary, no prefix",
+popup,Binary,,#b,binary with 0b,
+popup,Binary,,08b,eight digits,
+popup,Boolean,,10,1 and 0,
+popup,Boolean,,xo,x and o,
+popup,Boolean,,XO,X and O,
+popup,Boolean,,✓✗,a tick and a cross,
+popup,String,,clip,cut at the edge,
+popup,String,,wrap,carried on to more lines,
+popup,Date,,%d %b %Y,31 Jan 2025,
+popup,Date,,%a %-d %b %Y,Fri 31 Jan 2025,
+popup,Date,,%A %d %B %Y,Friday 31 January 2025,
+popup,Date,,%Y-%m-%d,2025-01-31,
+popup,Date,,%d/%m/%Y,31/01/2025,
+popup,Date,,%x,as the locale writes it,
+popup,Clock,,%H:%M,17:05,
+popup,Clock,,%H:%M:%S,17:05:00,
+popup,Clock,,%-I:%M %p,5:05 PM,
+popup,Clock,,%X,as the locale writes it,
+popup,Datetime,,%d %b %Y %H:%M,31 Jan 2025 17:05,
+popup,Datetime,,%Y-%m-%d %H:%M:%S,2025-01-31 17:05:00,
+popup,Datetime,,%d/%m/%Y %H:%M %Z,31/01/2025 17:05 BST,
+popup,Datetime,,%a %-d %b %H:%M,Fri 31 Jan 17:05,
+popup,Datetime,,%c,as the locale writes it,
+popup,Duration,,general,adjusts & rounds for legibility,
+popup,Duration,,iso,PT1H30M,
+popup,Quantity,,general,adjusts & rounds for legibility,
+popup,Quantity,,; .10s,"own unit, 10 digits",
+popup,Quantity,,; _.10s,"as above, a space",
+popup,Quantity,,; .3e,e notation,
+popup,Quantity,,; ±.3e,± e notation,
+popup,Mass,,kg; general,adjusts & rounds for legibility,
+popup,Mass,,kg,the unit in the head,
+popup,Mass,,*g,the prefix that suits each,
+popup,Mass,,kg; .1f,"(nn) style, 1 place",
+popup,Mass,,kg; ±.1f,"± uncertainty, 1 place",
+popup,Mass,,kg; ~.1f,"value only, 1 place",
+popup,Mass,,kg; ~.3e-3,"value only, e notation",
+popup,Mass,,kg; .10s,10 digits if exact,
+popup,Mass,,kg; v,the unit in each row,
+popup,Mass,,kg; v.1f,"in each row, 1 place",
+popup,Mass,,kg; v_,"unit in row, spaced",
+popup,Angle,,°; general,adjusts & rounds for legibility,
+popup,Angle,,°,the unit in the head,
+popup,Angle,,dms,45°30′30″,
+popup,Angle,,dms.1,45°30′30.0″,
+popup,Angle,,°; .1f,"(nn) style, 1 place",
+popup,Angle,,°; ±.1f,"± uncertainty, 1 place",
+popup,Angle,,°; ~.1f,"value only, 1 place",
+popup,Angle,,°; ~.3e-3,"value only, e notation",
+popup,Angle,,°; .10s,10 digits if exact,
+popup,Angle,,°; v,the unit in each row,
+popup,Angle,,°; v.1f,"in each row, 1 place",
+popup,Angle,,°; v_,"unit in row, spaced",
+popup,Time,,s; general,adjusts & rounds for legibility,
+popup,Time,,s,the unit in the head,
+popup,Time,,*s,the prefix that suits each,
+popup,Time,,%H:%M:%S,"+01:30:00, may pass 24h",
+popup,Time,,%H:%M,+01:30,
+popup,Time,,%M:%S,+90:00,
+popup,Currency,,USD; general,adjusts & rounds for legibility,
+popup,Currency,,USD,"code in head, 2 places",
+popup,Currency,,USD; $,the sign in each row,
+popup,Currency,,USD; $.0f,"the sign, no places",
+popup,Currency,,USD; $'.2f,"sign, grouped, 2 places",
+popup,Currency,,USD; $>,sign after the number,
+popup,Currency,,USD; .4f,four places,
+popup,Currency,,USD; v,the code in each row,
+popup,Currency,,USD; .8f,"eight places, for a coin",
+popup,GPS,,dms,51°30′27″N 0°7′40″W,
+popup,GPS,,dms.1,51°30′26.6″N 0°7′40.1″W,
+popup,Color,,oklch,oklch(62.8% 0.258 29),
+popup,Color,,hex,"#ff0000, in sRGB",
+popup,Color,,fill,"the cell filled, no text",
+help,Integer Decimal Fraction Percent Float Scientific Complex Hex Rgb Octal Binary Duration Quantity Mass Angle Time Currency,general,,"With no format a number is shown in full, in the literal form of its type. general adjusts & rounds it for legibility instead, and marks · where it cuts. A column with no type takes only general.",
+help,Integer Decimal Fraction Percent Float Scientific Complex Hex Rgb Octal Binary Duration Quantity Mass Angle Time Currency,general,general,"rounded to 3 places, long numbers in e notation",general → 0.333·
+help,Integer Decimal Fraction Percent Float Scientific Complex Hex Rgb Octal Binary Duration Quantity Mass Angle Time Currency,general,;,"on a quantity column, after the unit",m; general → 12.346·
+help,Integer Decimal Fraction Percent Float Scientific Complex Hex Rgb Octal Binary Quantity Mass Angle Time Currency,Shape of a format,,"A format is flags, a width, .places and a conversion, in that order. Only the conversion is needed. `08.2f` is zero fill, width 8, 2 places, fixed: 00012.50.",
+help,Integer Decimal Fraction Percent Float Scientific Complex Hex Rgb Octal Binary Quantity Mass Angle Time Currency,Flags,',group the digits in threes,"'.0f → 1,234"
+help,Integer Decimal Fraction Percent Float Scientific Complex Hex Rgb Octal Binary Quantity Mass Angle Time Currency,Flags,+,always show the sign,+.1f → +2.5
+help,Integer Decimal Fraction Percent Float Scientific Complex Hex Rgb Octal Binary Quantity Mass Angle Time Currency,Flags,(space),a space where a + would go,""" .1f"" → "" 2.5"""
+help,Integer Decimal Fraction Percent Float Scientific Complex Hex Rgb Octal Binary Quantity Mass Angle Time Currency,Flags,0,fill the width with zeros,08.2f → 00012.50
+help,Integer Decimal Fraction Percent Float Scientific Complex Hex Rgb Octal Binary Quantity Mass Angle Time Currency,Flags,-,align left in the width,-8.1f → 2.5
+help,Scientific Quantity Mass Angle Time Currency,Flags,,"The flags from here come before those above, in the order listed.",
+help,Scientific Quantity Mass Angle Time Currency,Flags,±,value ± uncertainty,±.2f → 10.50 ± 0.30
+help,Scientific Quantity Mass Angle Time Currency,Flags,~,"the value alone, with no uncertainty",~.2f → 10.50
+help,Quantity Mass Angle Time Currency,Flags,v,the unit in each row instead of the head,m; v.1f → 10.5m
+help,Quantity Mass Angle Time Currency,Flags,_,a space before the unit in each row: after v or $,m; v_.1f → 10.5 m
+help,Quantity Mass Angle Time Currency,Flags,^,"the unit as the parser reads it, m.s^-1, not m⋅s⁻¹",m.s^-1; v^.1f → 9.8m.s^-1
+help,Quantity Currency,Flags,$,"its sign before the number in each row, its code after where it has none",EUR; $ → €4.55
+help,Quantity Currency,Flags,$>,"as $, with the sign after the number",JPY; $>.0f → 144¥
+help,Quantity Currency,Flags,p c,"pence or cents; with $, in each row",GBP; $p → 24.5p
+help,Quantity Mass Angle Time,Flags,*,"goes before the unit, not here: each value with the prefix that suits it",*m → 1.5km
+help,Integer Decimal Fraction Percent Float Scientific Complex Hex Rgb Octal Binary Quantity Mass Angle Time Currency,Width and places,8,at least 8 characters wide,"8.1f → ""     2.5"""
+help,Integer Decimal Fraction Percent Float Scientific Complex Hex Rgb Octal Binary Quantity Mass Angle Time Currency,Width and places,.2,2 places after the point,.2f → 3.14
+help,Integer Decimal Fraction Percent Float Complex Hex Rgb Octal Binary,Conversions,d,a whole number,d → 42
+help,Integer Decimal Fraction Percent Float Complex Hex Rgb Octal Binary,Conversions,f,fixed places,.2f → 3.14
+help,Integer Decimal Fraction Percent Float Complex Hex Rgb Octal Binary,Conversions,e,a mantissa and an exponent,.3e → 3.142e0
+help,Integer Decimal Fraction Percent Float Complex Hex Rgb Octal Binary,Conversions,g,whichever of f and e reads better,.3g → 3.14
+help,Integer Decimal Fraction Percent Float Complex Hex Rgb Octal Binary,Conversions,x X,"hexadecimal, in lower or upper case",x → ff
+help,Integer Decimal Fraction Percent Float Complex Hex Rgb Octal Binary,Conversions,o,octal,o → 17
+help,Integer Decimal Fraction Percent Float Complex Hex Rgb Octal Binary,Conversions,b,binary,b → 101
+help,Scientific Quantity Mass Angle Time Currency,Conversions,f,fixed places,.2f → 10.50
+help,Scientific Quantity Mass Angle Time Currency,Conversions,e,a mantissa and an exponent,.3e → 1.050e1
+help,Scientific Quantity Mass Angle Time Currency,Conversions,e-3,"the same exponent for every cell, here 10^-3",.1e-3 → 10500.0e-3
+help,Scientific Quantity Mass Angle Time Currency,Conversions,g,whichever of f and e reads better,.3g → 10.5
+help,Integer Decimal Fraction Percent Float Complex Hex Rgb Octal Binary,Scale,;,"then a scale word: the number is shown as so many of it, and the word follows",.1f; ppm → 5.0ppm
+help,Scientific Quantity Mass Angle Time Currency,Uncertainty,(nothing),the value with its uncertainty in brackets,.2f → 10.50(30)
+help,Scientific Quantity Mass Angle Time Currency,Uncertainty,±,value ± uncertainty,±.2f → 10.50 ± 0.30
+help,Scientific Quantity Mass Angle Time Currency,Uncertainty,~,the value alone,~.2f → 10.50
+help,Duration,Durations,,A Duration is shown as ISO 8601.,
+help,Duration,Durations,iso,an ISO 8601 duration,iso → PT1H30M
+help,Quantity Mass Angle Time Currency,Clock forms of a time,,"A Time may be shown as signed hours, minutes and seconds.",
+help,Quantity Mass Angle Time Currency,Clock forms of a time,%H:%M:%S,"signed hours, minutes and seconds; the hours pass 24",%H:%M:%S → +01:30:00
+help,Quantity Mass Angle Time Currency,Quantities,unit,"the unit the column shows and holds, once, in its head",Mass[g]
+help,Quantity Mass Angle Time Currency,Quantities,;,then a number format,g; ±.1f → 10.5 ± 0.3
+help,Quantity Mass Angle Time Currency,Quantities,v,the unit in each row instead of the head,g; v.1f → 10.5g
+help,Quantity Mass Angle Time Currency,Quantities,_,"with v, * or $, a space before the unit",g; v_.1f → 10.5 g
+help,Quantity Mass Angle Time Currency,Quantities,^,"the unit as the parser reads it, m.s^-1, not m⋅s⁻¹",m.s^-1; ^
+help,Quantity Mass Angle Time,Prefix,*,"before a metric unit: each value with the prefix that suits it (binary for B and b), in each row","*m → 1.5km, 2mm; *B → 1.5KiB"
+help,Quantity Currency,Money,$,"its sign before the number in each row, its code after where it has none",EUR; $ → €4.55
+help,Quantity Currency,Money,$>,"its sign after the number; with _, a space between",JPY; $>.0f → 144¥
+help,Date Clock Datetime,Date,%Y %y,year: 2025 or 25,%Y → 2025
+help,Date Clock Datetime,Date,%m %b %B,"month: 01, Jan or January",%b → Jan
+help,Date Clock Datetime,Date,%d %-d,"day: 05, or 5 with no padding",%-d → 5
+help,Date Clock Datetime,Date,%a %A,weekday: Fri or Friday,%a → Fri
+help,Date Clock Datetime,Date,%j,day of the year,%j → 031
+help,Date Clock Datetime,Time,%H %I,hour: 24 hour or 12 hour,%H → 17
+help,Date Clock Datetime,Time,%M %S,minute and second,%M → 05
+help,Date Clock Datetime,Time,%f %3f,"fraction of a second, or 3 digits of it",%3f → 250
+help,Date Clock Datetime,Time,%p,AM or PM,%p → PM
+help,Date Clock Datetime,Time,%Z %z,"the zone: BST, or +0100",%Z → BST
+help,Date Clock Datetime,As the locale writes it,%x,a date,%x → 31/01/2025
+help,Date Clock Datetime,As the locale writes it,%X,a time,%X → 17:05:00
+help,Date Clock Datetime,As the locale writes it,%c,a date and a time,%c → 31/01/2025 17:05
+help,Boolean,Symbols,,"A format is any two different characters: the symbol for true and then the one for false. A cell may be written as true or false, as 1 and 0, x and o, or as the column's own two symbols; the format only says how it is shown. Not a space, a ] or a %.",
+help,Boolean,Symbols,10,"1 for true, 0 for false",10 → 1
+help,Boolean,Symbols,xo,"x for true, o for false",xo → x
+help,Boolean,Symbols,XO,"X for true, O for false",XO → X
+help,Boolean,Symbols,✓✗,any two characters you like,✓✗ → ✓
+help,GPS,"Degrees, minutes, seconds",,"A point is shown as written, in decimal degrees, unless a format says otherwise. Latitude comes first, with N or S, then longitude, with E or W.",
+help,GPS,"Degrees, minutes, seconds",dms,"degrees, minutes and whole seconds",dms → 51°30′26″N 0°7′40″W
+help,GPS,"Degrees, minutes, seconds",dms.1,"with places of a second, up to 9",dms.1 → 51°30′26.6″N 0°7′40.1″W
+help,String,Long text,,"Text wider than its column spills over the empty cells to its right, unless a format says otherwise. The format only matters where the column has a width.",
+help,String,Long text,clip,cut off at the edge of the column,clip → a long no
+help,String,Long text,wrap,carried on to more lines inside the column,wrap → a long / note
+help,Color,Color,,"With no format a color is shown as it was written, and one a formula made in OKLCH.",
+help,Color,Color,oklch,"lightness, chroma and hue",oklch → oklch(62.796% 0.25768 29.234)
+help,Color,Color,hex,"the sRGB of it, brought into gamut",hex → #ff0000
+help,Color,Color,fill,"the cell filled with it and no text, in the app",fill → a red cell
