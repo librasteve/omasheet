@@ -11,7 +11,7 @@ With no format a number is shown in full, in the literal form of its type. gener
 
 ## Shape of a format
 
-A format is flags, a width, .places and a conversion, in that order. Only the conversion is needed. `08.2f` is zero fill, width 8, 2 places, fixed: 00012.50.
+A format is flags in any order, then an optional width, .places and a conversion. Only the conversion is needed. `08.2f` is zero fill, width 8, 2 places, fixed: 00012.50.
 
 ## Flags
 
@@ -23,7 +23,7 @@ A format is flags, a width, .places and a conversion, in that order. Only the co
 | `0` | fill the width with zeros | `08.2f → 00012.50` |
 | `-` | align left in the width | `-8.1f → 2.5` |
 
-The flags from here come before those above, in the order listed.
+These and the flags above may be written in any order, all before the width.
 
 |  |  |  |
 | --- | --- | --- |
@@ -38,9 +38,9 @@ The flags from here come before those above, in the order listed.
 
 |  |  |  |
 | --- | --- | --- |
-| `$` | its sign before the number in each row, its code after where it has none | `EUR; $ → €4.55` |
+| `$` | its symbol before the number in each row, its code after where it has none | `EUR; $ → €4.55` |
 | `$>` | as $, with the sign after the number | `JPY; $>.0f → 144¥` |
-| `p c` | pence or cents; with $, in each row | `GBP; $p → 24.5p` |
+| `p c` | pence or cents; with $ | `GBP; $p → 24.5p` |
 
 |  |  |  |
 | --- | --- | --- |
@@ -60,17 +60,14 @@ The flags from here come before those above, in the order listed.
 | `d` | a whole number | `d → 42` |
 | `f` | fixed places | `.2f → 3.14` |
 | `e` | a mantissa and an exponent | `.3e → 3.142e0` |
+| `e-3` | the same exponent for every cell, here 10^-3 | `.1e-3 → 10500.0e-3` |
 | `g` | whichever of f and e reads better | `.3g → 3.14` |
-| `x X` | hexadecimal, in lower or upper case | `x → ff` |
-| `o` | octal | `o → 17` |
-| `b` | binary | `b → 101` |
 
 |  |  |  |
 | --- | --- | --- |
-| `f` | fixed places | `.2f → 10.50` |
-| `e` | a mantissa and an exponent | `.3e → 1.050e1` |
-| `e-3` | the same exponent for every cell, here 10^-3 | `.1e-3 → 10500.0e-3` |
-| `g` | whichever of f and e reads better | `.3g → 10.5` |
+| `x X` | hexadecimal, in lower or upper case | `x → ff` |
+| `o` | octal | `o → 17` |
+| `b` | binary | `b → 101` |
 
 ## Scale
 

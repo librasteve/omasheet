@@ -469,52 +469,6 @@ impl SciFormat {
         if chars.is_empty() {
             return Err(error(0, 0, "empty"));
         }
-        // `±`, `~`, `v` and `_` come first, each once, in that order.
-        if chars.first() == Some(&'±') {
-            f.plus_minus = true;
-            i += 1;
-        } else if chars.first() == Some(&'~') {
-            f.value_only = true;
-            i += 1;
-        }
-        if quantity && chars.get(i) == Some(&'v') {
-            f.unit_down = true;
-            i += 1;
-        } else if quantity && chars.get(i) == Some(&'$') {
-            f.unit_down = true;
-            f.sign = true;
-            i += 1;
-            if chars.get(i) == Some(&'>') {
-                f.sign_after = true;
-                i += 1;
-            }
-        }
-        // `p` or `c`: a hundredth of the money, pence or cents; with `$` in
-        // each row, and without it the unit is shown once in the head.
-        if quantity && let Some(&c) = chars.get(i).filter(|c| matches!(c, 'p' | 'c')) {
-            f.sub = Some(c);
-            i += 1;
-        }
-        if chars.get(i) == Some(&'_') {
-            f.gap = true;
-            i += 1;
-        }
-        if quantity && chars.get(i) == Some(&'^') {
-            f.ascii = true;
-            i += 1;
-        }
-        let flags = i;
-        while let Some(c) = chars.get(i) {
-            match c {
-                '-' => f.left = true,
-                '+' => f.plus = true,
-                ' ' => f.space = true,
-                '0' => f.zero = true,
-                '\'' => f.group = true,
-                _ => break,
-            }
-            i += 1;
-        }
         let digits = |i: &mut usize| {
             let start = *i;
             while chars.get(*i).is_some_and(|c| c.is_ascii_digit()) {
@@ -522,11 +476,56 @@ impl SciFormat {
             }
             chars[start..*i].iter().collect::<String>()
         };
+        // The flags, in any order, then the width. A `0` before the width's
+        // digits is the flag. `shaped` is whether
+        // anything asks for a conversion after it, and `grouped` is where `'` is.
+        let mut shaped = false;
+        let mut grouped = 0;
+        while let Some(&c) = chars.get(i) {
+            match c {
+                '±' if !f.plus_minus => f.plus_minus = true,
+                '~' if !f.value_only => f.value_only = true,
+                'v' if quantity && !f.unit_down => f.unit_down = true,
+                // `$`, or `$>`: money with its sign in each row.
+                '$' if quantity && !f.sign => {
+                    f.unit_down = true;
+                    f.sign = true;
+                    if chars.get(i + 1) == Some(&'>') {
+                        f.sign_after = true;
+                        i += 1;
+                    }
+                }
+                // `p` or `c`: a hundredth of the money, pence or cents; with
+                // `$` in each row, and without it the unit is shown once in
+                // the head.
+                'p' | 'c' if quantity => {
+                    if f.sub.is_some_and(|sub| sub != c) {
+                        return Err(error(i, 1, "`p` or `c`, not both"));
+                    }
+                    f.sub = Some(c);
+                }
+                '_' if !f.gap => f.gap = true,
+                '^' if quantity && !f.ascii => f.ascii = true,
+                '-' => (f.left, shaped) = (true, true),
+                '+' => (f.plus, shaped) = (true, true),
+                ' ' => (f.space, shaped) = (true, true),
+                '0' => (f.zero, shaped) = (true, true),
+                '\'' => {
+                    (f.group, shaped) = (true, true);
+                    grouped = i;
+                }
+                _ => break,
+            }
+            if f.plus_minus && f.value_only {
+                return Err(error(i, 1, "`±` or `~`, not both"));
+            }
+            i += 1;
+        }
         let start = i;
         let n = digits(&mut i);
         if !n.is_empty() {
             match n.parse::<usize>() {
-                Ok(n) if n <= MAX_WIDTH => f.width = Some(n),
+                Ok(n) if n <= MAX_WIDTH => (f.width, shaped) = (Some(n), true),
                 _ => {
                     return Err(error(start, n.len(), &format!("width at most {MAX_WIDTH}")));
                 }
@@ -535,6 +534,7 @@ impl SciFormat {
         if chars.get(i) == Some(&'.') {
             let start = i;
             i += 1;
+            shaped = true;
             let n = digits(&mut i);
             // `.` alone is a precision of nought, as C has it.
             match if n.is_empty() {
@@ -552,9 +552,8 @@ impl SciFormat {
                 }
             }
         }
-        let named = i > flags;
         match chars.get(i) {
-            None if !named => return Ok(f),
+            None if !shaped => return Ok(f),
             None => {
                 return Err(error(i, 0, "must end in 'e', 'f', 'g' or 's'"));
             }
@@ -597,7 +596,7 @@ impl SciFormat {
             return Err(error(i, chars.len() - i, "nothing after the conversion"));
         }
         if f.group && f.conv == SciConv::Exp {
-            return Err(error(flags, i - flags, "'  groups only 'f' and 'g'"));
+            return Err(error(grouped, i - grouped, "'  groups only 'f' and 'g'"));
         }
         Ok(f)
     }
@@ -946,6 +945,19 @@ pub fn pretty_unit(unit: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flags_are_written_in_any_order_before_the_width() {
+        let read = |text: &str| SciFormat::parse_in(text, true);
+        assert_eq!(read("v_+8.2f"), read("+_v8.2f"));
+        assert_eq!(read("$>_'.0f"), read("'_$>.0f"));
+        assert_eq!(read("^v±-.1f"), read("±v^-.1f"));
+        assert_eq!(read("80.2f").unwrap().width, Some(80));
+        assert!(read("±~.1f").is_err());
+        assert!(read("pc.1f").is_err());
+        assert!(read("8v.1f").is_err());
+        assert!(read(".1fv").is_err());
+    }
 
     #[test]
     fn the_dot_is_general_written_short() {

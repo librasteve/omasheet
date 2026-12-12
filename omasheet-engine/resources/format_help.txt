@@ -15,7 +15,7 @@ general | rounded to 3 places, long numbers in e notation | general → 0.333·
 ; | on a quantity column, after the unit | m; general → 12.346·
 
 == Shape of a format | Number Scientific Quantity
-: A format is flags, a width, .places and a conversion, in that order. Only the conversion is needed. `08.2f` is zero fill, width 8, 2 places, fixed: 00012.50.
+: A format is flags in any order, then an optional width, .places and a conversion. Only the conversion is needed. `08.2f` is zero fill, width 8, 2 places, fixed: 00012.50.
 
 == Flags | Number Scientific Quantity
 ' | group the digits in threes | '.0f → 1,234
@@ -25,7 +25,7 @@ general | rounded to 3 places, long numbers in e notation | general → 0.333·
 - | align left in the width | -8.1f → 2.5
 
 == Flags | Scientific Quantity
-: The flags from here come before those above, in the order listed.
+: These and the flags above may be written in any order, all before the width.
 ± | value ± uncertainty | ±.2f → 10.50 ± 0.30
 ~ | the value alone, with no uncertainty | ~.2f → 10.50
 
@@ -35,9 +35,9 @@ _ | a space before the unit in each row: after v or $ | m; v_.1f → 10.5 m
 ^ | the unit as the parser reads it, m.s^-1, not m⋅s⁻¹ | m.s^-1; v^.1f → 9.8m.s^-1
 
 == Flags | Money
-$ | its sign before the number in each row, its code after where it has none | EUR; $ → €4.55
+$ | its symbol before the number in each row, its code after where it has none | EUR; $ → €4.55
 $> | as $, with the sign after the number | JPY; $>.0f → 144¥
-p c | pence or cents; with $, in each row | GBP; $p → 24.5p
+p c | pence or cents; with $ | GBP; $p → 24.5p
 
 == Flags | Metric
 * | goes before the unit, not here: each value with the prefix that suits it | *m → 1.5km
