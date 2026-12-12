@@ -11320,6 +11320,38 @@ ApplicationWindow {
     // or of a filter writes, for the type of the column, in sections that apply to
     // some types and not others. `source()` gives its lines, `back()` says where the
     // keyboard goes when it closes.
+    // Drag a help pane by its title: laid over the title text, it moves the
+    // pane `box`, and keeps the title on the window. The pane goes back beside
+    // its box the next time it is opened.
+    component MoveHandle: MouseArea {
+        id: handle
+        required property var box
+        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        property real fromX: 0
+        property real fromY: 0
+        property real wasX: 0
+        property real wasY: 0
+        onPressed: function(mouse) {
+            var at = mapToItem(null, mouse.x, mouse.y);
+            fromX = at.x;
+            fromY = at.y;
+            wasX = box.x;
+            wasY = box.y;
+        }
+        onPositionChanged: function(mouse) {
+            if (!pressed)
+                return;
+            var at = mapToItem(null, mouse.x, mouse.y);
+            var origin = box.parent.mapToItem(null, 0, 0);
+            var x = origin.x + wasX + at.x - fromX;
+            var y = origin.y + wasY + at.y - fromY;
+            x = Math.max(8, Math.min(x, win.width - box.width - 8));
+            y = Math.max(0, Math.min(y, win.height - Math.round(win.fontSize * 3)));
+            box.x = x - origin.x;
+            box.y = y - origin.y;
+        }
+    }
+
     component LegendPopup: Popup {
         id: legend
         property string title: ""
@@ -11379,6 +11411,7 @@ ApplicationWindow {
                 font.family: win.font.family
                 font.pixelSize: win.fontSize
                 font.bold: true
+                MoveHandle { anchors.fill: parent; box: legend }
             }
             ListView {
                 id: legendList
@@ -11556,7 +11589,7 @@ ApplicationWindow {
     LegendPopup {
         id: formatHelp
         title: "Formats"
-        source: function() { return file.formatHelp(formatPopup.type); }
+        source: function() { return file.formatHelp(); }
         back: function() { formatPopup.visible ? field.forceActiveFocus() : grid.forceActiveFocus(); }
     }
 
@@ -11663,6 +11696,7 @@ ApplicationWindow {
                 font.family: win.font.family
                 font.pixelSize: win.fontSize
                 font.bold: true
+                MoveHandle { anchors.fill: parent; box: prefixHelp }
             }
             SelectText {
                 Layout.fillWidth: true
