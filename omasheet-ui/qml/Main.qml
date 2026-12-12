@@ -11589,7 +11589,7 @@ ApplicationWindow {
     LegendPopup {
         id: formatHelp
         title: "Formats"
-        source: function() { return file.formatHelp(); }
+        source: function() { return file.formatHelp(formatPopup.type); }
         back: function() { formatPopup.visible ? field.forceActiveFocus() : grid.forceActiveFocus(); }
     }
 
