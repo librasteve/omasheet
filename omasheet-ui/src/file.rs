@@ -622,11 +622,11 @@ pub mod qobject {
         /// the binary ones.
         #[qinvokable]
         fn prefix_table(self: &File) -> QString;
-        /// The legend of the Formats panel: `#`, a tab and a title for each
-        /// section, and under it `symbol`, `meaning`, `example`
+        /// The legend of the Formats panel for a column type: `#`, a tab and a
+        /// title for each section, and under it `symbol`, `meaning`, `example`
         /// tab-separated, one to a line.
         #[qinvokable]
-        fn format_help(self: &File) -> QString;
+        fn format_help(self: &File, ty: &QString) -> QString;
         /// The legend of the Operators panel of the filter box for a column
         /// type, in the same form as `format_help`.
         #[qinvokable]
@@ -2375,8 +2375,8 @@ impl qobject::File {
         QString::from(&omasheet_engine::doc::filter_help(&ty.to_string()))
     }
 
-    fn format_help(&self) -> QString {
-        QString::from(&omasheet_engine::doc::format_help())
+    fn format_help(&self, ty: &QString) -> QString {
+        QString::from(&omasheet_engine::doc::format_help(&ty.to_string()))
     }
 
     fn prefix_table(&self) -> QString {

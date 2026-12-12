@@ -751,24 +751,34 @@ fn legend(text: &str, families_of_column: &[&str], samples: (&str, &str)) -> Str
         .replace("{w}", samples.1)
 }
 
-/// The legend of the Formats panel, from `resources/format_help.txt`: every
-/// section, whatever the column, so it does not change with what is picked.
-pub fn format_help() -> String {
+/// The legend of the Formats panel for a column of type `ty`, from
+/// `resources/format_help.txt`.
+pub fn format_help(ty: &str) -> String {
+    let family = match S::from_name(ty) {
+        Some(S::Scientific) => "Scientific",
+        Some(S::Quantity(_)) => "Quantity",
+        Some(S::Duration) => "Duration",
+        Some(S::Date | S::Clock | S::Datetime) => "Date",
+        Some(S::Boolean) => "Boolean",
+        Some(S::String | S::Email | S::Url) => "Text",
+        Some(S::Gps) => "GPS",
+        Some(S::Color) => "Color",
+        Some(_) => "Number",
+        None => return String::new(),
+    };
+    // A quantity of money takes `$`, any other `*`, and a plain `Quantity`
+    // either.
+    let more: &[&str] = match (family, ty) {
+        ("Quantity", "Currency") => &["Money"],
+        ("Quantity", "Quantity") => &["Metric", "Money"],
+        ("Quantity", _) => &["Metric"],
+        _ => &[],
+    };
+    let mut families = vec![family];
+    families.extend(more);
     legend(
         include_str!("../resources/format_help.txt"),
-        &[
-            "Number",
-            "Scientific",
-            "Quantity",
-            "Duration",
-            "Date",
-            "Boolean",
-            "Text",
-            "GPS",
-            "Color",
-            "Metric",
-            "Money",
-        ],
+        &families,
         ("", ""),
     )
 }
@@ -10770,18 +10780,33 @@ mod tests {
     }
 
     #[test]
-    fn the_format_legend_is_the_same_for_every_column() {
-        let all = format_help();
-        for title in ["general", "Flags", "Conversions", "Uncertainty", "Quantities", "Money", "Date"] {
-            assert!(all.contains(&format!("#\t{title}")), "{title}");
-        }
-        assert!(all.contains("*m → 1.5km") && all.contains("EUR; $"));
-        assert!(all.contains("%Y %y\tyear: 2025 or 25\t%Y → 2025"));
-        assert!(all.contains("d\ta whole number"));
+    fn the_format_legend_is_for_the_column_type() {
+        let mass = format_help("Mass");
+        assert!(mass.contains("#\tUncertainty"), "{mass}");
+        assert!(mass.contains("#\tQuantities"));
+        assert!(!mass.contains("#\tDate"));
+        // `*` is for a metric unit, `$` for money, and a plain Quantity has both.
+        assert!(mass.contains("*m → 1.5km") && !mass.contains("EUR; $"));
+        let money = format_help("Currency");
+        assert!(money.contains("EUR; $") && !money.contains("*m →"));
+        let any = format_help("Quantity");
+        assert!(any.contains("*m →") && any.contains("EUR; $"));
+        let date = format_help("Date");
+        assert!(
+            date.contains("%Y %y\tyear: 2025 or 25\t%Y → 2025"),
+            "{date}"
+        );
+        assert!(!date.contains("Uncertainty"));
+        let int = format_help("Integer");
+        assert!(int.contains("#\tConversions"));
+        assert!(int.contains("d\ta whole number"));
+        assert_eq!(format_help("Nonesuch"), "");
         // Every row has its three cells.
-        for line in all.lines().filter(|l| !l.starts_with("#\t")) {
-            let cells = if line.starts_with(":\t") { 2 } else { 3 };
-            assert_eq!(line.split('\t').count(), cells, "{line}");
+        for ty in ["Integer", "Float", "Scientific", "Mass", "Date", "Boolean"] {
+            for line in format_help(ty).lines().filter(|l| !l.starts_with("#\t")) {
+                let cells = if line.starts_with(":\t") { 2 } else { 3 };
+                assert_eq!(line.split('\t').count(), cells, "{ty}: {line}");
+            }
         }
     }
 
