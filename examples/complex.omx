@@ -49,16 +49,10 @@ Ln    := ln(Z)
 
 // The four operations, and a power: a whole exponent is repeated
 // multiplication, as in Raku, and any other is exp(w ln z).
-sheet Arithmetic
+sheet Arithmetic[general]
 
-A          : Complex[general]
-B          : Complex[general]
-Doubled    : [general]
-Squared    : [general]
-Quotient   : [general]
-Product    : [general]
-Difference : [general]
-Sum : [general]
+A          : Complex
+B          : Complex
 
 | A    | B    | Sum | Difference | Product | Quotient | Squared | Doubled | Same |
 | ---- | ---- | --- | ---------- | ------- | -------- | ------- | ------- | ---- |
@@ -90,16 +84,7 @@ IsReal    := im(Z) == 0
 AsFloat   := Z.Float()
 AsInteger := re(Z).Integer()
 
-sheet Beyond
-
-Sqrt    : [general]
-Ln      : [general]
-Log10   : [general]
-Arcsin  : [general]
-Arccos  : [general]
-Arccosh : [general]
-Arctanh : [general]
-Power   : [general]
+sheet Beyond[general]
 
 | X    | Sqrt | Ln | Log10 | Arcsin | Arccos | Arccosh | Arctanh | Power |
 | ---- | ---- | -- | ----- | ------ | ------ | ------- | ------- | ----- |

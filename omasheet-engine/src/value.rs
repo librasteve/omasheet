@@ -1785,8 +1785,8 @@ fn trimmed(text: String) -> String {
 
 /// A `Percent` as so many in a hundred. In full when `exact`, `12.5%`;
 /// otherwise rounded to [`PERCENT_DIGITS`] digits after the point, `41.67%`,
-/// and from `1e15%` in e notation, `1.43e+19%`. It is never marked with
-/// [`MORE`]: rounding is the rule.
+/// and from `1e15%` in e notation, `1.43e+19%`. It is not marked with
+/// [`MORE`] here: `general` does that, in [`format_general`].
 pub fn format_percent(r: &Dec, exact: bool) -> String {
     shown_percent(r, exact, None)
 }
@@ -1797,8 +1797,8 @@ fn shown_percent(r: &Dec, exact: bool, sep: Option<char>) -> String {
     let hundred = r.checked_mul(Dec::from_i64(100));
     if exact {
         return match hundred {
-            Some(h) => format!("{}%", h.to_plain_string()),
-            None => format!("{}%", r.to_plain_string()),
+            Some(h) => format!("{}%", grouped(h.to_plain_string(), sep)),
+            None => format!("{}%", grouped(r.to_plain_string(), sep)),
         };
     }
     // The size in hundredths, as digits and a power of ten, which is exact
@@ -1940,12 +1940,11 @@ fn format_complex(re: f64, im: f64, exact: bool, sep: Option<char>) -> String {
 /// grouping, as for a `Float`. Asked for a conversion, a value with no
 /// uncertainty is shown in the same form, as `11.0000(0)`.
 pub fn format_uncertain(v: f64, s: f64, f: &SciFormat, sep: Option<char>) -> String {
-    // `s`: the uncertainty leads (D-Q2). With one, the precision is not
-    // used; without, it is the significant digits, turned into the places
-    // of the mantissa that `g` would show.
-    if f.conv == SciConv::Auto {
+    // `g` with a precision, as C has it: the uncertainty leads. With one, the
+    // precision is not used; without, it is the significant digits, turned
+    // into the places of the mantissa that `g` with no precision would show.
+    if f.conv == SciConv::General && f.places.is_some() {
         let mut g = *f;
-        g.conv = SciConv::General;
         g.places = match f.places {
             Some(p) if s == 0.0 && v.is_finite() && v != 0.0 => {
                 let magnitude = v.abs().log10().floor() as i32;
@@ -1955,7 +1954,7 @@ pub fn format_uncertain(v: f64, s: f64, f: &SciFormat, sep: Option<char>) -> Str
                     magnitude
                 };
                 let places = (p as i32 - 1 - (magnitude - exponent)).max(0) as usize;
-                // As `g`, with no noughts at the end of the mantissa.
+                // With no noughts at the end of the mantissa.
                 let mantissa = format!("{:.places$}", v.abs() / 10f64.powi(exponent));
                 let places = match mantissa.split_once('.') {
                     Some((_, fraction)) => fraction.trim_end_matches('0').len(),
@@ -1966,8 +1965,13 @@ pub fn format_uncertain(v: f64, s: f64, f: &SciFormat, sep: Option<char>) -> Str
             Some(_) if s == 0.0 => Some(0),
             _ => None,
         };
-        return format_uncertain(v, s, &g, sep);
+        return uncertain_by_places(v, s, &g, sep);
     }
+    uncertain_by_places(v, s, f, sep)
+}
+
+/// [`format_uncertain`], with the places of a `g` as the mantissa's own.
+fn uncertain_by_places(v: f64, s: f64, f: &SciFormat, sep: Option<char>) -> String {
     let fixed = f.places.is_some() || f.exponent.is_some() || f.conv != SciConv::General;
     if s == 0.0 && !fixed {
         return padded_to(
@@ -2013,7 +2017,6 @@ pub fn format_uncertain(v: f64, s: f64, f: &SciFormat, sep: Option<char>) -> Str
         SciConv::Exp => f.exponent.unwrap_or(magnitude),
         SciConv::General if place <= 0 && (-2..15).contains(&magnitude) => 0,
         SciConv::General => magnitude,
-        SciConv::Auto => unreachable!("`s` is worked out as `g` above"),
     };
     let unit = 10f64.powi(exponent);
     let (mantissa, error) = (v / unit, s / unit);
@@ -2138,7 +2141,7 @@ pub fn format_scientific(v: f64, s: f64, f: &SciFormat, style: &Style) -> String
     // shown as a `Float` is: without the noise, and cut.
     let plain = f.places.is_none()
         && f.exponent.is_none()
-        && matches!(f.conv, SciConv::Auto | SciConv::General);
+        && f.conv == SciConv::General;
     if s == 0.0 && plain && v.is_finite() {
         let text = shown_cleaned(v, style);
         return localised(padded_to(f, String::new(), text, String::new()), style);
@@ -2309,6 +2312,16 @@ pub fn format_general(v: &Value, quoted: bool, style: &Style) -> String {
         Value::Int(n, b) => b.show(*n),
         Value::Decimal(r) => localised(size(*r), style),
         Value::Fraction(r) => shown_rational(r, style),
+        // Two places, and the mark after what is cut: `41.67%·`.
+        Value::Percent(r) => {
+            let text = shown_percent(r, false, group(style));
+            let cut = r.guarded().checked_mul(Dec::from_i64(100)).is_some_and(|h| {
+                let size = h.checked_abs().unwrap_or(h);
+                let rounded = size.rescale(PERCENT_DIGITS as i32).unwrap_or(size);
+                trimmed(rounded.to_plain_string()) != trimmed(size.to_plain_string())
+            });
+            localised(if cut { format!("{text}{MORE}") } else { text }, style)
+        }
         Value::Float(f) => localised(shown_cleaned(*f, style), style),
         Value::Scientific(v, s) => format_scientific(*v, *s, &SciFormat::default(), style),
         Value::Quantity(q) => crate::quantity::format(q, &SciFormat::default(), style, false),
@@ -2363,7 +2376,8 @@ pub(crate) fn format_value(v: &Value, quoted: bool, style: &Style, exact: bool) 
             }
         }
         Value::Percent(r) if exact => format_percent(r, true),
-        Value::Percent(r) => localised(shown_percent(r, false, group(style)), style),
+        // Shown in full, as a `Decimal` is: only `general` rounds it.
+        Value::Percent(r) => localised(shown_percent(r, true, group(style)), style),
         Value::Float(f) if exact => format_float(*f, true),
         Value::Float(f) => float_literal(*f),
         // type-spike: these too are shown in full, as `Float`s are:
@@ -2693,8 +2707,14 @@ mod tests {
         );
         assert_eq!(
             shown(Value::Percent(rat(12_345_678, 100_000))),
-            "12,345.68%"
+            "12,345.678%"
         );
+        // Only `general` rounds a percentage, to two places, and marks it.
+        assert_eq!(
+            format_general(&Value::Percent(rat(12_345_678, 100_000)), false, &app),
+            "12,345.68%·"
+        );
+        assert_eq!(format_general(&Value::Percent(rat(1, 8)), false, &app), "12.5%");
         assert_eq!(shown(Value::Complex(12345.0, -1.0)), "1.2345e4-1e0i");
         assert_eq!(shown(Value::Float(1_234_567.5)), "1.2345675e6");
         assert_eq!(shown(Value::Float(-0.000123)), "-1.23e-4");
@@ -2712,7 +2732,7 @@ mod tests {
         assert_eq!(shown(Value::Float(1.5e-20)), "1.5e-20");
         let full = |v: Value| format_styled(&v, false, &de.with_float_places(None));
         assert_eq!(full(Value::Float(1.5e-20)), "1.5e-20");
-        assert_eq!(shown(Value::Percent(rat(5, 12))), "41,67%");
+        assert_eq!(shown(Value::Percent(rat(5, 12))), "41,6666666666666666666666666666666667%");
         assert_eq!(delocalised("12.345,5", &de), "12345.5");
         // In full, as a file writes it, whatever the locale.
         assert_eq!(

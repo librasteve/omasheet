@@ -183,7 +183,7 @@ impl fmt::Display for BoolFormat {
 /// that unit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuantityFormat {
-    /// `None` where the format names no unit, `Quantity[; .9s]`: each value
+    /// `None` where the format names no unit, `Quantity[; .9g]`: each value
     /// is shown in its own unit, or the kind's own unit for a named kind.
     pub unit: Option<siquant::Unit>,
     pub number: Option<SciFormat>,
@@ -530,18 +530,17 @@ pub struct SciFormat {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SciConv {
     /// `g`, or none: plain where the number is of a size to read, and with
-    /// an exponent where it is not.
+    /// an exponent where it is not. With a precision it is the significant
+    /// digits, as C has it, and the uncertainty leads: a value with one is
+    /// shown by it, `6.674 30(15)e-11`, whatever the precision; a value with
+    /// none, which has no digits of its own to go by, is shown to the
+    /// precision as significant digits: `.9g` is `1.05457182e-34`.
     #[default]
     General,
     /// `f`: plain, with the places asked for.
     Fixed,
     /// `e`: a mantissa and an exponent, its own or the one asked for.
     Exp,
-    /// `s`: as `g`, but the uncertainty leads. A value with an uncertainty
-    /// is shown by it, `6.674 30(15)e-11`, whatever the precision; a value
-    /// with none, which has no digits of its own to go by, is shown to the
-    /// precision as significant digits: `.9s` is `1.05457182e-34`.
-    Auto,
 }
 
 /// The most places a number has.
@@ -651,13 +650,13 @@ impl SciFormat {
         match chars.get(i) {
             None if !shaped => return Ok(f),
             None => {
-                return Err(error(i, 0, "must end in 'e', 'f', 'g' or 's'"));
+                return Err(error(i, 0, "must end in 'e', 'f' or 'g'"));
             }
+            // `s`, which older files have, is `g`, as C has it.
             Some(c @ ('f' | 'F' | 'e' | 'E' | 'g' | 'G' | 's')) => {
                 f.conv = match c.to_ascii_lowercase() {
                     'f' => SciConv::Fixed,
                     'e' => SciConv::Exp,
-                    's' => SciConv::Auto,
                     _ => SciConv::General,
                 };
                 f.upper = c.is_ascii_uppercase();
@@ -666,11 +665,11 @@ impl SciFormat {
                 return Err(error(
                     i,
                     1,
-                    &format!("`{c}` is for whole numbers: use 'e', 'f', 'g' or 's'"),
+                    &format!("`{c}` is for whole numbers: use 'e', 'f' or 'g'"),
                 ));
             }
             Some(c) => {
-                return Err(error(i, 1, &format!("`{c}` is not 'e', 'f', 'g' or 's'")));
+                return Err(error(i, 1, &format!("`{c}` is not 'e', 'f' or 'g'")));
             }
         }
         i += 1;
@@ -746,7 +745,6 @@ impl fmt::Display for SciFormat {
             (SciConv::Exp, true) => Some('E'),
             (SciConv::General, false) => Some('g'),
             (SciConv::General, true) => Some('G'),
-            (SciConv::Auto, _) => Some('s'),
         };
         // `g` is understood where nothing else is said.
         let named = self.left
@@ -880,7 +878,7 @@ impl Format {
     /// type that takes no format.
     pub fn conversions_of(ty: S) -> Option<&'static str> {
         match ty {
-            S::Scientific => Some("`e`, `f`, `g` or `s`, with `±` first"),
+            S::Scientific => Some("`e`, `f` or `g`, with `±` first"),
             S::Quantity(id) if is_time(id) => Some(
                 "a unit of time, as `h`, then `;` and a number format; or any of `%H`, `%M` and `%S`, as `%H:%M`",
             ),
@@ -1172,18 +1170,18 @@ mod tests {
 
     #[test]
     fn the_s_conversion_and_a_quantity_format_with_no_unit() {
-        let f = SciFormat::parse(".9s").unwrap();
-        assert_eq!((f.conv, f.places), (SciConv::Auto, Some(9)));
-        assert_eq!(f.to_string(), ".9s");
+        let f = SciFormat::parse(".9g").unwrap();
+        assert_eq!((f.conv, f.places), (SciConv::General, Some(9)));
+        assert_eq!(f.to_string(), ".9g");
         assert!(SciFormat::parse("S").is_err());
         let any = QId::ANY;
-        let q = QuantityFormat::parse("; .9s", any).unwrap();
+        let q = QuantityFormat::parse("; .9g", any).unwrap();
         assert!(q.unit.is_none());
-        assert_eq!(q.to_string(), "; .9s");
+        assert_eq!(q.to_string(), "; .9g");
         assert!(QuantityFormat::parse("", any).is_err());
-        let gap = QuantityFormat::parse("; _.9s", any).unwrap();
+        let gap = QuantityFormat::parse("; _.9g", any).unwrap();
         assert!(gap.number.unwrap().gap);
-        assert_eq!(gap.to_string(), "; _.9s");
+        assert_eq!(gap.to_string(), "; _.9g");
         assert!(SciFormat::parse("_").unwrap().gap);
         assert_eq!(SciFormat::parse("±_.2f").unwrap().to_string(), "±_.2f");
         assert!(QuantityFormat::parse("g", any).unwrap().unit.is_some());
@@ -1213,16 +1211,16 @@ mod tests {
         assert_eq!(QuantityFormat::parse("vg", mass).unwrap().to_string(), "vg");
         // A quantity with no unit has one in each row already.
         assert!(
-            !QuantityFormat::parse("; .9s", QId::ANY)
+            !QuantityFormat::parse("; .9g", QId::ANY)
                 .unwrap()
                 .lifts(false)
         );
-        let e = QuantityFormat::parse("; v.9s", QId::ANY).unwrap_err();
+        let e = QuantityFormat::parse("; v.9g", QId::ANY).unwrap_err();
         assert!(e.message.contains("needs a unit"), "{}", e.message);
         // `_` spaces a unit in the row, so it needs `v` where there is one.
         let e = QuantityFormat::parse("g; _.1f", mass).unwrap_err();
         assert!(e.message.contains("v_"), "{}", e.message);
-        assert!(QuantityFormat::parse("; _.9s", QId::ANY).is_ok());
+        assert!(QuantityFormat::parse("; _.9g", QId::ANY).is_ok());
         // Only a quantity takes it.
         assert!(SciFormat::parse("v.1f").is_err());
     }

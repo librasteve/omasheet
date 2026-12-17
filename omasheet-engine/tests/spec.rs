@@ -356,20 +356,20 @@ fn percents() {
         assert!(err.contains(message), "{expr}: {err}");
     }
 
-    // `.Percent` takes any number. It is rounded to two digits after the
-    // point to be shown, and is still held in full.
+    // `.Percent` takes any number. It is shown in full, as a `Decimal` is,
+    // and `general` is what rounds it, to two places.
     let show = |expr: &str| {
         let out = eval(None, "<expression>", expr);
         assert!(out.ok(), "`{expr}` failed:\n{}", out.errors.join("\n"));
         out.output.trim_end().to_string()
     };
-    assert_eq!(show("(5/12).Percent()"), "41.67%");
-    assert_eq!(show("(-5/12).Percent()"), "-41.67%");
-    assert_eq!(show("(1/3).Percent()"), "33.33%");
-    assert_eq!(show("(2/3).Percent()"), "66.67%");
-    assert_eq!(show("[20%, 10%, 10%].mean()"), "13.33%");
+    assert_eq!(show("(5/12).Percent()"), "41.6666666666666667%");
+    assert_eq!(show("(-5/12).Percent()"), "-41.6666666666666667%");
+    assert_eq!(show("(1/3).Percent()"), "33.3333333333333333%");
+    assert_eq!(show("(2/3).Percent()"), "66.6666666666666667%");
+    assert_eq!(show("[20%, 10%, 10%].mean()"), "13.3333333333333333%");
     assert_eq!(show("(1/8).Percent()"), "12.5%");
-    assert_eq!(show("0.12345%"), "0.12%");
+    assert_eq!(show("0.12345%"), "0.12345%");
     assert_eq!(calc("0.12345%"), "0.12345%");
     assert_eq!(calc("(0.4).Percent()"), "40%");
     assert_eq!(calc("2.Percent()"), "200%");

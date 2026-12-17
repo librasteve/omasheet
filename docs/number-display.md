@@ -11,9 +11,9 @@
 | `Decimal` | every digit, always with a point; a format, `Decimal[.2f]`, shows that many places | `0.333333333333333333`, `2.0`, `1.50` in `Decimal[.2f]` |
 | `Float` | the fewest digits that give the same value back, in e notation | `1.5e0`, `1.2246467991473532e-16`, `Inf`, `NaN` |
 | `Scientific` | e notation, two digits of uncertainty in brackets | `1.050(30)e1` |
-| `Complex` | each part as a `Float` | `3e0+4e0i` |
+| `Complex` | each part as a `Float`; a format, `Complex[.2f]`, shows both parts by it | `3e0+4e0i`, `3.00+4.00i` in `Complex[.2f]` |
 | `Quantity` | the number as a `Float` or `Scientific`, the unit as a file writes it | `5.3e0kg`, `9.81e0m.s^-2` |
-| `Percent` | rounded to two places | `41.67%` |
+| `Percent` | every digit, as a `Decimal`; a format, `Percent[.1f]`, shows that many places | `41.6666666666666667%`, `12.5%`, `41.7%` in `Percent[.1f]` |
 | `Currency` | the currency's places | `33.33USD` |
 
 - A column of quantities with a unit says it once, in its head, `I [kg]`, and its cells are numbers.
@@ -36,6 +36,7 @@
 | `Complex` | each part as above, marked once: `0+1.414i·` |
 | `Scientific` | the uncertainty sets the digits: `10.50(30)` |
 | Quantity, duration, money | the number as above, the mark after the unit: `1.571rad·`, `3.333m⋅s⁻¹·` |
+| `Percent` | two places, marked where cut: `41.67%·`, and `12.5%` as it is |
 | Anything else | as with no format |
 
 A tie goes to the even digit, so `2.0625` is `2.062·`. A whole part of five digits or more is grouped by your locale's separator.

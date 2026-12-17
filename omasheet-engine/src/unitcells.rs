@@ -113,8 +113,9 @@ fn stripped(text: &str, to: &Meaning) -> Option<String> {
     if unit.dims() != to.unit.dims() || currencies(&unit) != currencies(&to.unit) {
         return None;
     }
-    // The column's own unit: nothing to ask about.
-    if unit == to.unit && to.sub.is_none() {
+    // The column's own unit: nothing to ask about, in pence or cents too, where
+    // a cell with its unit, `$5`, reads as it did.
+    if unit == to.unit {
         return None;
     }
     if s != 0.0 || digits(text) > 14 {
@@ -127,7 +128,11 @@ fn stripped(text: &str, to: &Meaning) -> Option<String> {
 /// The bare number `text`, which stood for what `from` says, written to
 /// stand for the same in a column that means `to`: a number in its unit, or
 /// where that cannot be exact, the number with the unit it had.
-fn converted(text: &str, from: &Meaning, to: &Meaning) -> Option<String> {
+///
+/// Where that cannot be exact, the number goes in the base unit of the
+/// dimension, `kg` for a mass, which is given with it; or if the dimension has
+/// none, in the unit it had.
+fn converted(text: &str, from: &Meaning, to: &Meaning) -> Option<(String, Option<String>)> {
     let (v, s) = bare(text)?;
     if from.unit.dims() != to.unit.dims() {
         return None;
@@ -137,8 +142,24 @@ fn converted(text: &str, from: &Meaning, to: &Meaning) -> Option<String> {
             .ok()
             .and_then(|q| q.convert(&to.unit).ok())
             .and_then(|q| short(q.value() / to.scale(), digits(text)));
-        if new.is_some() {
-            return new;
+        if let Some(new) = new {
+            return Some((new, None));
+        }
+    }
+    if let S::Quantity(id) = to.ty
+        && s == 0.0
+        && digits(text) <= 14
+        && currencies(&from.unit) == currencies(&to.unit)
+        && let Some(base) = omasheet_omx::units::preferred(id)
+        && base != to.unit
+        && let Some(number) = Quantity::new(v * from.scale(), 0.0, from.unit.clone())
+            .ok()
+            .and_then(|q| q.convert(&base).ok())
+            .and_then(|q| short(q.value(), digits(text)))
+    {
+        let held = format!("{number}{base}");
+        if quantity_of_text(&held).is_some_and(|(_, _, u)| u == base) {
+            return Some((held, Some(pretty_unit(&base.to_string()))));
         }
     }
     let number = match from.sub {
@@ -149,7 +170,7 @@ fn converted(text: &str, from: &Meaning, to: &Meaning) -> Option<String> {
     let held = format!("{number}{}", from.unit);
     quantity_of_text(&held)
         .is_some_and(|(_, _, u)| u == from.unit)
-        .then_some(held)
+        .then_some((held, None))
 }
 
 /// A cell to be rewritten: where it is, what it holds and what it would.
@@ -160,6 +181,8 @@ pub(crate) struct Rewrite {
     pub now: String,
     /// A bare number kept to its meaning, rather than a unit taken off.
     pub converts: bool,
+    /// The unit a conversion went to, where not the column's own.
+    pub via: Option<String>,
 }
 
 /// The cells of column `col` to rewrite, its declaration having gone from
@@ -178,13 +201,16 @@ pub(crate) fn rewrites(
         if text.is_empty() || text.starts_with(['=', '"', '*']) {
             continue;
         }
-        let (now, converts) = if bare(text).is_some() {
+        let (now, converts, via) = if bare(text).is_some() {
             match from {
-                Some(from) if !from.same_numbers(to) => (converted(text, from, to), true),
+                Some(from) if !from.same_numbers(to) => {
+                    let (now, via) = converted(text, from, to).unzip();
+                    (now, true, via.flatten())
+                }
                 _ => continue,
             }
         } else {
-            (stripped(text, to), false)
+            (stripped(text, to), false, None)
         };
         let Some(now) = now.filter(|n| n != text) else {
             continue;
@@ -199,6 +225,7 @@ pub(crate) fn rewrites(
             was: text.to_string(),
             now: style.wrap(&now),
             converts,
+            via,
         });
     }
     out

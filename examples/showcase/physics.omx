@@ -1,6 +1,4 @@
-sheet Planets
-
-Value : [general]
+sheet Planets[general]
 
 | Item                         | Value                                   |
 | ---------------------------- | -------------------------------------   |

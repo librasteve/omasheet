@@ -93,7 +93,7 @@ Metres : Length
 // it, and an exact value, which has none, in nine significant digits.
 sheet Constants
 
-Value : Quantity[; .9s]
+Value : Quantity[; .9g]
 
 | Name                | Value              |
 | ------------------- | -----------------  |
@@ -221,17 +221,17 @@ Same   : Quantity
 // `%H:%M:%S` (an unsigned `01:30` is a `Clock`). A `Duration` is the exact
 // span between two moments, written `PT1H30M` and held to the microsecond:
 // `.Duration()` makes one of a `Time`, and `.Time()` a `Time` of one.
-sheet Times
+sheet Times[general]
 
 Task    : String
-Spent   : Time[min; general]
-Hours   : Time[h; general]
+Spent   : Time[min]
+Hours   : Time[h]
 HMS   : Time[%H:%M:%S]
 Iso     : Duration[iso]
-Days    : Time[d; general]
-Seconds : Time[s; general]
+Days    : Time[d]
+Seconds : Time[s]
 Share   : Percent[.0f]
-Pace    : Speed[km.h^-1; general]
+Pace    : Speed[km.h^-1]
 
 | Task    | Spent    | Hours | HMS | Iso | Seconds | Days | Share | Pace |
 | ------- | -------- | ----- | --- | --- | ------- | ---- | ----- | ---- |

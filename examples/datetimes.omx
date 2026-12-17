@@ -55,12 +55,12 @@ Delay   := (Logged - Begins).Time()
 // The date of a date-time.
 Late    := Logged.date() > On
 
-sheet Totals
+sheet Totals[general]
 
 Worked : Time[h; .2f]
 Period : Duration
 Days   : Time[d; .0f]
-Weeks  : Time[wk; general]
+Weeks  : Time[wk]
 
 | Label | Worked | First | Period                                | Days | Weeks                                        |
 | ----- | ------ | ----- | ------------------------------------- | ---- | -------------------------------------------- |

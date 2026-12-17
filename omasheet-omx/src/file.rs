@@ -156,6 +156,9 @@ pub struct SheetDecl {
     /// The columns a `Name : [general]` line names: the format alone, with
     /// no type declared; each with where its name is.
     pub general: Vec<(String, Span)>,
+    /// `sheet Sales[general]`: every column that takes `general` and has no
+    /// format of its own is shown by it. Where the `[general]` is.
+    pub all_general: Option<Span>,
     pub header: Vec<(String, Span)>,
     pub rows: Vec<Vec<CellSrc>>,
     /// The header line, the separator line if any, and each kept row's line
@@ -529,6 +532,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     formula: Some(SourceDecl { expr, expr_span }),
                     schema: Vec::new(),
                     general: Vec::new(),
+                    all_general: None,
                     header: Vec::new(),
                     header_line: Span::default(),
                     separator_line: None,
@@ -545,10 +549,15 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             }
         }
 
-        // sheet <Name>
+        // sheet <Name>, or sheet <Name>[general]
         if let Some(rest) = after_keyword(trimmed, "sheet") {
             let n = ident_len(rest);
-            if n > 0 && rest[n..].trim().is_empty() {
+            let all = rest[n..]
+                .trim()
+                .strip_prefix('[')
+                .and_then(|b| b.strip_suffix(']'))
+                .filter(|b| crate::colfmt::is_general(b));
+            if n > 0 && (rest[n..].trim().is_empty() || all.is_some()) {
                 ast.sheets.extend(sheet.take().map(|mut t| {
                     t.settle_widths();
                     t
@@ -561,6 +570,10 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     formula: None,
                     schema: Vec::new(),
                     general: Vec::new(),
+                    all_general: all.map(|_| {
+                        let open = name_at + n + (rest[n..].len() - rest[n..].trim_start().len());
+                        Span::new(src, open, open + rest[n..].trim().len())
+                    }),
                     header: Vec::new(),
                     header_line: Span::default(),
                     separator_line: None,
@@ -596,6 +609,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     formula: None,
                     schema: Vec::new(),
                     general: Vec::new(),
+                    all_general: None,
                     header: Vec::new(),
                     header_line: Span::default(),
                     separator_line: None,

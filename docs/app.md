@@ -49,7 +49,7 @@ rewrites the text, and saving writes exactly that.
   with it said under the field in red. **Apply** (or Enter) applies it and
   leaves the box open, and **Clear format** clears it. Under the field are the
   formats the column's type takes, `'.2f` for a `Decimal`, `.3g` for a `Float`,
-  `±.3e-3` for a `Scientific`, `%d %b %Y` for a `Date`, each with what it
+  `.2f` for a `Complex` (both parts), `±.3e-3` for a `Scientific`, `%d %b %Y` for a `Date`, each with what it
   shows: a click puts one in the field, and so do Up and Down. **Formats**
   opens a legend of what each part of a format writes, for the column's type
   (the text is `omasheet-engine/resources/format_help.txt`). A `Scientific`

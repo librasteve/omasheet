@@ -8,37 +8,31 @@ The list under "Format examples for <type>:" in `Set format…`, one section per
 
 | Format | Shows |
 |--------|-------|
-| `general` | adjusts & rounds for legibility |
+| `general` | natural, but inexact |
 
 ## Integer
 
 | Format | Shows |
 |--------|-------|
-| `general` | adjusts & rounds for legibility |
+| `general` | natural, but inexact |
 | `'d` | grouped in threes |
-| `x` | hex |
-| `#x` | hex with 0x |
-| `#08x` | hex, eight digits |
-| `o` | octal |
-| `#o` | octal with a leading 0 |
-| `b` | binary |
-| `08b` | binary, eight digits |
+| `08d` | eight digits |
 
 ## Hex, Rgb
 
 | Format | Shows |
 |--------|-------|
-| `general` | adjusts & rounds for legibility |
+| `general` | natural, but inexact |
 | `x` | hex, no prefix |
 | `#x` | hex with 0x |
-| `#08x` | hex, eight digits |
+| `#08x` | eight digits |
 | `08X` | eight digits, capitals |
 
 ## Octal
 
 | Format | Shows |
 |--------|-------|
-| `general` | adjusts & rounds for legibility |
+| `general` | natural, but inexact |
 | `o` | octal, no prefix |
 | `#o` | octal with a leading 0 |
 | `03o` | three digits at least |
@@ -47,7 +41,7 @@ The list under "Format examples for <type>:" in `Set format…`, one section per
 
 | Format | Shows |
 |--------|-------|
-| `general` | adjusts & rounds for legibility |
+| `general` | natural, but inexact |
 | `b` | binary, no prefix |
 | `#b` | binary with 0b |
 | `08b` | eight digits |
@@ -56,57 +50,49 @@ The list under "Format examples for <type>:" in `Set format…`, one section per
 
 | Format | Shows |
 |--------|-------|
-| `general` | adjusts & rounds for legibility |
+| `general` | natural, but inexact |
 | `'.2f` | grouped, two places |
-| `.2f` | two places |
 | `.0f` | no places |
 | `+.1f` | a sign, one place |
 | `.3g` | three significant digits |
 | `.3e` | e notation, three places |
+| `; ppm` | see Scales |
 
 ## Complex
 
 | Format | Shows |
 |--------|-------|
-| `general` | adjusts & rounds for legibility |
+| `general` | natural, but inexact |
+| `.2f` | two places |
+| `.0f` | no places |
+| `.3g` | three significant digits |
+| `.3e` | e notation |
 
 ## Scientific
 
 | Format | Shows |
 |--------|-------|
-| `general` | adjusts & rounds for legibility |
+| `general` | natural, but inexact |
 | `.2f` | (nn) style, 2 places |
 | `.3e-3` | (nn) style, e notation |
-| `±.2f` | ± uncertainty, 2 places |
 | `±.3e-3` | ± with e notation |
 | `~.2f` | value only, 2 places |
-| `~.3e-3` | value only, e notation |
 
 ## Quantity, with a unit
 
 | Format | Shows |
 |--------|-------|
-| `<u>; general` | adjusts & rounds for legibility |
-| `<u>` | the unit in the head |
-| `*<u>` | the prefix that suits each |
-| `<u>; .1f` | (nn) style, 1 place |
-| `<u>; ±.1f` | ± uncertainty, 1 place |
-| `<u>; ~.1f` | value only, 1 place |
-| `<u>; ~.3e-3` | value only, e notation |
-| `<u>; .10s` | 10 digits if exact |
-| `<u>; v` | the unit in each row |
-| `<u>; v.1f` | in each row, 1 place |
-| `<u>; v_` | unit in row, spaced |
+| `<u>; general` | natural, but inexact |
+| `<u>; .2f` | unit in head, 2 places |
+| `v<u>` | unit in each row |
+| `v<u>; .3e` | same, e notation |
+| `*<u>` | adjust prefix by row |
 
 ## Quantity, no unit
 
 | Format | Shows |
 |--------|-------|
-| `general` | adjusts & rounds for legibility |
-| `; .10s` | own unit, 10 digits |
-| `; _.10s` | as above, a space |
-| `; .3e` | e notation |
-| `; ±.3e` | ± e notation |
+| `general` | natural, but inexact |
 
 ## Angle
 
@@ -119,28 +105,25 @@ The Quantity lists above, with these after the first two lines.
 
 ## Time
 
+The Quantity lists above, with these after the first two lines.
+
 | Format | Shows |
 |--------|-------|
-| `<u>; general` | adjusts & rounds for legibility |
-| `<u>` | the unit in the head |
-| `*<u>` | the prefix that suits each |
-| `%H:%M:%S` | +01:30:00, may pass 24h |
+| `%H:%M:%S` | +01:30:00 |
 | `%H:%M` | +01:30 |
-| `%M:%S` | +90:00 |
+| `%M:%S` | -90:00 |
 
 ## Currency
 
 | Format | Shows |
 |--------|-------|
-| `<CUR>; general` | adjusts & rounds for legibility |
 | `<CUR>` | code in head, 2 places |
-| `<CUR>; $` | the sign in each row |
-| `<CUR>; $.0f` | the sign, no places |
-| `<CUR>; $'.2f` | sign, grouped, 2 places |
-| `<CUR>; $>` | sign after the number |
+| `$<CUR>` | symbol in each row |
+| `$<CUR>; '.0f` | grouped, no places |
+| `$><CUR>` | symbol after |
 | `<CUR>; .4f` | four places |
-| `<CUR>; v` | the code in each row |
-| `<CUR>; .8f` | eight places, for a coin |
+| `v<CUR>` | code in each row |
+| `$c<CUR>` | in cents (or pence) |
 
 ## Date
 
@@ -176,7 +159,7 @@ The Quantity lists above, with these after the first two lines.
 
 | Format | Shows |
 |--------|-------|
-| `general` | adjusts & rounds for legibility |
+| `general` | natural, but inexact |
 | `iso` | PT1H30M |
 
 ## Boolean
@@ -188,16 +171,12 @@ The Quantity lists above, with these after the first two lines.
 | `XO` | X and O |
 | `✓✗` | a tick and a cross |
 
-## String, Email, Url
+## String, Email, Url, Uuid
 
 | Format | Shows |
 |--------|-------|
 | `clip` | cut at the edge |
 | `wrap` | carried on to more lines |
-
-## Uuid
-
-No examples.
 
 ## GPS
 

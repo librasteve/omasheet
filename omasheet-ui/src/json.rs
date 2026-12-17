@@ -121,6 +121,10 @@ fn cell_rows(out: &mut String, rows: &[Vec<CellSnap>]) {
                 out.push(',');
                 field(out, "u", unit);
             }
+            if let Some(lead) = &cell.unit_lead {
+                out.push(',');
+                field(out, "ul", lead);
+            }
             out.push(',');
             field(out, "s", &cell.source);
             out.push(',');

@@ -3,7 +3,7 @@
 # A section starts `== Title | Groups`, and says which columns it is shown
 # for, by the group of their type: Integer (Integer, Hex, Rgb, Octal, Binary),
 # Real (Decimal, Fraction, Percent, Float, Complex, any other type or none), Scientific, Quantity (every kind
-# but Time and Currency), Time, Currency, Datetime (Date, Clock, Datetime and
+# but Time, Angle and Currency), Time, Angle, Currency, Datetime (Date, Clock, Datetime and
 # Duration), Boolean, GPS, Color, String (String, Email, Url, Uuid). Currency is not
 # a kind of Quantity. The lines under it are
 # `what you write | what it does | an example`, the example being a format and
@@ -12,17 +12,17 @@
 # A row is two lines in the panel, the symbol and example above and the meaning
 # below, so the meaning may be long; keep the symbol and the example short.
 
-==  | Integer Real Scientific Quantity Time Currency
+==  | Integer Real Scientific Quantity Time Angle Currency
 : [flags][width][`.`places]conversion
 
-== flags | Integer Real Scientific Quantity Time Currency
+== flags | Integer Real Scientific Quantity Time Angle Currency
 ' | grouped | '.0f → 1,234
 + | show + | +.1f → +2.5
 ␣ | space + | " .1f" → " 2.5"
 - | align left | -8.1f → "2.5     "
 0 | zero fill | 08.2f → "00002.50"
 
-== width and .places | Integer Real Scientific Quantity Time Currency
+== width and .places | Integer Real Scientific Quantity Time Angle Currency
 8 | width | 8.1f → "     2.5"
 .2 | places | .2f → 3.14
 
@@ -32,18 +32,18 @@ b | binary | b → 101010
 o | octal | o → 52
 x X | hex, lower or upper case | x → 2a
 
-== conversions [real] | Real Scientific Quantity Time Currency
+== conversions [Real] | Real Scientific Quantity Time Angle Currency
 f | fixed | .2f → 3.14
 e | exponent | .3e → 3.142e0
 e-3 | e fixed | .0e-2 → 314e-2
 g | best of e & f | .3g → 3.14
 
-== uncertainty flags | Scientific Quantity Time
+== uncertainty flags | Scientific Quantity Time Angle
 null | brackets | .2f → 10.50(30)
 ± | value ± | ±.2f → 10.50 ± 0.30
 ~ | hide | ~.2f → 10.50
 
-== unit flags | Quantity Time
+== unit flags | Quantity Time Angle
 : [flags]unit[`;`format]
 * | best prefix | *m → 1.5km, 2mm; *B → 1.5KiB
 v | each row | vg; .1f → 10.5g
@@ -52,6 +52,10 @@ _ | with space | v_g; .1f → 10.5 g
 
 == Time | Time
 %H:%M:%S | signed +/-, no cap | %H:%M:%S → +01:30:00
+
+== Angle | Angle
+dms | degrees, minutes and whole seconds | dms → 51°30′26″
+dms.1 | with places of a second, up to 9 | dms.1 → 51°30′26.6″
 
 == Currency flags | Currency
 : [flags]CUR[`;`format]
@@ -104,3 +108,7 @@ fill | the cell filled with it and no text, in the app | fill → a red cell
 : Text wider than its column spills over the empty cells to its right, unless a format says otherwise. The format only matters where the column has a width.
 clip | cut off at the edge of the column | clip → a long no
 wrap | carried on to more lines inside the column | wrap → a long / note
+
+== Scale | Real
+: [`;`scale]
+; | then a scale word: the number is shown as so many of it, and the word follows | .1f; ppm → 5.0ppm

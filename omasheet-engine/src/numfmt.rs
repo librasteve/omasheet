@@ -39,6 +39,16 @@ pub fn format_number(v: &Value, f: &NumFormat, style: &Style) -> Option<String> 
         return Some(whole(n, f, style));
     }
     let (negative, size) = match v {
+        // Both parts by the one format, the imaginary part always with its
+        // sign: `.2f` shows `3+4i` as `3.00+4.00i`.
+        Value::Complex(re, im) => {
+            let part = |x: f64, f: &NumFormat| format_number(&Value::Float(x), f, style);
+            let mut signed = f.clone();
+            signed.plus = true;
+            signed.space = false;
+            let i = if im.is_finite() { "i" } else { "\\i" };
+            return Some(format!("{}{}{i}", part(*re, f)?, part(*im, &signed)?));
+        }
         Value::Int(n, _) => (*n < 0, Size::Exact(Dec::from_i64(*n).checked_abs()?)),
         // A percentage is shown as so many in a hundred, with a `%` after
         // the number the format makes.
@@ -76,7 +86,14 @@ pub fn format_number(v: &Value, f: &NumFormat, style: &Style) -> Option<String> 
         Some(sc) => (in_scale(size, sc)?, sc.symbol.as_str()),
         None => (size, ""),
     };
-    let body = places(size, f)?;
+    // A scale alone, `; ppm`, is shown in full: of a float, in the 15 digits
+    // it holds true.
+    let float_in_full = matches!(size, Size::Float(_)) && f.is_scale_alone();
+    let body = if float_in_full {
+        places(size, &NumFormat::parse(&format!(".15g;{word}")).ok()?)?
+    } else {
+        places(size, f)?
+    };
     Some(format!(
         "{}{word}",
         laid_out(f, sign(negative, f), "", &body, style)
@@ -392,6 +409,7 @@ fn rounded(digits: &str, drop: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use omasheet_omx::S;
     use std::ffi::CString;
 
     fn fmt(text: &str) -> NumFormat {
@@ -439,11 +457,25 @@ mod tests {
     const FLAGS: [&str; 8] = ["", "+", " ", "-", "0", "#", "+0", "-+#"];
 
     #[test]
+    fn a_complex_has_both_parts_shown_by_the_one_format() {
+        let style = Style::default();
+        let shown = |re, im, text: &str| format_number(&Value::Complex(re, im), &fmt(text), &style);
+        assert_eq!(shown(3.0, 4.0, ".2f").as_deref(), Some("3.00+4.00i"));
+        assert_eq!(shown(-1.5, -2.0, ".1f").as_deref(), Some("-1.5-2.0i"));
+        assert_eq!(shown(3.0, 4.0, ".1e").as_deref(), Some("3.0e+00+4.0e+00i"));
+        // The imaginary part is signed whatever the flags say.
+        assert_eq!(shown(1.0, 2.0, " .0f").as_deref(), Some(" 1+2i"));
+        assert!(fmt(".2f").takes(S::Complex));
+        assert!(!fmt("d").takes(S::Complex));
+    }
+
+    #[test]
     fn a_scale_shows_so_many_of_it_and_its_word() {
         let style = Style::default();
         let shown = |d: Dec, text: &str| format_number(&Value::Decimal(d), &fmt(text), &style);
         let five = Dec::new(5, 6).unwrap();
         assert_eq!(shown(five, ".1f; ppm").as_deref(), Some("5.0ppm"));
+        assert_eq!(shown(five, "; ppm").as_deref(), Some("5ppm"));
         assert_eq!(
             shown(Dec::new(-5, 6).unwrap(), ".0f; ppm").as_deref(),
             Some("-5ppm")

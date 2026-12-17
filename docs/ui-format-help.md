@@ -7,35 +7,38 @@ Key to the sections (the ## headings below):
 1. flags
 2. width and .places
 3. conversions [Integer]
-4. conversions [real]
+4. conversions [Real]
 5. uncertainty flags
 6. unit flags
 7. Time
-8. Currency flags
-9. Datetime
-10. Date
-11. Clock
-12. Duration
-13. Boolean
-14. GPS
-15. Color
-16. String
+8. Angle
+9. Currency flags
+10. Datetime
+11. Date
+12. Clock
+13. Duration
+14. Boolean
+15. GPS
+16. Color
+17. String
+18. Scale
 
 Which sections each group shows:
 
-| Group             | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
-|-------------------|---|---|---|---|---|---|---|---|---|----|----|----|----|----|----|----|
-| Integer           | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 0  |
-| Real              | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 0  |
-| Scientific        | 1 | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 0  |
-| Quantity          | 1 | 1 | 0 | 1 | 1 | 1 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 0  |
-| Time              | 1 | 1 | 0 | 1 | 1 | 1 | 1 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 0  |
-| Currency          | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 1 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 0  |
-| Datetime          | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1  | 1  | 1  | 0  | 0  | 0  | 0  |
-| Boolean           | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 1  | 0  | 0  | 0  |
-| String            | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 1  |
-| GPS               | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 1  | 0  | 0  |
-| Color             | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 1  | 0  |
+| Group      | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 |
+|------------|---|---|---|---|---|---|---|---|---|----|----|----|----|----|----|----|----|----|
+| Integer    | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 0  |
+| Real       | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 1  |
+| Scientific | 1 | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 0  |
+| Quantity   | 1 | 1 | 0 | 1 | 1 | 1 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 0  |
+| Time       | 1 | 1 | 0 | 1 | 1 | 1 | 1 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 0  |
+| Angle      | 1 | 1 | 0 | 1 | 1 | 1 | 0 | 1 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 0  |
+| Currency   | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 1 | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 0  |
+| Datetime   | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1  | 1  | 1  | 1  | 0  | 0  | 0  | 0  | 0  |
+| Boolean    | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 1  | 0  | 0  | 0  | 0  |
+| String     | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 0  | 1  | 0  |
+| GPS        | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 1  | 0  | 0  | 0  |
+| Color      | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0  | 0  | 0  | 0  | 0  | 0  | 1  | 0  | 0  |
 
 Currency does the Quantity role - so you can say `20USD.l-1` for the price of whisky. Additionally a Currency participates in the exchange rate lookup process.
 
@@ -43,19 +46,20 @@ Show Number Group on any other type or no type.
 
 Types by Group:
 
-| Group      | Types                                      | Items                                                                             |
-|------------|--------------------------------------------|-----------------------------------------------------------------------------------|
-| Integer    | Integer, Hex, Rgb, Octal, Binary           | flags, width and .places, conversions [Integer]                                   |
-| Real       | Fraction, Decimal, Percent, Float, Complex | flags, width and .places, conversions [real]                                      |
-| Scientific | Scientific                                 | flags, width and .places, conversions [real], uncertainty flags                   |
-| Quantity   | every kind except Currency and Time        | flags, width and .places, conversions [real], uncertainty flags, unit flags       |
-| Time       | Time                                       | flags, width and .places, conversions [real], uncertainty flags, unit flags, Time |
-| Currency   | Currency                                   | flags, width and .places, conversions [real], Currency flags                      |
-| Datetime   | Datetime, Date, Clock, Duration            | Datetime, Date, Clock, Duration                                                   |
-| Boolean    | Boolean                                    | Boolean                                                                           |
-| String     | String, Email, Url, Uuid                   | String                                                                            |
-| GPS        | GPS                                        | GPS                                                                               |
-| Color      | Color                                      | Color                                                                             |
+| Group      | Types                                      | Items                                                                              |
+|------------|--------------------------------------------|------------------------------------------------------------------------------------|
+| Integer    | Integer, Hex, Rgb, Octal, Binary           | flags, width and .places, conversions [Integer]                                    |
+| Real       | Fraction, Decimal, Percent, Float, Complex | flags, width and .places, conversions [Real], Scale                                |
+| Scientific | Scientific                                 | flags, width and .places, conversions [Real], uncertainty flags                    |
+| Quantity   | every kind except Currency, Time and Angle | flags, width and .places, conversions [Real], uncertainty flags, unit flags        |
+| Time       | Time                                       | flags, width and .places, conversions [Real], uncertainty flags, unit flags, Time  |
+| Angle      | Angle                                      | flags, width and .places, conversions [Real], uncertainty flags, unit flags, Angle |
+| Currency   | Currency                                   | flags, width and .places, conversions [Real], Currency flags                       |
+| Datetime   | Datetime, Date, Clock, Duration            | Datetime, Date, Clock, Duration                                                    |
+| Boolean    | Boolean                                    | Boolean                                                                            |
+| String     | String, Email, Url, Uuid                   | String                                                                             |
+| GPS        | GPS                                        | GPS                                                                                |
+| Color      | Color                                      | Color                                                                              |
 
 # Format
 
@@ -120,6 +124,13 @@ Types by Group:
 | | | |
 |-|-|-|
 | `%H:%M:%S` | signed +/-, no cap | `%H:%M:%S → +01:30:00` |
+
+## Angle
+
+| | | |
+|-|-|-|
+| `dms` | degrees, minutes and whole seconds | `dms → 51°30′26″` |
+| `dms.1` | with places of a second, up to 9 | `dms.1 → 51°30′26.6″` |
 
 ## Currency flags
 
@@ -204,3 +215,11 @@ Text wider than its column spills over the empty cells to its right, unless a fo
 | --- | --- | --- |
 | `clip` | cut off at the edge of the column | `clip → a long no` |
 | `wrap` | carried on to more lines inside the column | `wrap → a long / note` |
+
+## Scale
+
+[`;`scale]
+
+|  |  |  |
+| --- | --- | --- |
+| `;` | then a scale word: the number is shown as so many of it, and the word follows | `.1f; ppm → 5.0ppm` |

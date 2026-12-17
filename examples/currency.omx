@@ -30,9 +30,7 @@ sheet Literals
 | bitcoin   | 0.001BTC |
 | owed      | -$5      |
 
-sheet Conversions
-
-Value : [general]
+sheet Conversions[general]
 
 | Name        | Value                    |
 | ----------- | ------------------------ |

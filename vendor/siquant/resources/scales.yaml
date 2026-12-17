@@ -3,3 +3,39 @@
 # it never makes a quantity, and a column shows its numbers by one in a
 # format, `Decimal[.1f; ppm]`. A symbol must be no unit and no prefix and unit.
 - {symbol: ppm, name: part per million, base: 10, exp: -6}
+# Parts per, and per cent mille and the basis point.
+- {symbol: ppb, name: part per billion, base: 10, exp: -9}
+- {symbol: ppq, name: part per quadrillion, base: 10, exp: -15}
+- {symbol: permille, name: per mille, base: 10, exp: -3}
+- {symbol: pcm, name: per cent mille, base: 10, exp: -5}
+- {symbol: bp, name: basis point, base: 10, exp: -4}
+# The short scale: a billion is 10^9.
+- {symbol: thousand, name: thousand, base: 10, exp: 3}
+- {symbol: million, name: million, base: 10, exp: 6}
+- {symbol: billion, name: billion, base: 10, exp: 9}
+- {symbol: trillion, name: trillion, base: 10, exp: 12}
+- {symbol: quadrillion, name: quadrillion, base: 10, exp: 15}
+- {symbol: quintillion, name: quintillion, base: 10, exp: 18}
+- {symbol: sextillion, name: sextillion, base: 10, exp: 21}
+- {symbol: septillion, name: septillion, base: 10, exp: 24}
+- {symbol: octillion, name: octillion, base: 10, exp: 27}
+- {symbol: nonillion, name: nonillion, base: 10, exp: 30}
+- {symbol: decillion, name: decillion, base: 10, exp: 33}
+# The same, as a fraction.
+- {symbol: thousandth, name: thousandth, base: 10, exp: -3}
+- {symbol: millionth, name: millionth, base: 10, exp: -6}
+- {symbol: billionth, name: billionth, base: 10, exp: -9}
+- {symbol: trillionth, name: trillionth, base: 10, exp: -12}
+- {symbol: quadrillionth, name: quadrillionth, base: 10, exp: -15}
+- {symbol: quintillionth, name: quintillionth, base: 10, exp: -18}
+- {symbol: sextillionth, name: sextillionth, base: 10, exp: -21}
+- {symbol: septillionth, name: septillionth, base: 10, exp: -24}
+- {symbol: octillionth, name: octillionth, base: 10, exp: -27}
+- {symbol: nonillionth, name: nonillionth, base: 10, exp: -30}
+- {symbol: decillionth, name: decillionth, base: 10, exp: -33}
+# Finance abbreviations and the Indian system.
+- {symbol: mn, name: million, base: 10, exp: 6}
+- {symbol: bn, name: billion, base: 10, exp: 9}
+- {symbol: tn, name: trillion, base: 10, exp: 12}
+- {symbol: lakh, name: lakh, base: 10, exp: 5}
+- {symbol: crore, name: crore, base: 10, exp: 7}

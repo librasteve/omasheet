@@ -8,9 +8,7 @@
 // `sin`, `cos` and `tan` take an angle in any unit and work in radians; `dms`
 // writes an angle out as degrees, minutes and seconds.
 
-sheet Literals
-
-Value : [general]
+sheet Literals[general]
 
 | Name          | Value             |
 | ------------- | ----------------- |
@@ -26,9 +24,7 @@ Value : [general]
 | illuminance   | 500lx             |
 | celsius       | 20°C              |
 
-sheet Arithmetic
-
-Value : [general]
+sheet Arithmetic[general]
 
 | Name             | Value                     |
 | ---------------- | ------------------------- |
@@ -50,9 +46,7 @@ Value : [general]
 // is not exactly equal to anything it is nearly (`cos(90º)` is 6e-17, not 0),
 // so `==` is false where `=~=`, which allows a difference of 1e-15 of the
 // larger side, is true. Converting to radians and back comes home too.
-sheet Trigonometry
-
-Value : [general]
+sheet Trigonometry[general]
 
 | Name                           | Value                                 |
 | ------------------------------ | ------------------------------------- |

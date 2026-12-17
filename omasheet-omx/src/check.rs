@@ -7373,6 +7373,21 @@ impl<'a> Checker<'a> {
                     .and_then(|l| l.format.clone())
                     .or_else(|| general.then_some(crate::colfmt::Format::General))
                     .or_else(|| self.fmt_formats.get(&(t, c)).cloned());
+                // `sheet Sales[general]`: a column that takes `general` and has
+                // no number format of its own is shown by it, its unit kept.
+                let whole = self
+                    .ast
+                    .and_then(|ast| ast.sheets.get(info.decl))
+                    .is_some_and(|decl| decl.all_general.is_some())
+                    && (ty.is_numeric() || ty.is_quantity() || ty == S::Duration);
+                let format = match format {
+                    None if whole => Some(crate::colfmt::Format::General),
+                    Some(crate::colfmt::Format::Quantity(mut q)) if whole && q.number.is_none() => {
+                        q.number = Some(crate::colfmt::SciFormat::default());
+                        Some(crate::colfmt::Format::Quantity(q))
+                    }
+                    other => other,
+                };
                 let zone = line
                     .filter(|l| l.ty == S::Datetime)
                     .and_then(|l| l.zone.clone());

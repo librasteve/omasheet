@@ -622,6 +622,10 @@ pub mod qobject {
         /// the binary ones.
         #[qinvokable]
         fn prefix_table(self: &File) -> QString;
+        /// The scale words for a help box, one to a line: word, name and
+        /// the exponent of ten, tab-separated, in the order of the file.
+        #[qinvokable]
+        fn scale_table(self: &File) -> QString;
         /// The legend of the Formats panel for a column type: `#`, a tab and a
         /// title for each section, and under it `symbol`, `meaning`, `example`
         /// tab-separated, one to a line.
@@ -2385,6 +2389,19 @@ impl qobject::File {
 
     fn format_group(&self, ty: &QString) -> QString {
         QString::from(omasheet_engine::doc::format_group(&ty.to_string()))
+    }
+
+    fn scale_table(&self) -> QString {
+        // A `-` row is a rule, after the last of each run: the parts per, the
+        // short scale and its fractions, the finance words, and the Indian.
+        let mut lines: Vec<String> = Vec::new();
+        for s in siquant::scales() {
+            lines.push(format!("{}\t{}\t{}", s.symbol, s.name, s.exp));
+            if ["bp", "decillion", "decillionth", "tn"].contains(&s.symbol.as_str()) {
+                lines.push("-\t-\t0".to_string());
+            }
+        }
+        QString::from(&lines.join("\n"))
     }
 
     fn prefix_table(&self) -> QString {

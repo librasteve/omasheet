@@ -5,10 +5,10 @@
 // A line, scatter or area plot is drawn at its `x` where those are numbers,
 // and a scatter or bubble plot needs them.
 
-sheet Oscillator
+sheet Oscillator[general]
 
 Time : Time[s; .1f]
-Amplitude : Length[mm; general]
+Amplitude : Length[mm]
 
 | Time | Amplitude |
 | ---- | --------- |
@@ -61,9 +61,9 @@ type: pie
 data: Spend
 title: Where the month's money goes
 
-sheet Gravity
+sheet Gravity[general]
 
-G : Acceleration[general]
+G : Acceleration
 
 | Lab        | G          |
 | ---------- | ---------- |
@@ -80,10 +80,10 @@ type: candle
 data: Gravity
 title: Local gravity g (m/s²) by lab
 
-sheet Calibration
+sheet Calibration[general]
 
-Current : Current[general]
-Voltage : Potential[general]
+Current : Current
+Voltage : Potential
 
 | Current | Voltage   |
 | ------- | --------- |
@@ -197,13 +197,13 @@ title: Rain by month, and the year's total (mm)
 units: y
 ticks: y
 
-sheet Energy
+sheet Energy[general]
 
-Year : Integer[general]
-Coal : Energy[TWh; general]
-Gas : Energy[TWh; general]
-Wind : Energy[TWh; general]
-Solar : Energy[TWh; general]
+Year : Integer
+Coal : Energy[TWh]
+Gas : Energy[TWh]
+Wind : Energy[TWh]
+Solar : Energy[TWh]
 
 | Year | Coal | Gas | Wind | Solar |
 | ---- | ---- | --- | ---- | ----- |
@@ -261,10 +261,10 @@ data: Tariff
 title: Electricity price by time of day
 units: y
 
-sheet Readings
+sheet Readings[general]
 
-Before : Mass[general]
-After : Mass[general]
+Before : Mass
+After : Mass
 
 | Before | After |
 | ------ | ----- |
@@ -471,11 +471,7 @@ type: donut
 data: Air
 title: Dry air by volume (%)
 
-sheet Spiral
-
-Z  : [general]
-Re : [general]
-Im : [general]
+sheet Spiral[general]
 
 | N   | Z   | Re  | Im  |
 | --- | --- | --- | --- |

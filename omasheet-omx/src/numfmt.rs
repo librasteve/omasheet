@@ -109,11 +109,28 @@ fn error(at: usize, len: usize, message: impl Into<String>) -> FormatError {
 }
 
 impl NumFormat {
+    /// Whether it is a scale and nothing else, `; ppm`.
+    pub fn is_scale_alone(&self) -> bool {
+        self.scale.is_some() && self.text.trim_start().starts_with(';')
+    }
+
     /// Read a format, as C reads one after its `%`: flags, a width, a
     /// precision and a conversion. What C leaves undefined is refused, as
     /// are the parts that have no meaning for the one number a cell holds:
     /// `*`, a length (`l`, `h`) and a position (`1$`).
     pub fn parse(whole: &str) -> Result<NumFormat, FormatError> {
+        // A scale alone, `; ppm`, shows the number in full, as that many of it.
+        if let Some((spec, word)) = whole.split_once(';')
+            && spec.trim().is_empty()
+        {
+            let mut f = NumFormat::parse(&format!(".20g;{word}")).map_err(|mut e| {
+                // The words are where they were written.
+                e.at = e.at.saturating_sub(".20g".len() - spec.len());
+                e
+            })?;
+            f.text = whole.to_string();
+            return Ok(f);
+        }
         let (text, scale) = match whole.split_once(';') {
             Some((spec, word)) => {
                 let word = word.trim();
@@ -208,6 +225,13 @@ impl NumFormat {
         if f.scale.is_some() && f.conv.is_integer() {
             return Err(error(0, k, "a scale needs a number with places, as `.1f`"));
         }
+        if f.precision.is_some() && f.conv.is_integer() {
+            return Err(error(
+                0,
+                k,
+                format!("`{c}` is for whole numbers and takes no places: drop the `.`"),
+            ));
+        }
         if f.alt && f.conv == Conv::Dec {
             return Err(error(0, k, "`#` means nothing for `d` or `i`"));
         }
@@ -227,7 +251,8 @@ impl NumFormat {
             S::Octal => self.conv == Conv::Oct,
             S::Binary => matches!(self.conv, Conv::Bin { .. }),
             s if s.is_int() => self.conv.is_integer(),
-            S::Percent => !self.conv.is_integer() && self.scale.is_none(),
+            // Both parts of a `Complex` are shown by it, so no scale.
+            S::Percent | S::Complex => !self.conv.is_integer() && self.scale.is_none(),
             S::Decimal | S::Fraction | S::Float => !self.conv.is_integer(),
             _ => false,
         }
@@ -241,7 +266,7 @@ impl NumFormat {
             S::Octal => Some("`o`"),
             S::Binary => Some("`b` or `B`"),
             s if s.is_int() => Some("`d`, `i`, `x`, `X`, `o`, `b` or `B`"),
-            S::Decimal | S::Fraction | S::Float | S::Percent => {
+            S::Decimal | S::Fraction | S::Float | S::Percent | S::Complex => {
                 Some("`f`, `F`, `e`, `E`, `g` or `G`")
             }
             _ => None,
@@ -274,6 +299,11 @@ mod tests {
         assert_eq!(f.to_string(), ".1f; ppm");
         assert!(refused(".1f; foo").contains("not a scale"));
         assert!(refused("d; ppm").contains("places"));
+        // A scale alone shows the number in full.
+        let f = read("; ppm");
+        assert_eq!(f.scale.map(|s| s.symbol.as_str()), Some("ppm"));
+        assert_eq!(f.to_string(), "; ppm");
+        assert!(refused("; foo").contains("not a scale"));
         assert!(!read(".1f; ppm").takes(S::Percent));
     }
 

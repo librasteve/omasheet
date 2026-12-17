@@ -3961,8 +3961,40 @@ ApplicationWindow {
             file.joinSince(undo);
             return;
         }
+        if (clearsDeclaration()) {
+            var step = file.undoMark(), runs = selRuns();
+            var formatted = selCols().some(function(c) { return !!sheet.columns[c].format; });
+            for (var k = 0; k < runs.length; k++) {
+                file.setColumnTypes(tab, runs[k][0], runs[k][1] - runs[k][0] + 1, "");
+                if (formatted)
+                    file.setColumnFormat(tab, runs[k][0], runs[k][1] - runs[k][0] + 1, "");
+            }
+            file.joinSince(step);
+            return;
+        }
         if (!sheet.isConsts)
             keeping(0, 0, function() { file.clearCells(tab, selTop, selLeft, selBottom, selRight); });
+    }
+
+    // Clearing columns that hold no values, and have a type, unit or format
+    // set, takes those off instead: the second clear, after the first
+    // emptied them.
+    function clearsDeclaration() {
+        if (sheet.isConsts || sheet.paged || disjoint)
+            return false;
+        var cols = selCols(), set = false;
+        for (var i = 0; i < cols.length; i++) {
+            var col = sheet.columns[cols[i]];
+            if (!col || col.computed)
+                return false;
+            for (var r = 0; r < sheet.nrows; r++) {
+                var cell = sheet.rows[r][cols[i]];
+                if (cell && (cell.s || cell.d))
+                    return false;
+            }
+            set = set || col.declared || !!col.format || !!col.unit;
+        }
+        return set;
     }
 
     // Where a paste goes: `[top, left, bottom, right]`. One whole row takes
@@ -4502,12 +4534,14 @@ ApplicationWindow {
     }
 
     // The steps of setting a column go in order, its type, its unit and then its format.
-    // `Set unit…` waits for a declared type that is a quantity.
+    // `Set unit…` waits for a declared type that is a quantity, but not money.
     // `Set format…` is always open; an undeclared column is offered `general` only.
     function unitOpen() {
         var spec = sharedSpec(true);
         var at = spec.indexOf("[");
-        return !sheet.isConsts && isQuantityType(at < 0 ? spec : spec.substring(0, at));
+        var type = at < 0 ? spec : spec.substring(0, at);
+        // Money is not a quantity as the others are: its currency is its type.
+        return !sheet.isConsts && isQuantityType(type) && type !== "Currency";
     }
     function allFormattable() {
         // The constants: their Value column.
@@ -6672,18 +6706,37 @@ ApplicationWindow {
                                             && !!cellItem.cell && !cellItem.cell.e
                                             && shownText.length > unitText.length
                                             && shownText.slice(-unitText.length) === unitText
+                                        // A currency sign before the number, `€4.50`, is set apart as
+                                        // a unit is, after any sign of the number.
+                                        readonly property string leadText: !!cellItem.cell && !!cellItem.cell.ul ? cellItem.cell.ul : ""
+                                        readonly property int leadAt: !marked && !lines && leadText.length > 0
+                                            && !!cellItem.cell && !cellItem.cell.e ? shownText.indexOf(leadText) : -1
+                                        readonly property bool leadSet: leadAt >= 0 && leadAt <= 1
                                         function escaped(t) {
                                             return t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+                                        }
+                                        function muted(t) {
+                                            return "<font color=\"" + win.unitColor + "\">" + escaped(t) + "</font>";
+                                        }
+                                        function unitMarkup() {
+                                            var t = shownText, tail = "";
+                                            if (unitSet) {
+                                                tail = muted(unitText);
+                                                t = t.slice(0, -unitText.length);
+                                            }
+                                            if (leadSet && leadAt + leadText.length <= t.length)
+                                                return escaped(t.slice(0, leadAt)) + muted(leadText)
+                                                    + escaped(t.slice(leadAt + leadText.length)) + tail;
+                                            return escaped(t) + tail;
                                         }
                                         // Styled text has no `<code>`: it is set in
                                         // teletype, in the code color.
                                         text: marked ? cellItem.cell.h
                                                 .replace(/<code>/g, "<tt><font color=\"" + win.codeColor + "\">")
                                                 .replace(/<\/code>/g, "</font></tt>")
-                                            : unitSet ? escaped(shownText.slice(0, -unitText.length))
-                                                + "<font color=\"" + win.unitColor + "\">" + escaped(unitText) + "</font>"
+                                            : unitSet || leadSet ? unitMarkup()
                                             : shownText
-                                        textFormat: marked || unitSet ? Text.StyledText : Text.PlainText
+                                        textFormat: marked || unitSet || leadSet ? Text.StyledText : Text.PlainText
                                         // Opened, it is drawn over the rows
                                         // below rather than growing the row.
                                         height: opened ? Math.max(parent.height, contentHeight + 6) : wrapped ? parent.height - 4 : parent.height
@@ -10370,6 +10423,8 @@ ApplicationWindow {
         // A button to take back what the box sets, `Clear type`: its label, and
         // whether there is anything to clear. It stays open, as Apply does.
         property string clearText: ""
+        // Said under the box when nothing in the list matches what is typed.
+        property bool saysNothingMatches: true
         property bool clearable: false
         signal cleared()
         // A box with its own help, from a button beside Apply: the prefixes.
@@ -10452,17 +10507,29 @@ ApplicationWindow {
             if (!keep)
                 error = "";
             var all = provider(search.text.trim());
-            var shown = all.filter(function(e) {
-                if (systems && sector !== "all" && e.sector !== sector)
-                    return false;
-                // Money is a sector of its own, its buttons; `All Units` is the
-                // units of measure, and a search that names a currency finds it.
-                if (systems && sector === "all" && e.sector === "currency" && want.length === 0 && !e.keep)
-                    return false;
-                return want.length === 0 || e.keep
-                    || e.label.toLowerCase().indexOf(want) >= 0
-                    || (e.hint || "").toLowerCase().indexOf(want) >= 0;
-            });
+            function inSector(which) {
+                return all.filter(function(e) {
+                    if (systems && which !== "all" && e.sector !== which)
+                        return false;
+                    // Money is a sector of its own, its buttons; `All Units` is the
+                    // units of measure, and a search that names a currency finds it.
+                    if (systems && which === "all" && e.sector === "currency" && want.length === 0 && !e.keep)
+                        return false;
+                    return want.length === 0 || e.keep
+                        || e.label.toLowerCase().indexOf(want) >= 0
+                        || (e.hint || "").toLowerCase().indexOf(want) >= 0;
+                });
+            }
+            var shown = inSector(sector);
+            // Nothing in the sector shown, but something in another: the search
+            // goes on to `All Units`, so that it can be found and applied.
+            if (systems && want.length > 0 && shown.length === 0 && sector !== "all") {
+                var elsewhere = inSector("all");
+                if (elsewhere.length > 0) {
+                    sector = "all";
+                    shown = elsewhere;
+                }
+            }
             entries = shown;
             var list = [], last = null;
             for (var i = 0; i < shown.length; i++) {
@@ -11015,7 +11082,7 @@ ApplicationWindow {
             SelectText {
                 // A fault shows as the box turning red, not as words while
                 // it is typed, as in the filter box.
-                visible: picker.rows.length === 0 && picker.fault.length === 0
+                visible: picker.saysNothingMatches && picker.rows.length === 0 && picker.fault.length === 0
                 Layout.fillWidth: true
                 Layout.maximumWidth: picker.availableWidth
                 wrapMode: TextEdit.Wrap
@@ -11192,6 +11259,8 @@ ApplicationWindow {
     PickerPopup {
         id: unitPopup
         nextFrom: "unit"
+        // A unit may be written in, `mm`, whether or not the list has it.
+        saysNothingMatches: false
         clearText: "Clear unit"
         clearable: current.length > 0
         // A column of quantities with no unit: the type alone. The type
@@ -11378,6 +11447,8 @@ ApplicationWindow {
         property real stretch: 0
         property var source: function() { return ""; }
         property var back: function() { grid.forceActiveFocus(); }
+        // What the row that is a lone `;` opens, if anything.
+        property var link: null
         // Always above the Set popups, whichever opened or was used last.
         z: 10
         padding: 8
@@ -11533,6 +11604,13 @@ ApplicationWindow {
                         font.family: win.monoFamily
                         font.pixelSize: win.smallSize
                     }
+                    // The `;` row opens the scales, where the legend has them.
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !!legend.link && !legendRow.head && !legendRow.note && legendRow.modelData.symbol === ";"
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: legend.link()
+                    }
                     SelectText {
                         id: meaningText
                         visible: symbolText.visible
@@ -11607,7 +11685,7 @@ ApplicationWindow {
         // There only while one of them is open: over a menu, it would keep
         // a click outside from closing it.
         visible: !cellMenu.visible && helps.concat(panels).some(function(p) { return p.visible; })
-        readonly property var helps: [filterHelp, formatHelp, prefixHelp]
+        readonly property var helps: [filterHelp, formatHelp, prefixHelp, scaleHelp]
         readonly property var panels: [columnPopup, typePopup, unitPopup, formatPopup]
         function within(item, at) {
             return !!item && item.contains(item.mapFromItem(null, at.x, at.y));
@@ -11638,6 +11716,10 @@ ApplicationWindow {
         title: "Formats [" + file.formatGroup(formatPopup.type) + "]"
         // 15% narrower than the other legends.
         width: Math.min(Math.round(win.fontSize * 28.5), win.width - 16)
+        // A press in the scales beside it does not close it.
+        closePolicy: scaleHelp.visible ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        // The `;` row opens the scales beside it.
+        link: function() { scaleHelp.openBeside(formatHelp); }
         source: function() { return file.formatHelp(formatPopup.type); }
         back: function() { formatPopup.visible ? field.forceActiveFocus() : grid.forceActiveFocus(); }
     }
@@ -11862,6 +11944,199 @@ ApplicationWindow {
         }
     }
 
+    // The scales, from the `;` row of the Formats pane: the words that follow
+    // a `;` in a format, and the power of ten each stands for.
+    Popup {
+        id: scaleHelp
+        z: 10
+        padding: 8
+        width: Math.min(Math.round(win.fontSize * 28), win.width - 16)
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        property var table: []
+        // How much taller than its usual height the list has been dragged.
+        property real stretch: 0
+        // The widths of the columns, in ems of the text, for the head and the rows alike.
+        readonly property var widths: [8.4, 11, 4]
+        function colW(i) { return Math.round(win.fontSize * widths[i]); }
+        function colX(i) {
+            var x = 0;
+            for (var k = 0; k < i; k++)
+                x += colW(k) + 8;
+            return x;
+        }
+        focus: true
+        onOpened: {
+            var rows = file.scaleTable().split("\n");
+            var out = [];
+            for (var i = 0; i < rows.length; i++) {
+                var f = rows[i].split("\t");
+                if (f.length < 3)
+                    continue;
+                out.push({symbol: f[0], name: f[1], exp: parseInt(f[2])});
+            }
+            table = out;
+            scaleList.positionViewAtBeginning();
+        }
+        onClosed: formatHelp.visible ? formatHelp.forceActiveFocus() : grid.forceActiveFocus()
+        // Beside the box it came from, to its right where there is room.
+        function openBeside(box) {
+            parent = box.parent;
+            var right = box.x + box.width + 6;
+            var here = box.parent.mapToItem(null, right, 0).x;
+            x = here + width <= win.width - 8 ? right : Math.max(-box.parent.mapToItem(null, 0, 0).x + 8, box.x - width - 6);
+            y = box.y;
+            open();
+        }
+        // `10^3`, `10^-6`.
+        function power(p) {
+            return "10^" + p.exp;
+        }
+        background: Rectangle {
+            color: win.overColor
+            border.color: win.lineColor
+            radius: 3
+        }
+        contentItem: ColumnLayout {
+            spacing: 4
+            // Escape and Enter close it, and not the box it came from.
+            focus: true
+            Keys.onEscapePressed: scaleHelp.close()
+            Keys.onReturnPressed: scaleHelp.close()
+            Keys.onEnterPressed: scaleHelp.close()
+            SelectText {
+                Layout.fillWidth: true
+                text: "Scales"
+                color: win.textColor
+                font.family: win.font.family
+                font.pixelSize: win.fontSize
+                font.bold: true
+                MoveHandle { anchors.fill: parent; box: scaleHelp }
+            }
+            SelectText {
+                Layout.fillWidth: true
+                Layout.maximumWidth: scaleHelp.availableWidth
+                wrapMode: TextEdit.Wrap
+                text: "Put after a ; in a format: the number is shown as so many of it, and the word follows. A scale is a power of ten and no unit: 5ppm is 0.000005."
+                color: win.mutedColor
+                font.family: win.font.family
+                font.pixelSize: win.smallSize
+            }
+            // The head and the rows are laid out by the same fixed columns, so
+            // that they line up whatever the text in them.
+            Item {
+                Layout.fillWidth: true
+                implicitHeight: Math.round(win.smallSize * 1.8)
+                Repeater {
+                    model: ["Word", "Name", "Power"]
+                    SelectText {
+                        required property int index
+                        required property string modelData
+                        x: scaleHelp.colX(index)
+                        width: scaleHelp.colW(index)
+                        anchors.verticalCenter: parent.verticalCenter
+                        horizontalAlignment: TextEdit.AlignLeft
+                        clip: true
+                        text: modelData
+                        color: win.mutedColor
+                        font.family: win.font.family
+                        font.pixelSize: win.smallSize
+                        font.bold: true
+                    }
+                }
+            }
+            ListView {
+                id: scaleList
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(Math.round(win.fontSize * 4), Math.min(
+                    Math.min(contentHeight, Math.round(win.fontSize * 22)) + scaleHelp.stretch,
+                    Math.round(win.height * 0.7), win.roomFor(scaleList, scaleHelp.y, Math.round(win.fontSize * 7))))
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: scaleHelp.table
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Item {
+                    id: scaleRow
+                    required property var modelData
+                    // A rule between the runs of words.
+                    readonly property bool rule: modelData.symbol === "-"
+                    width: ListView.view.width
+                    height: rule ? 9 : Math.round(win.fontSize * 1.6)
+                    Rectangle {
+                        visible: scaleRow.rule
+                        anchors.verticalCenter: parent.verticalCenter
+                        // Short of the scroll bar.
+                        width: parent.width - 14
+                        height: 1
+                        color: win.lineColor
+                    }
+                    Repeater {
+                        model: scaleRow.rule ? [] : [
+                            [scaleRow.modelData.symbol, true],
+                            [scaleRow.modelData.name, false],
+                            [scaleHelp.power(scaleRow.modelData), false]
+                        ]
+                        SelectText {
+                            required property int index
+                            required property var modelData
+                            x: scaleHelp.colX(index)
+                            width: scaleHelp.colW(index)
+                            anchors.verticalCenter: parent.verticalCenter
+                            horizontalAlignment: TextEdit.AlignLeft
+                            clip: true
+                            text: modelData[0]
+                            color: win.textColor
+                            font.family: modelData[1] ? win.monoFamily : win.font.family
+                            font.pixelSize: win.smallSize
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                PopupButton {
+                    text: "Close"
+                    primary: true
+                    onClicked: scaleHelp.close()
+                }
+            }
+            // A handle on the bottom edge to stretch the list down by.
+            Item {
+                Layout.fillWidth: true
+                implicitHeight: Math.round(win.smallSize * 1.1)
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: Math.round(win.smallSize * 3)
+                    height: 3
+                    radius: 1.5
+                    color: win.mutedColor
+                    opacity: scaleStretch.containsMouse || scaleStretch.pressed ? 1 : 0.5
+                }
+                MouseArea {
+                    id: scaleStretch
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.SizeVerCursor
+                    property real fromY: 0
+                    property real was: 0
+                    onPressed: function(mouse) {
+                        fromY = mapToItem(null, mouse.x, mouse.y).y;
+                        was = scaleHelp.stretch;
+                    }
+                    onPositionChanged: function(mouse) {
+                        if (!pressed)
+                            return;
+                        var most = win.roomFor(scaleList, scaleHelp.y, Math.round(win.fontSize * 7))
+                            - Math.min(scaleList.contentHeight, Math.round(win.fontSize * 22));
+                        scaleHelp.stretch = Math.min(Math.max(0, most), Math.max(-Math.round(win.fontSize * 6),
+                            was + mapToItem(null, mouse.x, mouse.y).y - fromY));
+                    }
+                }
+            }
+        }
+    }
+
+
     // The format a column shows its values in, from `Set format…`, as the
     // filter box takes an expression: a field seeded with the format in use,
     // or an example of one where there is none, checked as it is typed, with
@@ -11890,7 +12165,7 @@ ApplicationWindow {
         width: win.setPopupWidth
         // Escape and Enter, and a click in the legend beside it, are the
         // legend's, with it open.
-        closePolicy: formatHelp.visible ? Popup.NoAutoClose : Popup.CloseOnEscape
+        closePolicy: formatHelp.visible || scaleHelp.visible ? Popup.NoAutoClose : Popup.CloseOnEscape
         onClosed: win.metaClosed()
         onOpened: Qt.callLater(focusField)
         function focusField() { field.forceActiveFocus(); field.selectAll(); }
@@ -11931,7 +12206,7 @@ ApplicationWindow {
             var general = undeclared && win.checkFormatOf("general").length === 0;
             untyped = undeclared;
             if (undeclared)
-                list = general ? [{format: "general", shows: "adjusts & rounds for legibility"}] : [];
+                list = general ? [{format: "general", shows: "natural, but inexact"}] : [];
             choices = list;
             applied = now();
             // What is in force, or the first of those the type takes, never
@@ -12016,7 +12291,7 @@ ApplicationWindow {
         }
         contentItem: ColumnLayout {
             // Tab goes round these, the text box and then the buttons.
-            function ring() { return [field, formatClear, formatLegend, formatApply, formatClose]; }
+            function ring() { return [field, formatClear, formatLegend, formatScales, formatApply, formatClose]; }
             // F4 goes on to the next Set panel. The window's shortcut does not reach
             // here while a box has the keyboard, so the key is taken as it comes up
             // from the control that has it.
@@ -12239,6 +12514,14 @@ ApplicationWindow {
                     text: "Formats"
                     muted: true
                     onClicked: formatHelp.openBeside(formatPopup)
+                }
+                // The words for a `;` in a format, for the types that take one.
+                PopupButton {
+                    id: formatScales
+                    text: "Scales"
+                    muted: true
+                    visible: file.formatGroup(formatPopup.type) === "Real"
+                    onClicked: scaleHelp.openBeside(formatHelp.visible ? formatHelp : formatPopup)
                 }
                 Item { Layout.fillWidth: true }
                 // Lit while there is a format that reads and is not in force.
@@ -12704,7 +12987,9 @@ ApplicationWindow {
     Dialog {
         font.pixelSize: win.dialogSize
         id: unitsDialog
-        anchors.centerIn: parent
+        // On whole pixels, so that the border is drawn crisp.
+        x: Math.round((parent.width - width) / 2)
+        y: Math.round((parent.height - height) / 2)
         modal: true
         // Over the Set popups, and without darkening the window.
         z: 20
@@ -12712,7 +12997,7 @@ ApplicationWindow {
         width: 440
         focus: true
         title: "Units"
-        standardButtons: Dialog.Yes | Dialog.No | Dialog.Cancel
+        standardButtons: Dialog.Yes | Dialog.Cancel
         // Escape cancels; a click outside does not.
         closePolicy: Popup.CloseOnEscape
         property string question: ""
@@ -12723,8 +13008,14 @@ ApplicationWindow {
         // Each button names its key.
         Component.onCompleted: {
             standardButton(Dialog.Yes).text = "Yes    Y";
-            standardButton(Dialog.No).text = "No    N";
             standardButton(Dialog.Cancel).text = "Cancel    C";
+            // The title and the bar of buttons paint their own backgrounds,
+            // in a colour of their own, over the border: the box is the one
+            // background.
+            if (header && header.background)
+                header.background.visible = false;
+            if (footer && footer.background)
+                footer.background.visible = false;
         }
         // In dark mode a soft light glow lifts it off the Set popup behind it:
         // a few wide, faint layers under the box.
@@ -12738,6 +13029,7 @@ ApplicationWindow {
                     anchors.fill: parent
                     anchors.margins: -(index + 1) * 3
                     radius: 4 + (index + 1) * 3
+                    antialiasing: true
                     color: Qt.rgba(1, 1, 1, 0.018)
                 }
             }
@@ -12750,7 +13042,6 @@ ApplicationWindow {
         }
         Shortcut { sequence: "Y"; enabled: unitsDialog.visible; onActivated: unitsDialog.accept() }
         Shortcut { sequence: "Return"; enabled: unitsDialog.visible; onActivated: unitsDialog.accept() }
-        Shortcut { sequence: "N"; enabled: unitsDialog.visible; onActivated: unitsDialog.close() }
         Shortcut { sequence: "C"; enabled: unitsDialog.visible; onActivated: unitsDialog.reject() }
         SelectText {
             width: parent.width
@@ -13059,6 +13350,7 @@ ApplicationWindow {
                 kind = "computed";
             formulaBox.checked = kind === "computed";
             frameBox.checked = false;
+            generalBox.generalWanted = false;
             dataUrl = "";
             countBox.text = "5";
             problem.text = "";
@@ -13160,9 +13452,17 @@ ApplicationWindow {
                 if (frameBox.checked)
                     message = dataUrl.toString().length === 0 ? "Choose a file"
                         : file.insertView(at < 0 ? win.snap.sheets.length : at, nameField.text, dataUrl);
-                else
+                else {
+                    var mark = file.undoMark();
                     message = at < 0 ? file.addSheet(nameField.text, formula)
                                      : file.insertSheet(at, nameField.text, formula);
+                    // The new sheet is where it was put in.
+                    if (message.length === 0 && generalBox.checked) {
+                        var where = at < 0 ? win.snap.sheets.length - 1 : Math.min(at, win.snap.sheets.length - 1);
+                        message = file.setSheetGeneral(where, true);
+                    }
+                    file.joinSince(mark);
+                }
             } else {
                 // New rows go at the end, and new columns at `at` or the end.
                 win.keeping(win.sheet.nrows, at < 0 ? win.sheet.columns.length : at, function() {
@@ -13308,6 +13608,20 @@ ApplicationWindow {
                         frameDialog.open();
                     }
                 }
+            }
+            // `sheet Name[general]`: its columns that take it are shown by
+            // `general`. A sheet of formulas or a dataframe has none to say.
+            CheckBox {
+                id: generalBox
+                visible: promptDialog.kind === "sheet"
+                enabled: !formulaBox.checked && !frameBox.checked
+                checked: enabled && generalWanted
+                property bool generalWanted: false
+                text: "Format[general]"
+                font.family: win.font.family
+                font.features: win.font.features
+                font.pixelSize: win.dialogSize
+                onToggled: generalWanted = checked
             }
             Label {
                 Layout.fillWidth: true

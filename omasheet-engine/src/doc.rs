@@ -146,6 +146,9 @@ pub struct CellSnap {
     /// The unit a quantity is shown with, at the end of `display`, for the
     /// grid to set apart from its number; `None` where it shows none.
     pub unit: Option<String>,
+    /// The currency sign a format puts before the number, `€` in `€4.50`, for
+    /// the grid to set apart as a unit is; `None` where there is none.
+    pub unit_lead: Option<String>,
     pub formula: bool,
     /// Why the cell could not be calculated, if it could not.
     pub error: Option<String>,
@@ -467,7 +470,7 @@ fn const_format_in(text: &str) -> String {
 
 /// How the constants' values are shown when the file does not say: ten
 /// significant digits, the unit set apart by a space. `consts []` says none.
-pub const DEFAULT_CONST_FORMAT: &str = "; _.10s";
+pub const DEFAULT_CONST_FORMAT: &str = "; _.10g";
 
 /// What a number shown with fewer digits than it has is in full.
 fn exact_text(v: &Value, quoted: bool, shown: &str, style: &Style) -> Option<String> {
@@ -526,13 +529,32 @@ fn unit_shown(value: &Value, format: Option<&Format>, display: &str) -> Option<S
         Some(Format::Quantity(f)) => f.unit.as_ref().map(|u| u.to_string()),
         _ => None,
     };
+    // `*` picks the prefix for each value, so the unit it ends in, `km` or
+    // `mm`, is neither the column's nor the value's: it is what follows the
+    // number.
+    if let Some(Format::Quantity(f)) = format
+        && f.number.is_some_and(|n| n.prefixed)
+        && let Some(at) = shown.rfind(|c: char| c.is_ascii_digit() || c == ')')
+    {
+        let unit = shown[at + 1..].trim_start();
+        return (!unit.is_empty()).then(|| unit.to_string());
+    }
     // The unit is shown as the SI writes it, `m⋅s⁻¹`, unless the format asks
     // for the notation the parser reads: the form that ends the display is it.
+    // A column of pence or cents shows its unit as `p` or `¢`, `p⋅kWh⁻¹`.
+    let sub = match format {
+        Some(Format::Quantity(f)) => f.number.and_then(|n| n.sub),
+        _ => None,
+    };
     [column, Some(q.unit().to_string())]
         .into_iter()
         .flatten()
         .filter(|u| !u.is_empty())
-        .flat_map(|u| [omasheet_omx::colfmt::pretty_unit(&u), u])
+        .flat_map(|u| {
+            let small = sub.map(|s| omasheet_omx::colfmt::sub_unit_text(&u, s));
+            [small, Some(omasheet_omx::colfmt::pretty_unit(&u)), Some(u)]
+        })
+        .flatten()
         .find(|u| {
             shown.strip_suffix(u.as_str()).is_some_and(|number| {
                 number
@@ -541,6 +563,22 @@ fn unit_shown(value: &Value, format: Option<&Format>, display: &str) -> Option<S
                     .is_some_and(|c| c.is_ascii_digit() || c == ')' || c == ' ')
             })
         })
+}
+
+/// The currency sign a format puts before the number, `€` of `€4.50` and of
+/// `-€2.00`: what comes before the first digit, where the format asks for a
+/// sign in each row and not after it.
+fn unit_lead(value: &Value, format: Option<&Format>, display: &str) -> Option<String> {
+    let (Value::Quantity(_), Some(Format::Quantity(f))) = (value, format) else {
+        return None;
+    };
+    let number = f.number?;
+    if !number.sign || number.sign_after || number.sub.is_some() {
+        return None;
+    }
+    let sign = display.trim_start_matches(['-', '+', ' ']);
+    let end = sign.find(|c: char| c.is_ascii_digit())?;
+    (end > 0).then(|| sign[..end].to_string())
 }
 
 /// A cell as the grid shows it: its value formatted as its column says.
@@ -583,6 +621,7 @@ fn cell_snap(
         _ => exact_text(&value, false, &display, style),
     };
     let unit = unit_shown(&value, format, &display);
+    let unit_lead = unit_lead(&value, format, &display);
     // `general` marks what it cuts, so that is shown in full too.
     let general = match format {
         Some(Format::General) => true,
@@ -603,6 +642,7 @@ fn cell_snap(
     };
     CellSnap {
         unit,
+        unit_lead,
         shortened: (format.is_none() || cut || spent)
             && full
                 .as_ref()
@@ -768,6 +808,7 @@ pub fn format_group(ty: &str) -> &'static str {
         Some(S::Quantity(_)) => match ty {
             "Currency" => "Currency",
             "Time" => "Time",
+            "Angle" => "Angle",
             _ => "Quantity",
         },
         Some(S::Duration | S::Date | S::Clock | S::Datetime) => "Datetime",
@@ -796,7 +837,8 @@ pub fn format_help(ty: &str) -> String {
     let open: &[&str] = match (group, ty) {
         ("Scientific", _) => &["uncertainty flags"],
         ("Quantity", _) => &["unit flags"],
-        ("Time", _) => &["unit flags", "Time"],
+        ("Time", _) => &["Time"],
+        ("Angle", _) => &["Angle"],
         ("Currency", _) => &["Currency flags"],
         // Every type of date and time has all their sections, with those of
         // its own open.
@@ -928,7 +970,7 @@ fn unit_named(word: &str) -> Option<String> {
 pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
     let general = (
         omasheet_omx::colfmt::GENERAL.to_string(),
-        "adjusts & rounds for legibility".to_string(),
+        "natural, but inexact".to_string(),
     );
     let Some(s) = S::from_name(ty) else {
         return vec![general];
@@ -945,7 +987,7 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
         S::Hex | S::Rgb => vec![
             ("x".into(), "hex, no prefix"),
             ("#x".into(), "hex with 0x"),
-            ("#08x".into(), "hex, eight digits"),
+            ("#08x".into(), "eight digits"),
             ("08X".into(), "eight digits, capitals"),
         ],
         S::Octal => vec![
@@ -960,31 +1002,29 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
         ],
         S::Int => vec![
             ("'d".into(), "grouped in threes"),
-            ("x".into(), "hex"),
-            ("#x".into(), "hex with 0x"),
-            ("#08x".into(), "hex, eight digits"),
-            ("o".into(), "octal"),
-            ("#o".into(), "octal with a leading 0"),
-            ("b".into(), "binary"),
-            ("08b".into(), "binary, eight digits"),
+            ("08d".into(), "eight digits"),
         ],
         S::Decimal | S::Float | S::Percent | S::Fraction => vec![
             ("'.2f".into(), "grouped, two places"),
-            (".2f".into(), "two places"),
             (".0f".into(), "no places"),
             ("+.1f".into(), "a sign, one place"),
             (".3g".into(), "three significant digits"),
             (".3e".into(), "e notation, three places"),
         ],
+        // Both parts are shown by the format.
+        S::Complex => vec![
+            (".2f".into(), "two places"),
+            (".0f".into(), "no places"),
+            (".3g".into(), "three significant digits"),
+            (".3e".into(), "e notation"),
+        ],
         S::Scientific => vec![
             (".2f".into(), "(nn) style, 2 places"),
             (".3e-3".into(), "(nn) style, e notation"),
-            ("±.2f".into(), "± uncertainty, 2 places"),
             ("±.3e-3".into(), "± with e notation"),
             ("~.2f".into(), "value only, 2 places"),
-            ("~.3e-3".into(), "value only, e notation"),
         ],
-        S::String | S::Email | S::Url => vec![
+        S::String | S::Email | S::Url | S::Uuid => vec![
             ("clip".into(), "cut at the edge"),
             ("wrap".into(), "carried on to more lines"),
         ],
@@ -1016,40 +1056,25 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
             ("%c".into(), "as the locale writes it"),
         ],
         S::Duration => vec![("iso".into(), "PT1H30M")],
-        S::Quantity(id) if omasheet_omx::colfmt::is_time(id) => vec![
-            (unit.to_string(), "the unit in the head"),
-            ("%H:%M:%S".into(), "+01:30:00, may pass 24h"),
-            ("%H:%M".into(), "+01:30"),
-            ("%M:%S".into(), "+90:00"),
-        ],
         // Money: the places it is spent in by default, and a sign to show it by.
         S::Quantity(_) if siquant::Registry::builtin().rate(unit).is_some() => vec![
             (unit.to_string(), "code in head, 2 places"),
-            (format!("{unit}; $"), "the sign in each row"),
-            (format!("{unit}; $.0f"), "the sign, no places"),
-            (format!("{unit}; $'.2f"), "sign, grouped, 2 places"),
-            (format!("{unit}; $>"), "sign after the number"),
+            (format!("${unit}"), "symbol in each row"),
+            (format!("${unit}; '.0f"), "grouped, no places"),
+            (format!("$>{unit}"), "symbol after"),
             (format!("{unit}; .4f"), "four places"),
-            (format!("{unit}; v"), "the code in each row"),
-            (format!("{unit}; .8f"), "eight places, for a coin"),
+            (format!("v{unit}"), "code in each row"),
+            (format!("$c{unit}"), "in cents (or pence)"),
         ],
         S::Quantity(_) if !unit.is_empty() => vec![
-            (unit.to_string(), "the unit in the head"),
-            (format!("{unit}; .1f"), "(nn) style, 1 place"),
-            (format!("{unit}; ±.1f"), "± uncertainty, 1 place"),
-            (format!("{unit}; ~.1f"), "value only, 1 place"),
-            (format!("{unit}; ~.3e-3"), "value only, e notation"),
-            (format!("{unit}; .10s"), "10 digits if exact"),
-            (format!("{unit}; v"), "the unit in each row"),
-            (format!("{unit}; v.1f"), "in each row, 1 place"),
-            (format!("{unit}; v_"), "unit in row, spaced"),
+            (format!("{unit}; .2f"), "unit in head, 2 places"),
+            (format!("v{unit}"), "unit in each row"),
+            (format!("v{unit}; .3e"), "same, e notation"),
         ],
         // No unit: each value is shown in its own.
         S::Quantity(_) => vec![
-            ("; .10s".into(), "own unit, 10 digits"),
-            ("; _.10s".into(), "as above, a space"),
+            ("; .2f".into(), "2 digits"),
             ("; .3e".into(), "e notation"),
-            ("; ±.3e".into(), "± e notation"),
         ],
         S::Color => vec![
             ("oklch".into(), "oklch(62.8% 0.258 29)"),
@@ -1066,19 +1091,27 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
     if let (S::Quantity(_), Some(star)) = (s, star)
         && siquant::Registry::builtin().rate(unit).is_none()
     {
-        list.insert(1, (star, "the prefix that suits each"));
+        list.push((star, "adjust prefix by row"));
     }
-    if let S::Quantity(id) = s
-        && omasheet_omx::colfmt::is_angle(id)
-    {
-        let at = list.len().min(1);
-        list.splice(
-            at..at,
-            [
+    // An angle and a time have their own after the first two lines, `general`
+    // and the first of the Quantity list.
+    if let S::Quantity(id) = s {
+        let own: Vec<(String, &str)> = if omasheet_omx::colfmt::is_angle(id) {
+            vec![
                 ("dms".into(), "45°30′30″"),
                 ("dms.1".into(), "45°30′30.0″"),
-            ],
-        );
+            ]
+        } else if omasheet_omx::colfmt::is_time(id) {
+            vec![
+                ("%H:%M:%S".into(), "+01:30:00"),
+                ("%H:%M".into(), "+01:30"),
+                ("%M:%S".into(), "-90:00"),
+            ]
+        } else {
+            Vec::new()
+        };
+        let at = list.len().min(1);
+        list.splice(at..at, own);
     }
     let rest = list
         .into_iter()
@@ -1086,10 +1119,11 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
         .map(|(f, what)| (f, what.to_string()));
     // A column with a unit keeps it: `mm; general`, not `general`, which
     // would show it in the kind's own unit.
-    let general = takes_general(s).then(|| {
+    let money = matches!(s, S::Quantity(_)) && siquant::Registry::builtin().rate(unit).is_some();
+    let general = (takes_general(s) && !money).then(|| {
         let kept = format!("{unit}; {}", omasheet_omx::colfmt::GENERAL);
         if !unit.is_empty() && Format::parse(&kept, s).is_ok_and(|parsed| parsed.takes(s)) {
-            (kept, "adjusts & rounds for legibility".to_string())
+            (kept, "natural, but inexact".to_string())
         } else {
             general
         }
@@ -3478,7 +3512,7 @@ impl Document {
     /// Put the filters in force as `filters`, in one undoable step, as a
     /// sort of a table is. Whether they changed.
     /// How the constants' values are shown, as written: a quantity's number
-    /// format such as `; .10s`, empty for none.
+    /// format such as `; .10g`, empty for none.
     pub fn const_format(&self) -> &str {
         &self.const_format
     }
@@ -4438,14 +4472,26 @@ impl Document {
             found.extend(cells);
         }
         let mut question = Vec::new();
-        for converts in [true, false] {
-            let mut these = found.iter().filter(|c| c.converts == converts);
+        // Converted to the column's unit, to the base unit of its dimension
+        // where that cannot be exact, and units taken off.
+        for (converts, via) in [(true, false), (true, true), (false, false)] {
+            let mut these = found
+                .iter()
+                .filter(|c| c.converts == converts && c.via.is_some() == via);
             let Some(first) = these.next() else {
                 continue;
             };
             let n = 1 + these.count();
             let cells = if n == 1 { "cell" } else { "cells" };
-            let what = if converts {
+            let what = if via {
+                let mut bases: Vec<&str> = found.iter().filter_map(|c| c.via.as_deref()).collect();
+                bases.dedup();
+                format!(
+                    "To show as {}, rewrite {n} {cells} to base units ({}), same actual value?",
+                    units.join(", "),
+                    bases.join(", ")
+                )
+            } else if converts {
                 format!(
                     "Convert {n} {cells} to {}, same actual value?",
                     units.join(", ")
@@ -4512,34 +4558,60 @@ impl Document {
         self.set_column_formats(sheet, &each)
     }
 
-    /// Whether a sheet has a column that takes `general`, and every such
-    /// column is shown by it, with its unit or without: what `Clear format
-    /// general` undoes.
+    /// Whether the sheet is declared `sheet Name[general]`: every column
+    /// that takes `general` and has no format of its own is shown by it.
     pub fn sheet_general(&self, sheet: usize) -> bool {
-        let offered = self.general_offers(sheet);
-        !offered.is_empty() && offered.iter().all(|(_, now, _, _)| *now)
+        let ast = self.ast();
+        self.sheet_decl(&ast, sheet)
+            .is_some_and(|decl| decl.all_general.is_some())
     }
 
-    /// With `on`, show every column of a sheet that takes it by `general`,
-    /// keeping the unit a column's format names, `Length[mm; general]`, and
-    /// take the format off every other, so that no earlier one is left. With
-    /// `on` false, take `general` off again, leaving every type and unit as it
-    /// was. One step to undo.
+    /// With `on`, declare the sheet `sheet Name[general]`, which shows every
+    /// column that takes it by `general` and has no format of its own; with
+    /// `on` false, take that off again. Either way a column's own `general`,
+    /// which the sheet's now says or no longer should, is taken off it,
+    /// leaving every type and unit as it was. One step to undo.
     pub fn set_sheet_general(&mut self, sheet: usize, on: bool) -> Result<(), String> {
-        let offered = self.general_offers(sheet);
-        let Some(snap) = self.snapshot.sheets.get(sheet) else {
+        let mark = self.undo_mark();
+        if !on {
+            self.edit_sheet_flag(sheet, false)?;
+        }
+        self.clear_columns_general(sheet)?;
+        if on {
+            self.edit_sheet_flag(sheet, true)?;
+        }
+        self.join_since(mark);
+        Ok(())
+    }
+
+    /// Write or take away the `[general]` after a sheet's name.
+    fn edit_sheet_flag(&mut self, sheet: usize, on: bool) -> Result<(), String> {
+        let ast = self.ast();
+        let Some(decl) = self.sheet_decl(&ast, sheet) else {
             return Ok(());
         };
-        let mut each: Vec<(usize, Option<String>)> = Vec::new();
-        for (c, column) in snap.columns.iter().enumerate() {
-            match offered.iter().find(|o| o.0 == c) {
-                Some((_, false, set, _)) if on => each.push((c, Some(set.clone()))),
-                Some((_, true, _, unit)) if !on => each.push((c, unit.clone())),
-                Some(_) => {}
-                None if on && column.format.is_some() => each.push((c, None)),
-                None => {}
+        let name_end = decl.span.end as usize;
+        let mut text = self.text.clone();
+        match (&decl.all_general, on) {
+            (None, true) if decl.formula.is_none() && decl.source.is_none() => {
+                text.insert_str(name_end, "[general]");
             }
+            (Some(span), false) => text.replace_range(name_end..span.end as usize, ""),
+            _ => return Ok(()),
         }
+        self.commit(text);
+        Ok(())
+    }
+
+    /// Take `general` off every column of a sheet that is shown by it of its
+    /// own, keeping the unit a quantity's format names.
+    fn clear_columns_general(&mut self, sheet: usize) -> Result<(), String> {
+        let offered = self.general_offers(sheet);
+        let each: Vec<(usize, Option<String>)> = offered
+            .iter()
+            .filter(|(_, now, _, _)| *now)
+            .map(|(c, _, _, unit)| (*c, unit.clone()))
+            .collect();
         if each.is_empty() {
             return Ok(());
         }
@@ -7489,10 +7561,15 @@ mod tests {
             "{}",
             doc.text()
         );
-        // Where that cannot be exact, the old unit is written.
+        // Where that cannot be exact, the base unit of the dimension is written.
         doc.set_column_format(0, &[0], Some("lb")).unwrap();
+        assert!(
+            doc.unit_question()
+                .unwrap()
+                .starts_with("To show as lb, rewrite 2 cells to base units (kg), same actual value?")
+        );
         assert!(doc.rewrite_units());
-        assert!(doc.text().contains("| 2000g "), "{}", doc.text());
+        assert!(doc.text().contains("| 2kg "), "{}", doc.text());
         // A change of the look alone asks nothing.
         doc.set_column_format(0, &[0], Some("lb; .2f")).unwrap();
         assert_eq!(doc.unit_question(), None);
@@ -7502,8 +7579,9 @@ mod tests {
             "sheet T\n\n| A |\n| - |\n| 0.245GBP.kWh^-1 |\n| 0.2EUR.kWh^-1 |\n",
         );
         doc.set_column_types(0, &[0], Some("Quantity[GBP.kWh^-1; $p.1f]"));
-        assert!(doc.rewrite_units());
-        assert!(doc.text().contains("| 24.5 "), "{}", doc.text());
+        // A cell with its unit reads as it did in pence, so nothing is asked.
+        assert_eq!(doc.unit_question(), None);
+        assert!(doc.text().contains("| 0.245GBP.kWh^-1 |"), "{}", doc.text());
         assert!(doc.text().contains("| 0.2EUR.kWh^-1 |"), "{}", doc.text());
     }
 
@@ -7907,9 +7985,9 @@ mod tests {
         assert_eq!(c.unit, "", "{c:?}");
         // The pane can set the unit-less format on it and take it off.
         let mut doc = Document::from_text("sheet S\n\nV : Quantity\n\n| V |\n| --- |\n| 5kg |\n");
-        assert_eq!(doc.set_column_format(0, &[0], Some("; .10s")), Ok(()));
+        assert_eq!(doc.set_column_format(0, &[0], Some("; .10g")), Ok(()));
         assert!(
-            doc.text().contains("V : Quantity[; .10s]"),
+            doc.text().contains("V : Quantity[; .10g]"),
             "{}",
             doc.text()
         );
@@ -9616,69 +9694,75 @@ mod tests {
         );
         let mut doc = Document::from_text(&text);
         // Ten significant digits, a space before the unit, unless the file says.
-        assert_eq!(doc.const_format(), "; _.10s");
+        assert_eq!(doc.const_format(), "; _.10g");
         assert_eq!(doc.snapshot().consts[1].display, "6.62607015e-34 J⋅s");
         assert!(!doc.text().contains("consts ["));
         assert!(doc.snapshot().consts.iter().all(|c| c.numeric));
-        assert!(Document::check_const_format(Some("; .9s")).is_ok());
+        assert!(Document::check_const_format(Some("; .9g")).is_ok());
         assert!(Document::check_const_format(Some("; q")).is_err());
         // None is `consts []`, and shows a derived constant cut, as before.
         assert_eq!(doc.set_const_format(None), Ok(()));
         assert!(doc.text().contains("\nconsts []\n"), "{}", doc.text());
         assert_eq!(doc.snapshot().consts[1].display, "6.62607015e-34J.s");
         // Another format is a line of its own, saved, and a reopened file has it.
-        assert_eq!(doc.set_const_format(Some("; .9s")), Ok(()));
+        assert_eq!(doc.set_const_format(Some("; .9g")), Ok(()));
         assert_eq!(doc.text().matches("consts [").count(), 1);
-        assert!(doc.text().contains("\nconsts [; .9s]\n"), "{}", doc.text());
+        assert!(doc.text().contains("\nconsts [; .9g]\n"), "{}", doc.text());
         assert!(
             doc.snapshot().problems.is_empty(),
             "{:?}",
             doc.snapshot().problems
         );
         let reopened = Document::from_text(doc.text());
-        assert_eq!(reopened.const_format(), "; .9s");
+        assert_eq!(reopened.const_format(), "; .9g");
         assert_eq!(reopened.snapshot().consts[1].display, "6.62607015e-34J⋅s");
         // The default takes the line out; undo brings the last one back.
-        assert_eq!(doc.set_const_format(Some("; _.10s")), Ok(()));
+        assert_eq!(doc.set_const_format(Some("; _.10g")), Ok(()));
         assert!(!doc.text().contains("consts"), "{}", doc.text());
         assert!(doc.undo());
-        assert_eq!(doc.const_format(), "; .9s");
+        assert_eq!(doc.const_format(), "; .9g");
     }
 
     #[test]
     fn a_quantity_with_no_unit_is_offered_formats() {
         let any = format_suggestions("Quantity", "");
-        assert!(any.iter().any(|(f, _)| f == "; .10s"), "{any:?}");
+        assert!(any.iter().any(|(f, _)| f == "; .2f"), "{any:?}");
         let mass = format_suggestions("Mass", "g");
-        assert!(mass.iter().any(|(f, _)| f == "g; .10s"), "{mass:?}");
+        assert!(mass.iter().any(|(f, _)| f == "g; .2f"), "{mass:?}");
         // Every one it offers is one the column takes.
         let ty = S::from_name("Mass").unwrap();
         for (f, _) in &mass {
             assert!(Format::parse(f, ty).is_ok(), "{f}");
         }
-        assert!(mass.iter().any(|(f, _)| f == "g; v"), "{mass:?}");
+        assert!(mass.iter().any(|(f, _)| f == "vg"), "{mass:?}");
         // `general` keeps the unit, and comes first, so is what is seeded.
         assert_eq!(format_suggestions("Length", "mm")[0].0, "mm; general");
         assert_eq!(any[0].0, "general");
     }
 
     #[test]
-    fn a_whole_sheet_is_set_general_keeping_its_units() {
+    fn a_whole_sheet_is_declared_general_keeping_its_units_and_formats() {
         let src = "sheet S\n\nL : Length[mm]\nM : Mass\nN : Decimal[.2f]\n\n| L | M | N | T |\n| - | - | - | - |\n| 5 | 2 | 1.5 | a |\n";
         let mut doc = Document::from_text(src);
         assert!(!doc.sheet_general(0));
         assert_eq!(doc.set_sheet_general(0, true), Ok(()));
         let text = doc.text().to_string();
-        assert!(text.contains("L : Length[mm; general]"), "{text}");
-        assert!(text.contains("M : Mass[general]"), "{text}");
-        assert!(text.contains("N : Decimal[general]"), "{text}");
-        assert!(!text.contains("T :"), "{text}");
+        assert!(text.starts_with("sheet S[general]\n"), "{text}");
+        // The columns are as they were: the sheet says, and a format of a
+        // column's own is kept.
+        assert!(
+            text.contains("L : Length[mm]\nM : Mass\nN : Decimal[.2f]\n"),
+            "{text}"
+        );
         assert!(doc.sheet_general(0));
+        let shown = |doc: &Document, c: usize| doc.snapshot().sheets[0].rows[0][c].display.clone();
+        assert_eq!(shown(&doc, 2), "1.50");
         assert_eq!(doc.set_sheet_general(0, false), Ok(()));
         // Cleared, the types and units stay.
         let text = doc.text().to_string();
+        assert!(text.starts_with("sheet S\n"), "{text}");
         assert!(
-            text.contains("L : Length[mm]\nM : Mass\nN : Decimal\n"),
+            text.contains("L : Length[mm]\nM : Mass\nN : Decimal[.2f]\n"),
             "{text}"
         );
         assert!(!doc.sheet_general(0));
@@ -9706,7 +9790,7 @@ mod tests {
 
     #[test]
     fn a_unit_in_the_row_is_said_apart_from_its_number() {
-        let src = "sheet S\n\nA : Mass[g; v]\nB : Mass[g]\nC : Quantity[; .3s]\n\n| A | B | C |\n| - | - | - |\n| 5kg | 5kg | 2m |\n";
+        let src = "sheet S\n\nA : Mass[g; v]\nB : Mass[g]\nC : Quantity[; .3g]\n\n| A | B | C |\n| - | - | - |\n| 5kg | 5kg | 2m |\n";
         let doc = Document::from_text(src);
         let row = &doc.snapshot().sheets[0].rows[0];
         assert_eq!(row[0].display, "5000g");
@@ -9765,10 +9849,71 @@ mod tests {
         assert!(doc.text().contains("Dose : Length\n"), "{}", doc.text());
     }
 
+    /// The popup's examples are those of `docs/ui-format-popup..md`.
+    #[test]
+    fn the_popup_examples_are_the_ones_the_md_lists() {
+        let md = include_str!("../../docs/ui-format-popup..md");
+        let mut sections: Vec<(String, Vec<(String, String)>)> = Vec::new();
+        for line in md.lines() {
+            if let Some(title) = line.strip_prefix("## ") {
+                sections.push((title.to_string(), Vec::new()));
+            } else if let (Some(row), Some((_, rows))) = (line.strip_prefix("| `"), sections.last_mut())
+                && let Some((f, shows)) = row.split_once("` | ")
+            {
+                rows.push((f.to_string(), shows.trim_end_matches(" |").to_string()));
+            }
+        }
+        let lists = |ty: &str, unit: &str| -> Vec<(String, String)> {
+            format_suggestions(ty, unit)
+        };
+        let md_of = |title: &str, unit: &str| -> Vec<(String, String)> {
+            sections
+                .iter()
+                .find(|(t, _)| t == title)
+                .unwrap_or_else(|| panic!("no section {title}"))
+                .1
+                .iter()
+                .map(|(f, s)| (f.replace("<u>", unit).replace("<CUR>", unit), s.clone()))
+                .collect()
+        };
+        for (title, ty, unit) in [
+            ("no type", "", ""),
+            ("Integer", "Integer", ""),
+            ("Hex, Rgb", "Hex", ""),
+            ("Octal", "Octal", ""),
+            ("Binary", "Binary", ""),
+            ("Decimal, Float, Percent, Fraction", "Decimal", ""),
+            ("Complex", "Complex", ""),
+            ("Scientific", "Scientific", ""),
+            ("Quantity, with a unit", "Mass", "g"),
+            ("Quantity, no unit", "Quantity", ""),
+            ("Currency", "Currency", "EUR"),
+            ("Date", "Date", ""),
+            ("Clock", "Clock", ""),
+            ("Datetime", "Datetime", ""),
+            ("Duration", "Duration", ""),
+            ("Boolean", "Boolean", ""),
+            ("String, Email, Url, Uuid", "String", ""),
+            ("GPS", "GPS", ""),
+            ("Color", "Color", ""),
+        ] {
+            assert_eq!(lists(ty, unit), md_of(title, unit), "{title}");
+        }
+        // An angle and a time have the Quantity list, with theirs after the
+        // first two lines.
+        for (title, ty, unit) in [("Angle", "Angle", "rad"), ("Time", "Time", "s")] {
+            let mut want = md_of("Quantity, with a unit", unit);
+            let at = 2.min(want.len());
+            want.splice(at..at, md_of(title, unit));
+            assert_eq!(lists(ty, unit), want, "{title}");
+        }
+    }
+
     #[test]
     fn every_format_offered_is_one_the_column_takes() {
         for (ty, unit, at_least) in [
-            ("Integer", "", 4),
+            ("Integer", "", 3),
+            ("Complex", "", 5),
             ("Hex", "", 4),
             ("Octal", "", 3),
             ("Binary", "", 3),
@@ -9784,11 +9929,11 @@ mod tests {
             let offered = format_suggestions(ty, unit);
             assert!(offered.len() >= at_least, "{ty}: only {offered:?}");
         }
-        assert!(
-            format_suggestions("Complex", "")
-                .iter()
-                .all(|f| f.0 == "general")
-        );
+        // A complex number takes a format of a number with places, for both
+        // its parts.
+        let complex = format_suggestions("Complex", "");
+        assert!(complex.iter().any(|f| f.0 == ".2f"), "{complex:?}");
+        assert!(!complex.iter().any(|f| f.0 == "'d"), "{complex:?}");
         assert!(!format_suggestions("Quantity", "").is_empty());
         let angle = format_suggestions("Angle", "°");
         for dms in ["dms", "dms.1"] {
@@ -9996,7 +10141,7 @@ mod tests {
         assert_eq!(col(&doc, 0, 0), ["1.1000(82)e1", "1.050(30)e1"]);
         assert_eq!(
             doc.set_column_format(0, &[0], Some("x")),
-            Err("`x` is for whole numbers: use 'e', 'f', 'g' or 's'".to_string())
+            Err("`x` is for whole numbers: use 'e', 'f' or 'g'".to_string())
         );
         assert!(doc.set_column_format(0, &[0], Some("±")).is_ok());
         assert!(
@@ -11977,12 +12122,27 @@ mod declare_view_columns_tests {
     }
 
     #[test]
-    fn setting_a_sheet_general_leaves_no_earlier_format() {
-        let src = "sheet S\n\nD : Date[%d %b %Y]\nN : Decimal[.2f]\n\n| D | N |\n| - | - |\n| 2025-01-31 | 1.5 |\n";
+    fn declaring_a_sheet_general_takes_a_columns_own_general_off() {
+        let src = "sheet S\n\nD : Date[%d %b %Y]\nN : Decimal[general]\nU : [general]\n\n| D | N | U |\n| - | - | - |\n| 2025-01-31 | 1.5 | 2 |\n";
         let mut doc = Document::from_text(src);
         doc.set_sheet_general(0, true).unwrap();
         let text = doc.text().to_string();
-        assert!(text.contains("D : Date\n"), "{text}");
-        assert!(text.contains("N : Decimal[general]"), "{text}");
+        // A date has its format, and what the sheet says is not said twice.
+        assert!(text.starts_with("sheet S[general]\n"), "{text}");
+        assert!(text.contains("D : Date[%d %b %Y]\nN : Decimal\n"), "{text}");
+        assert!(!text.contains("U :"), "{text}");
+        // Cleared, every column is shown as it is with no format.
+        doc.set_sheet_general(0, false).unwrap();
+        assert!(doc.text().starts_with("sheet S\n"), "{}", doc.text());
+    }
+
+    #[test]
+    fn a_sheet_declared_general_shows_its_unformatted_columns_so() {
+        let src = "sheet S[general]\n\nA : Decimal\nB : Decimal[.2f]\nL : Length[mm]\n\n| A | B | L |\n| - | - | - |\n| 0.33333333333 | 0.33333333333 | 5 |\n";
+        let doc = Document::from_text(src);
+        let row = &doc.snapshot().sheets[0].rows[0];
+        assert_eq!(row[0].display, "0.333·");
+        assert_eq!(row[1].display, "0.33");
+        assert!(doc.snapshot().sheets[0].columns[0].format.is_some());
     }
 }

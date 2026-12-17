@@ -352,7 +352,7 @@ number is exact, so `1.5k.` is the integer 1500. The dot makes it a prefix and
 nothing else, which is why `m.` is milli while `5m` is five metres. Mind a
 stray dot after `m` or `T`: `5m.` is 0.005, not five metres.
 
-A few words are scales too, and need no dot, as none of them is a unit: `5ppm` reads as the number 0.000005, exact, with no dimension. They are listed in `vendor/siquant/resources/scales.yaml`, one line each (`ppm` for now). A column shows its numbers by a scale in its format, after a `;`, `Lead : Decimal[.1f; ppm]`, so 0.000005 is shown `5.0ppm`. The scale is only how it is shown: the cell holds the number, and a sum or a product is a plain number. A format with a scale needs places, so `d; ppm` is an error, and a `Percent` column does not take one.
+A few words are scales too, and need no dot, as none of them is a unit: `5ppm` reads as the number 0.000005, exact, with no dimension. They are listed in `vendor/siquant/resources/scales.yaml`, one line each: `ppm`, `ppb`, `ppq`, `permille`, `pcm` and `bp`; the short scale from `thousand` to `decillion` (a billion is 10^9) and the fractions `thousandth` to `decillionth`; `mn`, `bn` and `tn`; and `lakh` and `crore`. A column shows its numbers by a scale in its format, after a `;`, `Lead : Decimal[.1f; ppm]`, so 0.000005 is shown `5.0ppm`. The scale is only how it is shown: the cell holds the number, and a sum or a product is a plain number. A format with a scale needs places, so `d; ppm` is an error, and a `Percent` column does not take one.
 
 A column may be of a quantity type, which is covered under the types in the
 file format.
