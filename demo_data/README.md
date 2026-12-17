@@ -15,11 +15,13 @@ omasheet demo_data/short.omx
 | `yellow_tripdata_2026-01.parquet` | 64 MB | 3,724,889, 20 columns | NYC TLC yellow taxi trips, January 2026 |
 | `fhvhv_tripdata_2019-03.parquet` | 611 MB | 23,864,598, 24 columns | NYC TLC ride-hail trips, March 2019 (the largest month TLC publishes) |
 | `fhvhv_tripdata_2021-06.csv` | 921 MB (176 MB gzipped in the release) | 14,961,892 + header, 7 columns | NYC TLC ride-hail trips, June 2021, mirrored by DataTalksClub |
+| `overture_places.parquet` | ~800 MB | GeoParquet points, with nested columns left out | Overture Maps places, part 7 of release 2026-12-16.0 (CDLA Permissive 2.0 and Apache 2.0 sources), its `geometry` read as a `GPS` |
 
 | `.omx` | Opens |
 |---|---|
 | `short.omx` | the ride-hail Parquet, as a table |
 | `short2.omx` | the yellow taxi Parquet, as a table |
+| `overture_places.omx` | the Overture places GeoParquet, as a table |
 
 The CSV is opened directly, as a table read through a Parquet copy in the
 cache: `omasheet demo_data/fhvhv_tripdata_2021-06.csv`.
@@ -34,6 +36,7 @@ The original sources, should the release be gone:
 cd demo_data
 curl -L -o yellow_tripdata_2026-01.parquet https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2026-01.parquet
 curl -L -o fhvhv_tripdata_2019-03.parquet https://d37ci6vzurychx.cloudfront.net/trip-data/fhvhv_tripdata_2019-03.parquet
+curl -L -o overture_places.parquet "https://overturemaps-us-west-2.s3.amazonaws.com/release/2026-12-16.0/theme=places/type=place/part-00007-407a46bb-4d0a-57c5-970e-619c3fcea706-c000.zstd.parquet"
 curl -L https://github.com/DataTalksClub/nyc-tlc-data/releases/download/fhvhv/fhvhv_tripdata_2021-06.csv.gz | gunzip -c > fhvhv_tripdata_2021-06.csv
 ```
 

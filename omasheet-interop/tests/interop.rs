@@ -2465,7 +2465,7 @@ fn a_point_column_is_written_as_geoparquet_and_read_back() {
 
 #[test]
 fn geoparquet_of_another_tool_is_read_by_its_geo_metadata() {
-    use omasheet_engine::dtype::point_wkb;
+    use omasheet_engine::geoparquet::point_wkb;
     use polars::prelude::*;
     // Two points of well-known binary, in either byte order, as GeoPandas
     // writes them, and a column of polygons that is not read.
@@ -2504,4 +2504,19 @@ fn geoparquet_of_another_tool_is_read_by_its_geo_metadata() {
         "{:?}",
         back.notices
     );
+}
+
+#[test]
+fn geopandas_geoparquet_points_are_read_in_both_encodings() {
+    // Written by GeoPandas (its test data, GeoParquet 1.1.0): Well-Known
+    // Binary and the native encoding, with `POINT EMPTY` and null rows.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
+    for file in ["geopandas-points-wkb.parquet", "geopandas-points-native.parquet"] {
+        let bytes = std::fs::read(format!("{dir}/{file}")).unwrap();
+        let back = parquet::import("t", &bytes).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert!(back.source.contains("geometry : GPS"), "{file}:\n{}", back.source);
+        assert!(back.source.contains("30.0,10.0"), "{file}:\n{}", back.source);
+        assert!(back.source.contains("40.0,40.0"), "{file}:\n{}", back.source);
+        assert!(back.notices.is_empty(), "{file}: {:?}", back.notices);
+    }
 }

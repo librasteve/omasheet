@@ -45,6 +45,9 @@ polars = { version = "0.55", default-features = false, features = [
     # A big CSV is read through a Parquet copy (open-a-big-csv D153).
     "csv",
     "dtype-decimal",
+    # A Parquet column of an Arrow extension type this does not know, such as
+    # `geoarrow.wkb`, is read as its storage and not refused.
+    "dtype-extension",
     # Hashing a Decimal key, in a join or a group, goes through its 128 bits.
     "dtype-u128",
     "dtype-date",
@@ -83,6 +86,8 @@ num-rational = { version = "0.4", default-features = false, features = ["num-big
 num-integer = "0.1"
 num-traits = "0.2"
 serde = "1"
+wkb = "0.9"
+geo-traits = "0.3"
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 # Plots drawn to SVG (add-plot-blocks); no `ttf` or bitmap backend, so no
 # system fonts: the text is the viewer's own.

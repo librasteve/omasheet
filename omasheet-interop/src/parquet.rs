@@ -230,7 +230,7 @@ fn frame(
                 let rows: Vec<Option<Vec<u8>>> = cells
                     .iter()
                     .map(|v| match v {
-                        Value::Gps(g) => Some(omasheet_engine::dtype::point_wkb(g)),
+                        Value::Gps(g) => Some(omasheet_engine::geoparquet::point_wkb(g)),
                         _ => None,
                     })
                     .collect();
@@ -567,7 +567,7 @@ fn write(
                 })
                 .filter(|(_, dims)| *dims > 0)
                 .collect();
-            if let Some(geo) = omasheet_engine::dtype::geo_metadata(&points) {
+            if let Some(geo) = omasheet_engine::geoparquet::geo_metadata(&points) {
                 pairs.push(("geo".to_string(), geo));
             }
             let kept = (!pairs.is_empty()).then(|| KeyValueMetadata::from_static(pairs));
@@ -923,12 +923,19 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<Imported, String> {
     for (column, encoding, dims) in pairs
         .iter()
         .find(|(k, _)| k == "geo")
-        .map(|(_, v)| omasheet_engine::dtype::geo_columns(v))
+        .map(|(_, v)| omasheet_engine::geoparquet::geo_columns(v))
         .unwrap_or_default()
     {
         let held = df.column(&column).ok().map(|c| c.as_materialized_series().clone());
         let points = match (encoding.as_str(), dims, held) {
-            ("WKB", Some(_), Some(s)) => omasheet_engine::dtype::points_from_wkb(&s),
+            // Its list of geometry types may be empty: the bytes say.
+            ("WKB", _, Some(s)) => omasheet_engine::geoparquet::points_from_wkb(&s),
+            // GeoParquet 1.1's native encoding is the struct of floats a
+            // point is held as, read below as any such struct is.
+            // Its list of geometry types may be empty.
+            ("point", _, Some(s)) if omasheet_engine::dtype::gps_dims(s.dtype()).is_some() => {
+                Some(s)
+            }
             _ => None,
         };
         match points {

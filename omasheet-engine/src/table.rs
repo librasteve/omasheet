@@ -142,10 +142,10 @@ impl Held {
                     .first()
                     .cloned()?;
                 // A GeoParquet point column is held as a struct of floats.
-                if column.dtype() == &DataType::Binary
-                    && geo_points(path).iter().any(|(p, _)| p == name)
+                if column.dtype().to_storage() == DataType::Binary
+                    && crate::geoparquet::geo_points(path).iter().any(|(p, _)| p == name)
                 {
-                    return crate::dtype::points_from_wkb(column.as_materialized_series())
+                    return crate::geoparquet::points_from_wkb(column.as_materialized_series())
                         .map(|s| s.into_column());
                 }
                 Some(column)
@@ -310,7 +310,7 @@ fn fill(
     // And the kind of each column of quantities, `Mass[g]`.
     let kinds = quantity_kinds(path);
     // And the GeoParquet columns of Well-Known Binary points, by their parts.
-    let points = geo_points(path);
+    let points = crate::geoparquet::geo_points(path);
     let held: Vec<(String, S)> = schema
         .iter()
         .filter_map(|(name, dtype)| {
@@ -1390,30 +1390,6 @@ const UNDERSCORED: &str = r"^-?\d+(_\d+)*$";
 /// The key of the file-level metadata that names, one to a line, the columns
 /// of a copy that are percentages: a table shows them as such.
 const PERCENT_KEY: &str = "omasheet.percent";
-
-/// The columns of the file at `path` that GeoParquet's `geo` metadata names
-/// as Well-Known Binary points, each with its number of parts.
-fn geo_points(path: &Path) -> Vec<(String, usize)> {
-    let Ok(file) = open(path) else {
-        return Vec::new();
-    };
-    let mut reader = ParquetReader::new(file);
-    let Ok(meta) = reader.get_metadata() else {
-        return Vec::new();
-    };
-    meta.key_value_metadata
-        .iter()
-        .flatten()
-        .find(|kv| kv.key == "geo")
-        .and_then(|kv| kv.value.clone())
-        .map(|v| {
-            crate::dtype::geo_columns(&v)
-                .into_iter()
-                .filter_map(|(name, encoding, dims)| (encoding == "WKB").then_some((name, dims?)))
-                .collect()
-        })
-        .unwrap_or_default()
-}
 
 /// The columns of the copy at `path` that are marked as percentages.
 fn percent_columns(path: &Path) -> Vec<String> {

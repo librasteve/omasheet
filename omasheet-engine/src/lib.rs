@@ -22,6 +22,7 @@ pub use doc::Document;
 pub use eval::Engine;
 mod copyframe;
 pub mod dtype;
+pub mod geoparquet;
 pub mod jsoncopy;
 pub mod lower;
 pub mod table;

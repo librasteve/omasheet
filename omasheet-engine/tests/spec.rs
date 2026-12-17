@@ -4128,7 +4128,8 @@ fn a_column_walked_at_once_holds_what_its_cells_hold() {
     // the `Duration` and the `Time` apart: the three durations of `units.omx`
     // are made from a `Time` by `.Duration()`, which the engine works out.
     // One more for the `Period` and weeks of the totals in `datetimes.omx`.
-    assert_eq!(taken, 70, "the columns taken at once");
+    // Eight more for the views and sheet of `gps2.omx`.
+    assert_eq!(taken, 78, "the columns taken at once");
 }
 
 /// The other order: the cells first, then the column. A value already read

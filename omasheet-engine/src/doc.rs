@@ -10621,7 +10621,7 @@ mod tests {
         use polars::prelude::*;
         let dir = std::env::temp_dir().join(format!("omasheet-geo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let little = crate::dtype::point_wkb(&omasheet_omx::Gps::xy(-0.1278, 51.5074).unwrap());
+        let little = crate::geoparquet::point_wkb(&omasheet_omx::Gps::xy(-0.1278, 51.5074).unwrap());
         let wkb: BinaryChunked = vec![Some(&little[..]), None].into_iter().collect_ca("Pos".into());
         let mut frame = DataFrame::new_infer_height(vec![
             wkb.into_series().into_column(),

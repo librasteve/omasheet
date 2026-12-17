@@ -57,11 +57,11 @@ Far     := Point.distance(Cities[Where; 4])
 
 sheet Summary
 
-| Label          | Value                                                         |
-| -------------- | ------------------------------------------------------------- |
-| Furthest       | = Cities[; Distance == Cities.Distance.max()].City            |
-| Within 1000 km | = Cities[; Distance < 1000km].City.count()                    |
-| Mean bearing   | = Cities.Bearing.mean().value().round(0)                      |
+| Label          | Value                                               |
+| -------------- | --------------------------------------------------- |
+| Furthest       | = Cities[; Distance == Cities.Distance.max()].City  |
+| Within 1000 km | = Cities[; Distance < 1000km].City.count()          |
+| Mean bearing   | = Cities.Bearing.mean().value().round(0).fmt('.0f') |
 
 // A point may have an altitude in metres, `GPS_PointXYZ`, and a measure,
 // `GPS_PointXYZM`: the three point geometries of GeoArrow and GeoPolars. A
@@ -70,7 +70,8 @@ sheet Summary
 // put it together again. A time of observation is a column of its own.
 sheet Summits
 
-Where : GPS_PointXYZ
+Where  : GPS_PointXYZ
+Height : Length[m; '.0f]
 
 | Peak       | Where                | Height | Seen             | Back  |
 | ---------- | -------------------- | ------ | ---------------- | ----- |
