@@ -119,6 +119,10 @@ pub struct ColumnSnap {
     /// format names, or the preferred unit of its type. Empty for any other
     /// column, and for a `Quantity` that has none.
     pub unit: String,
+    /// The unit the cells of a `Quantity` column with no unit of its own are
+    /// written in, the first one found: where `Set unit…` starts. Empty
+    /// otherwise.
+    pub inferred_unit: String,
     /// The alignment, bold, italic and heading level its header cell says
     /// for the whole column.
     pub style: CellStyle,
@@ -751,36 +755,65 @@ fn legend(text: &str, families_of_column: &[&str], samples: (&str, &str)) -> Str
         .replace("{w}", samples.1)
 }
 
-/// The legend of the Formats panel for a column of type `ty`, from
-/// `resources/format_help.txt`.
-pub fn format_help(ty: &str) -> String {
-    let family = match S::from_name(ty) {
+/// The group of formats a column of type `ty` is shown in the Formats panel:
+/// one set of sections for each. Currency is a group of its own, not a kind
+/// of Quantity, and so is Time.
+pub fn format_group(ty: &str) -> &'static str {
+    // Whole numbers, in whatever base, are a group of their own.
+    if matches!(ty, "Integer" | "Hex" | "Rgb" | "Octal" | "Binary") {
+        return "Integer";
+    }
+    match S::from_name(ty) {
         Some(S::Scientific) => "Scientific",
-        Some(S::Quantity(_)) => "Quantity",
-        Some(S::Duration) => "Duration",
-        Some(S::Date | S::Clock | S::Datetime) => "Date",
+        Some(S::Quantity(_)) => match ty {
+            "Currency" => "Currency",
+            "Time" => "Time",
+            _ => "Quantity",
+        },
+        Some(S::Duration | S::Date | S::Clock | S::Datetime) => "Datetime",
         Some(S::Boolean) => "Boolean",
-        Some(S::String | S::Email | S::Url) => "Text",
+        Some(S::String | S::Email | S::Url | S::Uuid) => "String",
         Some(S::Gps) => "GPS",
         Some(S::Color) => "Color",
-        Some(_) => "Number",
-        None => return String::new(),
-    };
-    // A quantity of money takes `$`, any other `*`, and a plain `Quantity`
-    // either.
-    let more: &[&str] = match (family, ty) {
-        ("Quantity", "Currency") => &["Money"],
-        ("Quantity", "Quantity") => &["Metric", "Money"],
-        ("Quantity", _) => &["Metric"],
-        _ => &[],
-    };
-    let mut families = vec![family];
-    families.extend(more);
-    legend(
+        // Any other, and no type at all, is read as a real number: the pane
+        // is never empty.
+        Some(_) | None => "Real",
+    }
+}
+
+/// The legend of the Formats panel for a column of type `ty`, from
+/// `resources/format_help.txt`, whose sections are each tagged with the
+/// groups of `format_group` that show them.
+pub fn format_help(ty: &str) -> String {
+    let group = format_group(ty);
+    let text = legend(
         include_str!("../resources/format_help.txt"),
-        &families,
+        &[group],
         ("", ""),
-    )
+    );
+    // The sections that start open: the others of the group are closed. A
+    // group not named here starts with all of them open.
+    let open: &[&str] = match (group, ty) {
+        ("Scientific", _) => &["uncertainty flags"],
+        ("Quantity", _) => &["unit flags"],
+        ("Time", _) => &["unit flags", "Time"],
+        ("Currency", _) => &["Currency flags"],
+        // Every type of date and time has all their sections, with those of
+        // its own open.
+        ("Datetime", "Date") => &["Datetime", "Date"],
+        ("Datetime", "Clock") => &["Datetime", "Clock"],
+        ("Datetime", "Duration") => &["Duration"],
+        ("Datetime", _) => &["Datetime", "Date", "Clock"],
+        _ => return text,
+    };
+    let lines = text.lines().map(|line| {
+        if line.strip_prefix("#\t").is_some_and(|t| !open.contains(&t)) {
+            format!("{line}\tclosed")
+        } else {
+            line.to_string()
+        }
+    });
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// The legend of the Operators panel of the filter box for a column of type
@@ -817,10 +850,15 @@ pub fn unit_words(ty: &str, format: &str) -> String {
         None => (format, ""),
     };
     let mut changed = false;
-    let (star, units) = match head.trim().strip_prefix('*') {
-        Some(units) => ("*", units),
-        None => ("", head.trim()),
-    };
+    // The flags of the unit come before it, `*m`, `$EUR`.
+    let head = head.trim();
+    let mut flags = omasheet_omx::colfmt::unit_flags_len(head);
+    // `volt` is a word, not the flag `v` and `olt`.
+    let first = head.split(['.', '^']).next().unwrap_or(head).trim();
+    if head.starts_with('v') && unit_named(first).is_some() {
+        flags = 0;
+    }
+    let (star, units) = head.split_at(flags);
     let terms: Vec<String> = units
         .split('.')
         .map(|term| {
@@ -4409,7 +4447,7 @@ impl Document {
             let cells = if n == 1 { "cell" } else { "cells" };
             let what = if converts {
                 format!(
-                    "Convert {n} {cells} to {}, keeping what they stand for?",
+                    "Convert {n} {cells} to {}, same actual value?",
                     units.join(", ")
                 )
             } else {
@@ -6950,6 +6988,21 @@ impl Document {
                         ) => u.to_string(),
                         _ => String::new(),
                     },
+                    inferred_unit: match (col.ty, decl) {
+                        (S::Quantity(_), Some(d)) => d
+                            .header
+                            .iter()
+                            .position(|h| h.0 == col.name)
+                            .and_then(|k| {
+                                d.rows.iter().find_map(|cells| {
+                                    let text = CellStyle::strip(&cells.get(k)?.text).1;
+                                    let (_, _, unit) = crate::dtype::quantity_of_text(text)?;
+                                    Some(unit.to_string())
+                                })
+                            })
+                            .unwrap_or_default(),
+                        _ => String::new(),
+                    },
                     style: decl
                         .and_then(|d| {
                             let k = d.header.iter().position(|h| h.0 == col.name)?;
@@ -7413,7 +7466,7 @@ mod tests {
         let mut doc = Document::from_text(src);
         assert!(doc.set_column_types(0, &[0], Some("Mass")));
         let asked = doc.unit_question().expect("asked").to_string();
-        assert!(asked.starts_with("Remove units from 2 cells?"), "{asked}");
+        assert!(asked.starts_with("Remove units from 1 cell?"), "{asked}");
         let shown = cells(&doc);
         assert!(doc.rewrite_units());
         assert!(doc.text().contains("| 0.3 "), "{}", doc.text());
@@ -10782,25 +10835,29 @@ mod tests {
     #[test]
     fn the_format_legend_is_for_the_column_type() {
         let mass = format_help("Mass");
-        assert!(mass.contains("#\tUncertainty"), "{mass}");
-        assert!(mass.contains("#\tQuantities"));
+        assert!(mass.contains("#\tuncertainty flags"), "{mass}");
+        assert!(mass.contains("#\tunit flags"));
         assert!(!mass.contains("#\tDate"));
-        // `*` is for a metric unit, `$` for money, and a plain Quantity has both.
-        assert!(mass.contains("*m → 1.5km") && !mass.contains("EUR; $"));
+        // `*` is for a unit, `$` for money: a Currency is not a Quantity.
+        assert!(mass.contains("*m → 1.5km") && !mass.contains("$EUR"));
         let money = format_help("Currency");
-        assert!(money.contains("EUR; $") && !money.contains("*m →"));
+        assert!(money.contains("$EUR") && !money.contains("*m →"));
         let any = format_help("Quantity");
-        assert!(any.contains("*m →") && any.contains("EUR; $"));
+        assert!(any.contains("*m →") && !any.contains("$EUR"));
         let date = format_help("Date");
         assert!(
             date.contains("%Y %y\tyear: 2025 or 25\t%Y → 2025"),
             "{date}"
         );
-        assert!(!date.contains("Uncertainty"));
+        assert!(!date.contains("uncertainty"));
         let int = format_help("Integer");
-        assert!(int.contains("#\tConversions"));
-        assert!(int.contains("d\ta whole number"));
-        assert_eq!(format_help("Nonesuch"), "");
+        assert!(int.contains("#\tconversions"));
+        assert!(int.contains("d\twhole") && !int.contains("f\tfixed"));
+        let number = format_help("Decimal");
+        assert!(number.contains("f\tfixed") && !number.contains("d\twhole"));
+        for none in ["", "Nonesuch"] {
+            assert_eq!(format_help(none), number);
+        }
         // Every row has its three cells.
         for ty in ["Integer", "Float", "Scientific", "Mass", "Date", "Boolean"] {
             for line in format_help(ty).lines().filter(|l| !l.starts_with("#\t")) {

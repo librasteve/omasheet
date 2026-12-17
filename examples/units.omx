@@ -2,7 +2,7 @@
 // with no space: `5kg`, `300cm`, `20°C`. A unit of more than one term is
 // joined with `.` and takes `^` and a whole exponent, `kg.m^2.s^-2`, and
 // there is no `/`. It is shown as the SI recommends, `kg⋅m²⋅s⁻²`, and that
-// form is read too; a `^` in a column's format, `Speed[m.s^-1; ^]`, keeps
+// form is read too; a `^` in a column's format, `Speed[^m.s^-1]`, keeps
 // the form written here. The number is any number a Scientific is, so
 // `10.5(3)e-3kg` has its uncertainty, and it propagates through arithmetic
 // as it does for a Scientific.
@@ -73,13 +73,13 @@ Amount : Mass
 // in, whichever the cells were written in: a bare number is read in it. After
 // a `;` a number format as a Scientific takes may follow, `Mass[mg; .1f]`.
 // The unit is said once, in the column's head, and its cells are numbers; a
-// `v` before the conversion puts it down in each row, `Mass[g; v]`.
+// `v` before the conversion puts it down in each row, `Mass[vg]`.
 sheet Display
 
 Item   : String
 Kilos  : Mass
 Grams  : Mass[g]
-Rows   : Mass[g; v]
+Rows   : Mass[vg]
 Metres : Length
 
 | Item  | Kilos | Grams | Rows | Metres  |

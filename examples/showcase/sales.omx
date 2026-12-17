@@ -7,10 +7,10 @@ sheet Orders
 
 Placed : Date
 Region : String
-Price  : Currency[GBP; $.2f]
-Net    : Currency[GBP; $.2f]
-Vat    : Currency[GBP; $.2f]
-Gross  : Currency[GBP; $.2f]
+Price  : Currency[$GBP; .2f]
+Net    : Currency[$GBP; .2f]
+Vat    : Currency[$GBP; .2f]
+Gross  : Currency[$GBP; .2f]
 
 | Placed     | Region | Product | Qty | Price  | Net | Vat | Gross |
 | ---------- | ------ | ------- | --- | ------ | --- | --- | ----- |
@@ -29,7 +29,7 @@ Gross := Net + Vat
 
 sheet Regions
 
-Sales : Currency[GBP; $.2f]
+Sales : Currency[$GBP; .2f]
 Share : Percent
 
 | Region | Count | Units | Sales | Share |

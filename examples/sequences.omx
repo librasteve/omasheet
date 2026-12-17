@@ -123,7 +123,7 @@ Zodiac := '♈️' ... '♓️'
 sheet Units
 
 Step  : Length[m]
-Money : Currency[GBP; $]
+Money : Currency[$GBP]
 
 | Step | Scale | Money |
 | ---- | ----- | ----- |
@@ -144,10 +144,10 @@ const Rate = 0.5%
 
 sheet Loan
 
-Opening  : Currency[GBP; $]
-Interest : Currency[GBP; $]
-Payment  : Currency[GBP; $]
-Closing  : Currency[GBP; $]
+Opening  : Currency[$GBP]
+Interest : Currency[$GBP]
+Payment  : Currency[$GBP]
+Closing  : Currency[$GBP]
 
 | Month | Opening | Interest | Payment | Closing |
 | ----- | ------- | -------- | ------- | ------- |

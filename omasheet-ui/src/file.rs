@@ -627,6 +627,10 @@ pub mod qobject {
         /// tab-separated, one to a line.
         #[qinvokable]
         fn format_help(self: &File, ty: &QString) -> QString;
+        /// The group of formats a column type is shown, the name in the
+        /// Formats panel's title: `Real`, `Quantity`, `Currency`, ...
+        #[qinvokable]
+        fn format_group(self: &File, ty: &QString) -> QString;
         /// The legend of the Operators panel of the filter box for a column
         /// type, in the same form as `format_help`.
         #[qinvokable]
@@ -2377,6 +2381,10 @@ impl qobject::File {
 
     fn format_help(&self, ty: &QString) -> QString {
         QString::from(&omasheet_engine::doc::format_help(&ty.to_string()))
+    }
+
+    fn format_group(&self, ty: &QString) -> QString {
+        QString::from(omasheet_engine::doc::format_group(&ty.to_string()))
     }
 
     fn prefix_table(&self) -> QString {

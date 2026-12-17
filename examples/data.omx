@@ -40,8 +40,8 @@ Value : [general]
 sheet Disks
 
 Disk : String
-Size : Data[GiB; v.0f]
-Free : Data[GiB; v.0f]
+Size : Data[vGiB; .0f]
+Free : Data[vGiB; .0f]
 
 | Disk   | Size   | Free   |
 | ------ | ------ | ------ |
@@ -51,7 +51,7 @@ Free : Data[GiB; v.0f]
 
 sheet Totals
 
-Value : Data[GiB; v.0f]
+Value : Data[vGiB; .0f]
 
 | Name  | Value                 |
 | ----- | --------------------- |

@@ -1,0 +1,19 @@
+sheet Sheet1
+
+A_001 : Angle[dms]
+A     : Time[%H:%M:%S]
+C     : Length[m; general]
+D     : Datetime
+F     : Currency[$USD; .0f]
+G     : Quantity
+H     : Volume[l; general]
+I     : Quantity[general]
+J     : Angle
+
+| A_001 | A          | B       | C   | D                | dot | F   | G   | H   | I                  | J   |
+| ----- | ---------- | ------- | --- | ---------------- | --- | --- | --- | --- | ------------------ | --- |
+|       | +200:00:00 | 1.0(01) | 1m  | 2026-12-25T12:00 | .   | $10 | $3  | 1l  | =[*-2; *]/[*-1; *] |     |
+| 10º   |            |         |     |                  |     |     |     |     |                    |     |
+|       |            |         |     |                  |     |     |     |     |                    |     |
+|       |            |         |     |                  |     |     |     |     |                    |     |
+|       |            |         |     |                  |     |     |     |     |                    |     |

@@ -1126,14 +1126,14 @@ ApplicationWindow {
     }
 
     function typeLabel(col) {
-        // `general` is shown by its mark, `Decimal[·]`, `Mass[kg; ·]`, the
+        // `general` is shown by its mark, `Decimal[·]`, `Mass[kg;·]`, the
         // `·` it puts after what it cuts; any other format as `[]`.
         var general = col.format === "general" || /;\s*general$/.test(col.format || "");
         // `Quantity` is long, and is set `Q` where it has a unit to show.
         if (isQuantityType(col.type) && col.unit)
             return (col.type === "Quantity" ? "Q" : col.type) + "["
                 + (col.format && col.format.charAt(0) === "*" ? "*" : "") + prettyUnit(col.unit)
-                + (general ? "; ·" : "") + "]";
+                + (general ? ";·" : "") + "]";
         return col.type + (general ? "[·]" : col.format ? "[]" : "");
     }
 
@@ -10510,6 +10510,12 @@ ApplicationWindow {
         function focusSearch() {
             search.forceActiveFocus();
         }
+        // Start with `text` in the search box, selected, so that typing
+        // replaces it.
+        function seed(text) {
+            search.text = text;
+            search.selectAll();
+        }
         // The groups of the list, in order.
         function groups() {
             var names = [];
@@ -11293,16 +11299,27 @@ ApplicationWindow {
             // No unit declared: the one an inferred quantity is held in, `s` for a
             // `Duration`, is where the list opens, with it marked.
             inferred = "";
+            // The inferred unit as the cells have it, `km` where the list
+            // ticks `m`, for the search box.
+            var expected = "";
             if (at < 0) {
                 var seen = win.sharedSpec(false);
                 var i0 = seen.indexOf("[");
-                if (i0 >= 0)
-                    inferred = tickFor(seen.substring(i0 + 1, seen.length - 1));
-                else if (seen === "Duration")
+                if (i0 >= 0) {
+                    expected = seen.substring(i0 + 1, seen.length - 1);
+                    inferred = tickFor(expected);
+                } else if (win.isQuantityType(seen) && seen !== "Duration" && seen !== "Currency") {
+                    // A `Quantity` with no unit: the one its cells are written in.
+                    var first = win.sheet.columns[win.selCols()[0]];
+                    expected = first && first.inferred ? first.inferred : "";
+                    inferred = tickFor(expected);
+                } else if (seen === "Duration")
                     inferred = "s";
                 // Money held in the dollar, the unit of its kind.
                 else if (seen === "Currency")
                     inferred = "USD";
+                if (expected.length === 0)
+                    expected = inferred;
             }
             // Opens on the sector of the unit the column has, or is inferred to
             // have, as `Non-Metric` for `ft` and `Currency` for `EUR`, else
@@ -11313,6 +11330,8 @@ ApplicationWindow {
             sector = found.length > 0 ? found[0].sector
                 : kind.split("[")[0] === "Currency" ? "currency" : "metric";
             openFor(c, item, at < 0 ? "" : spec.substring(at + 1, spec.length - 1), ["SI Base"]);
+            if (expected.length > 0)
+                seed(expected);
         }
     }
 
@@ -11367,18 +11386,30 @@ ApplicationWindow {
         focus: true
         // The lines of the legend: `{title}` for a heading, else `{symbol, meaning, example}`.
         property var lines: []
+        // The headings whose rows are folded away, by title.
+        property var closed: ({})
+        function toggle(title) {
+            var next = Object.assign({}, closed);
+            next[title] = !next[title];
+            closed = next;
+        }
         onOpened: {
             var rows = legend.source().split("\n");
             var out = [];
+            var shut = {};
+            var section = "";
             for (var i = 0; i < rows.length; i++) {
                 var f = rows[i].split("\t");
-                if (f[0] === "#")
-                    out.push({title: f[1]});
-                else if (f[0] === ":")
-                    out.push({note: f[1]});
+                if (f[0] === "#") {
+                    section = f[1];
+                    shut[section] = f[2] === "closed";
+                    out.push({title: section});
+                } else if (f[0] === ":")
+                    out.push({note: f[1], section: section});
                 else if (f.length >= 3)
-                    out.push({symbol: f[0], meaning: f[1], example: f[2]});
+                    out.push({symbol: f[0], meaning: f[1], example: f[2], section: section});
             }
+            closed = shut;
             lines = out;
             legendList.positionViewAtBeginning();
         }
@@ -11432,8 +11463,10 @@ ApplicationWindow {
                     readonly property bool head: modelData.title !== undefined
                     readonly property bool note: modelData.note !== undefined
                     readonly property real room: width - 24
+                    readonly property bool folded: !head && legend.closed[modelData.section] === true
                     width: ListView.view.width
-                    height: head ? Math.round(win.fontSize * 2.1)
+                    visible: !folded
+                    height: folded ? 0 : head ? Math.round(win.fontSize * 2.1)
                         : note ? noteText.implicitHeight + 8
                         : symbolText.implicitHeight + meaningText.implicitHeight + 8
                     SelectText {
@@ -11441,11 +11474,19 @@ ApplicationWindow {
                         anchors.left: parent.left
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 2
-                        text: legendRow.head ? legendRow.modelData.title : ""
-                        color: win.mutedColor
+                        text: !legendRow.head ? ""
+                            : (legend.closed[legendRow.modelData.title] ? "▸ " : "▾ ") + legendRow.modelData.title
+                        color: win.accentColor
                         font.family: win.font.family
                         font.pixelSize: win.smallSize
                         font.bold: true
+                    }
+                    // A click on a heading folds or unfolds its section.
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: legendRow.head
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: legend.toggle(legendRow.modelData.title)
                     }
                     SelectText {
                         id: noteText
@@ -11455,7 +11496,12 @@ ApplicationWindow {
                         anchors.topMargin: 2
                         width: legendRow.room
                         wrapMode: TextEdit.Wrap
-                        text: legendRow.note ? legendRow.modelData.note : ""
+                        // Text in backticks is code, in the accent color: the whole
+                        // app is in the mono font, so the font cannot mark it.
+                        textFormat: TextEdit.RichText
+                        text: legendRow.note ? legendRow.modelData.note
+                            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                            .replace(/`([^`]*)`/g, "<span style=\"color:" + win.accentColor + "\">$1</span>") : ""
                         color: win.textColor
                         font.family: win.font.family
                         font.pixelSize: win.smallSize
@@ -11588,7 +11634,10 @@ ApplicationWindow {
     // The formats, from `Set format…`: `resources/format_help.txt` in the engine.
     LegendPopup {
         id: formatHelp
-        title: "Formats"
+        // The group of the column type, as in the format help: `Real`, `Quantity`...
+        title: "Formats [" + file.formatGroup(formatPopup.type) + "]"
+        // 15% narrower than the other legends.
+        width: Math.min(Math.round(win.fontSize * 28.5), win.width - 16)
         source: function() { return file.formatHelp(formatPopup.type); }
         back: function() { formatPopup.visible ? field.forceActiveFocus() : grid.forceActiveFocus(); }
     }
@@ -12657,10 +12706,15 @@ ApplicationWindow {
         id: unitsDialog
         anchors.centerIn: parent
         modal: true
+        // Over the Set popups, and without darkening the window.
+        z: 20
+        dim: false
         width: 440
         focus: true
         title: "Units"
-        standardButtons: Dialog.Yes | Dialog.No
+        standardButtons: Dialog.Yes | Dialog.No | Dialog.Cancel
+        // Escape cancels; a click outside does not.
+        closePolicy: Popup.CloseOnEscape
         property string question: ""
         function ask(text) {
             question = text;
@@ -12670,20 +12724,46 @@ ApplicationWindow {
         Component.onCompleted: {
             standardButton(Dialog.Yes).text = "Yes    Y";
             standardButton(Dialog.No).text = "No    N";
+            standardButton(Dialog.Cancel).text = "Cancel    C";
+        }
+        // In dark mode a soft light glow lifts it off the Set popup behind it:
+        // a few wide, faint layers under the box.
+        background: Item {
+            // The Material title bar rounds itself to the background's.
+            property real radius: 4
+            Repeater {
+                model: file.darkMode ? 8 : 0
+                Rectangle {
+                    required property int index
+                    anchors.fill: parent
+                    anchors.margins: -(index + 1) * 3
+                    radius: 4 + (index + 1) * 3
+                    color: Qt.rgba(1, 1, 1, 0.018)
+                }
+            }
+            Rectangle {
+                anchors.fill: parent
+                color: win.overColor
+                border.color: win.lineColor
+                radius: 4
+            }
         }
         Shortcut { sequence: "Y"; enabled: unitsDialog.visible; onActivated: unitsDialog.accept() }
         Shortcut { sequence: "Return"; enabled: unitsDialog.visible; onActivated: unitsDialog.accept() }
-        Shortcut { sequence: "N"; enabled: unitsDialog.visible; onActivated: unitsDialog.reject() }
-        Label {
+        Shortcut { sequence: "N"; enabled: unitsDialog.visible; onActivated: unitsDialog.close() }
+        Shortcut { sequence: "C"; enabled: unitsDialog.visible; onActivated: unitsDialog.reject() }
+        SelectText {
             width: parent.width
             text: unitsDialog.question
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
+            wrapMode: TextEdit.Wrap
+            color: win.textColor
             font.family: win.font.family
             font.features: win.font.features
             font.pixelSize: win.dialogSize
         }
         onAccepted: file.rewriteUnits(win.tab)
+        // Cancel takes back the change that raised the question, as one step.
+        onRejected: file.undo()
         // Back to a Set box still open, or else the sheet.
         onClosed: win.metaClosed()
     }

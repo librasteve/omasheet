@@ -26,7 +26,7 @@ sheet Rates
 
 // A price for each kWh in pence: a bare number is read as pence, and `$p`
 // shows it so in each row, while formulas have it in pounds.
-Cost : Quantity[GBP.kWh^-1; $p.1f]
+Cost : Quantity[$pGBP.kWh^-1; .1f]
 
 | Supplier | Cost            |
 | -------- | --------------- |
@@ -45,7 +45,7 @@ labels: both
 
 sheet Spend
 
-Amount : Currency[GBP; $]
+Amount : Currency[$GBP]
 
 | Category  | Amount |
 | --------- | ------ |
@@ -414,7 +414,7 @@ title: Relative intensity of the field (1 = peak)
 
 sheet Cash
 
-Change : Currency[GBP; $]
+Change : Currency[$GBP]
 
 | Item     | Change |
 | -------- | ------ |

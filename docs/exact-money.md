@@ -1,6 +1,6 @@
 # Exact money
 
-Money needs two things a spreadsheet often gets wrong: amounts that add up to the penny, and conversion between currencies. Omasheet has a `Decimal` for the first and a `Currency` kind of quantity for the second.
+Money needs two things a spreadsheet often gets wrong: amounts that add up to the penny, and conversion between currencies. Omasheet has a `Decimal` for the first and a `Currency` type, which does the role of a quantity, for the second.
 
 ## Amounts
 
@@ -11,8 +11,8 @@ const TaxRate = 20%
 
 sheet Sales
 
-Revenue : Currency[USD; $.2f]
-Tax     : Currency[USD; $.2f]
+Revenue : Currency[$USD; .2f]
+Tax     : Currency[$USD; .2f]
 
 | Month | Revenue | Tax |
 | ----- | ------- | --- |
@@ -22,11 +22,11 @@ Tax     : Currency[USD; $.2f]
 Tax := Revenue * TaxRate
 ```
 
-`Currency[USD; $.2f]` says the column holds US dollars, shows two places, and puts the dollar sign in front. A bare number written in the column is read as dollars. [The file format](format.md#types) has the rest of the format letters.
+`Currency[$USD; .2f]` says the column holds US dollars, shows two places, and puts the dollar sign in front. A bare number written in the column is read as dollars. [The file format](format.md#types) has the rest of the format letters.
 
 ## A currency is a unit
 
-Money is a kind of quantity of its own dimension, with the US dollar `USD` as its base unit. Every currency in [currency-api](https://latest.currency-api.pages.dev/v1/currencies/usd.json), about 340 of them including the crypto ones (`BTC`, `ETH`), is a unit by its code: `5GBP`. The signs `$ € £ ¥ ￥ ₹ ₩ ฿ ₽ ₺ ₪ ₱ ₴ ₫ ₦` and `A$ C$ HK$ NZ$ S$` are one code each, written after the number, `5€`, or before it, `€5.50`. A negative amount is written `-$5`.
+Money does the role of a quantity, with its own dimension, with the US dollar `USD` as its base unit. Every currency in [currency-api](https://latest.currency-api.pages.dev/v1/currencies/usd.json), about 340 of them including the crypto ones (`BTC`, `ETH`), is a unit by its code: `5GBP`. The signs `$ € £ ¥ ￥ ₹ ₩ ฿ ₽ ₺ ₪ ₱ ₴ ₫ ₦` and `A$ C$ HK$ NZ$ S$` are one code each, written after the number, `5€`, or before it, `€5.50`. A negative amount is written `-$5`.
 
 ## Converting
 
@@ -60,4 +60,4 @@ The app fetches by itself while a file with money in it is open, and says `rates
 
 ## A column of euros
 
-`Price : Currency[EUR]` shows and holds euros, reads a bare number in them, and shows two places, or more for a unit worth more. The format can give places, `Currency[EUR; .4f]`, and `$` in the format puts each amount down by its sign, `Currency[EUR; $]` being `€4.50`, or by its code where it has no sign, `3.00CHF`. `$>` puts the sign after the amount instead, `Currency[JPY; $>.0f]` being `144¥`, and `$>_` sets it apart by a space, `144 ¥`.
+`Price : Currency[EUR]` shows and holds euros, reads a bare number in them, and shows two places, or more for a unit worth more. The format can give places, `Currency[EUR; .4f]`, and `$` in the format puts each amount down by its sign, `Currency[$EUR]` being `€4.50`, or by its code where it has no sign, `3.00CHF`. `$>` puts the sign after the amount instead, `Currency[$>JPY; .0f]` being `144¥`, and `$>_` sets it apart by a space, `144 ¥`.

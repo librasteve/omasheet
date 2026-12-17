@@ -41,7 +41,7 @@ fn DateAfter(years) = Epoch + round(years * 365.25).Integer()
 sheet Voyager
 
 Place    : String
-Gigametres : Length[Gm; v_'.0f]
+Gigametres : Length[v_Gm; '.0f]
 LightDays       : Float[.4f]
 Date     : Date[%a %-d %b %Y]
 

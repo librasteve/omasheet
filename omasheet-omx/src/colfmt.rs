@@ -200,20 +200,23 @@ impl QuantityFormat {
         let lead = |s: &str| s.chars().count() - s.trim_start().chars().count();
         let at = lead(unit_part);
         let unit_text = unit_part.trim();
-        // `*m`: the unit with whichever prefix suits each value.
-        let star = unit_text.starts_with('*');
-        let (at, unit_text) = if star {
-            (at + 1, unit_text[1..].trim_start())
-        } else {
-            (at, unit_text)
-        };
+        // The flags of the unit come before it, in any order: `*m` for the
+        // prefix that suits each value, `$EUR`, `v_m`, `^m.s^-1`.
+        let (flags, rest) = unit_text.split_at(unit_flags_len(unit_text));
+        let uf = read_unit_flags(flags);
+        let star = uf.prefixed;
+        let flagged = uf != SciFormat::default();
+        let (at, unit_text) = (
+            at + flags.chars().count() + lead(rest),
+            rest.trim_start(),
+        );
         let error = |at: usize, len: usize, message: String| FormatError {
             at,
             len: len.max(1),
             message,
         };
         // The unit may be left out when a number format follows the `;`.
-        if unit_text.is_empty() && number_part.is_none() && !star {
+        if unit_text.is_empty() && number_part.is_none() && !flagged {
             return Err(error(0, 1, "needs a unit".to_string()));
         }
         if star && unit_text.is_empty() && id.named().is_none() {
@@ -244,15 +247,16 @@ impl QuantityFormat {
             Some(unit)
         };
         let number = match number_part {
-            None => None,
+            None => flagged.then_some(uf),
             // `g; general`: the usual number format, which rounds.
-            Some(n) if is_general(n) => Some(SciFormat::default()),
+            Some(n) if is_general(n) => Some(merged(SciFormat::default(), uf)),
             Some(n) => {
                 let start = unit_part.chars().count() + 1 + lead(n);
-                Some(SciFormat::parse_in(n, true).map_err(|mut e| {
+                let read = SciFormat::parse_in(n, true).map_err(|mut e| {
                     e.at += start;
                     e
-                })?)
+                })?;
+                Some(merged(read, uf))
             }
         };
         let number = if star {
@@ -290,7 +294,7 @@ impl QuantityFormat {
                 return Err(error(
                     start,
                     number_part.map_or(1, |s| s.chars().count()).max(1),
-                    "`_` spaces the unit in each row, which is shown in the head: write `v_`"
+                    "`_` spaces the unit in each row, which is shown in the head: write `v_` before the unit"
                         .to_string(),
                 ));
             }
@@ -307,6 +311,69 @@ impl QuantityFormat {
             && !self
                 .number
                 .is_some_and(|n| n.unit_down || n == SciFormat::default())
+    }
+}
+
+/// How many bytes of `text` are flags of a quantity's unit, which come before
+/// it: `*`, `^`, `_`, `v`, and `$` with `>`, `p` or `c` after it.
+pub fn unit_flags_len(text: &str) -> usize {
+    let b = text.as_bytes();
+    let mut i = 0;
+    loop {
+        match b.get(i) {
+            Some(b'*' | b'^' | b'_' | b'v') => i += 1,
+            Some(b'$') => {
+                i += 1;
+                if b.get(i) == Some(&b'>') {
+                    i += 1;
+                }
+                if matches!(b.get(i), Some(b'p' | b'c')) {
+                    i += 1;
+                }
+            }
+            _ => return i,
+        }
+    }
+}
+
+/// The flags `unit_flags_len` found, as a format that has only them.
+fn read_unit_flags(flags: &str) -> SciFormat {
+    let mut f = SciFormat::default();
+    let mut chars = flags.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '*' => f.prefixed = true,
+            '^' => f.ascii = true,
+            '_' => f.gap = true,
+            'v' => f.unit_down = true,
+            _ => {
+                f.sign = true;
+                f.unit_down = true;
+                if chars.peek() == Some(&'>') {
+                    f.sign_after = true;
+                    chars.next();
+                }
+                if let Some(&m @ ('p' | 'c')) = chars.peek() {
+                    f.sub = Some(m);
+                    chars.next();
+                }
+            }
+        }
+    }
+    f
+}
+
+/// `number` with the flags `unit` has, which were written before the unit.
+fn merged(number: SciFormat, unit: SciFormat) -> SciFormat {
+    SciFormat {
+        gap: number.gap || unit.gap,
+        unit_down: number.unit_down || unit.unit_down,
+        prefixed: number.prefixed || unit.prefixed,
+        ascii: number.ascii || unit.ascii,
+        sign: number.sign || unit.sign,
+        sign_after: number.sign_after || unit.sign_after,
+        sub: number.sub.or(unit.sub),
+        ..number
     }
 }
 
@@ -341,18 +408,47 @@ fn takes_si_prefixes(symbol: &str) -> bool {
 
 impl fmt::Display for QuantityFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(n) = self.number.filter(|n| n.prefixed) {
-            let n = SciFormat {
+        // The flags of the unit go before it; where there is no unit, they
+        // stay with the number.
+        let lead = self.number.filter(|n| {
+            n.prefixed || (self.unit.is_some() && (n.unit_down || n.sign || n.gap || n.ascii))
+        });
+        if let Some(n) = lead {
+            let mut flags = String::new();
+            if n.prefixed {
+                flags.push('*');
+            } else if n.sign {
+                flags.push('$');
+                if n.sign_after {
+                    flags.push('>');
+                }
+                if let Some(c) = n.sub {
+                    flags.push(c);
+                }
+            } else if n.unit_down {
+                flags.push('v');
+            }
+            if n.gap {
+                flags.push('_');
+            }
+            if n.ascii {
+                flags.push('^');
+            }
+            let rest = SciFormat {
                 prefixed: false,
                 unit_down: false,
+                sign: false,
+                sign_after: false,
+                gap: false,
+                ascii: false,
+                sub: if n.sign { None } else { n.sub },
                 ..n
             };
-            f.write_str("*")?;
+            f.write_str(&flags)?;
             if let Some(u) = &self.unit {
                 write!(f, "{u}")?;
             }
-            let rest = n.to_string();
-            return if rest.is_empty() {
+            return if rest == SciFormat::default() {
                 Ok(())
             } else {
                 write!(f, "; {rest}")
@@ -1100,18 +1196,21 @@ mod tests {
         assert!(QuantityFormat::parse("g", mass).unwrap().lifts(false));
         assert!(QuantityFormat::parse("g; .1f", mass).unwrap().lifts(false));
         assert!(QuantityFormat::parse("; .1f", mass).unwrap().lifts(true));
-        // `v` keeps it in each row, and is written back as read.
-        let down = QuantityFormat::parse("g; v.1f", mass).unwrap();
+        // `v` keeps it in each row, and is written before the unit; the old
+        // form, in the number's part, is read as well.
+        let down = QuantityFormat::parse("vg; .1f", mass).unwrap();
         assert!(!down.lifts(false));
-        assert_eq!(down.to_string(), "g; v.1f");
+        assert_eq!(down.to_string(), "vg; .1f");
+        assert_eq!(QuantityFormat::parse("g; v.1f", mass).unwrap(), down);
         assert_eq!(
             QuantityFormat::parse("g; v_.1f", mass).unwrap().to_string(),
-            "g; v_.1f"
+            "v_g; .1f"
         );
         assert_eq!(
             QuantityFormat::parse("g; ±v.1f", mass).unwrap().to_string(),
-            "g; ±v.1f"
+            "vg; ±.1f"
         );
+        assert_eq!(QuantityFormat::parse("vg", mass).unwrap().to_string(), "vg");
         // A quantity with no unit has one in each row already.
         assert!(
             !QuantityFormat::parse("; .9s", QId::ANY)
@@ -1170,10 +1269,12 @@ mod tests {
         let money = QId::from_name("Currency").unwrap();
         let f = QuantityFormat::parse("GBP; $p", money).unwrap();
         assert_eq!(f.number.unwrap().sub, Some('p'));
-        assert_eq!(f.to_string(), "GBP; $p");
+        assert_eq!(f.to_string(), "$pGBP");
+        assert_eq!(QuantityFormat::parse("$pGBP", money).unwrap(), f);
         let f = QuantityFormat::parse("USD; $c.1f", money).unwrap();
         assert_eq!(f.number.unwrap().sub, Some('c'));
-        assert_eq!(f.to_string(), "USD; $c.1f");
+        assert_eq!(f.to_string(), "$cUSD; .1f");
+        assert_eq!(QuantityFormat::parse("$cUSD; .1f", money).unwrap(), f);
     }
 
     #[test]
@@ -1183,15 +1284,17 @@ mod tests {
         assert!(f.number.unwrap().sign);
         // The sign is in each row, so the head holds no unit.
         assert!(!f.lifts(true));
-        assert_eq!(f.to_string(), "EUR; $");
+        assert_eq!(f.to_string(), "$EUR");
+        assert_eq!(QuantityFormat::parse("$EUR", money).unwrap(), f);
         let after = QuantityFormat::parse("JPY; $>_.0f", money).unwrap();
         assert!(after.number.unwrap().sign_after);
-        assert_eq!(after.to_string(), "JPY; $>_.0f");
+        assert_eq!(after.to_string(), "$>_JPY; .0f");
+        assert_eq!(QuantityFormat::parse("$>_JPY; .0f", money).unwrap(), after);
         assert_eq!(
             QuantityFormat::parse("USD; $'.2f", money)
                 .unwrap()
                 .to_string(),
-            "USD; $'.2f"
+            "$USD; '.2f"
         );
         // With no unit, each value by its own sign.
         assert!(QuantityFormat::parse("; $", QId::ANY).is_ok());
@@ -1208,9 +1311,10 @@ mod tests {
         assert_eq!(pretty_unit("kg"), "kg");
         assert_eq!(pretty_unit("k."), "k.");
         let speed = QId::ANY;
-        let f = QuantityFormat::parse("m.s^-1; ^", speed).unwrap();
+        let f = QuantityFormat::parse("^m.s^-1", speed).unwrap();
         assert!(f.number.unwrap().ascii);
-        assert_eq!(f.to_string(), "m.s^-1; ^");
+        assert_eq!(f.to_string(), "^m.s^-1");
+        assert_eq!(QuantityFormat::parse("m.s^-1; ^", speed).unwrap(), f);
         assert!(SciFormat::parse_in("v_^.1f", true).unwrap().ascii);
         // Only a quantity's format takes it.
         assert!(SciFormat::parse_in("^", false).is_err());

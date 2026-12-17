@@ -198,6 +198,8 @@ pub fn snapshot(snap: &Snapshot) -> String {
             out.push(',');
             field(out, "unit", &c.unit);
             out.push(',');
+            field(out, "inferred", &c.inferred_unit);
+            out.push(',');
             field(out, "align", c.style.align_letter());
             out.push_str(&format!(",\"width\":{}", c.style.width));
             out.push_str(&format!(",\"style\":{}", c.style.bits()));
@@ -329,7 +331,7 @@ mod tests {
         ));
         assert!(json.contains("\"d\":\"say \\\"hi\\\"\""), "{json}");
         assert!(json.contains(
-            "\"formula\":\"B * 2\",\"format\":\"\",\"unit\":\"\",\"align\":\"\",\"width\":0,\"style\":0,\"lifted\":false,\"computed\":true,\"declared\":false"
+            "\"formula\":\"B * 2\",\"format\":\"\",\"unit\":\"\",\"inferred\":\"\",\"align\":\"\",\"width\":0,\"style\":0,\"lifted\":false,\"computed\":true,\"declared\":false"
         ));
         assert!(json.contains("\"d\":\"4\""));
         // The built-in constants are listed, none of them the file's own.

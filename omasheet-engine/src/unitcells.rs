@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Stephen Roe
 
 //! The cells to rewrite when a column of quantities is declared or its unit
-//! changes: those with a unit of their own, to be bare numbers in the
-//! column's, and bare numbers, to go on standing for what they did. A cell
-//! is rewritten only where that can be done exactly.
+//! changes: those with a unit other than the column's, to be bare numbers in
+//! the column's, and bare numbers, to go on standing for what they did. A cell
+//! is rewritten only where that can be done exactly. One written in the
+//! column's own unit is left as it was typed.
 
 use crate::dtype::quantity_of_text;
 use omasheet_omx::S;
@@ -112,15 +113,9 @@ fn stripped(text: &str, to: &Meaning) -> Option<String> {
     if unit.dims() != to.unit.dims() || currencies(&unit) != currencies(&to.unit) {
         return None;
     }
+    // The column's own unit: nothing to ask about.
     if unit == to.unit && to.sub.is_none() {
-        // The number as it is written, uncertainty and all.
-        let written = text
-            .char_indices()
-            .map(|(k, c)| text[..k + c.len_utf8()].trim_end())
-            .rfind(|head| bare(head) == Some((v, s)));
-        if let Some(head) = written {
-            return Some(head.to_string());
-        }
+        return None;
     }
     if s != 0.0 || digits(text) > 14 {
         return None;
