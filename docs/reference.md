@@ -19,7 +19,7 @@ An index of what the language has, by what it is for. Each group links to where 
 | Among a column's values | `is_unique is_duplicated is_first_distinct is_last_distinct` |
 | Maths | `abs round floor ceil sqrt exp ln log10 log2 sin cos tan arcsinh arccosh arctanh` and more |
 | Complex | `re im conj arg sign` |
-| GPS | `lat lon distance bearing GPS` |
+| GPS | `lat lon alt measure distance bearing GPS split join` |
 | Color | `Color oklch lightness chroma hue alpha mix distance` |
 | Counting up | `succ` |
 | Converting | `Integer Decimal Percent Float String Boolean Date Clock Datetime Duration Time`, each also written `cast(x, Integer)` |

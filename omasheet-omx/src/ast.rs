@@ -26,9 +26,10 @@ pub enum Lit {
     Quantity(f64, f64, siquant::Unit),
     /// Real and imaginary parts: `3+4i`.
     Complex(f64, f64),
-    /// A point on the Earth, latitude then longitude in degrees:
-    /// `51.5074,-0.1278`, `<51.5074,-0.1278>`.
-    Gps(Dec, Dec),
+    /// A point on the Earth, longitude then latitude in degrees, with an
+    /// altitude and a measure where it has them: `-0.1278,51.5074`,
+    /// `<-0.1278,51.5074,35.2>`.
+    Gps(crate::gps::Gps),
     /// A color: `#ff8800`, `oklch(70% 0.15 30)`, `<red>`.
     Color(Arc<crate::color::Color>),
     String(String),

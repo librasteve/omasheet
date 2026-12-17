@@ -11211,7 +11211,7 @@ ApplicationWindow {
                 ["Scientific", false], ["Complex", false]]],
             ["Text", [["String", false], ["Email", true], ["Url", true], ["Uuid", true]]],
             ["Dates and times", [["Datetime", false], ["Date", true], ["Clock", true], ["Duration", true]]],
-            ["Other", [["Boolean", false], ["Quantity", false], ["Currency", false], ["GPS", false], ["Color", false]]]
+            ["Other", [["Boolean", false], ["Quantity", false], ["Currency", false], ["GPS", false], ["GPS_PointXYZ", true], ["GPS_PointXYZM", true], ["Color", false]]]
         ]
         provider: function(text) {
             var out = [];

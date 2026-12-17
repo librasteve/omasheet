@@ -28,34 +28,12 @@ pub fn is_uuid(s: &str) -> bool {
     })
 }
 
-/// A point on the Earth as written, `51.5074,-0.1278`: the latitude then
-/// the longitude, in decimal degrees, a comma between them and space allowed
-/// round it. Latitude is within 90 and longitude within 180. The text is
-/// given back with the space taken out, `lat,lon`, and the two parts as
-/// exact decimals.
-pub fn parse_gps(s: &str) -> Option<(String, crate::Dec, crate::Dec)> {
-    let (lat, lon) = s.split_once(',')?;
-    let part = |p: &str, limit: f64| {
-        let p = p.trim();
-        let digits = p.strip_prefix(['-', '+']).unwrap_or(p);
-        let plain = !digits.is_empty()
-            && digits.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-            && digits.bytes().filter(|&b| b == b'.').count() <= 1
-            && !digits.starts_with('.')
-            && !digits.ends_with('.');
-        let d = if plain {
-            crate::Dec::parse(p)?
-        } else {
-            return None;
-        };
-        (d.to_f64().abs() <= limit).then_some((p.to_string(), d))
-    };
-    let (lat_text, lat) = part(lat, 90.0)?;
-    let (lon_text, lon) = part(lon, 180.0)?;
-    Some((format!("{lat_text},{lon_text}"), lat, lon))
+/// A point on the Earth as written, `-0.1278,51.5074`: see [`crate::gps::parse`].
+pub fn parse_gps(s: &str) -> Option<crate::gps::Gps> {
+    crate::gps::parse(s)
 }
 
-/// Whether `s` reads as a point on the Earth: see [`parse_gps`].
+/// Whether `s` reads as a point on the Earth.
 pub fn is_gps(s: &str) -> bool {
     parse_gps(s).is_some()
 }
@@ -134,16 +112,18 @@ mod tests {
     }
 
     #[test]
-    fn a_gps_point_is_a_latitude_and_a_longitude() {
-        assert!(is_gps("51.5074,-0.1278"));
-        assert!(is_gps(" 51.5074 , -0.1278 "));
-        assert!(is_gps("-90,180"));
+    fn a_gps_point_is_a_longitude_and_a_latitude() {
+        assert!(is_gps("-0.1278,51.5074"));
+        assert!(is_gps(" -0.1278 , 51.5074 "));
+        assert!(is_gps("180,-90"));
         assert!(is_gps("0,0"));
-        assert_eq!(parse_gps("48.8566, 2.3522").unwrap().0, "48.8566,2.3522");
-        assert!(!is_gps("90.1,0"));
-        assert!(!is_gps("0,180.5"));
+        assert!(is_gps("1,2,3"));
+        assert!(is_gps("1,2,3,4"));
+        assert_eq!(parse_gps("2.3522, 48.8566").map(|g| g.lat), Some(48.8566));
+        assert!(!is_gps("0,90.1"));
+        assert!(!is_gps("180.5,0"));
         assert!(!is_gps("51.5074"));
-        assert!(!is_gps("1,2,3"));
+        assert!(!is_gps("1,2,3,4,5"));
         assert!(!is_gps("a,b"));
         assert!(!is_gps(".5,1"));
         assert!(!is_gps("5.,1"));

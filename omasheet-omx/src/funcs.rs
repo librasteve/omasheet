@@ -321,7 +321,7 @@ pub const ABOUT: &[(&str, &str)] = &[
     ),
     (
         GEO,
-        "Object: a GPS point such as 51.5074,-0.1278: latitude then longitude, in decimal degrees.",
+        "Object: a GPS point such as -0.1278,51.5074: longitude then latitude, in decimal degrees, with an altitude and a measure for GPS_PointXYZ and GPS_PointXYZM.",
     ),
     (
         COLOR,
@@ -458,7 +458,10 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "sheet Both := Sales |> join(Targets, Month, left)",
         "The rows of two sheets paired where their key columns are equal, a row for every pair. \
          Inner unless the last word is left, which keeps a row that matches none. An empty key \
-         matches nothing.",
+         matches nothing. With a type name first, join('GPS', lon, lat), it makes a value of that \
+         type from its parts, as split() gives them: a point, a Complex, a Datetime, a Fraction, a \
+         Quantity (value, uncertainty, unit), a Color (lightness, chroma, alpha, hue) or a String \
+         (delimiter, pieces).",
     ),
     doc(
         PIPE,
@@ -920,8 +923,8 @@ pub const FUNCTIONS: &[FuncDoc] = &[
     doc(
         GEO,
         "GPS",
-        "GPS(lat, lon)",
-        "A point from its latitude and longitude in decimal degrees, or from text: x.GPS().",
+        "GPS(lon, lat)",
+        "A point from its longitude and latitude in decimal degrees, as GeoParquet has them, or from text: x.GPS(). With a third part, an altitude in metres, it is a GPS_PointXYZ, and with a fourth, a measure, a GPS_PointXYZM.",
     ),
     doc(
         GEO,
@@ -934,6 +937,24 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "lon",
         "Here.lon()",
         "The longitude of a point, in degrees.",
+    ),
+    doc(
+        GEO,
+        "split",
+        "Value.split()",
+        "The parts of a point, a complex number, a date-time, a fraction, a quantity or a color as a vector, in the order the type lists them; of a String, split(delimiter) gives its pieces.",
+    ),
+    doc(
+        GEO,
+        "alt",
+        "Here.alt()",
+        "The altitude of a GPS_PointXYZ or GPS_PointXYZM, a Length in metres.",
+    ),
+    doc(
+        GEO,
+        "measure",
+        "Here.measure()",
+        "The measure of a GPS_PointXYZM, a number.",
     ),
     doc(
         GEO,

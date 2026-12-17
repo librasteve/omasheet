@@ -171,7 +171,8 @@ vector is converted value by value.
 | `x.Percent()` | the same number as a percentage: `0.4` gives `40%`, `5/12` gives `41.67%` |
 | `x.Float()` | a floating-point number; of a `Complex`, its real part, where its imaginary part is zero, and otherwise an error |
 | `x.Complex()`, `Complex(re, im)` | a complex number from a real one, or from two |
-| `x.GPS()`, `GPS(lat, lon)` | a `GPS` point from text such as `'51.5,-0.1'`, or from a latitude and a longitude, as numbers or angles in degrees; see the `GPS` type in [the file format](format.md) |
+| `x.GPS()`, `GPS(lon, lat)` | a `GPS` point from text such as `'-0.1,51.5'`, or from a longitude and a latitude, as numbers or angles in degrees, and for the types of three and four parts an altitude in metres and a measure; see the `GPS` type in [the file format](format.md) |
+| `x.split()`, `join('Type', parts…)` | the parts of a value as a vector, and a value made from them: a point (longitude, latitude, altitude, measure as it has them), a `Complex` (re, im), a `Datetime` (a `Date` and a `Clock`), a `Fraction` (numerator, denominator), a `Quantity` (value, uncertainty, unit) and a `Color` (lightness, chroma, alpha, hue); `Text.split(',')` splits a `String` and `join('String', ',', a, b)` joins one |
 | `x.Color()`, `Color(text)`, `oklch(l, c, h)` | a `Color` from CSS text, or from its OKLCH parts; see the `Color` type in [the file format](format.md) |
 | `x.String()` | any value as text, written the way a file writes it |
 | `x.Boolean()` | `false` for zero, `true` for any other number |

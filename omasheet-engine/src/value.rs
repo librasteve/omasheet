@@ -48,9 +48,10 @@ pub enum Value {
     Quantity(Rc<crate::quantity::Qty>),
     /// A real and an imaginary part, each a `Float`: `3+4i`.
     Complex(f64, f64),
-    /// A point on the Earth: a latitude and a longitude in degrees, each an
-    /// exact `Decimal`. It has no arithmetic and no order.
-    Gps(Dec, Dec),
+    /// A point on the Earth: a longitude and a latitude in degrees, each a
+    /// `Float`, and an altitude and a measure where its type has them. It has
+    /// no arithmetic and no order.
+    Gps(omasheet_omx::Gps),
     /// Text, and whether it was written bare in a cell, to be read as
     /// Markdown where a file is shown as a document. Text written in quotes,
     /// or made by a formula, is as it is; a template string is the one formula text read as Markdown.
@@ -179,7 +180,7 @@ impl Value {
             Lit::Scientific(v, s) => Value::Scientific(*v, *s),
             Lit::Quantity(v, s, u) => crate::quantity::from_lit(*v, *s, u),
             Lit::Complex(re, im) => Value::Complex(*re, *im),
-            Lit::Gps(lat, lon) => Value::Gps(*lat, *lon),
+            Lit::Gps(g) => Value::Gps(*g),
             Lit::Color(c) => Value::Color(c.clone()),
             Lit::String(s) => Value::text(s),
             Lit::Boolean(b) => Value::Boolean(*b),
@@ -254,7 +255,7 @@ impl Value {
             Value::Scientific(v, s) => Lit::Scientific(*v, *s),
             Value::Quantity(q) => crate::quantity::to_lit(q),
             Value::Complex(re, im) => Lit::Complex(*re, *im),
-            Value::Gps(lat, lon) => Lit::Gps(*lat, *lon),
+            Value::Gps(g) => Lit::Gps(*g),
             Value::Color(c) => Lit::Color(c.clone()),
             Value::String(s, _) => Lit::String(s.to_string()),
             Value::Boolean(b) => Lit::Boolean(*b),
@@ -1488,8 +1489,8 @@ pub fn equal(a: &Value, b: &Value) -> Result<Option<bool>, String> {
         return Ok(Some(a.same(b)));
     }
     // A point has no order, but is equal to another at the same place.
-    if let (Value::Gps(a, b), Value::Gps(c, d)) = (a, b) {
-        return Ok(Some(a == c && b == d));
+    if let (Value::Gps(a), Value::Gps(b)) = (a, b) {
+        return Ok(Some(a == b));
     }
     // A `Complex` has no order but is equal to another when both of its
     // parts are, exactly (D202).
@@ -2271,21 +2272,14 @@ pub(crate) fn scientific_literal(v: f64, s: f64) -> String {
     format_uncertain(v, s, &f, None)
 }
 
-/// A point in degrees, minutes and seconds, with `places` of a second:
-/// `51°30′26.6″N 0°7′40.1″W`. The seconds are rounded once, so one that
-/// rounds up to 60 carries into the minute.
-pub fn gps_dms(lat: &Dec, lon: &Dec, places: usize) -> String {
-    let part = |d: &Dec, pos: char, neg: char| {
-        let scale = Rat::from_i64(10)
-            .powi(places as i32)
-            .unwrap_or_else(|| Rat::from_i64(1));
-        let total = Rat::from_dec(d.checked_abs().unwrap_or(*d))
-            .mul(&Rat::from_i64(3600))
-            .mul(&scale)
-            .round()
-            .to_i64()
-            .unwrap_or(0);
+/// A point in degrees, minutes and seconds, with `places` of a second,
+/// longitude first: `0°7′40.1″W 51°30′26.6″N`, and where the point has them
+/// an altitude, `35.2m`, and a measure, `M12`. The seconds are rounded once,
+/// so one that rounds up to 60 carries into the minute.
+pub fn gps_dms(g: &omasheet_omx::Gps, places: usize) -> String {
+    let part = |d: f64, pos: char, neg: char| {
         let unit = 10_i64.pow(places as u32);
+        let total = (d.abs() * 3600.0 * unit as f64).round() as i64;
         let (deg, rest) = (total / (3600 * unit), total % (3600 * unit));
         let (min, sec) = (rest / (60 * unit), rest % (60 * unit));
         let secs = if places == 0 {
@@ -2293,10 +2287,17 @@ pub fn gps_dms(lat: &Dec, lon: &Dec, places: usize) -> String {
         } else {
             format!("{}.{:0width$}", sec / unit, sec % unit, width = places)
         };
-        let hemisphere = if d.is_negative() { neg } else { pos };
+        let hemisphere = if d < 0.0 { neg } else { pos };
         format!("{deg}°{min}′{secs}″{hemisphere}")
     };
-    format!("{} {}", part(lat, 'N', 'S'), part(lon, 'E', 'W'))
+    let mut out = format!("{} {}", part(g.lon, 'E', 'W'), part(g.lat, 'N', 'S'));
+    if let Some(alt) = g.alt {
+        out.push_str(&format!(" {alt}m"));
+    }
+    if let Some(m) = g.m {
+        out.push_str(&format!(" M{m}"));
+    }
+    out
 }
 
 /// type-spike: a value as the `general` format shows it, by the rules for
@@ -2391,7 +2392,7 @@ pub(crate) fn format_value(v: &Value, quoted: bool, style: &Style, exact: bool) 
         Value::Quantity(q) => crate::quantity::format(q, &SciFormat::default(), style, true),
         Value::Complex(re, im) if exact => format_complex(*re, *im, true, None),
         Value::Complex(re, im) => complex_literal(*re, *im),
-        Value::Gps(lat, lon) => omasheet_omx::convert::gps_text(lat, lon),
+        Value::Gps(g) => omasheet_omx::convert::gps_text(g),
         Value::Color(c) => c.text(),
         Value::String(s, _) if quoted => omasheet_omx::lexer::quoted(s),
         Value::String(s, _) => s.to_string(),
@@ -2521,25 +2522,16 @@ mod tests {
 
     #[test]
     fn a_point_in_degrees_minutes_and_seconds() {
-        let d = |s: &str| Dec::parse(s).unwrap();
-        assert_eq!(
-            gps_dms(&d("51.5074"), &d("-0.1278"), 0),
-            "51°30′27″N 0°7′40″W"
-        );
-        assert_eq!(
-            gps_dms(&d("51.5074"), &d("-0.1278"), 1),
-            "51°30′26.6″N 0°7′40.1″W"
-        );
-        assert_eq!(
-            gps_dms(&d("-33.8688"), &d("151.2093"), 0),
-            "33°52′8″S 151°12′33″E"
-        );
-        assert_eq!(gps_dms(&d("0"), &d("0"), 2), "0°0′0.00″N 0°0′0.00″E");
+        let p = |lon: f64, lat: f64| omasheet_omx::Gps::xy(lon, lat).unwrap();
+        assert_eq!(gps_dms(&p(-0.1278, 51.5074), 0), "0°7′40″W 51°30′27″N");
+        assert_eq!(gps_dms(&p(-0.1278, 51.5074), 1), "0°7′40.1″W 51°30′26.6″N");
+        assert_eq!(gps_dms(&p(151.2093, -33.8688), 0), "151°12′33″E 33°52′8″S");
+        assert_eq!(gps_dms(&p(0.0, 0.0), 2), "0°0′0.00″E 0°0′0.00″N");
         // Seconds that round up to sixty carry into the minute and the degree.
-        assert_eq!(
-            gps_dms(&d("10.99999"), &d("-10.99999"), 0),
-            "11°0′0″N 11°0′0″W"
-        );
+        assert_eq!(gps_dms(&p(-10.99999, 10.99999), 0), "11°0′0″W 11°0′0″N");
+        // An altitude and a measure follow.
+        let g = omasheet_omx::Gps::of(&[-0.1278, 51.5074, 35.2, 12.0]).unwrap();
+        assert_eq!(gps_dms(&g, 0), "0°7′40″W 51°30′27″N 35.2m M12");
     }
 
     #[test]

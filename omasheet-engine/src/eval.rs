@@ -2823,7 +2823,10 @@ impl<'p> Engine<'p> {
             }
             _ => v,
         };
+        // A point fits the column of its own number of parts.
+        let point_fits = matches!(&v, Value::Gps(g) if col.ty.gps_dims() == g.dims());
         let ok = !col.declared
+            || point_fits
             || matches!(
                 (&v, col.ty),
                 (Value::Null, _)
@@ -2840,7 +2843,6 @@ impl<'p> Engine<'p> {
                     | (Value::Scientific(..), S::Scientific)
                     | (Value::Quantity(_), S::Quantity(_))
                     | (Value::String(..), S::String | S::Url | S::Email | S::Uuid)
-                    | (Value::Gps(..), S::Gps)
                     | (Value::Color(_), S::Color)
                     | (Value::Boolean(_), S::Boolean)
                     | (Value::Date(_), S::Date)
@@ -4160,35 +4162,173 @@ impl<'p> Engine<'p> {
         }
     }
 
+    /// `x.split()` and `join('Type', parts…)`: the parts of a value in the
+    /// order its type lists them, and a value made from them again. An
+    /// empty value, or an empty part, gives an empty result.
+    fn split_join(&self, func: Func, args: &[Node], span: Span, fr: &mut Frames) -> R {
+        let degrees = |x: f64| match siquant::Unit::parse("°", siquant::Scope::Live) {
+            Ok(unit) => crate::quantity::from_lit(x, 0.0, &unit),
+            Err(_) => Value::Float(x),
+        };
+        if func == Func::Split {
+            let split = |v: &Value, delimiter: Option<&str>| -> R {
+                let parts: Vec<Value> = match v {
+                    Value::Null => return Ok(Value::Null),
+                    Value::Gps(g) => g.parts().into_iter().map(Value::Float).collect(),
+                    Value::Complex(re, im) => vec![Value::Float(*re), Value::Float(*im)],
+                    Value::Datetime(us, _) => {
+                        const DAY: i64 = 86_400_000_000;
+                        vec![
+                            Value::Date(us.div_euclid(DAY) as i32),
+                            Value::Clock(us.rem_euclid(DAY) * 1000),
+                        ]
+                    }
+                    Value::Fraction(r) => match r.parts() {
+                        Some((n, d)) => vec![Value::int(n), Value::int(d)],
+                        None => return fail(args[0].span, "this fraction is too large to split"),
+                    },
+                    Value::Int(n, _) => vec![Value::int(*n), Value::int(1)],
+                    Value::Quantity(q) => vec![
+                        Value::Float(q.value()),
+                        Value::Float(q.sigma()),
+                        Value::text(&q.unit().to_string()),
+                    ],
+                    Value::Color(c) => {
+                        vec![Value::Float(c.l), Value::Float(c.chroma()), Value::Float(c.alpha), degrees(c.hue())]
+                    }
+                    Value::String(s, _) => match delimiter {
+                        Some(d) if !d.is_empty() => s.split(d).map(Value::text).collect(),
+                        _ => return fail(span, "a delimiter that is not empty splits a `String`"),
+                    },
+                    other => return fail(args[0].span, format!("a {} has no parts to split", other.kind())),
+                };
+                Ok(Value::Vector(Rc::new(parts)))
+            };
+            let delimiter = match args.get(1) {
+                Some(a) => match self.eval(a, fr)? {
+                    Value::String(s, _) => Some(s.to_string()),
+                    _ => return fail(a.span, "a delimiter is text"),
+                },
+                None => None,
+            };
+            return match self.eval(&args[0], fr)? {
+                Value::Vector(items) if !matches!(items.first(), Some(Value::String(..))) || args.len() < 2 => {
+                    Ok(Value::Vector(Rc::new(
+                        items.iter().map(|v| split(v, delimiter.as_deref())).collect::<R<Vec<_>>>()?,
+                    )))
+                }
+                single => split(&single, delimiter.as_deref()),
+            };
+        }
+        // `join`: the type, then its parts.
+        let Value::String(type_name, _) = self.eval(&args[0], fr)? else {
+            return fail(args[0].span, "the type is named in text");
+        };
+        let target = omasheet_omx::S::from_name(&type_name);
+        let mut parts = Vec::new();
+        for a in &args[1..] {
+            parts.push(self.eval(a, fr)?);
+        }
+        if parts.iter().any(|p| matches!(p, Value::Null)) {
+            return Ok(Value::Null);
+        }
+        let float = |i: usize| -> R<f64> {
+            match &parts[i] {
+                Value::Int(n, _) => Ok(*n as f64),
+                Value::Decimal(d) | Value::Percent(d) => Ok(d.to_f64()),
+                Value::Fraction(r) => Ok(r.to_f64()),
+                Value::Float(f) | Value::Scientific(f, _) => Ok(*f),
+                other => fail(args[i + 1].span, format!("expected a number, found {}", other.kind())),
+            }
+        };
+        match target {
+            Some(t) if t.is_gps() => {
+                let all: Vec<f64> = (0..parts.len()).map(float).collect::<R<_>>()?;
+                omasheet_omx::Gps::of(&all).map(Value::Gps).ok_or(()).or_else(|_| {
+                    fail(span, "a longitude is within 180 degrees and a latitude within 90, and every part is finite")
+                })
+            }
+            Some(omasheet_omx::S::Complex) => Ok(Value::Complex(float(0)?, float(1)?)),
+            Some(omasheet_omx::S::Datetime) => match (&parts[0], &parts[1]) {
+                (Value::Date(d), Value::Clock(ns)) => {
+                    Ok(Value::Datetime(*d as i64 * 86_400_000_000 + ns / 1000, None))
+                }
+                _ => fail(span, "a `Datetime` joins a `Date` and a `Clock`"),
+            },
+            Some(omasheet_omx::S::Fraction) => match (&parts[0], &parts[1]) {
+                (Value::Int(n, _), Value::Int(d, _)) if *d > 0 => omasheet_omx::rational::Rat::new(*n as i128, *d as i128)
+                    .map(|r| Value::Fraction(Rc::new(r)))
+                    .ok_or(())
+                    .or_else(|_| fail(span, "a denominator that is positive")),
+                _ => fail(span, "a `Fraction` joins a numerator and a positive denominator, whole numbers"),
+            },
+            Some(omasheet_omx::S::Quantity(_)) => match &parts[2] {
+                Value::String(u, _) => match siquant::Unit::parse(u, siquant::Scope::Live) {
+                    Ok(unit) => Ok(crate::quantity::from_lit(float(0)?, float(1)?, &unit)),
+                    Err(e) => fail(args[3].span, format!("`{u}` is not a unit: {e}")),
+                },
+                _ => fail(args[3].span, "the unit is text"),
+            },
+            Some(omasheet_omx::S::Color) => {
+                let hue = match &parts[3] {
+                    v @ Value::Quantity(_) => match crate::quantity::in_degrees(v) {
+                        Some(d) => d.to_f64(),
+                        None => return fail(args[4].span, "a hue is an angle or degrees"),
+                    },
+                    _ => float(3)?,
+                };
+                omasheet_omx::color::Color::oklch(float(0)?, float(1)?, hue, float(2)?)
+                    .map(|c| Value::Color(std::sync::Arc::new(c)))
+                    .or_else(|m| fail(span, m))
+            }
+            Some(omasheet_omx::S::String) => {
+                let Value::String(delimiter, _) = &parts[0] else {
+                    return fail(args[1].span, "the delimiter is text");
+                };
+                let pieces: Vec<String> = parts[1..]
+                    .iter()
+                    .map(|p| match p {
+                        Value::String(s, _) => s.to_string(),
+                        other => crate::value::format_general(other, false, &Default::default()),
+                    })
+                    .collect();
+                Ok(Value::text(&pieces.join(delimiter.as_ref())))
+            }
+            _ => fail(span, format!("a `{type_name}` has no parts to join")),
+        }
+    }
+
     /// `x.fmt(spec)`: a value, or each of a column's, as text in a format.
-    /// `GPS(lat, lon)`, `lat`, `lon`, `distance` and `bearing`: a point is
-    /// text, `lat,lon`, in decimal degrees. A point that does not read is an
-    /// error, and an empty one gives an empty answer.
+    /// `GPS(lon, lat)`, `lat`, `lon`, `alt`, `measure`, `distance` and
+    /// `bearing`: a point is text, `lon,lat`, in decimal degrees. A point that
+    /// does not read is an error, and an empty one gives an empty answer.
     fn gps(&self, func: Func, args: &[Node], span: Span, fr: &mut Frames) -> R {
-        use omasheet_omx::decimal::Dec;
-        let point = |v: &Value, at: Span| -> R<Option<(Dec, Dec)>> {
+        use omasheet_omx::Gps;
+        let point = |v: &Value, at: Span| -> R<Option<Gps>> {
             match v {
                 Value::Null => Ok(None),
-                Value::Gps(lat, lon) => Ok(Some((*lat, *lon))),
-                // Text is read as a point, as `'51.5,-0.1'.GPS()` does.
+                Value::Gps(g) => Ok(Some(*g)),
+                // Text is read as a point, as `'-0.1,51.5'.GPS()` does.
                 Value::String(s, _) => match omasheet_omx::text::parse_gps(s.trim()) {
-                    Some((_, lat, lon)) => Ok(Some((lat, lon))),
+                    Some(g) => Ok(Some(g)),
                     None => fail(
                         at,
-                        format!("`{s}` is not a GPS point such as `51.5074,-0.1278`"),
+                        format!("`{s}` is not a GPS point such as `-0.1278,51.5074`"),
                     ),
                 },
                 other => fail(at, format!("expected a GPS point, found {}", other.kind())),
             }
         };
         if func == Func::GpsNew {
-            let mut parts = [Dec::from_i64(0); 2];
-            for (part, arg) in parts.iter_mut().zip(args) {
-                *part = match self.eval(arg, fr)? {
+            let mut parts: Vec<f64> = Vec::new();
+            for (i, arg) in args.iter().enumerate() {
+                let v = self.eval(arg, fr)?;
+                parts.push(match v {
                     Value::Null => return Ok(Value::Null),
-                    // An angle is in degrees, whatever it was written in.
-                    v @ Value::Quantity(_) => match crate::quantity::in_degrees(&v) {
-                        Some(d) => d,
+                    // The longitude and latitude are in degrees, whatever an
+                    // angle was written in, and an altitude in metres.
+                    Value::Quantity(ref q) if i < 2 => match crate::quantity::in_degrees(&v) {
+                        Some(d) => d.to_f64(),
                         None => {
                             return fail(
                                 arg.span,
@@ -4196,36 +4336,58 @@ impl<'p> Engine<'p> {
                             );
                         }
                     },
-                    Value::Int(n, _) => Dec::from_i64(n),
-                    Value::Decimal(d) => d,
-                    Value::Fraction(r) => Dec::from_f64(r.to_f64()).unwrap_or(Dec::from_i64(0)),
-                    Value::Float(f) => match Dec::from_f64(f) {
-                        Some(d) => d,
-                        None => return fail(arg.span, "a GPS point needs finite degrees"),
-                    },
+                    Value::Quantity(ref q) if i == 2 => {
+                        let metres = siquant::Unit::parse("m", siquant::Scope::Live)
+                            .ok()
+                            .and_then(|m| q.convert(&m).ok());
+                        match metres {
+                            Some(m) => m.value(),
+                            None => {
+                                return fail(arg.span, "an altitude is a length, or a number of metres");
+                            }
+                        }
+                    }
+                    Value::Int(n, _) => n as f64,
+                    Value::Decimal(d) => d.to_f64(),
+                    Value::Fraction(r) => r.to_f64(),
+                    Value::Float(f) => f,
                     other => {
                         return fail(
                             arg.span,
-                            format!("`GPS` needs numbers of degrees, found {}", other.kind()),
+                            format!("`GPS` needs numbers, found {}", other.kind()),
                         );
                     }
-                };
+                });
             }
-            if parts[0].to_f64().abs() > 90.0 || parts[1].to_f64().abs() > 180.0 {
-                return fail(
+            return match Gps::of(&parts) {
+                Some(g) => Ok(Value::Gps(g)),
+                None => fail(
                     span,
-                    "a latitude is within 90 degrees and a longitude within 180",
-                );
-            }
-            return Ok(Value::Gps(parts[0], parts[1]));
+                    "a longitude is within 180 degrees and a latitude within 90, and every part is finite",
+                ),
+            };
         }
-        if matches!(func, Func::Lat | Func::Lon) {
+        if matches!(func, Func::Lat | Func::Lon | Func::Alt | Func::GpsM) {
             let part = |v: &Value| -> R {
-                Ok(match point(v, args[0].span)? {
-                    Some((lat, lon)) => {
-                        crate::quantity::degrees(if func == Func::Lat { lat } else { lon })
-                    }
-                    None => Value::Null,
+                let Some(g) = point(v, args[0].span)? else {
+                    return Ok(Value::Null);
+                };
+                let degrees = |x: f64| match siquant::Unit::parse("°", siquant::Scope::Live) {
+                    Ok(unit) => crate::quantity::from_lit(x, 0.0, &unit),
+                    Err(_) => Value::Float(x),
+                };
+                Ok(match func {
+                    Func::Lat => degrees(g.lat),
+                    Func::Lon => degrees(g.lon),
+                    Func::Alt => match (g.alt, siquant::Unit::parse("m", siquant::Scope::Live)) {
+                        (Some(a), Ok(unit)) => crate::quantity::from_lit(a, 0.0, &unit),
+                        (Some(a), Err(_)) => Value::Float(a),
+                        (None, _) => return fail(args[0].span, "this point has no altitude"),
+                    },
+                    _ => match g.m {
+                        Some(m) => Value::Float(m),
+                        None => return fail(args[0].span, "this point has no measure"),
+                    },
                 })
             };
             return match self.eval(&args[0], fr)? {
@@ -4247,8 +4409,8 @@ impl<'p> Engine<'p> {
         let (Some(a), Some(b)) = (point(&a, args[0].span)?, point(&b, args[1].span)?) else {
             return Ok(Value::Null);
         };
-        let (p1, l1) = (a.0.to_f64().to_radians(), a.1.to_f64().to_radians());
-        let (p2, l2) = (b.0.to_f64().to_radians(), b.1.to_f64().to_radians());
+        let (p1, l1) = (a.lat.to_radians(), a.lon.to_radians());
+        let (p2, l2) = (b.lat.to_radians(), b.lon.to_radians());
         let dl = l2 - l1;
         if func == Func::Bearing {
             let y = dl.sin() * p2.cos();
@@ -4894,7 +5056,8 @@ impl<'p> Engine<'p> {
             | Func::Hue
             | Func::Alpha
             | Func::Mix => self.color(func, args, span, fr),
-            Func::GpsNew | Func::Lat | Func::Lon | Func::Distance | Func::Bearing => {
+            Func::Split | Func::Join => self.split_join(func, args, span, fr),
+            Func::GpsNew | Func::Lat | Func::Lon | Func::Alt | Func::GpsM | Func::Distance | Func::Bearing => {
                 self.gps(func, args, span, fr)
             }
             Func::Complex => {
@@ -5947,7 +6110,7 @@ impl<'p> Engine<'p> {
             },
             Some(Format::Dms(places)) => match v {
                 Value::Quantity(q) => q.to_dms(*places).ok(),
-                Value::Gps(lat, lon) => Some(crate::value::gps_dms(lat, lon, *places)),
+                Value::Gps(g) => Some(crate::value::gps_dms(g, *places)),
                 _ => None,
             },
             Some(Format::Boolean(f)) => match v {

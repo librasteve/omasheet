@@ -58,7 +58,7 @@ Types by Group:
 | Datetime   | Datetime, Date, Clock, Duration            | Datetime, Date, Clock, Duration                                                    |
 | Boolean    | Boolean                                    | Boolean                                                                            |
 | String     | String, Email, Url, Uuid                   | String                                                                             |
-| GPS        | GPS                                        | GPS                                                                                |
+| GPS        | GPS, GPS_PointXYZ, GPS_PointXYZM           | GPS                                                                                |
 | Color      | Color                                      | Color                                                                              |
 
 # Format
@@ -190,12 +190,12 @@ A format is any two different characters: the symbol for true and then the one f
 
 ## GPS
 
-A point is shown as written, in decimal degrees, unless a format says otherwise. Latitude comes first, with N or S, then longitude, with E or W.
+A point is shown as written, in decimal degrees, unless a format says otherwise. Longitude comes first, with E or W, then latitude, with N or S.
 
 |  |  |  |
 | --- | --- | --- |
-| `dms` | degrees, minutes and whole seconds | `dms → 51°30′26″N 0°7′40″W` |
-| `dms.1` | with places of a second, up to 9 | `dms.1 → 51°30′26.6″N 0°7′40.1″W` |
+| `dms` | degrees, minutes and whole seconds | `dms → 0°7′40″W 51°30′26″N` |
+| `dms.1` | with places of a second, up to 9 | `dms.1 → 0°7′40.1″W 51°30′26.6″N` |
 
 ## Color
 

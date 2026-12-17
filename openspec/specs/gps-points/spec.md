@@ -66,12 +66,12 @@ A point column's format, in brackets, SHALL be `dms`, which shows the longitude 
 
 ### Requirement: Making and reading a point
 
-`<lon,lat>`, `<lon,lat,alt>` and `<lon,lat,alt,m>` SHALL be literals of the type with that many parts. `GPS(lon, lat)`, `GPS(lon, lat, alt)` and `GPS(lon, lat, alt, m)` SHALL make a point by the count of their arguments, from numbers, or for the first two from angles, which are converted to degrees; the altitude may be a `Length`, which is converted to metres. `GPS_PointXY`, `GPS_PointXYZ` and `GPS_PointXYZM` SHALL be functions of those counts alone. `p.lon()` and `p.lat()` SHALL give the parts as angles in degrees, `p.alt()` a `Length` in metres, and `p.m()` a `Float`; of a point that has no such part each SHALL be an error before the file runs. `x.GPS()` SHALL read a point from text, and an error if it does not read. A point SHALL have no arithmetic and no order, and SHALL be equal to another when each part is.
+`<lon,lat>`, `<lon,lat,alt>` and `<lon,lat,alt,m>` SHALL be literals of the type with that many parts. `GPS(lon, lat)`, `GPS(lon, lat, alt)` and `GPS(lon, lat, alt, m)` SHALL make a point by the count of their arguments, from numbers, or for the first two from angles, which are converted to degrees; the altitude may be a `Length`, which is converted to metres. `GPS_PointXY`, `GPS_PointXYZ` and `GPS_PointXYZM` SHALL be functions of those counts alone. `p.lon()` and `p.lat()` SHALL give the parts as angles in degrees, `p.alt()` a `Length` in metres, and `p.measure()` a `Float`; of a point that has no such part each SHALL be an error before the file runs. `x.GPS()` SHALL read a point from text, and an error if it does not read. A point SHALL have no arithmetic and no order, and SHALL be equal to another when each part is.
 
 #### Scenario: The parts
 
 - **GIVEN** the point `<-0.1278,51.5074,35.2,12>`
-- **WHEN** `p.lat()`, `p.alt()` and `p.m()` are asked for
+- **WHEN** `p.lat()`, `p.alt()` and `p.measure()` are asked for
 - **THEN** they are `51.5074°`, `35.2m` and `12.0`
 
 #### Scenario: A part the point has not
@@ -113,13 +113,13 @@ A view SHALL declare a point column made of the columns of its file by `from` wi
 
 ### Requirement: GeoParquet
 
-A column of points SHALL be written to Parquet as a GeoParquet geometry column of WKB points in that same order, with the `geo` metadata of the file naming it as the primary geometry, its encoding `WKB`, its geometry type `Point`, `Point Z` or `Point ZM` by the column's type, and its CRS EPSG:4326. It SHALL be read from a GeoParquet column of those types, as WKB or as GeoArrow native points (`PointXY`, `PointXYZ`, `PointXYZM`), and no other form of a point, a struct of `lat` and `lon` included, SHALL be written or read as one. A file whose geometry is of another CRS SHALL be an error that says so, and a geometry that is not a point SHALL be an error.
+A column of points SHALL be written to Parquet as a GeoParquet geometry column of WKB points in that same order, with the `geo` metadata of the file naming it as the primary geometry, its encoding `WKB`, its geometry type `Point`, `Point Z` or `Point ZM` by the column's type, and no CRS, which GeoParquet takes as OGC:CRS84, longitude then latitude on WGS84. It SHALL be read from a GeoParquet column of those types, as WKB or as GeoArrow native points (`PointXY`, `PointXYZ`, `PointXYZM`), and no other form of a point, a struct of `lat` and `lon` included, SHALL be written or read as one. A file whose geometry is of another CRS SHALL be an error that says so, and a geometry that is not a point SHALL be an error.
 
 #### Scenario: Written as GeoParquet
 
 - **GIVEN** a sheet with a `GPS_PointXYZ` column
 - **WHEN** it is exported to Parquet
-- **THEN** the column is WKB `Point Z`, and the file's `geo` metadata names it with the CRS EPSG:4326
+- **THEN** the column is WKB `Point Z`, and the file's `geo` metadata names it, with no CRS, which is OGC:CRS84
 
 #### Scenario: Read from another tool
 

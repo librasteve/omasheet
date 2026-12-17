@@ -3504,15 +3504,18 @@ impl<'a> Checker<'a> {
                     }
                 }),
             },
-            // A point is read from its text, `lat,lon`, the space round the
-            // comma allowed. Quoted text is read as what it holds.
-            (parsed, S::Gps) => {
+            // A point is read from its text, `lon,lat`, the space round the
+            // comma allowed, and with the parts its column has. Quoted text is
+            // read as what it holds.
+            (parsed, S::Gps | S::GpsZ | S::GpsZm) => {
                 let held = match parsed {
-                    Some(Lit::Gps(lat, lon)) => return Some(Lit::Gps(lat, lon)),
+                    Some(Lit::Gps(g)) => return (g.dims() == want.gps_dims()).then_some(Lit::Gps(g)),
                     Some(Lit::String(s)) => s,
                     _ => text.to_string(),
                 };
-                crate::text::parse_gps(&held).map(|(_, lat, lon)| Lit::Gps(lat, lon))
+                crate::text::parse_gps(&held)
+                    .filter(|g| g.dims() == want.gps_dims())
+                    .map(Lit::Gps)
             }
             // A color column also reads a short hex. A name is `<red>`.
             (parsed, S::Color) => {
@@ -3629,7 +3632,9 @@ impl<'a> Checker<'a> {
                     S::Url => "enter a web address such as `https://example.com`, or start the cell with `=` for a formula",
                     S::Email => "enter an email address such as `name@example.com`, or start the cell with `=` for a formula",
                     S::Uuid => "enter a UUID such as `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`, or start the cell with `=` for a formula",
-                    S::Gps => "enter a latitude and longitude in decimal degrees such as `51.5074,-0.1278`, or start the cell with `=` for a formula",
+                    S::Gps => "enter a longitude and latitude in decimal degrees such as `-0.1278,51.5074`, or start the cell with `=` for a formula",
+                    S::GpsZ => "enter a longitude, latitude and altitude such as `-0.1278,51.5074,35.2`, or start the cell with `=` for a formula",
+                    S::GpsZm => "enter a longitude, latitude, altitude and measure such as `-0.1278,51.5074,35.2,12`, or start the cell with `=` for a formula",
                     S::Color => "enter a color such as `#ff8800`, `oklch(70% 0.15 30)` or `<red>`, or start the cell with `=` for a formula",
                     _ => "a formula cell starts with `=`",
                 },
@@ -6251,6 +6256,96 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+            // `x.split()` gives the parts of a value as a vector, and
+            // `join('Type', parts…)` makes a value of the type from them.
+            "split" => {
+                if !(1..=2).contains(&args.len()) {
+                    self.err_help(
+                        span,
+                        "`split` takes the value, and for a `String` a delimiter",
+                        "usage: `Value.split()` or `Text.split(',')`",
+                    );
+                    return fail;
+                }
+                let (node, ty) = self.lower(&args[0], sc);
+                let held = match &ty {
+                    Ty::Scalar(s) => Some(*s),
+                    _ => None,
+                };
+                let element = match held {
+                    None => S::Any,
+                    Some(s) if s.is_gps() || s == S::Complex => S::Float,
+                    Some(S::Fraction) => S::Int,
+                    Some(S::String) => S::String,
+                    Some(S::Datetime | S::Color | S::Quantity(_)) => S::Any,
+                    Some(S::Any) => S::Any,
+                    Some(other) => {
+                        self.err(args[0].span, format!("a `{other}` has no parts to split"));
+                        return fail;
+                    }
+                };
+                let delimited = held == Some(S::String);
+                if delimited != (args.len() == 2) && held.is_some_and(|s| s != S::Any) {
+                    self.err_help(
+                        span,
+                        if delimited {
+                            "a `String` is split by a delimiter".to_string()
+                        } else {
+                            "only a `String` takes a delimiter".to_string()
+                        },
+                        if delimited { "usage: `Text.split(',')`" } else { "usage: `Value.split()`" },
+                    );
+                    return fail;
+                }
+                let mut nodes = vec![node];
+                for a in &args[1..] {
+                    nodes.push(self.lower(a, sc).0);
+                }
+                (
+                    Node::new(Ir::Call(Func::Split, nodes), span),
+                    Ty::Vector(element, None),
+                )
+            }
+            "join"
+                if matches!(args.first().map(|a| &a.kind), Some(ExprKind::Lit(Lit::String(_)))) =>
+            {
+                let Some(ExprKind::Lit(Lit::String(type_name))) = args.first().map(|a| &a.kind)
+                else {
+                    return fail;
+                };
+                let Some(target) = S::from_name(type_name) else {
+                    self.err(args[0].span, format!("`{type_name}` is not a type"));
+                    return fail;
+                };
+                let parts = match target {
+                    s if s.is_gps() => s.gps_dims(),
+                    S::Complex | S::Datetime | S::Fraction => 2,
+                    S::Quantity(_) => 3,
+                    S::Color => 4,
+                    S::String => 0,
+                    other => {
+                        self.err(args[0].span, format!("a `{other}` has no parts to join"));
+                        return fail;
+                    }
+                };
+                let given = args.len() - 1;
+                if (parts > 0 && given != parts) || (parts == 0 && given < 2) {
+                    self.err(
+                        span,
+                        if parts == 0 {
+                            "a `String` is joined from a delimiter and the pieces".to_string()
+                        } else {
+                            format!("a `{target}` has {parts} parts, found {given}")
+                        },
+                    );
+                    return fail;
+                }
+                let nodes = args.iter().map(|a| self.lower(a, sc).0).collect();
+                (
+                    Node::new(Ir::Call(Func::Join, nodes), span),
+                    Ty::Scalar(target),
+                )
+            }
             // `group_by`, `agg` and `join` make a sheet of new rows, so
             // they are the whole of a sheet's formula and are read there.
             "group_by" | "rollup" | "agg" | "apply" | "join" => {
@@ -6303,9 +6398,28 @@ impl<'a> Checker<'a> {
                     Ty::Scalar(S::Complex),
                 )
             }
-            // A point on the Earth: `GPS(lat, lon)`, its parts, and the way
-            // from one to another.
-            "GPS" if args.len() == 2 => {
+            // A point on the Earth: `GPS(lon, lat)`, with an altitude and a
+            // measure for the point types of three and four parts, its
+            // parts, and the way from one to another.
+            "GPS" | "GPS_PointXY" | "GPS_PointXYZ" | "GPS_PointXYZM"
+                if (2..=4).contains(&args.len()) =>
+            {
+                let wanted = match name {
+                    "GPS_PointXY" => Some(2),
+                    "GPS_PointXYZ" => Some(3),
+                    "GPS_PointXYZM" => Some(4),
+                    _ => None,
+                };
+                if wanted.is_some_and(|n| n != args.len()) {
+                    self.err(
+                        span,
+                        format!(
+                            "`{name}` takes {} parts, in order longitude, latitude, altitude, measure",
+                            wanted.unwrap_or(0)
+                        ),
+                    );
+                    return fail;
+                }
                 let mut nodes = Vec::new();
                 for a in args {
                     let (node, ty) = self.lower(a, sc);
@@ -6324,7 +6438,7 @@ impl<'a> Checker<'a> {
                         self.err(
                             a.span,
                             format!(
-                                "`GPS` needs a latitude and a longitude in degrees, but this is {}",
+                                "`{name}` needs a longitude and a latitude in degrees, then an altitude in metres and a measure, but this is {}",
                                 ty.describe()
                             ),
                         );
@@ -6334,7 +6448,7 @@ impl<'a> Checker<'a> {
                 }
                 (
                     Node::new(Ir::Call(Func::GpsNew, nodes), span),
-                    Ty::Scalar(S::Gps),
+                    Ty::Scalar(S::gps_of(args.len()).unwrap_or(S::Gps)),
                 )
             }
             // `oklch(l, c, h)` and the parts of a color.
@@ -6408,11 +6522,13 @@ impl<'a> Checker<'a> {
                     Ty::Scalar(S::Float),
                 )
             }
-            "lat" | "lon" | "distance" | "bearing" => {
+            "lat" | "lon" | "alt" | "measure" | "distance" | "bearing" => {
                 let two = matches!(name, "distance" | "bearing");
                 let usage = match name {
                     "lat" => "Here.lat()",
                     "lon" => "Here.lon()",
+                    "alt" => "Here.alt()",
+                    "measure" => "Here.measure()",
                     "distance" => "Here.distance(There)",
                     _ => "Here.bearing(There)",
                 };
@@ -6421,16 +6537,33 @@ impl<'a> Checker<'a> {
                 }
                 let mut nodes = Vec::new();
                 let mut vector = None;
+                // The parts a point needs to have for this: `alt` needs three.
+                let part_needs = match name {
+                    "alt" => 3,
+                    "measure" => 4,
+                    _ => 2,
+                };
                 for a in args {
                     let (node, ty) = self.lower(a, sc);
                     match ty {
-                        Ty::Any | Ty::Scalar(S::Any | S::Gps | S::String) => {}
-                        Ty::Vector(S::Any | S::Gps | S::String, n) if !two => vector = Some(n),
+                        Ty::Any | Ty::Scalar(S::Any | S::String) => {}
+                        Ty::Scalar(s) if s.is_gps() && s.gps_dims() >= part_needs => {}
+                        Ty::Vector(S::Any | S::String, n) if !two => vector = Some(n),
+                        Ty::Vector(s, n) if !two && s.is_gps() && s.gps_dims() >= part_needs => {
+                            vector = Some(n)
+                        }
+                        Ty::Scalar(s) | Ty::Vector(s, _) if s.is_gps() => {
+                            self.err(
+                                a.span,
+                                format!("a `{s}` has no {}", if name == "measure" { "measure" } else { "altitude" }),
+                            );
+                            return fail;
+                        }
                         other => {
                             self.err_help(
                                 a.span,
                                 format!("`{name}` takes a GPS point, found {}", other.describe()),
-                                "a point is written `51.5074,-0.1278`, or made with `GPS(lat, lon)`",
+                                "a point is written `-0.1278,51.5074`, or made with `GPS(lon, lat)`",
                             );
                             return fail;
                         }
@@ -6440,14 +6573,21 @@ impl<'a> Checker<'a> {
                 let func = match name {
                     "lat" => Func::Lat,
                     "lon" => Func::Lon,
+                    "alt" => Func::Alt,
+                    "measure" => Func::GpsM,
                     "distance" => Func::Distance,
                     _ => Func::Bearing,
                 };
                 let part = match name {
                     "lat" | "lon" => match crate::types::QId::from_name("Angle") {
                         Some(q) => S::Quantity(q),
-                        None => S::Decimal,
+                        None => S::Float,
                     },
+                    "alt" => match crate::types::QId::from_name("Length") {
+                        Some(q) => S::Quantity(q),
+                        None => S::Float,
+                    },
+                    "measure" => S::Float,
                     "distance" => match crate::types::QId::from_name("Length") {
                         Some(q) => S::Quantity(q),
                         None => S::Float,

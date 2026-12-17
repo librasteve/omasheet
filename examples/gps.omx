@@ -1,8 +1,8 @@
-// A GPS point is a value of its own: a latitude and a longitude in decimal
-// degrees, within 90 and 180, each an exact Decimal. It is written
-// `51.5074,-0.1278` in a cell, and `<51.5074,-0.1278>` in a formula. It has no
-// arithmetic and no order, but `lat` and `lon` give its parts, `GPS(lat, lon)`
-// makes one, and `distance` and `bearing` give the way from one point to
+// A GPS point is a value of its own: a longitude and a latitude in decimal
+// degrees, within 180 and 90, each a Float, in the order GeoParquet has them.
+// It is written `-0.1278,51.5074` in a cell, and `<-0.1278,51.5074>` in a
+// formula. It has no arithmetic and no order, but `lon` and `lat` give its
+// parts, `GPS(lon, lat)` makes one, and `distance` and `bearing` give the way from one point to
 // another: the great-circle length (haversine, on a sphere of radius
 // 6371.0088 km, so a few tenths of a percent from the distance over the
 // ellipsoid), and the initial direction in degrees from north. The `Map`
@@ -15,18 +15,18 @@ Distance    : Length[km; .0f]
 Bearing     : Angle[°; .0f]
 Shown       : GPS[dms.1]
 
-| City      | Where             | Lat | Lon | Distance | Bearing | Shown | Map |
+| City      | Where             | Lon | Lat | Distance | Bearing | Shown | Map |
 | --------- | ----------------- | --- | --- | -------- | ------- | ----- | --- |
-| London    | 51.5074,-0.1278   | *   | *   | *        | *       | *     | *   |
-| Paris     | 48.8566, 2.3522   | *   | *   | *        | *       | *     | *   |
-| New York  | 40.7128,-74.0060  | *   | *   | *        | *       | *     | *   |
-| Cape Town | -33.9249, 18.4241 | *   | *   | *        | *       | *     | *   |
-| Sydney    | -33.8688,151.2093 | *   | *   | *        | *       | *     | *   |
-| Tokyo     | 35.6762,139.6503  | *   | *   | *        | *       | *     | *   |
+| London    | -0.1278,51.5074   | *   | *   | *        | *       | *     | *   |
+| Paris     |  2.3522, 48.8566  | *   | *   | *        | *       | *     | *   |
+| New York  | -74.0060, 40.7128 | *   | *   | *        | *       | *     | *   |
+| Cape Town |  18.4241,-33.9249 | *   | *   | *        | *       | *     | *   |
+| Sydney    | 151.2093,-33.8688 | *   | *   | *        | *       | *     | *   |
+| Tokyo     | 139.6503, 35.6762 | *   | *   | *        | *       | *     | *   |
 
-Lat      := Where.lat()
 Lon      := Where.lon()
-Distance := <51.5074,-0.1278>.distance(Where)
+Lat      := Where.lat()
+Distance := <-0.1278,51.5074>.distance(Where)
 Bearing  := Cities[Where; 0].bearing(Where)
 Shown    := Where
 Map      := `[map](https://www.openstreetmap.org/
@@ -34,24 +34,24 @@ Map      := `[map](https://www.openstreetmap.org/
     &mlon={Where.lon().value()}
     #map=10/{Where.lat().value()}/{Where.lon().value()})`
 
-// A point made from its parts, and one read from text. `lat` and `lon` give
-// exact angles in degrees, and a bare number in an `Angle` column is degrees.
-// A point out of range, or that does not read, is an error, so `'91,0'.GPS()`
+// A point made from its parts, and one read from text. `lon` and `lat` give
+// angles in degrees, and a bare number in an `Angle` column is degrees. A
+// point out of range, or that does not read, is an error, so `'0,91'.GPS()`
 // is refused.
 sheet Made
 
-Lat     : Angle
 Lon     : Angle
+Lat     : Angle
 Nearest : Length[km; .1f]
 Far     : Length[km; .0f]
 
-| Name   | Lat     | Lon     | Point | Back | Nearest | Far |
+| Name   | Lon     | Lat     | Point | Back | Nearest | Far |
 | ------ | ------- | ------- | ----- | ---- | ------- | --- |
-| Kew    | 51.4787 | -0.2956 | *     | *    | *       | *   |
-| Eiffel | 48.8584 | 2.2945  | *     | *    | *       | *   |
+| Kew    | -0.2956 | 51.4787 | *     | *    | *       | *   |
+| Eiffel | 2.2945  | 48.8584 | *     | *    | *       | *   |
 
-Point   := GPS(Lat, Lon)
-Back    := Point.lat() == Lat and Point.lon() == Lon
+Point   := GPS(Lon, Lat)
+Back    := Point.lon() == Lon and Point.lat() == Lat
 Nearest := Point.distance(Cities[Where; 0])
 Far     := Point.distance(Cities[Where; 4])
 
@@ -62,3 +62,21 @@ sheet Summary
 | Furthest       | = Cities[; Distance == Cities.Distance.max()].City            |
 | Within 1000 km | = Cities[; Distance < 1000km].City.count()                    |
 | Mean bearing   | = Cities.Bearing.mean().value().round(0)                      |
+
+// A point may have an altitude in metres, `GPS_PointXYZ`, and a measure,
+// `GPS_PointXYZM`: the three point geometries of GeoArrow and GeoPolars. A
+// column holds one of them, `p.alt()` and `p.measure()` give the parts, and
+// `p.split()` and `join('GPS_PointXYZ', lon, lat, alt)` take a point apart and
+// put it together again. A time of observation is a column of its own.
+sheet Summits
+
+Where : GPS_PointXYZ
+
+| Peak       | Where                | Height | Seen             | Back  |
+| ---------- | -------------------- | ------ | ---------------- | ----- |
+| Snowdon    | -4.0764,53.0685,1085 | *      | 2025-06-01T09:30 | *     |
+| Ben Nevis  | -5.0035,56.7969,1345 | *      | 2025-06-08T10:15 | *     |
+| Scafell    | -3.2117,54.4542,978  | *      | 2025-06-15T11:00 | *     |
+
+Height := Where.alt()
+Back   := join('GPS_PointXYZ', Where.split()[0], Where.split()[1], Where.split()[2]) == Where

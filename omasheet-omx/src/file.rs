@@ -175,6 +175,10 @@ pub struct SheetDecl {
     pub computed: Vec<ComputedDecl>,
 }
 
+/// What stands between the names of a `from Lon, Lat, Alt` clause where it is
+/// held in one string, which a column name cannot hold.
+pub const MULTI: char = '\u{1f}';
+
 #[derive(Debug)]
 pub struct SchemaLine {
     pub name: String,
@@ -933,10 +937,21 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             let mut from_span = Span::default();
             if let Some(rest) = after {
                 let rest_at = ty_at + (body.len() - rest.len());
+                // A point is made of the columns of the file, named in the
+                // order of its cell text: `from Lon, Lat, Alt`.
+                let parts: Vec<&str> = rest.trim().split(',').map(str::trim).collect();
+                let names = parts.len() >= 2
+                    && parts.iter().all(|p| {
+                        !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || c == '_')
+                    });
                 match quoted(rest) {
                     Some((name, used)) if rest[used..].trim().is_empty() => {
                         from_span = Span::new(src, rest_at, rest_at + used);
                         from = Some(name);
+                    }
+                    _ if names => {
+                        from_span = Span::new(src, rest_at, rest_at + rest.trim_end().len());
+                        from = Some(parts.join(&MULTI.to_string()));
                     }
                     _ => diags.push(
                         Diagnostic::new(

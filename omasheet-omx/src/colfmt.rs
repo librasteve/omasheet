@@ -801,8 +801,8 @@ impl Format {
             },
             S::Date | S::Clock | S::Datetime => DateFormat::parse(text).map(Format::Date),
             S::Boolean => BoolFormat::parse(text).map(Format::Boolean),
-            // A point takes `dms` as an angle does: `51°30′26″N 0°7′40″W`.
-            S::Gps => match dms_places(text) {
+            // A point takes `dms` as an angle does: `0°7′40″W 51°30′26″N`.
+            S::Gps | S::GpsZ | S::GpsZm => match dms_places(text) {
                 Some(places) => places.map(Format::Dms),
                 None => Err(FormatError {
                     at: 0,
@@ -863,7 +863,7 @@ impl Format {
             Format::Text(_) => matches!(ty, S::String | S::Email | S::Url),
             Format::Duration(DurationStyle::Iso) => ty == S::Duration,
             Format::Duration(_) => matches!(ty, S::Quantity(id) if is_time(id)),
-            Format::Dms(_) => ty == S::Gps || matches!(ty, S::Quantity(id) if is_angle(id)),
+            Format::Dms(_) => ty.is_gps() || matches!(ty, S::Quantity(id) if is_angle(id)),
             Format::Color(_) => ty == S::Color,
             Format::Quantity(q) => match ty {
                 S::Quantity(id) => id
@@ -888,7 +888,7 @@ impl Format {
             S::Duration => Some("`iso`"),
             S::Date => Some("the conversions of a date, as `%d %b %Y`"),
             S::Boolean => Some("two different characters, as `10`, `xo` or `✓✗`"),
-            S::Gps => Some("`dms`, or `dms.1` with places of a second"),
+            S::Gps | S::GpsZ | S::GpsZm => Some("`dms`, or `dms.1` with places of a second"),
             S::String | S::Email | S::Url => Some("`clip` or `wrap`"),
             S::Color => Some("`oklch` or `hex`"),
             S::Clock => Some("the conversions of a time, as `%H:%M`"),
@@ -907,8 +907,8 @@ impl Format {
                 "a quantity format is a unit, as `g`, which may be followed by `;` and a number format, as `g; ±.3e-3`; an `Angle` also takes `dms`, or `dms.1` with places of a second"
             }
             S::Duration => "a `Duration` format is `iso`",
-            S::Gps => {
-                "a `GPS` format is `dms`, which shows degrees, minutes and seconds, `51°30′26″N 0°7′40″W`, or `dms.1` with places of a second"
+            S::Gps | S::GpsZ | S::GpsZm => {
+                "a `GPS` format is `dms`, which shows degrees, minutes and seconds, `0°7′40″W 51°30′26″N`, or `dms.1` with places of a second"
             }
             S::Boolean => {
                 "a `Boolean` format is two different characters: the symbol for true, then for false, as `xo` or `✓✗`"

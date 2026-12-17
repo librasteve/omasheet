@@ -182,8 +182,8 @@ The Quantity lists above, with these after the first two lines.
 
 | Format | Shows |
 |--------|-------|
-| `dms` | 51°30′27″N 0°7′40″W |
-| `dms.1` | 51°30′26.6″N 0°7′40.1″W |
+| `dms` | 0°7′40″W 51°30′27″N |
+| `dms.1` | 0°7′40.1″W 51°30′26.6″N |
 
 ## Color
 

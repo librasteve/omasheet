@@ -814,7 +814,7 @@ pub fn format_group(ty: &str) -> &'static str {
         Some(S::Duration | S::Date | S::Clock | S::Datetime) => "Datetime",
         Some(S::Boolean) => "Boolean",
         Some(S::String | S::Email | S::Url | S::Uuid) => "String",
-        Some(S::Gps) => "GPS",
+        Some(S::Gps | S::GpsZ | S::GpsZm) => "GPS",
         Some(S::Color) => "Color",
         // Any other, and no type at all, is read as a real number: the pane
         // is never empty.
@@ -869,7 +869,7 @@ pub fn filter_help(ty: &str) -> String {
         Some(S::Clock) => (&["Time"], ("08:00", "17:30")),
         Some(S::Datetime) => (&["Date", "Time"], ("2025-01-01T08:00", "2025-12-31T17:30")),
         Some(S::Duration) => (&["Span"], ("PT1H", "P1D")),
-        Some(S::Boolean | S::Gps | S::Color) | None => (&[], ("1", "10")),
+        Some(S::Boolean | S::Gps | S::GpsZ | S::GpsZm | S::Color) | None => (&[], ("1", "10")),
         Some(_) => (&["Number"], ("1", "10")),
     };
     legend(
@@ -1010,6 +1010,7 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
             ("+.1f".into(), "a sign, one place"),
             (".3g".into(), "three significant digits"),
             (".3e".into(), "e notation, three places"),
+            ("; ppm".into(), "see Scales"),
         ],
         // Both parts are shown by the format.
         S::Complex => vec![
@@ -1071,19 +1072,16 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
             (format!("v{unit}"), "unit in each row"),
             (format!("v{unit}; .3e"), "same, e notation"),
         ],
-        // No unit: each value is shown in its own.
-        S::Quantity(_) => vec![
-            ("; .2f".into(), "2 digits"),
-            ("; .3e".into(), "e notation"),
-        ],
+        // No unit: each value is shown in its own, and only `general` is offered.
+        S::Quantity(_) => Vec::new(),
         S::Color => vec![
             ("oklch".into(), "oklch(62.8% 0.258 29)"),
             ("hex".into(), "#ff0000, in sRGB"),
             ("fill".into(), "the cell filled, no text"),
         ],
-        S::Gps => vec![
-            ("dms".into(), "51°30′27″N 0°7′40″W"),
-            ("dms.1".into(), "51°30′26.6″N 0°7′40.1″W"),
+        S::Gps | S::GpsZ | S::GpsZm => vec![
+            ("dms".into(), "0°7′40″W 51°30′27″N"),
+            ("dms.1".into(), "0°7′40.1″W 51°30′26.6″N"),
         ],
         _ => Vec::new(),
     };
@@ -9726,7 +9724,7 @@ mod tests {
     #[test]
     fn a_quantity_with_no_unit_is_offered_formats() {
         let any = format_suggestions("Quantity", "");
-        assert!(any.iter().any(|(f, _)| f == "; .2f"), "{any:?}");
+        assert_eq!(any.len(), 1, "{any:?}");
         let mass = format_suggestions("Mass", "g");
         assert!(mass.iter().any(|(f, _)| f == "g; .2f"), "{mass:?}");
         // Every one it offers is one the column takes.
@@ -10573,38 +10571,84 @@ mod tests {
 
     #[test]
     fn a_gps_point_is_a_value_of_its_own() {
-        // Both parts with a point read as one in a column with no type; a
-        // pair of whole numbers or a number with a comma in it stays text.
+        // The longitude and latitude with a point read as one in a column
+        // with no type, by the parts they have; a pair of whole numbers or a
+        // number with a comma in it stays text.
         let text = "sheet T\n\n\
              Where | Other | Kind\n\
-             51.5074,-0.1278 | 1,000 | *\n\
-             48.8566, 2.3522 | 3,4 | *\n\n\
+             -0.1278,51.5074 | 1,000 | *\n\
+             2.3522, 48.8566 | 3,4 | *\n\n\
              Kind := Where.type()\n";
         let doc = Document::from_text(text);
         let sheet = &doc.snapshot().sheets[0];
         let types: Vec<&str> = sheet.columns.iter().map(|c| c.ty.as_str()).collect();
         assert_eq!(types, ["GPS", "String", "String"]);
-        assert_eq!(sheet.rows[1][0].display, "48.8566,2.3522");
+        assert_eq!(sheet.rows[1][0].display, "2.3522,48.8566");
         assert_eq!(sheet.rows[0][2].display, "GPS");
-        // Its parts are angles in degrees, held exact.
+        // Three parts is a `GPS_PointXYZ`, four a `GPS_PointXYZM`.
         let doc = Document::from_text(
-            "sheet T\n\nWhere | Lat | Back\n51.5074,-0.1278 | * | *\n\nLat := Where.lat() + 1°\nBack := Lat - 1° == Where.lat()\n",
+            "sheet T\n\nA | B\n-0.1,51.5,35.2 | -0.1,51.5,35.2,12.0\n",
+        );
+        let types: Vec<String> = doc.snapshot().sheets[0].columns.iter().map(|c| c.ty.clone()).collect();
+        assert_eq!(types, ["GPS_PointXYZ", "GPS_PointXYZM"]);
+        // Its parts are angles in degrees.
+        let doc = Document::from_text(
+            "sheet T\n\nWhere | Lat | Back\n-0.1278,51.5074 | * | *\n\nLat := Where.lat() + 1°\nBack := Lat - 1° == Where.lat()\n",
         );
         let row = &doc.snapshot().sheets[0].rows[0];
         assert_eq!(row[1].display, "52.5074°");
         assert_eq!(row[2].display, "true");
-        // A declared column takes whole numbers, and refuses a point out of
-        // range.
+        // A declared column refuses a point out of range, and one of the
+        // wrong number of parts.
         let doc = Document::from_text(
-            "sheet T\n\nWhere : GPS\n\n| Where |\n| ----- |\n| 51,0 |\n| 91.0,0.0 |\n",
+            "sheet T\n\nWhere : GPS\n\n| Where |\n| ----- |\n| 0,51 |\n| 0.0,91.0 |\n| 0,51,3 |\n",
         );
         let rows = &doc.snapshot().sheets[0].rows;
-        assert_eq!(rows[0][0].display, "51,0");
-        assert!(!doc.snapshot().problems.is_empty());
-        // It is stored as a struct of two decimals.
-        let dtype = crate::dtype::gps_dtype();
-        assert!(crate::dtype::is_gps(&dtype));
-        assert_eq!(crate::dtype::type_of(&dtype), Some(S::Gps));
+        assert_eq!(rows[0][0].display, "0.0,51.0");
+        assert_eq!(doc.snapshot().problems.len(), 2);
+        // It is held as GeoArrow's native point, a struct of floats.
+        for (n, ty) in [(2, S::Gps), (3, S::GpsZ), (4, S::GpsZm)] {
+            let dtype = crate::dtype::gps_dtype(n);
+            assert_eq!(crate::dtype::gps_dims(&dtype), Some(n));
+            assert_eq!(crate::dtype::type_of(&dtype), Some(ty));
+        }
+    }
+
+    /// A view reads GeoParquet points, and packs the float columns of a file
+    /// into one with `from`.
+    #[test]
+    fn a_view_reads_points_from_geoparquet_and_from_columns() {
+        use polars::prelude::*;
+        let dir = std::env::temp_dir().join(format!("omasheet-geo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let little = crate::dtype::point_wkb(&omasheet_omx::Gps::xy(-0.1278, 51.5074).unwrap());
+        let wkb: BinaryChunked = vec![Some(&little[..]), None].into_iter().collect_ca("Pos".into());
+        let mut frame = DataFrame::new_infer_height(vec![
+            wkb.into_series().into_column(),
+            Column::new("Lon".into(), [-0.1278, 2.3522]),
+            Column::new("Lat".into(), [51.5074, 48.8566]),
+            Column::new("Alt".into(), [35.2, 10.0]),
+        ])
+        .unwrap();
+        let geo = r#"{"version":"1.1.0","primary_column":"Pos","columns":{"Pos":{"encoding":"WKB","geometry_types":["Point"]}}}"#;
+        ParquetWriter::new(std::fs::File::create(dir.join("p.parquet")).unwrap())
+            .with_key_value_metadata(Some(KeyValueMetadata::from_static(vec![(
+                "geo".to_string(),
+                geo.to_string(),
+            )])))
+            .finish(&mut frame)
+            .unwrap();
+        let mut doc = Document::from_text(
+            "view P := dataframe['p.parquet']\n\nPos : GPS\nWhere : GPS_PointXYZ from Lon, Lat, Alt\nFlat : GPS from Lon, Lat\n",
+        );
+        doc.set_base(dir.to_str().unwrap());
+        let rows = &doc.snapshot().sheets[0].rows;
+        assert!(doc.snapshot().problems.is_empty(), "{:?}", doc.snapshot().problems);
+        assert_eq!(rows[0][0].display, "-0.1278,51.5074");
+        assert_eq!(rows[1][0].display, "");
+        assert_eq!(rows[0][1].display, "-0.1278,51.5074,35.2");
+        assert_eq!(rows[1][2].display, "2.3522,48.8566");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

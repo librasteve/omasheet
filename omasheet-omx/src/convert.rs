@@ -65,13 +65,9 @@ pub fn complex_text(re: f64, im: f64) -> String {
     format!("{re}{sign}{}{i}", im.abs())
 }
 
-/// A point as it is written, `51.5074,-0.1278`.
-pub fn gps_text(lat: &Dec, lon: &Dec) -> String {
-    format!(
-        "{},{}",
-        lat.trimmed().to_plain_string(),
-        lon.trimmed().to_plain_string()
-    )
+/// A point as it is written, `-0.1278,51.5074`.
+pub fn gps_text(g: &crate::gps::Gps) -> String {
+    g.text()
 }
 
 /// A value written on its own, such as `42`, `-1/7`, `2 3/4`, `3+4i` or
@@ -90,12 +86,10 @@ pub fn parse_literal_with(text: &str, units: bool) -> Option<Lit> {
     if let Some(c) = crate::color::inferred(text) {
         return Some(Lit::Color(Arc::new(c)));
     }
-    // A point, `51.5074,-0.1278`: both parts have a decimal point, so that
-    // `1,000` and `3,4` stay what they were.
-    if let Some((_, lat, lon)) = crate::text::parse_gps(text.trim())
-        && text.split(',').all(|p| p.contains('.'))
-    {
-        return Some(Lit::Gps(lat, lon));
+    // A point, `-0.1278,51.5074`: the longitude and the latitude have a
+    // decimal point, so that `1,000` and `3,4` stay what they were.
+    if let Some(g) = crate::gps::parse_inferred(text.trim()) {
+        return Some(Lit::Gps(g));
     }
     if let Some(r) = parse_big_fraction(text) {
         return Some(Lit::Fraction(Arc::new(r)));
@@ -209,7 +203,7 @@ pub fn lit_type(l: &Lit) -> S {
         Lit::Float(_) => S::Float,
         Lit::Scientific(..) => S::Scientific,
         Lit::Complex(..) => S::Complex,
-        Lit::Gps(..) => S::Gps,
+        Lit::Gps(g) => S::gps_of(g.dims()).unwrap_or(S::Gps),
         Lit::Color(_) => S::Color,
         // Money has a type of its own, as a duration does; the rest are
         // a `Quantity`, whatever their kind.
@@ -401,11 +395,13 @@ pub fn convert(lit: &Lit, to: S) -> Result<Lit, String> {
     Ok(match (lit, to) {
         // A narrower kind of text is the text itself, once it reads as one.
         // Surrounding space goes, as it does when text is read as a number.
-        (Lit::String(s), S::Gps) => match crate::text::parse_gps(s.trim()) {
-            Some((_, lat, lon)) => Lit::Gps(lat, lon),
-            None => return Err(format!("`{}` is not {}", s.trim(), a(to))),
-        },
-        (Lit::Gps(lat, lon), S::String) => Lit::String(gps_text(lat, lon)),
+        (Lit::String(s), S::Gps | S::GpsZ | S::GpsZm) => {
+            match crate::text::parse_gps(s.trim()).filter(|g| g.dims() == to.gps_dims()) {
+                Some(g) => Lit::Gps(g),
+                None => return Err(format!("`{}` is not {}", s.trim(), a(to))),
+            }
+        }
+        (Lit::Gps(g), S::String) => Lit::String(gps_text(g)),
         (Lit::String(s), S::Color) => match crate::color::read(s) {
             Some(Ok(c)) => Lit::Color(Arc::new(c)),
             Some(Err(why)) => return Err(format!("`{}` is not a Color: {why}", s.trim())),
@@ -531,7 +527,7 @@ mod tests {
         assert_eq!(parse_literal("'x'"), None);
     }
 
-    const TYPES: [S; 19] = [
+    const TYPES: [S; 21] = [
         S::Int,
         S::Hex,
         S::Rgb,
@@ -550,6 +546,8 @@ mod tests {
         S::Email,
         S::Uuid,
         S::Gps,
+        S::GpsZ,
+        S::GpsZm,
         S::Color,
     ];
 

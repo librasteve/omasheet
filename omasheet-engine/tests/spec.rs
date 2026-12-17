@@ -4517,3 +4517,35 @@ fn rgb_is_hex_with_six_digits() {
     assert!(errors.contains("not an `Rgb`"), "{errors}");
     assert!(errors.contains("`0x0000ff`"), "{errors}");
 }
+
+#[test]
+fn split_and_join_take_a_value_apart_and_put_it_back() {
+    // A point, by its parts and its type.
+    assert_eq!(calc("<-0.1278,51.5074,35.2>.split()"), "[-0.1278, 51.5074, 35.2]");
+    assert_eq!(calc("join('GPS', -0.1278, 51.5074)"), "-0.1278,51.5074");
+    assert_eq!(calc("join('GPS_PointXYZM', 1.0, 2.0, 3.0, 4.0).split()[3]"), "4");
+    assert_eq!(calc("<1.5,2.5,3.5>.alt()"), "3.5m");
+    assert_eq!(calc("<1.5,2.5,3.5,9>.measure()"), "9");
+    // The others that list parts.
+    assert_eq!(calc("(3+4i).split()"), "[3, 4]");
+    assert_eq!(calc("join('Complex', 3.0, 4.0)"), "3+4i");
+    assert_eq!(calc("(2/3).split()"), "[2, 3]");
+    assert_eq!(calc("join('Fraction', 4, 6)"), "2/3");
+    assert_eq!(calc("join('Datetime', 2025-01-31, 09:30).split()"), "[2025-01-31, 09:30]");
+    assert_eq!(calc("(10.5(3)kg).split()"), "[10.5, 0.3, 'kg']");
+    assert_eq!(calc("'a,b,c'.split(',')"), "['a', 'b', 'c']");
+    assert_eq!(calc("join('String', '-', 'a', 'b')"), "a-b");
+    // What cannot be split or joined is refused before it runs.
+    for (expr, said) in [
+        ("true.split()", "a `Boolean` has no parts"),
+        ("(3+4i).split(',')", "only a `String` takes a delimiter"),
+        ("join('Fraction', 1, 2, 3)", "a `Fraction` has 2 parts, found 3"),
+        ("join('GPS', 0, 91)", "within 90"),
+        ("join('Boolean', 1)", "has no parts to join"),
+        ("<0,91>", "within 90"),
+        ("<1,2,3,4,5>", "two to four parts"),
+        ("<1.5,2.5>.alt()", "has no altitude"),
+    ] {
+        assert!(calc_err(None, expr).contains(said), "{expr}");
+    }
+}

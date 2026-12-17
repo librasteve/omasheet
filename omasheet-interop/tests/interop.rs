@@ -1751,7 +1751,7 @@ fn parquet_drops_a_struct_that_is_not_a_complex() {
         .unwrap()
         .into_series()
     };
-    for (a, b, kept) in [("re", "im", true), ("x", "y", false), ("im", "re", false)] {
+    for (a, b, kept) in [("re", "im", true), ("a", "b", false), ("im", "re", false)] {
         let mut df = DataFrame::new_infer_height(vec![
             Series::new("N".into(), [1i64, 2]).into_column(),
             pair(a, b).into_column(),
@@ -2433,4 +2433,75 @@ fn parquet_decimal_flag_writes_a_fraction_as_a_float_and_says_so() {
     assert_eq!(out.notices.len(), 1, "{:?}", out.notices);
     let back = parquet::import("t", &out.files[0].bytes).expect("imports");
     assert!(back.source.contains("F : Float"), "{}", back.source);
+}
+
+#[test]
+fn a_point_column_is_written_as_geoparquet_and_read_back() {
+    let text = "sheet T\n\nA : GPS\nB : GPS_PointXYZ\nC : GPS_PointXYZM\n\n\
+        | A | B | C |\n| - | - | - |\n\
+        | -0.1278,51.5074 | -0.1278,51.5074,35.2 | -0.1278,51.5074,35.2,12.0 |\n\
+        |  |  |  |\n";
+    let out = parquet_of(text, None);
+    let bytes = &out.files[0].bytes;
+    // The file's `geo` metadata names each as a point of its own geometry type.
+    let raw = String::from_utf8_lossy(bytes);
+    for want in [
+        r#""primary_column":"A""#,
+        r#""A":{"encoding":"WKB","geometry_types":["Point"]}"#,
+        r#""B":{"encoding":"WKB","geometry_types":["Point Z"]}"#,
+        r#""C":{"encoding":"WKB","geometry_types":["Point ZM"]}"#,
+    ] {
+        assert!(raw.contains(want), "no {want} in the geo metadata");
+    }
+    // And it comes back as the same types and the same points, the empty
+    // row empty.
+    let back = parquet::import("t", bytes).expect("imports");
+    for want in [": GPS", ": GPS_PointXYZ", ": GPS_PointXYZM"] {
+        assert!(back.source.contains(want), "{want}:\n{}", back.source);
+    }
+    assert!(back.source.contains("-0.1278,51.5074,35.2,12.0"), "{}", back.source);
+    assert!(back.notices.is_empty(), "{:?}", back.notices);
+}
+
+#[test]
+fn geoparquet_of_another_tool_is_read_by_its_geo_metadata() {
+    use omasheet_engine::dtype::point_wkb;
+    use polars::prelude::*;
+    // Two points of well-known binary, in either byte order, as GeoPandas
+    // writes them, and a column of polygons that is not read.
+    let big_endian: Vec<u8> = {
+        let mut b = vec![0u8, 0, 0, 0, 1];
+        b.extend(2.3522f64.to_be_bytes());
+        b.extend(48.8566f64.to_be_bytes());
+        b
+    };
+    let little = point_wkb(&omasheet_engine::omx::Gps::xy(-0.1278, 51.5074).unwrap());
+    let rows: Vec<Option<&[u8]>> = vec![Some(&little), Some(&big_endian)];
+    let geometry: BinaryChunked = rows.into_iter().collect_ca("geometry".into());
+    let shape: BinaryChunked = vec![Some(&b"not a point"[..]), None]
+        .into_iter()
+        .collect_ca("shape".into());
+    let mut df = DataFrame::new_infer_height(vec![
+        geometry.into_series().into_column(),
+        shape.into_series().into_column(),
+    ])
+    .unwrap();
+    let geo = r#"{"version":"1.1.0","primary_column":"geometry","columns":{"geometry":{"encoding":"WKB","geometry_types":["Point"],"crs":null},"shape":{"encoding":"WKB","geometry_types":["Polygon"]}}}"#;
+    let mut bytes = Vec::new();
+    ParquetWriter::new(&mut bytes)
+        .with_key_value_metadata(Some(KeyValueMetadata::from_static(vec![(
+            "geo".to_string(),
+            geo.to_string(),
+        )])))
+        .finish(&mut df)
+        .unwrap();
+    let back = parquet::import("t", &bytes).expect("imports");
+    assert!(back.source.contains("geometry : GPS"), "{}", back.source);
+    assert!(back.source.contains("-0.1278,51.5074"), "{}", back.source);
+    assert!(back.source.contains("2.3522,48.8566"), "{}", back.source);
+    assert!(
+        back.notices.iter().any(|n| n.contains("only GeoParquet points") && n.contains("shape")),
+        "{:?}",
+        back.notices
+    );
 }

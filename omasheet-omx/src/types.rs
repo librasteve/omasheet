@@ -111,15 +111,45 @@ pub enum S {
     /// Text that reads as a UUID: `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`.
     /// It holds whatever a `String` does.
     Uuid,
-    /// A point on the Earth: `51.5074,-0.1278`, the latitude then the
-    /// longitude in decimal degrees, each an exact `Decimal`. It is a value
-    /// of its own, not text, and has no arithmetic or order.
+    /// A point on the Earth: `-0.1278,51.5074`, the longitude then the
+    /// latitude in decimal degrees, each a `Float`, as GeoArrow's `PointXY`
+    /// holds one: `GPS_PointXY`, written `GPS`. It is a value of its own, not
+    /// text, and has no arithmetic or order.
     Gps,
+    /// A point with an altitude in metres: `GPS_PointXYZ`.
+    GpsZ,
+    /// A point with an altitude and a measure: `GPS_PointXYZM`.
+    GpsZm,
     /// A color, as CSS Color Level 4 writes one.
     Color,
 }
 
 impl S {
+    /// Whether this is one of the three point types.
+    pub fn is_gps(self) -> bool {
+        matches!(self, S::Gps | S::GpsZ | S::GpsZm)
+    }
+
+    /// How many parts a point of this type has: 2, 3 or 4; 0 for the others.
+    pub fn gps_dims(self) -> usize {
+        match self {
+            S::Gps => 2,
+            S::GpsZ => 3,
+            S::GpsZm => 4,
+            _ => 0,
+        }
+    }
+
+    /// The point type of two, three or four parts.
+    pub fn gps_of(dims: usize) -> Option<S> {
+        match dims {
+            2 => Some(S::Gps),
+            3 => Some(S::GpsZ),
+            4 => Some(S::GpsZm),
+            _ => None,
+        }
+    }
+
     /// Whether this is a `Decimal`.
     pub fn is_decimal(self) -> bool {
         matches!(self, S::Decimal)
@@ -151,7 +181,9 @@ impl S {
             "Url" => S::Url,
             "Email" => S::Email,
             "Uuid" => S::Uuid,
-            "GPS" => S::Gps,
+            "GPS" | "GPS_PointXY" => S::Gps,
+            "GPS_PointXYZ" => S::GpsZ,
+            "GPS_PointXYZM" => S::GpsZm,
             "Color" => S::Color,
             _ => return QId::from_name(name).map(S::Quantity),
         })
@@ -296,7 +328,7 @@ impl S {
             || match to {
                 S::Any | S::String => true,
                 // Only text reads as one of these, and text is taken above.
-                S::Url | S::Email | S::Uuid | S::Gps => false,
+                S::Url | S::Email | S::Uuid | S::Gps | S::GpsZ | S::GpsZm => false,
                 // A whole number is `0xrrggbb`, and a color is one too.
                 S::Color => self.is_int(),
                 S::Int | S::Hex | S::Rgb if self == S::Color => true,
@@ -380,6 +412,8 @@ impl fmt::Display for S {
             S::Email => "Email",
             S::Uuid => "Uuid",
             S::Gps => "GPS",
+            S::GpsZ => "GPS_PointXYZ",
+            S::GpsZm => "GPS_PointXYZM",
             S::Color => "Color",
         })
     }

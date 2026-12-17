@@ -37,8 +37,9 @@ pub fn type_of(dtype: &DataType) -> Option<S> {
         DataType::Null => S::Any,
         // The one struct a sheet can render: a `Complex` (D199).
         d if is_complex(d) => S::Complex,
-        // A `GPS` point: a struct of two decimals, `lat` and `lon`.
-        d if is_gps(d) => S::Gps,
+        // A point: GeoArrow's native `PointXY`, `PointXYZ` or `PointXYZM`, a
+        // struct of two to four `Float64`s, `x`, `y`, `z` and `m`.
+        d if gps_dims(d).is_some() => S::gps_of(gps_dims(d).unwrap_or(2)).unwrap_or(S::Gps),
         // And the other: a `Scientific`, a value and its uncertainty.
         d if is_uncertain(d) => S::Scientific,
         _ => return None,
@@ -136,16 +137,18 @@ pub fn cell_of(value: AnyValue<'_>, ty: S) -> Cell {
                 _ => Cell::Invalid,
             }
         }
-        // A `GPS` point is a struct of two decimals. Both null is a null; one
-        // is not a point.
-        value @ (AnyValue::Struct(..) | AnyValue::StructOwned(_)) if ty == S::Gps => {
+        // A point is a struct of two to four `Float64`s. All its parts null
+        // is a null; one is not a point.
+        value @ (AnyValue::Struct(..) | AnyValue::StructOwned(_)) if ty.is_gps() => {
             match gps_parts(value) {
-                Some((Some(lat), Some(lon)))
-                    if lat.to_f64().abs() <= 90.0 && lon.to_f64().abs() <= 180.0 =>
-                {
-                    Cell::Lit(Lit::Gps(lat, lon))
+                Some(parts) if parts.iter().all(Option::is_none) => Cell::Empty,
+                Some(parts) if parts.len() == ty.gps_dims() => {
+                    let held: Option<Vec<f64>> = parts.into_iter().collect();
+                    match held.and_then(|p| omasheet_omx::Gps::of(&p)) {
+                        Some(g) => Cell::Lit(Lit::Gps(g)),
+                        None => Cell::Invalid,
+                    }
                 }
-                Some((None, None)) => Cell::Empty,
                 _ => Cell::Invalid,
             }
         }
@@ -250,7 +253,7 @@ pub fn dtype(ty: S, scale: u32) -> Option<DataType> {
         S::Decimal | S::Fraction | S::Percent => decimal(scale),
         S::Float => DataType::Float64,
         S::Complex => complex_dtype(),
-        S::Gps => gps_dtype(),
+        S::Gps | S::GpsZ | S::GpsZm => gps_dtype(ty.gps_dims()),
         S::Scientific => uncertain_dtype(),
         S::String | S::Url | S::Email | S::Uuid | S::Color => DataType::String,
         S::Boolean => DataType::Boolean,
@@ -273,35 +276,40 @@ pub fn complex_dtype() -> DataType {
     ])
 }
 
-/// The dtype a `GPS` point is stored as: a struct of two `Decimal(38, 18)`s,
-/// `lat` and `lon`, in degrees.
-pub fn gps_dtype() -> DataType {
-    DataType::Struct(vec![
-        Field::new("lat".into(), decimal(18)),
-        Field::new("lon".into(), decimal(18)),
-    ])
+/// The dtype a point of `dims` parts is held as: GeoArrow's native point,
+/// a struct of `Float64`s, `x` the longitude, `y` the latitude, `z` the
+/// altitude in metres and `m` the measure.
+pub fn gps_dtype(dims: usize) -> DataType {
+    DataType::Struct(
+        ["x", "y", "z", "m"]
+            .iter()
+            .take(dims.clamp(2, 4))
+            .map(|n| Field::new((*n).into(), DataType::Float64))
+            .collect(),
+    )
 }
 
-/// Whether a dtype is exactly the struct a `GPS` point is stored as.
-pub fn is_gps(dtype: &DataType) -> bool {
-    *dtype == gps_dtype()
+/// How many parts the point is that a dtype holds, 2, 3 or 4, if it is one
+/// of the structs of [`gps_dtype`].
+pub fn gps_dims(dtype: &DataType) -> Option<usize> {
+    (2..=4).find(|n| *dtype == gps_dtype(*n))
 }
 
-/// The latitude and longitude of one value of a [`gps_dtype`] column, each
+/// The parts of one value of a [`gps_dtype`] column, longitude first, each
 /// `None` where it is null. `None` if the value is not such a struct.
-pub fn gps_parts(value: AnyValue<'_>) -> Option<(Option<Dec>, Option<Dec>)> {
+pub fn gps_parts(value: AnyValue<'_>) -> Option<Vec<Option<f64>>> {
     let AnyValue::StructOwned(parts) = value.into_static() else {
         return None;
     };
-    let part = |v: &AnyValue<'_>| match v {
-        AnyValue::Decimal(unscaled, _, scale) => Dec::new(*unscaled, *scale as i32).map(Some),
-        AnyValue::Null => Some(None),
-        _ => None,
-    };
-    match parts.0.as_slice() {
-        [lat, lon] => Some((part(lat)?, part(lon)?)),
-        _ => None,
-    }
+    parts
+        .0
+        .iter()
+        .map(|v| match v {
+            AnyValue::Float64(x) => Some(Some(*x)),
+            AnyValue::Null => Some(None),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The dtype a `Scientific` is stored as: a struct of two `Float64`s, `value`
@@ -562,8 +570,8 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
         // Polars has no arithmetic for a struct, so a `Complex` column is
         // the engine's to calculate and is never handed over (D200).
         S::Complex => return None,
-        // Nor for a `GPS` point, a struct of two decimals.
-        S::Gps => return None,
+        // Nor for a point, a struct of floats.
+        S::Gps | S::GpsZ | S::GpsZm => return None,
         // Nor for a color, which Polars knows only as text.
         S::Color => return None,
         // Nor for a `Scientific`, nor for a quantity.
@@ -591,4 +599,166 @@ pub fn zoned_column(name: &str, zone: &str, values: &[Value]) -> Option<PlColumn
         .cast(&DataType::Datetime(TimeUnit::Microseconds, tz))
         .ok()
         .map(Series::into_column)
+}
+
+/// A point as Well-Known Binary, little-endian, the way GeoParquet holds
+/// one: `Point`, `Point Z` or `Point ZM` by its parts.
+pub fn point_wkb(g: &omasheet_omx::Gps) -> Vec<u8> {
+    let kind: u32 = match g.dims() {
+        2 => 1,
+        3 => 1001,
+        _ => 3001,
+    };
+    let mut out = vec![1u8];
+    out.extend(kind.to_le_bytes());
+    for part in g.parts() {
+        out.extend(part.to_le_bytes());
+    }
+    out
+}
+
+/// The point that Well-Known Binary holds, of either byte order, ISO or the
+/// older Z flag: `None` for what is not a point of two, three or four parts,
+/// a measure alone (`Point M`) included, or is not in range.
+pub fn wkb_point(bytes: &[u8]) -> Option<omasheet_omx::Gps> {
+    let (&order, rest) = bytes.split_first()?;
+    let little = match order {
+        1 => true,
+        0 => false,
+        _ => return None,
+    };
+    let word = |at: usize| -> Option<[u8; 4]> { rest.get(at..at + 4)?.try_into().ok() };
+    let kind = if little {
+        u32::from_le_bytes(word(0)?)
+    } else {
+        u32::from_be_bytes(word(0)?)
+    };
+    let dims = match kind {
+        1 => 2,
+        1001 | 0x8000_0001 => 3,
+        3001 | 0xC000_0001 => 4,
+        _ => return None,
+    };
+    let parts: Option<Vec<f64>> = (0..dims)
+        .map(|i| {
+            let at = 4 + 8 * i;
+            let raw: [u8; 8] = rest.get(at..at + 8)?.try_into().ok()?;
+            Some(if little {
+                f64::from_le_bytes(raw)
+            } else {
+                f64::from_be_bytes(raw)
+            })
+        })
+        .collect();
+    if rest.len() != 4 + 8 * dims {
+        return None;
+    }
+    omasheet_omx::Gps::of(&parts?)
+}
+
+/// The `geo` metadata of a GeoParquet file whose geometry columns are the
+/// point columns named, each with its number of parts: the first is the
+/// primary geometry. The CRS is left out, which GeoParquet takes as
+/// OGC:CRS84, longitude then latitude on WGS84.
+pub fn geo_metadata(columns: &[(String, usize)]) -> Option<String> {
+    let (primary, _) = columns.first()?;
+    let mut map = serde_json::Map::new();
+    for (name, dims) in columns {
+        let kind = match dims {
+            2 => "Point",
+            3 => "Point Z",
+            _ => "Point ZM",
+        };
+        map.insert(
+            name.clone(),
+            serde_json::json!({"encoding": "WKB", "geometry_types": [kind]}),
+        );
+    }
+    Some(
+        serde_json::json!({"version": "1.1.0", "primary_column": primary, "columns": map})
+            .to_string(),
+    )
+}
+
+/// The geometry columns a `geo` metadata value names, each with its encoding
+/// and, where it names one geometry type that is a point, its number of
+/// parts.
+pub fn geo_columns(json: &str) -> Vec<(String, String, Option<usize>)> {
+    let Ok(serde_json::Value::Object(root)) = serde_json::from_str::<serde_json::Value>(json)
+    else {
+        return Vec::new();
+    };
+    let Some(serde_json::Value::Object(columns)) = root.get("columns") else {
+        return Vec::new();
+    };
+    columns
+        .iter()
+        .map(|(name, meta)| {
+            let encoding = meta["encoding"].as_str().unwrap_or("").to_string();
+            let types = meta["geometry_types"].as_array();
+            let dims = types
+                .filter(|t| t.len() == 1)
+                .and_then(|t| t[0].as_str())
+                .and_then(|t| match t {
+                    "Point" => Some(2),
+                    "Point Z" => Some(3),
+                    "Point ZM" => Some(4),
+                    _ => None,
+                });
+            (name.clone(), encoding, dims)
+        })
+        .collect()
+}
+
+/// A column of Well-Known Binary points as the struct of floats a point is
+/// held as in [`gps_dtype`], of the most parts any point of it has, or `None`
+/// where it is not binary or holds what is not a point.
+pub fn points_from_wkb(column: &Series) -> Option<Series> {
+    let binary = column.binary().ok()?;
+    let points: Vec<Option<omasheet_omx::Gps>> = binary
+        .iter()
+        .map(|b| match b {
+            None => Some(None),
+            Some(b) => wkb_point(b).map(Some),
+        })
+        .collect::<Option<_>>()?;
+    let dims = points.iter().flatten().map(|g| g.dims()).max().unwrap_or(2);
+    // A column has one type: its points all have the same parts.
+    if points.iter().flatten().any(|g| g.dims() != dims) {
+        return None;
+    }
+    let part = |i: usize, name: &str| {
+        let v: Vec<Option<f64>> = points.iter().map(|g| g.map(|g| g.parts()[i])).collect();
+        Series::new(name.into(), v)
+    };
+    let parts: Vec<Series> = ["x", "y", "z", "m"]
+        .iter()
+        .take(dims)
+        .enumerate()
+        .map(|(i, n)| part(i, n))
+        .collect();
+    StructChunked::from_series(column.name().clone(), column.len(), parts.iter())
+        .ok()
+        .map(|s| s.into_series())
+}
+
+/// The Well-Known Binary of a column of points held as in [`gps_dtype`].
+pub fn points_to_wkb(column: &Series) -> Option<Series> {
+    let strukt = column.struct_().ok()?;
+    let fields = strukt.fields_as_series();
+    let parts: Vec<Vec<Option<f64>>> = fields
+        .iter()
+        .map(|f| f.f64().ok().map(|c| c.iter().collect::<Vec<_>>()))
+        .collect::<Option<_>>()?;
+    let rows: Vec<Option<Vec<u8>>> = (0..column.len())
+        .map(|i| {
+            let row: Option<Vec<f64>> = parts.iter().map(|p| p[i]).collect();
+            row.and_then(|r: Vec<f64>| omasheet_omx::Gps::of(&r)).map(|g| point_wkb(&g))
+        })
+        .collect();
+    let ca: BinaryChunked = rows
+        .iter()
+        .map(|r| r.as_deref())
+        .collect_ca(column.name().clone());
+    Some(ca.into_series())
 }
