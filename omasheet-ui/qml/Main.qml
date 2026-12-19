@@ -533,7 +533,16 @@ ApplicationWindow {
     // ink; it is drawn again, after a pause, when the file, the size or the
     // theme changes. It is closed on every open, until it is asked for.
     property bool showPlot: false
-    onShowPlotChanged: plotTimer.restart()
+    onShowPlotChanged: {
+        // The plots and the preview take the same room, so one at a time.
+        if (showPlot)
+            previewUrl = "";
+        plotTimer.restart();
+    }
+    // The web page in the preview pane, or "" with the pane away.
+    property string previewUrl: ""
+    readonly property bool showPreview: previewUrl.length > 0
+    readonly property int previewWidth: Math.max(fontSize * 18, Math.min(plotShare * width, width))
     // The share of the window the plot pane takes: half until the divider
     // is dragged, and kept as the window is resized.
     property real plotShare: 0.5
@@ -568,7 +577,7 @@ ApplicationWindow {
     readonly property int plotTotalWidth: Math.max(fontSize * 18 + plotSettingsWidth, Math.min(plotShare * width, width))
     readonly property int plotPaneWidth: plotTotalWidth - plotSettingsWidth
     property var plotNames: []
-    readonly property var plotKinds: ["line", "bar", "pie", "candle", "scatter", "area", "stacked", "step", "histogram", "box", "heatmap", "waterfall", "bubble", "donut", "hbar", "hstacked"]
+    readonly property var plotKinds: ["line", "bar", "pie", "candle", "scatter", "area", "stacked", "step", "histogram", "box", "heatmap", "waterfall", "bubble", "donut", "hbar", "hstacked", "contour"]
     property var plotAllNames: []
     property var plotParents: []
     property int plotIndex: 0
@@ -826,6 +835,12 @@ ApplicationWindow {
     function openLink(link) {
         if (!/^[a-z][a-z0-9+.-]*:/i.test(link) && file.filePath.length > 0)
             link = "file://" + file.filePath.replace(/[^\/]*$/, "") + link;
+        // A web page is shown beside the sheet; anything else is the system's.
+        if (/^https?:/i.test(link)) {
+            showPlot = false;
+            previewUrl = link;
+            return;
+        }
         Qt.openUrlExternally(link);
     }
 
@@ -5840,8 +5855,8 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: !win.showSource
-            // The plot pane takes the right of it.
-            Layout.rightMargin: win.showPlot ? win.plotTotalWidth : 0
+            // The plot pane or the preview takes the right of it.
+            Layout.rightMargin: win.showPlot ? win.plotTotalWidth : win.showPreview ? win.previewWidth : 0
             focus: true
 
             Keys.onPressed: function(event) {
@@ -6928,10 +6943,13 @@ ApplicationWindow {
                                         Component.onDestruction: win.hover(cellArea, "", false)
                                         // An error is also floated beside the cell, for the
                                         // pointer resting on it or the cursor selecting it.
-                                        ToolTip.visible: failed && !cellMenu.visible && !win.editing
-                                            && (containsMouse || cellItem.current)
+                                        // So is what a click on a web link does.
+                                        readonly property bool previewable: /^https?:/i.test(link)
+                                        ToolTip.visible: !cellMenu.visible && !win.editing
+                                            && (failed ? containsMouse || cellItem.current : previewable)
                                         ToolTip.delay: containsMouse ? 400 : 0
-                                        ToolTip.text: failed ? cellItem.cell.e : ""
+                                        ToolTip.text: failed ? cellItem.cell.e
+                                            : previewable ? (Qt.platform.os === "osx" ? "\u2318" : "Ctrl") + "-click to open" : ""
                                         // A link in the cell under the pointer, opened with Ctrl and a click.
                                         readonly property string link: containsMouse
                                             ? cellText.linkAt(mouseX - cellText.x, mouseY - cellText.y) : ""
@@ -7893,6 +7911,95 @@ ApplicationWindow {
         }
     }
 
+    // A linked web page, beside the grid where the plots would be.
+    Rectangle {
+        id: previewPane
+        parent: root
+        visible: win.showPreview && !win.showSource
+        x: root.width - win.previewWidth
+        y: grid.y
+        width: win.previewWidth
+        height: grid.height
+        color: win.pageColor
+        clip: true
+
+        PaneEdge {
+            lineAt: 0
+            property real startX: 0
+            property int startWidth: 0
+            onPressed: function(mouse) {
+                startX = mapToItem(root, mouse.x, 0).x;
+                startWidth = win.previewWidth;
+            }
+            onPositionChanged: function(mouse) {
+                if (pressed)
+                    win.plotShare = Math.min(1, Math.max(0.1, (startWidth - (mapToItem(root, mouse.x, 0).x - startX)) / win.width));
+            }
+        }
+
+        RowLayout {
+            id: previewHeader
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 10
+            anchors.rightMargin: 8
+            Text {
+                Layout.fillWidth: true
+                text: win.previewUrl
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: win.mutedColor
+                font.family: win.font.family
+                font.pixelSize: win.smallSize
+            }
+            ToolButton {
+                text: "Open in browser"
+                font.pixelSize: win.smallSize
+                onClicked: Qt.openUrlExternally(win.previewUrl)
+            }
+            ToolButton {
+                text: "\u2715"
+                font.pixelSize: win.smallSize
+                onClicked: {
+                    win.previewUrl = "";
+                    grid.forceActiveFocus();
+                }
+            }
+        }
+
+        Loader {
+            anchors.top: previewHeader.bottom
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 6
+            active: win.showPreview
+            source: "Preview.qml"
+            // A native web view is drawn over everything, so it stands aside
+            // while a popup or a dialog is over the pane: not for one, as a
+            // tooltip, that is clear of it.
+            visible: {
+                var over = previewPane.Overlay.overlay;
+                if (!over.visible)
+                    return true;
+                for (var i = 0; i < over.children.length; i++) {
+                    var c = over.children[i];
+                    if (c.visible && c.x + c.width > previewPane.x && c.y + c.height > previewPane.y)
+                        return false;
+                }
+                return true;
+            }
+            onLoaded: item.page = Qt.binding(function() { return win.previewUrl; })
+            // With no web view to be had, the browser has the page.
+            onStatusChanged: {
+                if (status === Loader.Error) {
+                    Qt.openUrlExternally(win.previewUrl);
+                    win.previewUrl = "";
+                }
+            }
+        }
+    }
+
     // The plots of the file, beside the grid. The grid leaves its right side
     // to it, and it is laid over that.
     Rectangle {
@@ -8024,6 +8131,10 @@ ApplicationWindow {
                             win.plotProblem = "";
                             win.plotIndex = index;
                             plotNav.forceActiveFocus();
+                        }
+                        onDoubleClicked: {
+                            win.plotIndex = index;
+                            promptDialog.ask("renamePlot");
                         }
                         // Where the keys are: a frame round the plot chosen.
                         Rectangle {
@@ -8272,7 +8383,7 @@ ApplicationWindow {
                     height: nameColumn.height
                     Column {
                         id: nameColumn
-                        width: parent.width - moreButton.width - placeButtons.width - 4
+                        width: parent.width - placeButtons.width - 4
                         Text {
                             width: parent.width
                             elide: Text.ElideRight
@@ -8303,7 +8414,7 @@ ApplicationWindow {
                     // are shown, the one in use lit.
                     Row {
                         id: placeButtons
-                        anchors.right: moreButton.left
+                        anchors.right: parent.right
                         Repeater {
                             model: [false, true]
                             FooterButton {
@@ -8318,26 +8429,6 @@ ApplicationWindow {
                                     below: placeButton.modelData
                                     ink: placeButton.active ? win.accentColor : win.mutedColor
                                 }
-                            }
-                        }
-                    }
-                    FooterButton {
-                        id: moreButton
-                        anchors.right: parent.right
-                        label: "⋯"
-                        quiet: true
-                        property bool navStop: true
-                        tip: "Rename or delete the plot"
-                        onClicked: plotMenu.popup(moreButton, 0, moreButton.height)
-                    }
-                    Menu {
-                        id: plotMenu
-                        MenuItem { text: "Rename plot…"; onTriggered: promptDialog.ask("renamePlot") }
-                        MenuItem {
-                            text: "Delete plot"
-                            onTriggered: {
-                                win.plotProblem = file.deletePlot(win.plotNames[win.plotIndex]);
-                                win.plotIndex = Math.max(0, win.plotIndex - 1);
                             }
                         }
                     }
@@ -8511,7 +8602,9 @@ ApplicationWindow {
                     readonly property bool showX: kind !== "histogram" && kind !== "box"
                     readonly property bool xNumeric: kind === "scatter" || kind === "bubble"
                     readonly property var numeric: win.plotInfo.numeric || []
-                    readonly property string xName: win.plotInfo.controls.x || win.plotInfo.columns[0] || ""
+                    // A contour's `x`, left unsaid, is the first column of points.
+                    readonly property string xName: win.plotInfo.controls.x
+                        || (kind === "contour" ? (win.plotInfo.pointCols || [])[0] : win.plotInfo.columns[0]) || ""
                     readonly property var others: win.plotInfo.columns.filter(function(c) { return c !== xName; })
                     // The columns offered, kept as they are unless they change, so
                     // that ticking a control does not make the chips again.
@@ -8521,6 +8614,9 @@ ApplicationWindow {
                         var cols = win.plotInfo.columns || [];
                         // Only a column that leaves another of numbers for the values.
                         var x = cols.filter(function(c) {
+                            // A number is not offered as a contour's points.
+                            if ((win.plotInfo.controls.type || "") === "contour")
+                                return numeric.indexOf(c) < 0;
                             if (xNumeric && numeric.indexOf(c) < 0) return false;
                             return numeric.some(function(n) { return n !== c; });
                         });
@@ -8554,7 +8650,7 @@ ApplicationWindow {
                     readonly property bool labelsOk: onAxes || kind === "hbar" || kind === "hstacked" || kind === "histogram"
                     SettingsLabel {
                         visible: axes.showX
-                        text: axes.onAxes ? "X-axis" : axes.kind === "heatmap" ? "Rows" : "Labels"
+                        text: axes.onAxes ? "X-axis" : axes.kind === "heatmap" ? "Rows" : axes.kind === "contour" ? "Points" : "Labels"
                     }
                     Flow {
                         visible: axes.showX
@@ -8566,7 +8662,7 @@ ApplicationWindow {
                                 required property string modelData
                                 text: modelData
                                 on: modelData === axes.xName
-                                onClicked: win.setPlot("x", modelData === win.plotInfo.columns[0] ? "" : modelData)
+                                onClicked: win.setPlot("x", axes.kind !== "contour" && modelData === win.plotInfo.columns[0] ? "" : modelData)
                             }
                         }
                     }
@@ -8599,18 +8695,31 @@ ApplicationWindow {
                         }
                     }
                     SettingsLabel {
-                        text: axes.onAxes ? "Y-axis" : axes.kind === "heatmap" ? "Columns" : "Values"
+                        text: axes.onAxes ? "Y-axis" : axes.kind === "heatmap" ? "Columns" : axes.kind === "contour" ? "Value" : "Values"
                     }
                     Flow {
                         width: parent.width
                         spacing: 6
+                        // A contour's points with altitudes are a value too,
+                        // the one taken where `y` is left unsaid.
+                        SettingsChip {
+                            visible: axes.kind === "contour" && text.length > 0
+                            text: win.plotInfo.altitude || ""
+                            on: axes.given.length === 0
+                            onClicked: win.setPlot("y", "")
+                        }
                         Repeater {
                             model: axes.candidates
                             SettingsChip {
                                 required property string modelData
                                 text: modelData
-                                on: axes.current.indexOf(modelData) >= 0
+                                on: axes.kind === "contour" ? modelData === (axes.given[0] || "") : axes.current.indexOf(modelData) >= 0
                                 onClicked: {
+                                    // One column; none chosen is the altitude.
+                                    if (axes.kind === "contour") {
+                                        win.setPlot("y", modelData);
+                                        return;
+                                    }
                                     var next = axes.candidates.filter(function(c) {
                                         return c === modelData ? axes.current.indexOf(c) < 0 : axes.current.indexOf(c) >= 0;
                                     });
@@ -8771,6 +8880,114 @@ ApplicationWindow {
                             text: win.plotInfo.controls.bins || ""
                             placeholderText: "auto"
                             onCommitted: function(value) { win.setPlot("bins", value) }
+                        }
+                    }
+                    SettingsLabel {
+                        visible: win.plotInfo.controls.type === "contour"
+                        text: "Contours"
+                    }
+                    Flow {
+                        visible: win.plotInfo.controls.type === "contour"
+                        width: parent.width
+                        spacing: 6
+                        Repeater {
+                            model: [["Shaded", ""], ["Lines", "false"]]
+                            SettingsChip {
+                                required property var modelData
+                                text: modelData[0]
+                                on: (modelData[1] === "false") === (win.plotInfo.controls.shade === "false")
+                                onClicked: win.setPlot("shade", modelData[1])
+                            }
+                        }
+                    }
+                    SettingsLabel {
+                        visible: win.plotInfo.controls.type === "contour"
+                        text: "Background"
+                    }
+                    // Three choices, written as one: `detail mono muted`.
+                    Column {
+                        id: backgroundChoice
+                        visible: win.plotInfo.controls.type === "contour"
+                        width: parent.width
+                        spacing: 6
+                        readonly property var words: {
+                            var raw = win.plotInfo.controls.map || "";
+                            return raw === "true" ? ["outline"] : raw === "false" ? [] : raw.split(" ");
+                        }
+                        readonly property string backing: words.indexOf("detail") >= 0 ? "detail"
+                            : words.join("").length > 0 ? "outline" : ""
+                        readonly property string hue: words.indexOf("mono") >= 0 ? "mono" : "color"
+                        readonly property string strength: words.indexOf("sharp") >= 0 ? "sharp" : "muted"
+                        function choose(layer, hue, strength) {
+                            win.setPlot("map", layer.length > 0 ? [layer, hue, strength].join(" ") : "");
+                        }
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+                            Repeater {
+                                model: [["Off", ""], ["Outline", "outline"], ["Detail", "detail"]]
+                                SettingsChip {
+                                    required property var modelData
+                                    text: modelData[0]
+                                    on: modelData[1] === backgroundChoice.backing
+                                    onClicked: backgroundChoice.choose(modelData[1], backgroundChoice.hue, backgroundChoice.strength)
+                                }
+                            }
+                        }
+                        Flow {
+                            visible: backgroundChoice.backing.length > 0
+                            width: parent.width
+                            spacing: 6
+                            Repeater {
+                                model: [["Mono", "mono"], ["Color", "color"]]
+                                SettingsChip {
+                                    required property var modelData
+                                    text: modelData[0]
+                                    on: modelData[1] === backgroundChoice.hue
+                                    onClicked: backgroundChoice.choose(backgroundChoice.backing, modelData[1], backgroundChoice.strength)
+                                }
+                            }
+                        }
+                        Flow {
+                            visible: backgroundChoice.backing.length > 0
+                            width: parent.width
+                            spacing: 6
+                            Repeater {
+                                model: [["Muted", "muted"], ["Sharp", "sharp"]]
+                                SettingsChip {
+                                    required property var modelData
+                                    text: modelData[0]
+                                    on: modelData[1] === backgroundChoice.strength
+                                    onClicked: backgroundChoice.choose(backgroundChoice.backing, backgroundChoice.hue, modelData[1])
+                                }
+                            }
+                        }
+                    }
+                    Row {
+                        visible: win.plotInfo.controls.type === "contour"
+                        spacing: 8
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Levels"
+                            color: win.mutedColor
+                            font.family: win.font.family
+                            font.pixelSize: win.smallSize
+                        }
+                        SettingsField {
+                            width: Math.round(win.smallSize * 3.6) + 20
+                            maximumLength: 2
+                            inputMethodHints: Qt.ImhDigitsOnly
+                            validator: IntValidator { bottom: 2; top: 30 }
+                            text: win.plotInfo.controls.levels || ""
+                            placeholderText: "8"
+                            onCommitted: function(value) { win.setPlot("levels", value) }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "2..30"
+                            color: win.mutedColor
+                            font.family: win.font.family
+                            font.pixelSize: win.smallSize
                         }
                     }
                 }
@@ -8968,6 +9185,17 @@ ApplicationWindow {
                             placeholderText: "360"
                             onCommitted: function(value) { win.setPlot("height", value) }
                         }
+                    }
+                }
+
+                PopupButton {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "Delete Plot"
+                    danger: true
+                    property bool navStop: true
+                    onClicked: {
+                        deletePlotDialog.plot = win.plotNames[win.plotIndex];
+                        deletePlotDialog.open();
                     }
                 }
             }
@@ -9391,6 +9619,10 @@ ApplicationWindow {
                     for (var q = 0; q < 3; q++)
                         box(0.1 + q * 0.29, 0.08 + r * 0.29, 0.26, 0.26, 0.15 + 0.4 * ((r * 2 + q * 3) % 5) / 4 + 0.3 * (r === q ? 1 : 0));
                 break;
+            case "contour":
+                for (var ring = 3; ring >= 1; ring--)
+                    dot(0.5 - ring * 0.04, 0.5 + ring * 0.02, ring * 0.14, 0.3);
+                break;
             case "hbar":
                 box(0.08, 0.08, 0.86, 0.22, 0.9); box(0.08, 0.39, 0.62, 0.22, 0.9); box(0.08, 0.7, 0.4, 0.22, 0.9);
                 break;
@@ -9489,6 +9721,9 @@ ApplicationWindow {
         property bool primary: false
         // Quieter text, for a button off to the side of the main ones.
         property bool muted: false
+        // Red, for a button that deletes.
+        property bool danger: false
+        readonly property color red: "#b5615c"
         signal clicked()
         implicitWidth: Math.max(label.implicitWidth + 16, Math.round(win.captionSize * 4.2))
         implicitHeight: Math.round(win.captionSize * 2)
@@ -9506,12 +9741,13 @@ ApplicationWindow {
             : activeFocus ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.22)
             : (press.containsMouse ? win.lineColor : "transparent")
         border.width: activeFocus ? 2 : primary ? 0 : 1
-        border.color: activeFocus ? (primary ? win.textColor : win.accentColor) : win.lineColor
+        border.color: activeFocus ? (primary ? win.textColor : win.accentColor) : danger ? red : win.lineColor
         Text {
             id: label
             anchors.centerIn: parent
             text: popupButton.text
             color: popupButton.primary ? win.pageColor
+                : popupButton.danger ? popupButton.red
                 : popupButton.muted ? win.mutedColor : win.textColor
             font.family: win.font.family
             font.pixelSize: win.captionSize
@@ -13190,6 +13426,38 @@ ApplicationWindow {
     }
 
     Dialog {
+        id: deletePlotDialog
+        property string plot: ""
+        anchors.centerIn: parent
+        modal: true
+        width: 440
+        focus: true
+        title: "Delete plot"
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        // Each button names its key.
+        Component.onCompleted: {
+            standardButton(Dialog.Ok).text = "Delete    D";
+            standardButton(Dialog.Cancel).text = "Cancel    C";
+        }
+        Shortcut { sequence: "D"; enabled: deletePlotDialog.visible; onActivated: deletePlotDialog.accept() }
+        Shortcut { sequence: "C"; enabled: deletePlotDialog.visible; onActivated: deletePlotDialog.reject() }
+        Label {
+            width: parent.width
+            text: "Delete the plot " + deletePlotDialog.plot + "?"
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            font.family: win.font.family
+            font.features: win.font.features
+            font.pixelSize: win.dialogSize
+        }
+        onAccepted: {
+            win.plotProblem = file.deletePlot(plot);
+            win.plotIndex = Math.max(0, win.plotIndex - 1);
+        }
+        onClosed: grid.forceActiveFocus()
+    }
+
+    Dialog {
         font.pixelSize: win.dialogSize
         id: deleteConstDialog
         anchors.centerIn: parent
@@ -13597,7 +13865,7 @@ ApplicationWindow {
                 property string value: "line"
                 spacing: 4
                 Repeater {
-                    model: ["line", "bar", "pie", "candle", "scatter", "area", "stacked", "step", "histogram", "box", "heatmap", "waterfall", "bubble", "donut", "hbar", "hstacked"]
+                    model: ["line", "bar", "pie", "candle", "scatter", "area", "stacked", "step", "histogram", "box", "heatmap", "waterfall", "bubble", "donut", "hbar", "hstacked", "contour"]
                     RadioButton {
                         required property string modelData
                         text: modelData

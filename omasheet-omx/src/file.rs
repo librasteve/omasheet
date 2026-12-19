@@ -40,10 +40,14 @@ pub struct FileAst {
 }
 
 /// The controls a `plot` takes.
-pub const PLOT_KEYS: &str = "type, data, x, y, y2, color, title, width, height, k, bins, labels, ticks, units, origin, logx, logy, fit, legend, palette";
+pub const PLOT_KEYS: &str = "type, data, x, y, y2, color, title, width, height, k, bins, levels, labels, ticks, units, origin, logx, logy, fit, map, shade, legend, palette";
 
 /// The controls of a plot that are `true` or `false`.
-pub const PLOT_FLAGS: [&str; 3] = ["logx", "logy", "legend"];
+pub const PLOT_FLAGS: [&str; 4] = ["logx", "logy", "legend", "shade"];
+
+/// The words of a plot's `map`, a pair for each choice: the coastlines or a
+/// street map, in color or not, faint or not.
+pub const PLOT_MAP: [[&str; 2]; 3] = [["outline", "detail"], ["color", "mono"], ["muted", "sharp"]];
 
 /// The palettes of a plot, the first being the default.
 pub const PLOT_PALETTES: [&str; 7] = [
@@ -83,7 +87,7 @@ pub fn axis_flag(value: &str) -> Option<(bool, bool)> {
 }
 
 /// The kinds of plot.
-pub const PLOT_KINDS: &str = "line, bar, pie, candle, scatter, area, stacked, step, histogram, box, heatmap, waterfall, bubble, donut, hbar, hstacked";
+pub const PLOT_KINDS: &str = "line, bar, pie, candle, scatter, area, stacked, step, histogram, box, heatmap, waterfall, bubble, donut, hbar, hstacked, contour";
 
 /// `plot <Name>` and its `key: value` lines, to the next blank line.
 #[derive(Debug)]

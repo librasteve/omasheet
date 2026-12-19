@@ -324,7 +324,7 @@ ticks: both
 
 | Control | Meaning |
 |---|---|
-| `type` | Required: `line`, `bar`, `hbar`, `stacked`, `hstacked`, `area`, `step`, `scatter`, `bubble`, `pie`, `donut`, `histogram`, `box`, `heatmap`, `waterfall` or `candle` |
+| `type` | Required: `line`, `bar`, `hbar`, `stacked`, `hstacked`, `area`, `step`, `scatter`, `bubble`, `pie`, `donut`, `histogram`, `box`, `heatmap`, `contour`, `waterfall` or `candle` |
 | `data` | Required, on one line: an expression that gives a sheet, `Sales` or `Sales \|> filter(Region == 'North') \|> select(Month, Revenue)`. Under 10,000 rows |
 | `x` | The column of labels; the first column of `data` if left out |
 | `y` | The columns of values, `Revenue, Cost`; all the others if left out |
@@ -335,6 +335,9 @@ ticks: both
 | `logx`, `logy` | `true` for a logarithmic axis: `x` on line, step, area, scatter or bubble with numbers in `x`; `y` on line, step, scatter or bubble |
 | `fit` | `none` (the points alone, the default), `polyline` (the points joined in order), `straight` (or `true`), `quadratic` or `bezier`: a dashed least-squares line or parabola, with its equation, or a smooth curve |
 | `bins` | `histogram` only: 1 to 200 |
+| `levels` | `contour` only: 2 to 30 lines (8) |
+| `shade` | `contour` only: `false` for lines without filled bands |
+| `map` | `contour` only: `outline` (coastlines) or `detail` (OpenStreetMap, fetched), then `color` or `mono` and `muted` or `sharp`: `detail mono muted` |
 | `k` | `candle` only: the standard deviations the body covers (1); the wick is twice that |
 | `palette` | `classic` (the default), `vivid`, `pastel`, `earth`, `cool`, `warm` or `mono` |
 | `color` | a `Color` column that colors each mark of a `scatter`, `bubble`, `bar`, `hbar`, `pie` or `donut`; one `y` column; an empty cell takes the palette's |
@@ -344,7 +347,7 @@ ticks: both
 - `data` gives a sheet, so a `group_by` or `join` cannot be in it: make that a `sheet Name := …` and plot it by name.
 - `y` columns hold numbers, percentages, quantities (plotted in the column's unit) or durations (in seconds); text or dates in `y` is an error. Text and dates in `x` are labels, in row order. A complex number is plotted by its parts: compute `re(Z)` and `im(Z)` as columns.
 - Where every `x` is a number, a line, step or area is drawn at them on a numeric axis; scatter and bubble need numbers in `x`.
-- What each kind takes: **pie**, **donut** and **waterfall** one `y` column (pie and donut not negative); **bubble** two, height then size; **candle** one `Scientific` column (value ± kσ) or four (open, high, low, close); **histogram** and **box** any number of `y` columns, binned or boxed alike; **heatmap** a row for each row (named by `x`) and a column for each `y`; **hbar** and **hstacked** want about 22 pixels of `height` for each row. In **stacked** and **hstacked** leave a total column out of `y`, or it is counted twice.
+- What each kind takes: **pie**, **donut** and **waterfall** one `y` column (pie and donut not negative); **bubble** two, height then size; **candle** one `Scientific` column (value ± kσ) or four (open, high, low, close); **histogram** and **box** any number of `y` columns, binned or boxed alike; **heatmap** a row for each row (named by `x`) and a column for each `y`; **contour** a `GPS` column as `x` and one `y` column of values, or none for the altitude of `GPS_PointXYZ` points; **hbar** and **hstacked** want about 22 pixels of `height` for each row. In **stacked** and **hstacked** leave a total column out of `y`, or it is counted twice.
 - Line, scatter, bar and hbar draw an error bar for a value with an uncertainty, `10.5(3)`.
 - `omasheet lint` reports an unknown control or `type`, a `data` that is not a sheet, and an `x` or `y` that is not a column of it.
 - In a report, `{{ Trend }}` is replaced by the plot's SVG, and a plot in a fenced `omx` block is drawn where it is declared.

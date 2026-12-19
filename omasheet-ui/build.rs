@@ -14,7 +14,7 @@ fn main() {
     // SAFETY: the closure only adds a compiler flag.
     unsafe {
         CxxQtBuilder::new_qml_module(
-            QmlModule::new("io.omacom.omasheet").qml_files(["qml/App.qml", "qml/Main.qml"]),
+            QmlModule::new("io.omacom.omasheet").qml_files(["qml/App.qml", "qml/Main.qml", "qml/Preview.qml"]),
         )
         .qt_module("Quick")
         .qt_module("QuickControls2")

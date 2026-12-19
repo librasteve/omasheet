@@ -7,4 +7,6 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+delaunator = "1"
+png = "0.17"
 plotters.workspace = true

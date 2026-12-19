@@ -30,6 +30,8 @@ pub fn plot_info(
     numeric: &[String],
     unit_cols: &[String],
     color_cols: &[String],
+    point_cols: &[String],
+    altitude: &str,
     fit: &[(String, String)],
     origin_in: (bool, bool),
 ) -> String {
@@ -50,6 +52,10 @@ pub fn plot_info(
     out.push_str(&strings(unit_cols));
     out.push_str(",\"colorCols\":");
     out.push_str(&strings(color_cols));
+    out.push_str(",\"pointCols\":");
+    out.push_str(&strings(point_cols));
+    out.push_str(",\"altitude\":");
+    string(&mut out, altitude);
     out.push_str(",\"fit\":{");
     for (i, (kind, why)) in fit.iter().enumerate() {
         if i > 0 {

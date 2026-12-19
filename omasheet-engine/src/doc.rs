@@ -6498,6 +6498,28 @@ impl Document {
             .unwrap_or_default()
     }
 
+    /// The column of points whose altitudes a contour plot can take, or "".
+    pub fn plot_altitude_column(&self, name: &str) -> String {
+        let Some(engine) = self.engine.as_ref() else {
+            return String::new();
+        };
+        let program = engine.program();
+        crate::plot::find(program, name)
+            .map(|p| crate::plot::altitude_column(engine, program, p))
+            .unwrap_or_default()
+    }
+
+    /// Which of those columns hold GPS points, for a contour plot's `x`.
+    pub fn plot_point_columns(&self, name: &str) -> Vec<String> {
+        let Some(engine) = self.engine.as_ref() else {
+            return Vec::new();
+        };
+        let program = engine.program();
+        crate::plot::find(program, name)
+            .map(|p| crate::plot::point_columns(engine, program, p))
+            .unwrap_or_default()
+    }
+
     /// Which of those columns have a unit to show.
     pub fn plot_unit_columns(&self, name: &str) -> Vec<String> {
         let Some(engine) = self.engine.as_ref() else {

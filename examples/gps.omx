@@ -1,3 +1,42 @@
+// Heights of some hills and towns of Scotland, in metres.
+sheet Survey
+
+Where : GPS_PointXYZ
+Height : Length[m; .0f]
+
+| Place           | Where                        | Height |
+| --------------- | ---------------------------- | ------ |
+| Aberdeen        | -2.0943,57.1497,20           | *      |
+| An Teallach     | -5.2525,57.8066,1062         | *      |
+| Aviemore        | -3.827,57.1954,220           | *      |
+| Ben Lawers      | -4.2202,56.5452,1214         | *      |
+| Ben Lomond      | -4.6328,56.1903,974          | *      |
+| Ben Macdui      | -3.6691,57.0704,1309         | *      |
+| Ben More Assynt | -4.8577,58.1388,998          | *      |
+| Ben Nevis       | -5.0036,56.7969,1345         | *      |
+| Ben Wyvis       | -4.5809,57.6784,1046         | *      |
+| Berwick         | -2.0054,55.771,15            | *      |
+| Broad Law       | -3.3548,55.4983,840          | *      |
+| Cairn Gorm      | -3.6433,57.1167,1245         | *      |
+| Dumfries        | -3.6052,55.0709,20           | *      |
+| Dundee          | -2.9707,56.462,15            | *      |
+| Durness         | -4.745,58.567,40             | *      |
+| Edinburgh       | -3.1883,55.9533,47           | *      |
+| Fort William    | -5.1053,56.8198,10           | *      |
+| Glasgow         | -4.2518,55.8642,40           | *      |
+| Inverness       | -4.2247,57.4778,10           | *      |
+| Liathach        | -5.4642,57.563,1055          | *      |
+| Lochnagar       | -3.2457,56.9602,1155         | *      |
+| Merrick         | -4.4672,55.1397,843          | *      |
+| Oban            | -5.4719,56.4152,10           | *      |
+| Perth           | -3.4308,56.395,15            | *      |
+| Peterhead       | -1.7841,57.5058,10           | *      |
+| Schiehallion    | -4.1003,56.6674,1083         | *      |
+| Ullapool        | -5.1604,57.8954,10           | *      |
+| Wick            | -3.0933,58.4389,15           | *      |
+
+Height := Where.alt()
+
 // A GPS point is a value of its own: a longitude and a latitude in decimal
 // degrees, within 180 and 90, each a Float, in the order GeoParquet has them.
 // It is written `-0.1278,51.5074` in a cell, and `<-0.1278,51.5074>` in a
@@ -99,3 +138,19 @@ sheet World
 Count    := WorldCities.name.count()
 Furthest := WorldCities[name; Km == WorldCities.Km.max()]
 Nearest  := WorldCities[name; Km == WorldCities.Km.min()]
+
+plot Latitude
+type: bar
+data: Cities
+y: Lat
+
+// Contour lines of their heights.
+plot Heights
+type: contour
+data: Survey
+x: Where
+y: Height
+title: Heights of Scotland, m
+height: 640
+width: 560
+map: outline mono muted

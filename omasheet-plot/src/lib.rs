@@ -16,6 +16,10 @@ use plotters::coord::types::RangedCoordf64;
 use plotters::prelude::*;
 use std::fmt::Write as _;
 
+mod contour;
+mod street;
+pub use street::Tiles;
+
 /// What kind of plot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -48,10 +52,12 @@ pub enum Kind {
     Hbar,
     /// The same, with the bars of a row one after another.
     Hstacked,
+    /// Contour lines of a value at GPS points, longitude across.
+    Contour,
 }
 
 impl Kind {
-    pub const NAMES: &'static str = "line, bar, pie, candle, scatter, area, stacked, step, histogram, box, heatmap, waterfall, bubble, donut, hbar, hstacked";
+    pub const NAMES: &'static str = "line, bar, pie, candle, scatter, area, stacked, step, histogram, box, heatmap, waterfall, bubble, donut, hbar, hstacked, contour";
 
     pub fn parse(name: &str) -> Option<Kind> {
         Some(match name {
@@ -71,6 +77,7 @@ impl Kind {
             "donut" => Kind::Donut,
             "hbar" => Kind::Hbar,
             "hstacked" => Kind::Hstacked,
+            "contour" => Kind::Contour,
             _ => return None,
         })
     }
@@ -108,6 +115,16 @@ pub struct Spec {
     pub k: f64,
     /// For a histogram: how many bins (by default from the number of values).
     pub bins: Option<usize>,
+    /// For a contour plot: about how many lines (by default 8).
+    pub levels: Option<usize>,
+    /// For a contour plot: what is drawn behind it, if anything.
+    pub background: Option<Background>,
+    /// Where the tiles of a detailed background come from.
+    pub tiles: Option<Tiles>,
+    /// For a contour plot: each point named by its label.
+    pub names: bool,
+    /// For a contour plot: fill the bands between the lines.
+    pub shade: bool,
     /// Each value written at its mark, beyond its error bar: of `x`, of `y`
     /// or both.
     pub labels: Axes,
@@ -130,6 +147,17 @@ pub struct Spec {
     pub legend: Option<bool>,
     /// The name of a palette, or none for the first.
     pub palette: String,
+}
+
+/// What is drawn behind a contour plot.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Background {
+    /// A street map, and not the coastlines alone.
+    pub detail: bool,
+    /// In greys or plain ink, and not in color.
+    pub mono: bool,
+    /// At full strength, and not faint.
+    pub sharp: bool,
 }
 
 /// A curve fitted to the values of each series.
@@ -169,6 +197,11 @@ impl Spec {
             height: 360,
             k: 1.0,
             bins: None,
+            levels: None,
+            background: None,
+            tiles: None,
+            names: false,
+            shade: true,
             labels: Axes::default(),
             ticks: Axes::default(),
             logx: false,
@@ -217,6 +250,9 @@ pub struct Table {
     pub x_unit: Option<String>,
     /// The labels are whole numbers only, as `Series::whole`.
     pub x_whole: bool,
+    /// The latitude of each row, for a contour plot, whose `xs` are the
+    /// longitudes.
+    pub ys: Option<Vec<Option<f64>>>,
 }
 
 /// The palettes a plot may be drawn in: a name and eight colors, the first
@@ -462,6 +498,7 @@ pub fn render_hits(spec: &Spec, table: &Table) -> Result<(String, Vec<Hit>), Str
             Kind::Pie => pie(spec, table, 0.0, &mut text)?,
             Kind::Donut => pie(spec, table, 0.55, &mut text)?,
             Kind::Heatmap => heatmap(spec, table, &mut text, &mut hits)?,
+            Kind::Contour => contour::draw(spec, table, &mut text, &mut hits)?,
             Kind::Hbar | Kind::Hstacked => hbar(spec, table, &mut text, &mut hits)?,
             _ => {
                 let (table, logx, logy) = log_table(spec, table);
@@ -635,6 +672,7 @@ fn prepare(spec: &Spec, table: &Table) -> Result<Prep, String> {
                 xs: None,
                 x_unit: None,
                 x_whole: false,
+                ys: None,
             };
             prep.note = Some(format!(
                 "{n} values, {bins} bins of {}",
@@ -680,6 +718,7 @@ fn prepare(spec: &Spec, table: &Table) -> Result<Prep, String> {
                 xs: None,
                 x_unit: None,
                 x_whole: false,
+                ys: None,
             };
             prep.note = Some("box: quartiles, whiskers to 1.5 × the range".to_string());
         }
@@ -710,6 +749,7 @@ fn prepare(spec: &Spec, table: &Table) -> Result<Prep, String> {
                 xs: None,
                 x_unit: None,
                 x_whole: false,
+                ys: None,
             };
         }
         _ => {}
@@ -1489,7 +1529,12 @@ fn cartesian(
                 }
             }
         }
-        Kind::Pie | Kind::Donut | Kind::Heatmap | Kind::Hbar | Kind::Hstacked => {
+        Kind::Pie
+        | Kind::Donut
+        | Kind::Heatmap
+        | Kind::Hbar
+        | Kind::Hstacked
+        | Kind::Contour => {
             unreachable!("not drawn on axes")
         }
     }
@@ -2612,6 +2657,7 @@ mod tests {
             xs: None,
             x_unit: None,
             x_whole: false,
+            ys: None,
         }
     }
 

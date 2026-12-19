@@ -570,7 +570,7 @@ title: Value and limit
 
 | Control | Meaning |
 |---|---|
-| `type` | `line`, `bar`, `pie`, `candle`, `scatter`, `area`, `stacked`, `step`, `histogram`, `box`, `heatmap`, `waterfall`, `bubble`, `donut`, `hbar` or `hstacked`. Required |
+| `type` | `line`, `bar`, `pie`, `candle`, `scatter`, `area`, `stacked`, `step`, `histogram`, `box`, `heatmap`, `waterfall`, `bubble`, `donut`, `hbar`, `hstacked` or `contour`. Required |
 | `data` | An expression that gives a sheet: `Readings`, or `Readings \|> filter(Site == 'North') \|> select(Time, Value)`. On one line. Required. A plot takes fewer than 10,000 rows: reduce a longer sheet with `head`, `filter` or `group_by` |
 | `x` | The column of labels. The first column of `data` if left out |
 | `y` | The columns of values, `Revenue, Cost`. All the others if left out |
@@ -600,6 +600,7 @@ title: Value and limit
 - An **area** fills under its lines, a **step** holds each value until the next row, and **stacked** puts the columns' bars one on another.
 - A **histogram** counts the values of each `y` column in bins that are the same for all of them, `bins` of them.
 - A **box** is a box for each `y` column: the quartiles, a line at the median, whiskers to the furthest values within 1.5 times the range between the quartiles, and a circle for each beyond them.
+- A **contour** plot is contour lines of a value at GPS points: `x` is a `GPS` column (the first one if left out), longitude across and latitude up, and `y` one column of numbers or quantities; with no `y`, the altitude of `GPS_PointXYZ` or `GPS_PointXYZM` points. The points are joined into triangles and the value taken as linear across each. `levels`, 2 to 30, is about how many lines there are (8); they fall on round numbers. `shade: false` draws the lines alone, with no filled bands. `map` draws a background: `outline`, the coastlines from Natural Earth, carried in the app, or `detail`, OpenStreetMap's street map; then `color` or `mono`, and `muted` or `sharp`, as `map: detail mono muted` (`color` and `muted` if left out). The tiles of `detail` are fetched from `tile.openstreetmap.org` when the plot is drawn, so the area plotted is known to that server, and are kept in the cache. Data across the 180° meridian or past 85° of latitude is refused.
 - A **heatmap** is a cell for each value, a row for each row of `data` (named by `x`) and a column for each `y` column, as dark as the value is large, with a scale.
 - A **waterfall** takes one `y` column of changes, draws each from where the last ended, and ends with a bar for the total. A **donut** is a pie with a hole.
 - Numbers, percentages, quantities (in the column's unit) and durations (in seconds) are plotted; a column of text or dates in `y` is an error. Dates and text in `x` are labels, in the order of the rows.

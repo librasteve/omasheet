@@ -100,6 +100,14 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 [profile.dev.package."*"]
 debug = false
 
+# The street map behind a plot is remade pixel by pixel.
+[profile.dev.package.omasheet-plot]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
 # A release binary: stripped, and linked as one unit so the unused part of
 # Polars is dropped.
 [profile.release]

@@ -64,6 +64,12 @@ pub struct Plot {
     pub height: Option<u32>,
     pub k: Option<f64>,
     pub bins: Option<usize>,
+    pub levels: Option<usize>,
+    /// What is behind a contour plot, as words of `PLOT_MAP`; empty for
+    /// nothing.
+    pub map: String,
+    /// The bands of a contour plot filled, not its lines alone.
+    pub shade: bool,
     /// Data labels, axis tick marks, logarithmic axes, a fitted line, and
     /// the units of the columns on the axes and in the legend.
     /// Each of the first three is for the x axis and the y axis.
@@ -1769,6 +1775,9 @@ impl<'a> Checker<'a> {
         let (mut x, mut y, mut y2, mut title) = (None, Vec::new(), Vec::new(), None);
         let mut color: Option<(String, Span)> = None;
         let (mut width, mut height, mut k, mut bins) = (None, None, None, None);
+            let mut levels = None;
+            let mut map = String::new();
+            let mut shade = true;
         let mut flags = [false; 2];
         let mut fit = "";
         let mut axis_flags = [(false, false); 4];
@@ -1854,6 +1863,7 @@ impl<'a> Checker<'a> {
                         match key {
                             "logx" => flags[0] = on,
                             "logy" => flags[1] = on,
+                            "shade" => shade = on,
                             _ => legend = Some(on),
                         }
                     }
@@ -1885,9 +1895,34 @@ impl<'a> Checker<'a> {
                         ),
                     }
                 }
+                "map" => {
+                    let words: Vec<&str> = c.value.split_whitespace().collect();
+                    // One of each pair at most.
+                    let fits = crate::file::PLOT_MAP.iter().all(|pair| {
+                        words.iter().filter(|w| pair.contains(w)).count() <= 1
+                    }) && words
+                        .iter()
+                        .all(|w| crate::file::PLOT_MAP.iter().any(|p| p.contains(w)));
+                    if c.value == "false" {
+                        map.clear();
+                    } else if c.value == "true" {
+                        map = "outline".to_string();
+                    } else if fits && !words.is_empty() {
+                        map = words.join(" ");
+                    } else {
+                        self.err(
+                            c.value_span,
+                            "`map` is `outline` or `detail`, then `color` or `mono` and `muted` or `sharp`, or `false`",
+                        );
+                    }
+                }
                 "bins" => match c.value.parse::<usize>() {
                     Ok(n) if (1..=200).contains(&n) => bins = Some(n),
                     _ => self.err(c.value_span, "`bins` is a whole number, 1 to 200"),
+                },
+                "levels" => match c.value.parse::<usize>() {
+                    Ok(n) if (2..=30).contains(&n) => levels = Some(n),
+                    _ => self.err(c.value_span, "`levels` is a whole number, 2 to 30"),
                 },
                 _ => match c.value.parse::<f64>() {
                     Ok(n) if n > 0.0 && n.is_finite() => k = Some(n),
@@ -2011,6 +2046,9 @@ impl<'a> Checker<'a> {
                 height,
                 k,
                 bins,
+                levels,
+                map,
+                shade,
                 labels: axis_flags[0],
                 ticks: axis_flags[1],
                 units: axis_flags[2],
