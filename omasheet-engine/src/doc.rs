@@ -1006,10 +1006,9 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
         ],
         S::Decimal | S::Float | S::Percent | S::Fraction => vec![
             ("'.2f".into(), "grouped, two places"),
-            (".0f".into(), "no places"),
-            ("+.1f".into(), "a sign, one place"),
-            (".3g".into(), "three significant digits"),
             (".3e".into(), "e notation, three places"),
+            ("+.0f".into(), "a sign, no places"),
+            (".3g".into(), "three significant digits"),
             ("; ppm".into(), "see Scales"),
         ],
         // Both parts are shown by the format.
@@ -4259,6 +4258,7 @@ impl Document {
                     let format = omasheet_omx::colfmt::QuantityFormat {
                         unit: None,
                         number: Some(places),
+                        scale: None,
                     };
                     let mean = siquant::Quantity::new(
                         sum.value() / n as f64,
@@ -4703,6 +4703,63 @@ impl Document {
             let line = decl.schema.iter().find(|l| &l.name == name);
             let line = line.ok_or_else(String::new)?;
             text = reformatted(&text, line, format.as_ref());
+        }
+        let before = self.text.clone();
+        self.commit(text);
+        let names: Vec<String> = columns.into_iter().map(|c| c.0).collect();
+        self.offer_units(&before, sheet, &names);
+        Ok(())
+    }
+
+    /// `Fix type`, in one step: each of columns `cols` is declared as the type
+    /// it has, in the unit it has, and shown by `general` where the type
+    /// takes it, `Length[mm; general]`. One with no one type is left as it is.
+    pub fn set_columns_general(&mut self, sheet: usize, cols: &[usize]) -> Result<(), String> {
+        if let Some(why) = self.no_cells(sheet)
+            && !self.decorators_only(sheet, cols)
+            && !self.declared_in_view(sheet, cols)
+        {
+            return Err(why);
+        }
+        let snap = self.snapshot.sheets.get(sheet).ok_or_else(String::new)?;
+        let general = omasheet_omx::colfmt::GENERAL;
+        let mut columns = Vec::new();
+        for column in cols.iter().filter_map(|&c| snap.columns.get(c)) {
+            let ty = type_spec(&column.ty).map_or(S::Any, |(ty, _)| ty);
+            if ty == S::Any {
+                continue;
+            }
+            if !takes_general(ty) {
+                columns.push((column.name.clone(), ty, None));
+                continue;
+            }
+            // The unit its format names, with its flags, or else the one it
+            // is shown or written in.
+            let named = column.format.as_deref().unwrap_or("");
+            let named = named.split(';').next().unwrap_or("").trim();
+            let unit = [named, &column.unit, &column.inferred_unit]
+                .into_iter()
+                .find(|u| !u.is_empty() && !omasheet_omx::colfmt::is_general(u))
+                .filter(|_| ty.is_quantity());
+            let format = unit.map_or_else(|| general.to_string(), |u| format!("{u}; {general}"));
+            let format = read_column_format(&column.name, ty, Some(&format))?;
+            columns.push((column.name.clone(), ty, Some(format)));
+        }
+        let mut text = self.text.clone();
+        for (name, ty, format) in &columns {
+            let ast = parse_file(&text, 0, &mut Vec::new());
+            let decl = self.sheet_decl(&ast, sheet).ok_or_else(String::new)?;
+            if !decl.schema.iter().any(|l| &l.name == name) {
+                text = retyped(&text, decl, name, Some(*ty));
+            }
+            // A type that takes no `general` keeps the format it has.
+            if let Some(format) = format {
+                let ast = parse_file(&text, 0, &mut Vec::new());
+                let decl = self.sheet_decl(&ast, sheet).ok_or_else(String::new)?;
+                let line = decl.schema.iter().find(|l| &l.name == name);
+                let line = line.ok_or_else(String::new)?;
+                text = reformatted(&text, line, format.as_ref());
+            }
         }
         let before = self.text.clone();
         self.commit(text);

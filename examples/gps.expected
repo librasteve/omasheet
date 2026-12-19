@@ -22,12 +22,266 @@ Label          | Value
 ---------------|-------
 Furthest       | Sydney
 Within 1000 km | 2
-Mean bearing   | 1.16e2
+Mean bearing   | 116
 
 sheet Summits
 
-Peak      | Where                  | Height   | Seen             | Back
-----------|------------------------|----------|------------------|-----
-Snowdon   | -4.0764,53.0685,1085.0 | 1.085e3m | 2025-06-01T09:30 | true
-Ben Nevis | -5.0035,56.7969,1345.0 | 1.345e3m | 2025-06-08T10:15 | true
-Scafell   | -3.2117,54.4542,978.0  | 9.78e2m  | 2025-06-15T11:00 | true
+Peak      | Where                  | Height [m] | Seen             | Back
+----------|------------------------|------------|------------------|-----
+Snowdon   | -4.0764,53.0685,1085.0 | 1085       | 2025-06-01T09:30 | true
+Ben Nevis | -5.0035,56.7969,1345.0 | 1345       | 2025-06-08T10:15 | true
+Scafell   | -3.2117,54.4542,978.0  | 978        | 2025-06-15T11:00 | true
+
+sheet WorldCities
+
+name                      | geometry               | Km
+--------------------------|------------------------|---------
+Vatican City              | 12°27′12″E 41°54′12″N  | 1432 km
+San Marino                | 12°26′30″E 43°56′10″N  | 1259 km
+Vaduz                     | 9°31′0″E 47°8′1″N      | 850 km
+Lobamba                   | 31°12′0″E 26°28′0″S    | 9195 km
+Luxembourg                | 6°7′48″E 49°36′42″N    | 490 km
+Palikir                   | 158°9′0″E 6°55′0″N     | 13195 km
+Majuro                    | 171°22′48″E 7°6′11″N   | 13448 km
+Funafuti                  | 179°13′0″E 8°31′0″S    | 15234 km
+Melekeok                  | 134°37′36″E 7°29′15″N  | 12167 km
+Bir Lehlou                | 9°39′9″W 26°7′9″N      | 2935 km
+Monaco                    | 7°24′25″E 43°44′23″N   | 1031 km
+Tarawa                    | 173°1′3″E 1°20′17″N    | 14103 km
+Moroni                    | 43°14′25″E 11°42′15″S  | 8171 km
+Andorra                   | 1°31′36″E 42°30′39″N   | 1008 km
+Port-of-Spain             | 61°31′1″W 10°39′7″N    | 7122 km
+Kigali                    | 30°3′31″E 1°57′6″S     | 6590 km
+Mbabane                   | 31°8′0″E 26°19′0″S     | 9178 km
+Juba                      | 31°34′48″E 4°49′48″N   | 5959 km
+The Hague                 | 4°16′12″E 52°4′48″N    | 309 km
+Ljubljana                 | 14°30′54″E 46°3′19″N   | 1229 km
+Bratislava                | 17°7′1″E 48°9′0″N      | 1289 km
+Doha                      | 51°31′59″E 25°17′12″N  | 5214 km
+Podgorica                 | 19°15′59″E 42°27′58″N  | 1773 km
+Sri Jawewardenepura Kotte | 79°57′0″E 6°54′0″N     | 8721 km
+Baguio City               | 120°34′12″E 16°25′48″N | 10539 km
+Dodoma                    | 35°45′0″E 6°11′0″S     | 7267 km
+Bern                      | 7°28′1″E 46°55′0″N     | 751 km
+Laayoune                  | 13°12′0″W 27°9′0″N     | 2922 km
+Pristina                  | 21°9′58″E 42°40′0″N    | 1878 km
+Roseau                    | 61°23′13″W 15°18′4″N   | 6707 km
+Djibouti                  | 43°8′53″E 11°35′42″N   | 5898 km
+Putrajaya                 | 101°41′42″E 2°55′57″N  | 10565 km
+Kyoto                     | 135°44′53″E 35°1′55″N  | 9475 km
+Banjul                    | 16°35′30″W 13°27′14″N  | 4482 km
+Skopje                    | 21°26′0″E 42°0′0″N     | 1942 km
+Bridgetown                | 59°36′59″W 13°6′7″N    | 6780 km
+Porto-Novo                | 2°37′0″E 6°29′0″N      | 5013 km
+Bujumbura                 | 29°21′36″E 3°22′34″S   | 6710 km
+Kingstown                 | 61°13′13″W 13°9′21″N   | 6882 km
+Castries                  | 60°59′34″W 14°0′28″N   | 6793 km
+Basseterre                | 62°43′1″W 17°18′7″N    | 6625 km
+Port Louis                | 57°30′0″E 20°10′0″S    | 9734 km
+Saint George's            | 61°44′30″W 12°3′9″N    | 7014 km
+Manama                    | 50°34′59″E 26°14′10″N  | 5072 km
+Saint John's              | 61°51′0″W 17°7′5″N     | 6582 km
+Montevideo                | 56°11′13″W 34°54′19″S  | 11050 km
+Lome                      | 1°13′15″E 6°8′2″N      | 5047 km
+Tunis                     | 10°10′47″E 36°48′10″N  | 1826 km
+Abu Dhabi                 | 54°22′0″E 24°28′0″N    | 5473 km
+Ashgabat                  | 58°23′0″E 37°57′0″N    | 4722 km
+Lusaka                    | 28°16′53″E 15°24′53″S  | 7934 km
+Harare                    | 31°2′34″E 17°48′57″S   | 8282 km
+Dili                      | 125°34′46″E 8°33′34″S  | 13166 km
+Port Vila                 | 168°19′0″E 17°44′0″S   | 16124 km
+Tegucigalpa               | 87°13′10″W 14°6′14″N   | 8586 km
+Georgetown                | 58°10′1″W 6°48′7″N     | 7247 km
+Reykjavik                 | 21°56′12″W 64°8′36″N   | 1889 km
+Port-au-Prince            | 72°20′17″W 18°32′35″N  | 7181 km
+Kampala                   | 32°34′53″E 0°19′7″N    | 6463 km
+Paramaribo                | 55°10′1″W 5°50′6″N     | 7145 km
+Niamey                    | 2°6′53″E 13°31′7″N     | 4229 km
+Dushanbe                  | 68°46′26″E 38°33′36″N  | 5389 km
+Asuncion                  | 57°37′33″W 25°17′26″S  | 10211 km
+Managua                   | 86°16′14″W 12°9′18″N   | 8687 km
+Freetown                  | 13°14′10″W 8°28′19″N   | 4933 km
+Islamabad                 | 73°4′50″E 33°41′22″N   | 6036 km
+Kathmandu                 | 85°18′53″E 27°43′7″N   | 7331 km
+Bloemfontein              | 26°13′48″E 29°7′12″S   | 9329 km
+Pretoria                  | 28°13′39″E 25°42′18″S  | 9022 km
+Port Moresby              | 147°11′33″E 9°27′53″S  | 14478 km
+Honiara                   | 159°56′59″E 9°26′17″S  | 14998 km
+Panama City               | 79°32′6″W 8°58′12″N    | 8496 km
+Rabat                     | 6°50′11″W 34°1′31″N    | 2017 km
+Chisinau                  | 28°51′28″E 47°0′18″N   | 2147 km
+Maputo                    | 32°35′14″E 25°57′12″S  | 9188 km
+Mogadishu                 | 45°21′53″E 2°4′7″N     | 6931 km
+Muscat                    | 58°22′42″E 23°35′7″N   | 5818 km
+Colombo                   | 79°51′28″E 6°55′55″N   | 8712 km
+Ulaanbaatar               | 106°54′53″E 47°55′7″N  | 6972 km
+Windhoek                  | 17°5′1″E 22°34′12″S    | 8407 km
+Abuja                     | 7°29′22″E 9°3′17″N     | 4772 km
+Bissau                    | 15°35′54″W 11°51′54″N  | 4624 km
+Amman                     | 35°55′53″E 31°57′7″N   | 3640 km
+Vilnius                   | 25°19′0″E 54°41′0″N    | 1725 km
+Riga                      | 24°6′0″E 56°57′0″N     | 1676 km
+Bishkek                   | 74°35′0″E 42°52′30″N   | 5476 km
+Maseru                    | 27°29′0″E 29°19′0″S    | 9384 km
+Antananarivo              | 47°30′53″E 18°54′53″S  | 9093 km
+Quito                     | 78°30′7″W 0°12′47″S    | 9225 km
+San Jose                  | 84°4′44″W 9°55′49″N    | 8727 km
+San Salvador              | 89°12′56″W 13°42′12″N  | 8757 km
+Kingston                  | 76°46′3″W 17°58′37″N   | 7535 km
+Ndjamena                  | 15°2′50″E 12°6′54″N    | 4589 km
+Malabo                    | 8°47′0″E 3°45′0″N      | 5375 km
+Asmara                    | 38°56′0″E 15°20′0″N    | 5304 km
+Zagreb                    | 16°0′0″E 45°48′0″N     | 1340 km
+Tallinn                   | 24°43′41″E 59°26′2″N   | 1782 km
+Lilongwe                  | 33°47′0″E 13°59′0″S    | 7985 km
+Guatemala                 | 90°31′44″W 14°37′23″N  | 8768 km
+Libreville                | 9°27′29″E 0°23′7″N     | 5755 km
+Suva                      | 178°26′30″E 18°7′59″S  | 16302 km
+Valparaiso                | 71°37′1″W 33°2′52″S    | 11691 km
+Nouakchott                | 15°58′31″W 18°5′11″N   | 3969 km
+Bamako                    | 8°0′7″W 12°39′7″N      | 4378 km
+Beirut                    | 35°30′28″E 33°52′26″N  | 3458 km
+Tbilisi                   | 44°47′20″E 41°43′37″N  | 3536 km
+Astana                    | 71°25′40″E 51°10′52″N  | 4764 km
+Vientiane                 | 102°36′0″E 17°58′0″N   | 9299 km
+Brazzaville               | 15°16′58″E 4°15′26″S   | 6371 km
+Conakry                   | 13°40′56″W 9°32′0″N    | 4828 km
+Yamoussoukro              | 5°16′32″W 6°49′6″N     | 4992 km
+Ottawa                    | 75°42′7″W 45°25′7″N    | 5361 km
+Belgrade                  | 20°27′58″E 44°49′14″N  | 1691 km
+Bandar Seri Begawan       | 114°56′0″E 4°53′0″N    | 11265 km
+Sucre                     | 65°15′34″W 19°2′27″S   | 10058 km
+Belmopan                  | 88°46′1″W 17°15′7″N    | 8422 km
+Bangui                    | 18°33′30″E 4°22′0″N    | 5521 km
+Yaounde                   | 11°30′53″E 3°52′7″N    | 5407 km
+Tirana                    | 19°49′8″E 41°19′39″N   | 1892 km
+Yerevan                   | 44°30′42″E 40°10′59″N  | 3614 km
+Baku                      | 49°51′37″E 40°23′50″N  | 3970 km
+Phnom Penh                | 104°54′53″E 11°33′7″N  | 10017 km
+La Paz                    | 68°9′7″W 16°29′46″S    | 10001 km
+Cotonou                   | 2°24′16″E 6°21′47″N    | 5025 km
+Sofia                     | 23°18′53″E 42°41′7″N   | 2015 km
+Minsk                     | 27°33′53″E 53°54′7″N   | 1872 km
+Thimphu                   | 89°38′20″E 27°28′23″N  | 7639 km
+Gaborone                  | 25°54′43″E 24°38′47″S  | 8842 km
+Canberra                  | 149°7′44″E 35°16′59″S  | 16982 km
+Ouagadougou               | 1°31′36″W 12°22′20″N   | 4353 km
+Sarajevo                  | 18°22′59″E 43°51′0″N   | 1620 km
+Naypyidaw                 | 96°7′0″E 19°46′7″N     | 8718 km
+Nukualofa                 | 175°13′14″W 21°8′19″S  | 16612 km
+Hargeysa                  | 44°3′55″E 9°33′36″N    | 6143 km
+Victoria                  | 55°27′0″E 4°37′0″S     | 8148 km
+Sao Tome                  | 6°43′47″E 0°20′15″N    | 5726 km
+Apia                      | 171°46′7″W 13°50′9″S   | 15760 km
+Valletta                  | 14°30′53″E 35°53′59″N  | 2088 km
+Male                      | 73°30′32″E 4°10′19″N   | 8517 km
+Jerusalem                 | 35°12′24″E 31°46′42″N  | 3609 km
+Praia                     | 23°31′0″W 14°55′0″N    | 4571 km
+Nassau                    | 77°21′0″W 25°5′0″N     | 6987 km
+Nicosia                   | 33°22′0″E 35°10′0″N    | 3218 km
+Wellington                | 174°46′38″E 41°17′31″S | 18815 km
+Hanoi                     | 105°50′53″E 21°2′7″N   | 9234 km
+Ankara                    | 32°51′45″E 39°55′45″N  | 2834 km
+Budapest                  | 19°4′53″E 47°30′7″N    | 1452 km
+Sanaa                     | 44°12′17″E 15°21′24″N  | 5611 km
+Bucharest                 | 26°5′53″E 44°26′7″N    | 2091 km
+Damascus                  | 36°17′53″E 33°30′7″N   | 3539 km
+Lisbon                    | 9°8′49″W 38°43′29″N    | 1585 km
+Khartoum                  | 32°31′56″E 15°35′24″N  | 4932 km
+Oslo                      | 10°44′53″E 59°55′7″N   | 1154 km
+Warsaw                    | 21°0′19″E 52°13′51″N   | 1448 km
+Pyongyang                 | 125°45′10″E 39°1′17″N  | 8664 km
+Dar es Salaam             | 39°15′59″E 6°47′53″S   | 7490 km
+Dublin                    | 6°15′25″W 53°20′48″N   | 463 km
+Monrovia                  | 10°47′59″W 6°18′52″N   | 5121 km
+Kuala Lumpur              | 101°41′19″E 3°8′23″N   | 10546 km
+Havana                    | 82°21′58″W 23°8′2″N    | 7491 km
+Prague                    | 14°25′23″E 50°5′13″N   | 1033 km
+Kuwait City               | 47°58′35″E 29°22′18″N  | 4642 km
+Santo Domingo             | 69°55′47″W 18°28′15″N  | 7021 km
+Accra                     | 0°13′7″W 5°33′7″N      | 5110 km
+Tripoli                   | 13°10′48″E 32°53′33″N  | 2334 km
+Tel Aviv-Yafo             | 34°46′5″E 32°4′55″N    | 3556 km
+Helsinki                  | 24°55′57″E 60°9′50″N   | 1820 km
+Kobenhavn                 | 12°33′42″E 55°40′50″N  | 955 km
+Abidjan                   | 4°1′13″W 5°19′23″N     | 5148 km
+Brasilia                  | 47°55′5″W 15°46′53″S   | 8793 km
+Brussels                  | 4°19′53″E 50°50′7″N    | 320 km
+Dhaka                     | 90°24′24″E 23°43′30″N  | 8002 km
+Luanda                    | 13°13′57″E 8°50′11″S   | 6831 km
+Algiers                   | 3°2′55″E 36°45′54″N    | 1658 km
+Rangoon                   | 96°9′53″E 16°47′7″N    | 8979 km
+San Francisco             | 122°23′59″W 37°47′3″N  | 8615 km
+Denver                    | 104°59′9″W 39°44′28″N  | 7540 km
+Houston                   | 95°20′54″W 29°44′29″N  | 7803 km
+Miami                     | 80°13′34″W 25°47′22″N  | 7127 km
+Atlanta                   | 84°22′4″W 33°44′22″N   | 6769 km
+Chicago                   | 87°38′7″W 41°50′53″N   | 6356 km
+Caracas                   | 66°55′8″W 10°30′11″N   | 7498 km
+Kiev                      | 30°30′53″E 50°26′7″N   | 2133 km
+Dubai                     | 55°17′13″E 25°12′54″N  | 5474 km
+Tashkent                  | 69°16′8″E 41°18′14″N   | 5234 km
+Madrid                    | 3°41′7″W 40°24′7″N     | 1265 km
+Geneva                    | 6°8′24″E 46°12′36″N    | 746 km
+Stockholm                 | 18°3′59″E 59°19′27″N   | 1432 km
+Bangkok                   | 100°30′53″E 13°45′7″N  | 9533 km
+Lima                      | 77°3′7″W 12°2′46″S     | 10171 km
+Dakar                     | 17°28′30″W 14°43′4″N   | 4374 km
+Johannesburg              | 28°1′41″E 26°10′5″S    | 9065 km
+Amsterdam                 | 4°54′53″E 52°21′7″N    | 358 km
+Casablanca                | 7°37′6″W 33°36′7″N     | 2081 km
+Seoul                     | 126°59′52″E 37°34′6″N  | 8858 km
+Manila                    | 120°58′49″E 14°36′22″N | 10734 km
+Monterrey                 | 100°19′55″W 25°40′19″N | 8465 km
+Berlin                    | 13°23′59″E 52°31′26″N  | 931 km
+Urumqi                    | 87°34′23″E 43°48′25″N  | 6222 km
+Chengdu                   | 104°4′5″E 30°40′19″N   | 8279 km
+Osaka                     | 135°30′14″E 34°41′28″N | 9500 km
+Kinshasa                  | 15°18′47″E 4°19′40″S   | 6380 km
+New Delhi                 | 77°12′0″E 28°36′0″N    | 6712 km
+Bengaluru                 | 77°33′29″E 12°58′19″N  | 8033 km
+Athens                    | 23°43′53″E 37°59′7″N   | 2392 km
+Baghdad                   | 44°23′31″E 33°20′26″N  | 4090 km
+Addis Ababa               | 38°41′53″E 9°2′7″N     | 5894 km
+Tehran                    | 51°25′21″E 35°40′26″N  | 4400 km
+Vancouver                 | 123°7′25″W 49°16′31″N  | 7579 km
+Toronto                   | 79°23′22″W 43°39′53″N  | 5712 km
+Buenos Aires              | 58°25′57″W 34°36′39″S  | 11131 km
+Kabul                     | 69°10′53″E 34°31′7″N   | 5709 km
+Vienna                    | 16°21′53″E 48°12′7″N   | 1235 km
+Melbourne                 | 144°58′23″E 37°49′5″S  | 16905 km
+Taipei                    | 121°34′6″E 25°2′9″N    | 9785 km
+Auckland                  | 174°45′47″E 36°50′53″S | 18336 km
+Los Angeles               | 118°13′55″W 34°2′57″N  | 8755 km
+Washington, D.C.          | 77°0′41″W 38°54′5″N    | 5896 km
+New York                  | 73°59′45″W 40°43′18″N  | 5569 km
+London                    | 0°7′7″W 51°30′7″N      | 1 km
+Istanbul                  | 28°58′27″E 41°1′3″N    | 2500 km
+Riyadh                    | 46°43′14″E 24°38′4″N   | 4949 km
+Cape Town                 | 18°25′59″E 33°55′5″S   | 9670 km
+Moscow                    | 37°36′49″E 55°45′15″N  | 2500 km
+Mexico City               | 99°7′59″W 19°26′40″N   | 8928 km
+Lagos                     | 3°23′23″E 6°26′43″N    | 5021 km
+Rome                      | 12°28′53″E 41°53′52″N  | 1433 km
+Beijing                   | 116°23′39″E 39°54′6″N  | 8141 km
+Nairobi                   | 36°48′53″E 1°16′53″S   | 6819 km
+Jakarta                   | 106°49′39″E 6°10′21″S  | 11714 km
+Bogota                    | 74°5′7″W 4°35′54″N     | 8501 km
+Cairo                     | 31°14′53″E 30°3′7″N    | 3511 km
+Shanghai                  | 121°26′4″E 31°13′6″N   | 9196 km
+Tokyo                     | 139°44′58″E 35°41′13″N | 9561 km
+Mumbai                    | 72°52′33″E 19°4′6″N    | 7192 km
+Paris                     | 2°21′11″E 48°51′29″N   | 343 km
+Santiago                  | 70°39′2″W 33°26′25″S   | 11671 km
+Kolkata                   | 88°22′9″E 22°34′10″N   | 7963 km
+Rio de Janeiro            | 43°12′44″W 22°54′26″S  | 9279 km
+Sao Paulo                 | 46°37′37″W 23°33′24″S  | 9498 km
+Sydney                    | 151°12′45″E 33°52′17″S | 16994 km
+Singapore                 | 103°51′14″E 1°17′42″N  | 10855 km
+Hong Kong                 | 114°10′59″E 22°18′25″N | 9625 km
+
+sheet World
+
+Count | Furthest   | Nearest
+------|------------|--------
+  243 | Wellington | London

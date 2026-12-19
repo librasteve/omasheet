@@ -328,6 +328,15 @@ pub mod qobject {
         /// Delete `count` columns from `first`.
         #[qinvokable]
         fn delete_columns(self: Pin<&mut File>, sheet: i32, first: i32, count: i32) -> QString;
+        /// Declare `count` columns from `first` as the types and units they
+        /// have, shown by `general`. Empty, or why not.
+        #[qinvokable]
+        fn set_columns_general(
+            self: Pin<&mut File>,
+            sheet: i32,
+            first: i32,
+            count: i32,
+        ) -> QString;
         /// Declare the type of `count` columns from `first` as `ty`, or with
         /// no `ty` leave them to take their type from their cells.
         #[qinvokable]
@@ -1670,6 +1679,11 @@ impl qobject::File {
                 Some(ty.as_str()).filter(|t| !t.is_empty()),
             )
         });
+    }
+
+    fn set_columns_general(self: Pin<&mut Self>, sheet: i32, first: i32, count: i32) -> QString {
+        let cols: Vec<usize> = (index(first)..index(first) + index(count)).collect();
+        self.try_edit(|doc| doc.set_columns_general(index(sheet), &cols))
     }
 
     fn set_column_format(

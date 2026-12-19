@@ -52,10 +52,9 @@ The list under "Format examples for <type>:" in `Set format…`, one section per
 |--------|-------|
 | `general` | natural, but inexact |
 | `'.2f` | grouped, two places |
-| `.0f` | no places |
-| `+.1f` | a sign, one place |
-| `.3g` | three significant digits |
 | `.3e` | e notation, three places |
+| `+.0f` | a sign, no places |
+| `.3g` | three significant digits |
 | `; ppm` | see Scales |
 
 ## Complex

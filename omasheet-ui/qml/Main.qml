@@ -4407,6 +4407,29 @@ ApplicationWindow {
         offerUnits();
         return problem;
     }
+    function setColumnsGeneral() {
+        var runs = selRuns(), undo = file.undoMark(), problem = "";
+        for (var k = 0; k < runs.length && problem.length === 0; k++)
+            problem = file.setColumnsGeneral(tab, runs[k][0], runs[k][1] - runs[k][0] + 1);
+        file.joinSince(undo);
+        offerUnits();
+        if (problem.length > 0)
+            errorDialog.say(problem);
+    }
+    // `Fix type` for column `c`, or if it is declared `Clear type`.
+    function toggleDeclared(c) {
+        var column = sheet.columns[c];
+        if (!column || (!column.declared && !column.type))
+            return;
+        var problem = "";
+        if (column.declared)
+            file.setColumnTypes(tab, c, 1, "");
+        else
+            problem = file.setColumnsGeneral(tab, c, 1);
+        offerUnits();
+        if (problem.length > 0)
+            errorDialog.say(problem);
+    }
     // Ask about cells that a change of type, unit or format leaves behind,
     // once the change, which may be made in two steps, is done.
     function offerUnits() {
@@ -6362,11 +6385,17 @@ ApplicationWindow {
                                         }
                                         win.selectLine(false, c, true);
                                     }
-                                    // Rename the column where its name is.
+                                    // On the type, fix or clear it, as the
+                                    // menu does; above it, rename the column where
+                                    // its name is.
                                     onDoubleClicked: function(mouse) {
                                         if (mouse.button !== Qt.LeftButton || win.sheet.isConsts || !headCell.column)
                                             return;
                                         win.notice = "";
+                                        if (typeLine.visible && mouse.y >= headLabels.y + typeLine.y) {
+                                            win.toggleDeclared(headCell.index);
+                                            return;
+                                        }
                                         if (!win.refusedRename(headCell.index))
                                             headCell.renaming = true;
                                     }
@@ -10335,6 +10364,17 @@ ApplicationWindow {
                 && (win.sheet.isConsts ? win.allFormattable() : true)
             onTriggered: win.pickFor(formatPopup)
         }
+        // The three above in one, with the type and unit the columns have.
+        MenuEntry {
+            // Where every column picked is declared, it takes that off again,
+            // and the format with it.
+            readonly property bool fixed: cellMenu.columns && !win.sheet.isConsts && win.sheet.columns.length > 0
+                && win.selCols().every(function(c) { return win.sheet.columns[c] && win.sheet.columns[c].declared; })
+            text: fixed ? "Clear type" : "Fix type"
+            visible: cellMenu.columns && !win.sheet.isConsts
+            enabled: visible && (cellMenu.editable || win.disjoint) && win.sheet.columns.length > 0
+            onTriggered: fixed ? win.setColumnTypes("") : win.setColumnsGeneral()
+        }
         // The columns' own entries, below the Set ones; Change to formula is last.
         MenuRule { visible: cellMenu.columns || (win.sheet.isConsts && win.allFormattable()) }
         MenuEntry {
@@ -11211,7 +11251,8 @@ ApplicationWindow {
                 ["Scientific", false], ["Complex", false]]],
             ["Text", [["String", false], ["Email", true], ["Url", true], ["Uuid", true]]],
             ["Dates and times", [["Datetime", false], ["Date", true], ["Clock", true], ["Duration", true]]],
-            ["Other", [["Boolean", false], ["Quantity", false], ["Currency", false], ["GPS", false], ["GPS_PointXYZ", true], ["GPS_PointXYZM", true], ["Color", false]]]
+            ["Navigation", [["GPS", false], ["GPS_PointXYZ", true], ["GPS_PointXYZM", true]]],
+            ["Other", [["Boolean", false], ["Quantity", false], ["Currency", false], ["Color", false]]]
         ]
         provider: function(text) {
             var out = [];

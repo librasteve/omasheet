@@ -187,12 +187,28 @@ pub struct QuantityFormat {
     /// is shown in its own unit, or the kind's own unit for a named kind.
     pub unit: Option<siquant::Unit>,
     pub number: Option<SciFormat>,
+    /// `; million` after all that, for money: the amount shown as so many of
+    /// it, then the word, `£1.25million`.
+    pub scale: Option<&'static siquant::Scale>,
 }
 
 impl QuantityFormat {
     /// Read `text`, a unit and perhaps `;` and a number format, for a column
     /// of the quantity type `id`.
     pub fn parse(text: &str, id: QId) -> Result<QuantityFormat, FormatError> {
+        // A scale word last, `GBP; .2f; million`, comes off first.
+        let scaled = text.rsplit_once(';').and_then(|(before, word)| {
+            let scale = siquant::scale_word(word.trim()).filter(|s| s.base == 10)?;
+            Some((before, scale))
+        });
+        let (text, scale) = match scaled {
+            // Nothing between the two, `GBP; ; million`, is no number format.
+            Some((before, scale)) => {
+                let before = before.trim_end();
+                (before.strip_suffix(';').unwrap_or(before), Some(scale))
+            }
+            None => (text, None),
+        };
         let (unit_part, number_part) = match text.split_once(';') {
             Some((u, n)) => (u, Some(n)),
             None => (text, None),
@@ -246,6 +262,26 @@ impl QuantityFormat {
             }
             Some(unit)
         };
+        // A second `;` of money is for a scale word, which is not one yet.
+        let currency = match &unit {
+            Some(u) => u
+                .to_string()
+                .split('.')
+                .next()
+                .is_some_and(|c| siquant::Registry::builtin().rate(c).is_some()),
+            None => id.named().is_some_and(|t| t.name() == "Currency"),
+        };
+        if currency
+            && let Some(n) = number_part
+            && let Some((spec, word)) = n.split_once(';')
+        {
+            let start = unit_part.chars().count() + 1 + spec.chars().count() + 1 + lead(word);
+            return Err(error(
+                start,
+                word.trim().chars().count(),
+                "a scale word, as `ppm` or `million`".to_string(),
+            ));
+        }
         let number = match number_part {
             None => flagged.then_some(uf),
             // `g; general`: the usual number format, which rounds.
@@ -299,7 +335,16 @@ impl QuantityFormat {
                 ));
             }
         }
-        Ok(QuantityFormat { unit, number })
+        if let Some(s) = scale
+            && !currency
+        {
+            return Err(error(0, 1, format!("`{}` scales only money", s.symbol)));
+        }
+        Ok(QuantityFormat {
+            unit,
+            number,
+            scale,
+        })
     }
 
     /// Whether the column shows its unit once, in its head, and its cells
@@ -408,6 +453,17 @@ fn takes_si_prefixes(symbol: &str) -> bool {
 
 impl fmt::Display for QuantityFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.unscaled(f)?;
+        match self.scale {
+            Some(s) => write!(f, "; {}", s.symbol),
+            None => Ok(()),
+        }
+    }
+}
+
+impl QuantityFormat {
+    /// All of it but the scale.
+    fn unscaled(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // The flags of the unit go before it; where there is no unit, they
         // stay with the number.
         let lead = self.number.filter(|n| {

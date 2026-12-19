@@ -65,6 +65,37 @@ pub fn money(text: &str, at: usize) -> Option<(Unit, usize)> {
     Some((unit, start))
 }
 
+/// The scale word, `million` or `bn`, written at `text[at..]`: its power of
+/// ten and where it ends.
+pub fn scale_word_at(text: &str, at: usize) -> Option<(i16, usize)> {
+    let end = at + text[at..]
+        .find(|c: char| !c.is_ascii_alphabetic())
+        .unwrap_or(text.len() - at);
+    let sc = siquant::scale_word(&text[at..end]).filter(|s| s.base == 10)?;
+    let goes_on = text[end..]
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_alphanumeric() && !MONEY.contains(&c) || c == '_');
+    (!goes_on).then_some((sc.exp, end))
+}
+
+/// The currency written after a scale word, by its sign or its code, with or
+/// without a space: the `GBP` of `2million GBP`. Also where it ends.
+pub fn currency_after(text: &str, at: usize) -> Option<(Unit, usize)> {
+    let start = at + usize::from(text[at..].starts_with(' '));
+    let end = start + run(&text[start..]);
+    if end == start
+        || text[end..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    let unit = Unit::parse(&text[start..end], Scope::Live).ok()?;
+    (unit.dims() == siquant::Dim::of(siquant::Base::Currency)).then_some((unit, end))
+}
+
 /// The length in bytes of the run of symbol characters at the start of `s`.
 fn run(s: &str) -> usize {
     s.char_indices()
@@ -120,6 +151,13 @@ pub fn tail(text: &str, at: usize) -> Option<(Tail, usize)> {
     let first = run(rest);
     if first == 0 {
         return None;
+    }
+
+    // A scale word straight before its currency's sign, `2million€`.
+    if let Some((exp, end)) = scale_word_at(text, at)
+        && currency_after(text, end).is_some()
+    {
+        return Some((Tail::Scale { base: 10, exp }, end));
     }
 
     // A scale word, `ppm`, is a scale as it stands: no `.` after it.

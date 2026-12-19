@@ -85,6 +85,8 @@ pub struct NumFormat {
     pub width: Option<usize>,
     pub precision: Option<usize>,
     pub conv: Conv,
+    /// `e-3`: the power of ten after an `e`, the same for every cell.
+    pub exponent: Option<i32>,
     /// `; ppm`: the number shown in a scale, as that many of it, then its
     /// word: `Decimal[.1f; ppm]` shows 0.000005 as `5.0ppm`.
     pub scale: Option<&'static siquant::Scale>,
@@ -157,6 +159,7 @@ impl NumFormat {
             width: None,
             precision: None,
             conv: Conv::Dec,
+            exponent: None,
             scale,
             text: whole.to_string(),
         };
@@ -204,7 +207,7 @@ impl NumFormat {
         let Some(c) = text[k..].chars().next() else {
             return Err(error(k, 0, "must end in a conversion, as 'd' or 'f'"));
         };
-        let rest = k + c.len_utf8();
+        let mut rest = k + c.len_utf8();
         match c {
             '*' => return Err(error(k, 1, "a width is a number, not `*`")),
             'h' | 'l' | 'L' | 'j' | 'z' | 't' => {
@@ -214,6 +217,21 @@ impl NumFormat {
         }
         f.conv = Conv::from_letter(c)
             .ok_or_else(|| error(k, c.len_utf8(), format!("`{c}` is not a conversion")))?;
+        if matches!(f.conv, Conv::Exp { .. }) {
+            let sign = usize::from(matches!(bytes.get(rest), Some(b'-' | b'+')));
+            let digits = text[rest + sign..]
+                .bytes()
+                .take_while(u8::is_ascii_digit)
+                .count();
+            if digits > 0 {
+                let end = rest + sign + digits;
+                match text[rest..end].parse::<i32>() {
+                    Ok(n) if n.abs() <= 300 => f.exponent = Some(n),
+                    _ => return Err(error(rest, end - rest, "exponent at most 300")),
+                }
+                rest = end;
+            }
+        }
         if rest < text.len() {
             return Err(error(
                 rest,
@@ -290,6 +308,16 @@ mod tests {
 
     fn refused(text: &str) -> String {
         NumFormat::parse(text).expect_err(text).message
+    }
+
+    #[test]
+    fn an_e_takes_a_fixed_exponent() {
+        assert_eq!(read(".0e-2").exponent, Some(-2));
+        assert_eq!(read("e3").exponent, Some(3));
+        assert_eq!(read(".3e").exponent, None);
+        assert!(NumFormat::parse(".2f-3").is_err());
+        assert!(NumFormat::parse("e-").is_err());
+        assert!(NumFormat::parse("e-999").is_err());
     }
 
     #[test]

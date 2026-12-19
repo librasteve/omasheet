@@ -2011,20 +2011,19 @@ fn a_workbook_sheet_as_a_table_shows_what_an_import_of_it_shows() {
     // Workbooks of values only, as another program writes them: an export
     // of the budget from before it held money, and a sample from Microsoft.
     let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
-    let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
-    for (dir, file, sheet) in [
-        (fixtures, "budget.xlsx", "Sales"),
-        (fixtures, "budget.xlsx", "Summary"),
-        (examples, "financial-sample.xlsx", "Sheet1"),
+    for (file, sheet) in [
+        ("budget.xlsx", "Sales"),
+        ("budget.xlsx", "Summary"),
+        ("financial-sample.xlsx", "Sheet1"),
     ] {
-        let bytes = std::fs::read(format!("{dir}/{file}")).unwrap();
+        let bytes = std::fs::read(format!("{fixtures}/{file}")).unwrap();
         let imported = xlsx::import(&bytes, Options::default()).unwrap();
         let mut imp = omasheet_engine::Document::from_text(&imported.source);
-        imp.set_base(dir);
+        imp.set_base(fixtures);
         let mut table = omasheet_engine::Document::from_text(&format!(
             "view T := dataframe['{file}#{sheet}']\n"
         ));
-        table.set_base(dir);
+        table.set_base(fixtures);
         assert!(table.snapshot().problems.is_empty(), "{file}#{sheet}");
         let at = imp
             .snapshot()
@@ -2047,7 +2046,7 @@ fn a_workbook_sheet_as_a_table_shows_what_an_import_of_it_shows() {
         // whole there, where the import holds a number and shows it cut and
         // marked: the same digits as far as it goes.
         let view = format!("view T := dataframe['{file}#{sheet}']\n");
-        let read = declared_as_first_read(&view, &table, dir);
+        let read = declared_as_first_read(&view, &table, fixtures);
         let (imported, tabled) = (shown_rows(&imp, at), shown_rows(&read, 0));
         assert_eq!(imported.len(), tabled.len(), "{file}#{sheet}");
         for (a, b) in imported.iter().flatten().zip(tabled.iter().flatten()) {
@@ -2510,7 +2509,7 @@ fn geoparquet_of_another_tool_is_read_by_its_geo_metadata() {
 fn geopandas_geoparquet_points_are_read_in_both_encodings() {
     // Written by GeoPandas (its test data, GeoParquet 1.1.0): Well-Known
     // Binary and the native encoding, with `POINT EMPTY` and null rows.
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
     for file in ["geopandas-points-wkb.parquet", "geopandas-points-native.parquet"] {
         let bytes = std::fs::read(format!("{dir}/{file}")).unwrap();
         let back = parquet::import("t", &bytes).unwrap_or_else(|e| panic!("{file}: {e}"));

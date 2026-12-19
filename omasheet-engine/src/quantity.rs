@@ -819,6 +819,45 @@ pub fn dress(v: Value, id: QId, column: Option<&Unit>) -> Result<Value, String> 
 /// A quantity as its column's format shows it: in the format's unit, if it
 /// can be, and its number as the format says.
 pub fn show_in(q: &Quantity, f: &omasheet_omx::colfmt::QuantityFormat, style: &Style) -> String {
+    let Some(scale) = f.scale else {
+        return show_unscaled(q, f, style);
+    };
+    // So many of the scale, then its word after the number.
+    let by = omasheet_omx::units::power(scale.base, scale.exp);
+    let scaled = match &f.unit {
+        Some(unit) => q.convert(unit).unwrap_or_else(|_| q.clone()),
+        None => q.clone(),
+    };
+    match Quantity::new(scaled.value() / by, scaled.sigma() / by, scaled.unit().clone()) {
+        Ok(small) => with_word(&show_unscaled(&small, f, style), &scale.symbol),
+        Err(_) => show_unscaled(q, f, style),
+    }
+}
+
+/// `shown` with `word` after its number: `£1.25million`, `1.25million¥`, and
+/// a space before a code, `1.25million CHF`.
+fn with_word(shown: &str, word: &str) -> String {
+    let Some(first) = shown.find(|c: char| c.is_ascii_digit()) else {
+        return shown.to_string();
+    };
+    let mut end = first;
+    for (i, c) in shown[first..].char_indices() {
+        if c.is_ascii_digit() {
+            end = first + i + 1;
+        } else if c.is_alphabetic() || (!matches!(c, '.' | ',' | '\'') && !c.is_whitespace()) {
+            break;
+        }
+    }
+    let (number, rest) = shown.split_at(end);
+    let gap = if rest.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        " "
+    } else {
+        ""
+    };
+    format!("{number}{word}{gap}{rest}")
+}
+
+fn show_unscaled(q: &Quantity, f: &omasheet_omx::colfmt::QuantityFormat, style: &Style) -> String {
     let (converted, fits) = match &f.unit {
         Some(unit) => match q.convert(unit) {
             Ok(c) => (c, true),
@@ -827,7 +866,7 @@ pub fn show_in(q: &Quantity, f: &omasheet_omx::colfmt::QuantityFormat, style: &S
         None => (q.clone(), false),
     };
     // type-spike: with no number format the number is shown in full.
-    if f.number.is_none() {
+    if f.number.is_none() && f.scale.is_none() {
         let head = fits && f.lifts(false);
         return literal(&converted, !head);
     }

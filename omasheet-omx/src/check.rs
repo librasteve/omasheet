@@ -162,6 +162,7 @@ impl Column {
             return Some(Cow::Owned(Format::Quantity(QuantityFormat {
                 unit,
                 number: Some(Default::default()),
+                scale: None,
             })));
         }
         self.format_as(self.format.as_ref())
@@ -182,6 +183,7 @@ impl Column {
                 Some(Cow::Owned(Format::Quantity(QuantityFormat {
                     unit: Some(unit),
                     number: q.number,
+                    scale: q.scale,
                 })))
             }
             // A `Time` left to cells written as a clock is shown as one.
@@ -201,6 +203,7 @@ impl Column {
                 Some(Cow::Owned(Format::Quantity(QuantityFormat {
                     unit: Some(unit),
                     number,
+                    scale: None,
                 })))
             }
             (None, _) => None,

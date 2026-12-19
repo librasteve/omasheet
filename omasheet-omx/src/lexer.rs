@@ -249,12 +249,35 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
         let start = i;
         // Money written the other way round: the sign first, `€5.50`, `$100`.
         if units && let Some((unit, at)) = units::money(text, i) {
-            let (tok, end) =
-                number(text, at, false).map_err(|(msg, s, e)| Diagnostic::new(span(s, e), msg))?;
-            let raw = || text[at..end].replace('_', "");
+            // A scale word may follow the amount, `£2million`.
+            let digits = at + text[at..]
+                .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '_')))
+                .unwrap_or(text.len() - at);
+            let scale = units::scale_word_at(text, digits);
+            let amount = if scale.is_some() {
+                &text[..digits]
+            } else {
+                text
+            };
+            let (tok, mut end) = number(amount, at, false)
+                .map_err(|(msg, s, e)| Diagnostic::new(span(s, e), msg))?;
+            let exp = scale.map_or(0, |(exp, after)| {
+                end = after;
+                exp
+            });
+            let raw = || {
+                let raw = amount[at..if scale.is_some() { digits } else { end }].replace('_', "");
+                if exp == 0 {
+                    raw
+                } else {
+                    format!("{raw}e{exp}")
+                }
+            };
             let (value, sigma) = match tok {
-                Tok::Int(n, Base::Dec) => (n as f64, 0.0),
-                Tok::Decimal(_) | Tok::Float(_) => (raw().parse().unwrap_or(f64::NAN), 0.0),
+                Tok::Int(n, Base::Dec) if exp == 0 => (n as f64, 0.0),
+                Tok::Int(_, Base::Dec) | Tok::Decimal(_) | Tok::Float(_) => {
+                    (raw().parse().unwrap_or(f64::NAN), 0.0)
+                }
                 Tok::Scientific(..) => {
                     return Err(Diagnostic::new(span(start, end), MONEY_EXACT)
                         .with_help("write the amount alone, `€5.50`"));
@@ -975,6 +998,15 @@ fn number(text: &str, i: usize, units: bool) -> Result<(Tok, usize), NumErr> {
                     .map_err(|_| (format!("`{raw}` is not a number"), i, j))?;
                 Ok((Tok::Quantity(v, 0.0, unit), uend))
             }
+            // A currency after a scale word makes it money: `2million GBP`.
+            Tail::Scale { base: 10, exp } if units::currency_after(text, uend).is_some() => {
+                let v: f64 = format!("{raw}e{exp}")
+                    .parse()
+                    .map_err(|_| (format!("`{raw}` is not a number"), i, j))?;
+                let (unit, end) = units::currency_after(text, uend)
+                    .ok_or_else(|| ("not an amount of money".to_string(), i, uend))?;
+                Ok((Tok::Quantity(v, 0.0, unit), end))
+            }
             Tail::Scale { base, exp } => scaled(&raw, is_float, frac_digits, base, exp)
                 .map(|tok| (tok, uend))
                 .map_err(|said| (said, i, uend)),
@@ -1354,6 +1386,16 @@ mod tests {
         // A sign with no amount is no money.
         assert!(lex("€", 0, 0).is_err());
         assert!(lex("€x", 0, 0).is_err());
+    }
+
+    #[test]
+    fn money_takes_a_scale_word() {
+        for text in ["£2million", "£2mn", "2million GBP", "2million£", "2million £"] {
+            assert_eq!(quantity(text), (2e6, 0.0, "GBP".into()), "{text}");
+        }
+        assert_eq!(quantity("$2.5bn"), (2.5e9, 0.0, "USD".into()));
+        // A space before the code is only after a scale word.
+        assert!(matches!(lex("2million m", 0, 0).unwrap()[0].tok, Tok::Int(2_000_000, _)));
     }
 
     #[test]

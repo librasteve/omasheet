@@ -250,6 +250,15 @@ fn places(size: Size, f: &NumFormat) -> Option<String> {
             }
             Some(text)
         }
+        Conv::Exp { upper } if f.exponent.is_some() => {
+            let k = f.exponent.unwrap_or(0);
+            let mut text = shifted(size, k, p)?;
+            if f.alt && p == 0 {
+                text.push('.');
+            }
+            let letter = if upper { 'E' } else { 'e' };
+            Some(format!("{text}{letter}{k}"))
+        }
         Conv::Exp { upper } => {
             let (mantissa, e) = scientific(size, p);
             Some(exponent_form(mantissa, e, p == 0 && f.alt, upper))
@@ -311,26 +320,48 @@ fn fixed(size: Size, p: usize) -> Option<String> {
             if r.magnitude() >= MAX_DIGITS {
                 return None;
             }
-            let (digits, scale) = (r.unscaled().unsigned_abs().to_string(), r.scale() as i64);
-            // The size times ten to the `p`, as a whole number of digits.
-            let shift = p as i64 - scale;
-            let n = if shift >= 0 {
-                digits + &"0".repeat(shift as usize)
-            } else {
-                rounded(&digits, (-shift) as usize)
-            };
-            let n = if n.len() <= p {
-                "0".repeat(p + 1 - n.len()) + &n
-            } else {
-                n
-            };
-            let (whole, part) = n.split_at(n.len() - p);
-            Some(if p == 0 {
-                whole.to_string()
-            } else {
-                format!("{whole}.{part}")
-            })
+            let digits = r.unscaled().unsigned_abs().to_string();
+            Some(placed(digits, r.scale() as i64, p))
         }
+    }
+}
+
+/// The size in units of ten to the `k`, with `p` places.
+fn shifted(size: Size, k: i32, p: usize) -> Option<String> {
+    match size {
+        Size::Float(x) => fixed(Size::Float(x / 10f64.powi(k)), p),
+        Size::Exact(r) => {
+            if i64::from(r.magnitude() as i32) - i64::from(k) >= MAX_DIGITS as i64 {
+                return None;
+            }
+            let digits = r.unscaled().unsigned_abs().to_string();
+            Some(placed(digits, r.scale() as i64 + i64::from(k), p))
+        }
+    }
+}
+
+/// `digits` over ten to the `scale`, written with `p` places.
+fn placed(digits: String, scale: i64, p: usize) -> String {
+    // The size times ten to the `p`, as a whole number of digits.
+    let shift = p as i64 - scale;
+    let n = if shift >= 0 {
+        let n = digits + &"0".repeat(shift as usize);
+        // Nought stays one nought before the places.
+        let kept = n.trim_start_matches('0');
+        kept.to_string()
+    } else {
+        rounded(&digits, (-shift) as usize)
+    };
+    let n = if n.len() <= p {
+        "0".repeat(p + 1 - n.len()) + &n
+    } else {
+        n
+    };
+    let (whole, part) = n.split_at(n.len() - p);
+    if p == 0 {
+        whole.to_string()
+    } else {
+        format!("{whole}.{part}")
     }
 }
 
@@ -467,6 +498,20 @@ mod tests {
         assert_eq!(shown(1.0, 2.0, " .0f").as_deref(), Some(" 1+2i"));
         assert!(fmt(".2f").takes(S::Complex));
         assert!(!fmt("d").takes(S::Complex));
+    }
+
+    #[test]
+    fn a_fixed_exponent_is_the_same_for_every_number() {
+        let style = Style::default();
+        let shown = |d: Dec, text: &str| format_number(&Value::Decimal(d), &fmt(text), &style);
+        let pi = Dec::new(314, 2).unwrap();
+        assert_eq!(shown(pi, ".0e-2").as_deref(), Some("314e-2"));
+        assert_eq!(shown(pi, ".3e3").as_deref(), Some("0.003e3"));
+        assert_eq!(shown(Dec::new(0, 0).unwrap(), ".1e-3").as_deref(), Some("0.0e-3"));
+        assert_eq!(
+            format_number(&Value::Float(-0.00125), &fmt(".2e-3"), &style).as_deref(),
+            Some("-1.25e-3")
+        );
     }
 
     #[test]
