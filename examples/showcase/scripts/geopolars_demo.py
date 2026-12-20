@@ -4,7 +4,7 @@
 # ///
 """omasheet -> GeoParquet -> GeoPolars -> GeoParquet -> omasheet.
 
-Run from the repository: `uv run scripts/geopolars_demo.py`.
+Run from the repository: `uv run examples/showcase/scripts/geopolars_demo.py`.
 """
 
 import os
@@ -20,7 +20,7 @@ os.environ["POLARS_GEOPARQUET_WRITE"] = "1.1"
 import geopolars as gpl
 import polars as pl
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 OMASHEET = os.environ.get("OMASHEET") or shutil.which("omasheet") or str(ROOT / "target/debug/omasheet")
 WORK = Path(tempfile.mkdtemp(prefix="omasheet-geopolars-"))
 EDINBURGH = (-3.1883, 55.9533)

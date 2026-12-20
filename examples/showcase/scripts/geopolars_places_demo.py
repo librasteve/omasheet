@@ -5,7 +5,7 @@
 """6 million Overture places through GeoPolars, and the answers in omasheet.
 
 Run from the repository: `demo_data/fetch.sh`, then
-`uv run scripts/geopolars_places_demo.py`.
+`uv run examples/showcase/scripts/geopolars_places_demo.py`.
 """
 
 import os
@@ -21,7 +21,7 @@ os.environ["POLARS_GEOPARQUET_WRITE"] = "1.1"
 import geopolars as gpl
 import polars as pl
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 PLACES = ROOT / "demo_data/overture_places.parquet"
 OUT = ROOT / "target/geopolars-demo"
 OMASHEET = os.environ.get("OMASHEET") or shutil.which("omasheet") or str(ROOT / "target/debug/omasheet")
@@ -156,7 +156,7 @@ omx = """// Six million places, asked three questions.
 // omasheet opens those files as they are: no export, no CSV, and a point is
 // still a point.
 //
-// Written by scripts/geopolars_places_demo.py, which overwrites this file
+// Written by examples/showcase/scripts/geopolars_places_demo.py, which overwrites this file
 // each time it runs.
 
 // The source, untouched: every place as Overture publishes it, read from the
