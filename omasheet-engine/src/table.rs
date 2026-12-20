@@ -141,7 +141,11 @@ impl Held {
                     .columns()
                     .first()
                     .cloned()?;
-                // A GeoParquet point column is held as a struct of floats.
+                // A GeoParquet point column is held as a struct of floats,
+                // without the extension type a native one may be marked with.
+                if crate::dtype::gps_dims(column.dtype()).is_some() {
+                    return Some(column.as_materialized_series().to_storage().clone().into_column());
+                }
                 if column.dtype().to_storage() == DataType::Binary
                     && crate::geoparquet::geo_points(path).iter().any(|(p, _)| p == name)
                 {

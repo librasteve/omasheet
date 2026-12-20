@@ -78,6 +78,15 @@ polars = { version = "0.55", default-features = false, features = [
     "rank",
     "rolling_window",
     "abs",
+    # What a filter calls: rounding, maths, month ends and counting the
+    # pieces of a split text.
+    "sign",
+    "round_series",
+    "log",
+    "trigonometry",
+    "month_start",
+    "month_end",
+    "list_count",
 ] }
 regex = "1"
 # The exact rational behind `Fraction` (decimal-and-fraction).

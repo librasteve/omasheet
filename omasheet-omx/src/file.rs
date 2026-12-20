@@ -43,7 +43,7 @@ pub struct FileAst {
 pub const PLOT_KEYS: &str = "type, data, x, y, y2, color, title, width, height, k, bins, levels, labels, ticks, units, origin, logx, logy, fit, map, shade, legend, palette";
 
 /// The controls of a plot that are `true` or `false`.
-pub const PLOT_FLAGS: [&str; 4] = ["logx", "logy", "legend", "shade"];
+pub const PLOT_FLAGS: [&str; 3] = ["logx", "logy", "legend"];
 
 /// The words of a plot's `map`, a pair for each choice: the coastlines or a
 /// street map, in color or not, faint or not.

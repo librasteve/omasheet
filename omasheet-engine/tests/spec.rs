@@ -4536,6 +4536,8 @@ fn split_and_join_take_a_value_apart_and_put_it_back() {
     assert_eq!(calc("(10.5(3)kg).split()"), "[10.5, 0.3, 'kg']");
     assert_eq!(calc("'a,b,c'.split(',')"), "['a', 'b', 'c']");
     assert_eq!(calc("join('String', '-', 'a', 'b')"), "a-b");
+    assert_eq!(calc("join('String', ',', 'a,b,c'.split(','))"), "a,b,c");
+    assert_eq!(calc("join('String', '-', 'a,b'.split(','), 'c')"), "a-b-c");
     // What cannot be split or joined is refused before it runs.
     for (expr, said) in [
         ("true.split()", "a `Boolean` has no parts"),

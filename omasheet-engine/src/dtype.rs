@@ -295,7 +295,10 @@ pub fn gps_dtype(dims: usize) -> DataType {
 /// How many parts the point is that a dtype holds, 2, 3 or 4, if it is one
 /// of the structs of [`gps_dtype`].
 pub fn gps_dims(dtype: &DataType) -> Option<usize> {
-    (2..=4).find(|n| *dtype == gps_dtype(*n))
+    // Polars marks a native point with GeoArrow's extension type: what it is
+    // stored as is the struct.
+    let storage = dtype.to_storage();
+    (2..=4).find(|n| storage == gps_dtype(*n))
 }
 
 /// The parts of one value of a [`gps_dtype`] column, longitude first, each

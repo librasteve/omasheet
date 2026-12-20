@@ -65,6 +65,13 @@ pub fn wkb_point(bytes: &[u8]) -> Option<WkbPoint> {
     Gps::of(&parts).map(WkbPoint::Point)
 }
 
+/// How GeoParquet holds a column of points of so many parts: natively, as
+/// the struct of floats Polars and GeoArrow have, except with a measure,
+/// which GeoParquet 1.1 takes only as Well-Known Binary.
+pub fn encoding(dims: usize) -> &'static str {
+    if dims < 4 { "point" } else { "WKB" }
+}
+
 /// The `geo` metadata of a GeoParquet file whose geometry columns are the
 /// point columns named, each with its number of parts: the first is the
 /// primary geometry. The CRS is left out, which GeoParquet takes as
@@ -80,7 +87,7 @@ pub fn geo_metadata(columns: &[(String, usize)]) -> Option<String> {
         };
         map.insert(
             name.clone(),
-            serde_json::json!({"encoding": "WKB", "geometry_types": [kind]}),
+            serde_json::json!({"encoding": encoding(*dims), "geometry_types": [kind]}),
         );
     }
     Some(
@@ -269,7 +276,7 @@ mod tests {
         assert_eq!(
             geo_columns(&json),
             [
-                ("A".to_string(), "WKB".to_string(), Some(2)),
+                ("A".to_string(), "point".to_string(), Some(2)),
                 ("B".to_string(), "WKB".to_string(), Some(4))
             ]
         );

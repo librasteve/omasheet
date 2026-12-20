@@ -315,7 +315,7 @@ pub(super) fn draw(
             );
         }
     }
-    for &level in &levels {
+    for &level in levels.iter().filter(|_| spec.lines) {
         let mut d = String::new();
         // The longest piece of the line carries its value.
         let mut longest = (0.0, 0.0, 0.0);

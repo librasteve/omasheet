@@ -55,7 +55,7 @@ The parts SHALL be, in order:
 | `String` | the pieces of the text between the occurrences of a delimiter |
 
 A `Fraction` that is a whole number SHALL split to the number and 1. A `Currency` is a `Quantity` for this, with the amount, a zero uncertainty and the currency as the unit.
-`x.split(delimiter)` of a `String` SHALL take the delimiter, a `String` that is not empty, and `join('String', delimiter, pieces…)` SHALL write the pieces with it between them. Every other type SHALL take no delimiter, and it SHALL be an error to give one.
+`x.split(delimiter)` of a `String` SHALL take the delimiter, a `String` that is not empty, and `join('String', delimiter, pieces…)` SHALL give one `String`, the pieces written with it between them. A piece that is a vector SHALL give each of its values as a piece, the empty ones left out, so that `join('String', d, x.split(d))` is `x`. Every other type SHALL take no delimiter, and it SHALL be an error to give one.
 
 #### Scenario: A point
 
@@ -91,7 +91,7 @@ A `Fraction` that is a whole number SHALL split to the number and 1. A `Currency
 
 - **GIVEN** the text `a,b,c`
 - **WHEN** `s.split(',')` is asked for
-- **THEN** it is `['a', 'b', 'c']`, and `join('String', ',', 'a', 'b', 'c')` is `a,b,c` again
+- **THEN** it is `['a', 'b', 'c']`, and `join('String', ',', 'a', 'b', 'c')` is `a,b,c` again, as is `join('String', ',', 'a,b,c'.split(','))`
 
 #### Scenario: A delimiter for another type
 

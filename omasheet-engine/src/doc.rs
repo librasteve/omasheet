@@ -2331,6 +2331,9 @@ fn plot_control_ok(key: &str, value: &str) -> Result<(), String> {
     if omasheet_omx::file::PLOT_FLAGS.contains(&key) && value != "true" && value != "false" {
         return Err(format!("`{key}` is `true` or `false`"));
     }
+    if key == "shade" && !["true", "false", "none"].contains(&value) {
+        return Err("`shade` is `true`, `false` or `none`".to_string());
+    }
     if key == "palette" && !omasheet_omx::file::PLOT_PALETTES.contains(&value) {
         return Err(format!(
             "`palette` is {}",
@@ -8424,7 +8427,7 @@ mod tests {
         assert_eq!(shown(&[("N", "* != 2 or *.is_null()")]), Ok(vec![1, 2]));
         assert_eq!(shown(&[("N", "0 < * <= 5")]), Ok(vec![0, 3]));
         assert_eq!(shown(&[("N", "N > 5")]), Ok(vec![1]));
-        // Any function the directory has under a Polars name (D162).
+        // Any function, the file's own included.
         assert_eq!(shown(&[("N", "sqrt(*) > 3")]), Ok(vec![1]));
         assert_eq!(shown(&[("N", "floor(* / 3) == 3")]), Ok(vec![1]));
         assert_eq!(shown(&[("N", "abs(* - 10) < 5")]), Ok(vec![1]));
@@ -8453,11 +8456,6 @@ mod tests {
             shown(&[("N", "* + 1")])
                 .unwrap_err()
                 .contains("true or false")
-        );
-        assert!(
-            shown(&[("N", "* > today()")])
-                .unwrap_err()
-                .contains("cannot call `today`")
         );
         // And checked alone, as the popup does with each key.
         assert_eq!(doc.check_filter(0, 1, "0 < * <= 5"), Ok(()));
@@ -9149,6 +9147,23 @@ mod tests {
             }
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_filter_takes_any_function_of_its_cell() {
+        let d = Document::from_text(
+            "fn Big(x) = x > 2\n\nsheet T\n\n| N | G |\n| --- | --- |\n| 1 | 51.5,-0.1 |\n| 3 | 151,-33 |\n",
+        );
+        for (column, filter, rows) in [
+            ("N", "*.sqrt() > 1", vec![1]),
+            ("N", "Big(*)", vec![1]),
+            ("N", "*.rank() == 1", vec![0]),
+            ("G", "*.lat() < -1°", vec![1]),
+            ("G", "*.lon() > 100°", vec![1]),
+        ] {
+            let shown = d.shown_rows(0, &[(column.into(), filter.into())]);
+            assert_eq!(shown, Ok(rows), "{filter}");
+        }
     }
 
     #[test]

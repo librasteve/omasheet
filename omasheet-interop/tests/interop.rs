@@ -2446,8 +2446,8 @@ fn a_point_column_is_written_as_geoparquet_and_read_back() {
     let raw = String::from_utf8_lossy(bytes);
     for want in [
         r#""primary_column":"A""#,
-        r#""A":{"encoding":"WKB","geometry_types":["Point"]}"#,
-        r#""B":{"encoding":"WKB","geometry_types":["Point Z"]}"#,
+        r#""A":{"encoding":"point","geometry_types":["Point"]}"#,
+        r#""B":{"encoding":"point","geometry_types":["Point Z"]}"#,
         r#""C":{"encoding":"WKB","geometry_types":["Point ZM"]}"#,
     ] {
         assert!(raw.contains(want), "no {want} in the geo metadata");
@@ -2518,4 +2518,16 @@ fn geopandas_geoparquet_points_are_read_in_both_encodings() {
         assert!(back.source.contains("40.0,40.0"), "{file}:\n{}", back.source);
         assert!(back.notices.is_empty(), "{file}: {:?}", back.notices);
     }
+}
+
+#[test]
+fn native_points_as_polars_writes_them_are_read() {
+    // Written by GeoPolars 0.1.0 through Polars: GeoParquet 1.1's native
+    // `point`, the struct marked with GeoArrow's extension type.
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    let bytes = std::fs::read(format!("{dir}/polars-points-native.parquet")).unwrap();
+    let back = parquet::import("t", &bytes).expect("imports");
+    assert!(back.source.contains(": GPS_PointXYZ"), "{}", back.source);
+    assert!(back.source.contains("-4.2202,56.5452,1214.0"), "{}", back.source);
+    assert!(back.notices.is_empty(), "{:?}", back.notices);
 }

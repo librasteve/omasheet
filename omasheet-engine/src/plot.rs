@@ -486,6 +486,7 @@ pub fn draw_as(
     spec.bins = plot.bins;
     spec.levels = plot.levels;
     spec.shade = plot.shade;
+    spec.lines = plot.lines;
     spec.labels = plot.labels.into();
     spec.ticks = plot.ticks.into();
     spec.units = plot.units.into();

@@ -174,8 +174,8 @@ and `not`, each with an example (the text is
 
 A filter compares values, not what is shown, so `* == 3` finds a cell shown
 as `3.00`. An empty cell fails every comparison: `* != 3` hides empty cells
-too, and `* != 3 or * == ''` keeps them. On a view every filter is one
-Polars pass over the column. The [expressions](expressions.md#functions)
+too, and `* != 3 or * == ''` keeps them. A filter may call any function of its cell, your own included; most tests of text and dates, rounding and maths, conversions, your own functions of these, and a point's `lat()`, `lon()` and `alt()` against degrees or a length, are one
+Polars pass over the column on a view, and the rest are worked out a row at a time. The [expressions](expressions.md#functions)
 lists the functions.
 
 A filter is a view and nothing more: the file, a save and an export still

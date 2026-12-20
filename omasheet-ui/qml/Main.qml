@@ -1488,12 +1488,18 @@ ApplicationWindow {
     // The columns (by name) and rows (by number) in force.
     readonly property var readerHidden: {
         colViewRev;
-        var cols = {}, rows = {}, n = 0;
+        var cols = {}, rows = {};
         var st = sheet ? (colView[sheet.name] || {}).stack || [] : [];
         for (var i = 0; i < st.length; i++) {
-            for (var c = 0; c < st[i].cols.length; c++) { cols[st[i].cols[c]] = true; n++; }
-            for (var r = 0; r < st[i].rows.length; r++) { rows[st[i].rows[r]] = true; n++; }
+            for (var c = 0; c < st[i].cols.length; c++) cols[st[i].cols[c]] = true;
+            for (var r = 0; r < st[i].rows.length; r++) rows[st[i].rows[r]] = true;
         }
+        // Each row and column of the sheet counts once, however many hides
+        // span it; one since deleted or renamed counts not at all.
+        var n = Object.keys(rows).filter(function(r) { return +r < sheet.nrows; }).length;
+        for (var k = 0; sheet && sheet.columns && k < sheet.columns.length; k++)
+            if (cols[sheet.columns[k].name])
+                n++;
         return { cols: cols, rows: rows, count: n };
     }
     readonly property int hiddenByReader: readerHidden.count
@@ -6948,8 +6954,11 @@ ApplicationWindow {
                                         ToolTip.visible: !cellMenu.visible && !win.editing
                                             && (failed ? containsMouse || cellItem.current : previewable)
                                         ToolTip.delay: containsMouse ? 400 : 0
+                                        // The text stands whether or not there is a link:
+                                        // one that changes as the tip is asked for comes
+                                        // too late to be shown.
                                         ToolTip.text: failed ? cellItem.cell.e
-                                            : previewable ? (Qt.platform.os === "osx" ? "\u2318" : "Ctrl") + "-click to open" : ""
+                                            : (Qt.platform.os === "osx" ? "\u2318" : "Ctrl") + "-click to open"
                                         // A link in the cell under the pointer, opened with Ctrl and a click.
                                         readonly property string link: containsMouse
                                             ? cellText.linkAt(mouseX - cellText.x, mouseY - cellText.y) : ""
@@ -8891,11 +8900,11 @@ ApplicationWindow {
                         width: parent.width
                         spacing: 6
                         Repeater {
-                            model: [["Shaded", ""], ["Lines", "false"]]
+                            model: [["Shaded", ""], ["Lines", "false"], ["None", "none"]]
                             SettingsChip {
                                 required property var modelData
                                 text: modelData[0]
-                                on: (modelData[1] === "false") === (win.plotInfo.controls.shade === "false")
+                                on: modelData[1] === (win.plotInfo.controls.shade === "true" ? "" : win.plotInfo.controls.shade || "")
                                 onClicked: win.setPlot("shade", modelData[1])
                             }
                         }

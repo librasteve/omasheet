@@ -1027,7 +1027,12 @@ impl<'p> Engine<'p> {
         let column = |c| self.plan_column(t, c);
         let constant = |i| self.const_value(i).ok();
         let unit = |c| self.quantity_unit(t, c);
-        let cx = lower::Cx::new(&column, &constant, &unit);
+        let kind = |c: usize| self.prog.sheets[t].cols[c].ty;
+        let mut cx = lower::Cx::new(&column, &constant, &unit);
+        cx.filtering = Some(lower::Filtering {
+            today: date::split_datetime(self.now).0,
+            kind: &kind,
+        });
         let out = lower::expr(node, &cx)?;
         if out.dtype != DataType::Boolean {
             return None;
@@ -4285,9 +4290,16 @@ impl<'p> Engine<'p> {
                 let Value::String(delimiter, _) = &parts[0] else {
                     return fail(args[1].span, "the delimiter is text");
                 };
+                // A vector gives each of its values as a piece, the empty
+                // ones left out, so that what `split` gives joins back.
                 let pieces: Vec<String> = parts[1..]
                     .iter()
-                    .map(|p| match p {
+                    .flat_map(|p| match p {
+                        Value::Vector(items) => items.to_vec(),
+                        one => vec![one.clone()],
+                    })
+                    .filter(|p| !matches!(p, Value::Null))
+                    .map(|p| match &p {
                         Value::String(s, _) => s.to_string(),
                         other => crate::value::format_general(other, false, &Default::default()),
                     })
@@ -6788,5 +6800,101 @@ mod succ_text_tests {
         assert_eq!(succ_text("♈"), "♉");
         // The selector that asks for the emoji stays where it is.
         assert_eq!(succ_text("♈\u{FE0F}"), "♉\u{FE0F}");
+    }
+}
+
+#[cfg(test)]
+mod filter_lowering {
+    use super::*;
+
+    /// Each filter is answered by one pass, and as a row at a time answers.
+    #[test]
+    fn a_lowered_filter_agrees_with_the_engine() {
+        let text = "fn Big(x) = x > 2\nfn Twice(x) = Big(x * 2)\n\nsheet T\n\nD : Decimal\nF : Float\n\n| N | D | F | S | When | T | P |\n| --- | --- | --- | --- | --- | --- | --- |\n| 1 | 1.50 | 2.5e0 | 2.5 | 2025-01-05 | a.b | 0.25 |\n| -3 | -2.5 | -0.5e0 | 7 | 2024-02-01 | abc | -0.5 |\n|  |  |  |  |  |  |  |\n| 4 | 0.125 | 9.0e0 | 41 | 2031-12-31 | x.y.z | 0.9 |\n";
+        let (program, diags) = omasheet_omx::check::compile(text, 0);
+        assert!(diags.is_empty(), "{}", diags[0].message);
+        let engine = Engine::new(&program);
+        let cases = [
+            ("N", "abs(*) > 2"),
+            ("N", "*.sign() == 1"),
+            ("D", "*.floor() == -3"),
+            ("D", "*.ceil() == 2"),
+            ("D", "*.round() == -2"),
+            ("D", "*.round_ties_away() == -3"),
+            ("D", "round(*, 2) == 0.12"),
+            ("D", "abs(*) == 2.5"),
+            ("N", "abs(*).sqrt() > 1.5"),
+            ("F", "1.5 < *"),
+            ("N", "*.exp() > 2.0e0"),
+            ("F", "*.sin() > 0.0e0"),
+            ("N", "*.radians() > 0.0e0"),
+            ("N", "*.degrees() > 100.0e0"),
+            ("D", "*.Integer() == -2"),
+            ("N", "*.Float() > 0.5e0"),
+            ("S", "*.Integer() == 2"),
+            ("S", "*.Float() > 5.0e0"),
+            ("N", "*.Percent() > 100%"),
+            ("D", "*.String() == '1.5'"),
+            ("When", "*.String() == '2024-02-01'"),
+            ("S", "concat('a', *) == 'a7'"),
+            ("T", "concat('a', *) == 'aabc'"),
+            ("N", "concat(*, 'x') == '-3x'"),
+            ("T", "*.split('.').len() > 1"),
+            ("T", "*.split('.').len() == 1"),
+            ("T", "`<{*}>` == '<abc>'"),
+            ("N", "*.succ() == 2"),
+            ("When", "*.month_end() == 2024-02-29"),
+            ("When", "*.month_start() == 2025-01-01"),
+            ("When", "* > today()"),
+            ("N", "Big(*)"),
+            ("N", "Twice(*)"),
+            ("F", "abs(*).arctan() > 60°"),
+            ("F", "1.2rad < *.arctan()"),
+            ("F", "*.arctan().to('°') > 60°"),
+            ("P", "*.arcsin() > 20°"),
+            ("P", "*.arccos().to('°') < 70°"),
+            ("D", "*.String() == '-2.5'"),
+            ("D", "*.String() == '0.125'"),
+            ("D", "*.Integer() == 0"),
+            ("D", "*.floor() == 0"),
+            ("N", "abs(*).ln() > 1"),
+            ("N", "abs(*).log10() > 0"),
+        ];
+        for (column, filter) in cases {
+            let c = program.sheets[0].cols.iter().position(|c| c.name == column).unwrap();
+            let node = omasheet_omx::check::compile_filter(&program, 0, c, filter)
+                .unwrap_or_else(|d| panic!("{filter}: {}", d[0].message));
+            let (frame, expr) = engine
+                .filter_plan(0, &node)
+                .unwrap_or_else(|| panic!("{filter}: not lowered"));
+            let by_row: Vec<bool> = (0..program.sheets[0].nrows)
+                .map(|r| matches!(engine.eval(&node, &mut vec![(0, r)]), Ok(Value::Boolean(true))))
+                .collect();
+            assert_eq!(run_filter_plan(frame, expr), Some(by_row), "{filter}");
+        }
+        // What the pass cannot answer it leaves to the rows, which say why.
+        let node = omasheet_omx::check::compile_filter(&program, 0, 2, "*.sqrt() > 1").unwrap();
+        assert!(engine.filter_plan(0, &node).is_none());
+    }
+
+    /// A date-time and a time are written the same by both paths.
+    #[test]
+    fn a_lowered_time_is_written_as_the_engine_writes_it() {
+        let text = "sheet T\n\n| Dt | Tm |\n| --- | --- |\n| 2025-01-05T09:30 | 09:30 |\n| 2025-01-05T09:30:15 | 09:30:15 |\n| 2025-01-05T09:30:15.5 | 09:30:15.5 |\n| 2025-01-05T00:00 | 00:00 |\n";
+        let (program, diags) = omasheet_omx::check::compile(text, 0);
+        assert!(diags.is_empty(), "{}", diags[0].message);
+        let engine = Engine::new(&program);
+        for (c, written) in [
+            (0, ["2025-01-05T09:30", "2025-01-05T09:30:15", "2025-01-05T09:30:15.5", "2025-01-05T00:00"]),
+            (1, ["09:30", "09:30:15", "09:30:15.5", "00:00"]),
+        ] {
+            for (row, form) in written.iter().enumerate() {
+                let filter = format!("*.String() == '{form}'");
+                let node = omasheet_omx::check::compile_filter(&program, 0, c, &filter).unwrap();
+                let (frame, expr) = engine.filter_plan(0, &node).expect("lowered");
+                let expected: Vec<bool> = (0..4).map(|r| r == row).collect();
+                assert_eq!(run_filter_plan(frame, expr), Some(expected), "{filter}");
+            }
+        }
     }
 }

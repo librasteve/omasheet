@@ -223,9 +223,10 @@ fn frame(
                     .map_err(|e| e.to_string())?
                     .into_series()
             }
-            // A point is GeoParquet's: Well-Known Binary, a `Point`, a
-            // `Point Z` or a `Point ZM` by the column's type, with the file's
-            // `geo` metadata naming it. A null cell is a null.
+            // A point is GeoParquet's, a `Point`, a `Point Z` or a `Point ZM`
+            // by the column's type, with the file's `geo` metadata naming it:
+            // the native struct of floats, or Well-Known Binary for one with
+            // a measure. A null cell is a null.
             S::Gps | S::GpsZ | S::GpsZm => {
                 let rows: Vec<Option<Vec<u8>>> = cells
                     .iter()
@@ -236,7 +237,11 @@ fn frame(
                     .collect();
                 let ca: BinaryChunked = rows.iter().map(|r| r.as_deref()).collect_ca(name);
                 kinds.push((col.name.clone(), ty.to_string()));
-                ca.into_series()
+                if omasheet_engine::geoparquet::encoding(ty.gps_dims()) == "WKB" {
+                    ca.into_series()
+                } else {
+                    native(ca.into_series(), ty.gps_dims())?
+                }
             }
             // A struct of two `Float64`s, `value` and `sigma`. A null cell
             // has both parts null.
@@ -583,6 +588,18 @@ fn write(
         exported.notices = losses.notices();
         Ok(exported)
     })
+}
+
+/// Well-Known Binary points of `dims` parts as GeoArrow's struct of floats.
+/// A column with no point in it says nothing of its parts, and is made so.
+fn native(wkb: Series, dims: usize) -> Result<Series, String> {
+    let name = wkb.name().clone();
+    let dtype = omasheet_engine::dtype::gps_dtype(dims);
+    if wkb.null_count() == wkb.len() {
+        return Ok(Series::full_null(name, wkb.len(), &dtype));
+    }
+    omasheet_engine::geoparquet::points_from_wkb(&wkb)
+        .ok_or_else(|| format!("`{name}` does not hold points"))
 }
 
 /// The whole lines of `text` from `start` to `end`, without the last line

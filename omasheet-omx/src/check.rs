@@ -70,6 +70,8 @@ pub struct Plot {
     pub map: String,
     /// The bands of a contour plot filled, not its lines alone.
     pub shade: bool,
+    /// For a contour plot: draw the lines between the bands.
+    pub lines: bool,
     /// Data labels, axis tick marks, logarithmic axes, a fitted line, and
     /// the units of the columns on the axes and in the legend.
     /// Each of the first three is for the x axis and the y axis.
@@ -621,96 +623,6 @@ pub fn compile_expr(prog: &Program, text: &str, src: u32) -> Result<(Node, Ty), 
     }
 }
 
-/// What a filter may call (filter-by-expression D162): the tests Polars
-/// has, the parts of a date or time, and every function the directory has
-/// under a name Polars gives its own. A filter written as a sheet formula,
-/// `T |> filter(...)`, is not held to this list: it takes any function.
-const FILTER_CALLS: &[&str] = &[
-    "is_null",
-    "is_not_null",
-    "is_nan",
-    "is_not_nan",
-    "is_finite",
-    "is_infinite",
-    "is_in",
-    "starts_with",
-    "ends_with",
-    "contains",
-    "matches",
-    "contains_any",
-    "len_chars",
-    "to_lowercase",
-    "to_uppercase",
-    "is_leap_year",
-    "is_unique",
-    "is_duplicated",
-    "is_first_distinct",
-    "is_last_distinct",
-    "year",
-    "month",
-    "day",
-    "weekday",
-    "quarter",
-    "week",
-    "ordinal_day",
-    "hour",
-    "minute",
-    "second",
-    "millisecond",
-    "microsecond",
-    "nanosecond",
-    "date",
-    "time",
-    "abs",
-    "arccos",
-    "arcsin",
-    "arctan",
-    "base_utc_offset",
-    "cast",
-    "ceil",
-    "convert_time_zone",
-    "cos",
-    "cosh",
-    "count",
-    "degrees",
-    "exp",
-    "fill_null",
-    "filter",
-    "first",
-    "floor",
-    "head",
-    "join",
-    "last",
-    "len",
-    "log10",
-    "max",
-    "mean",
-    "median",
-    "min",
-    "month_end",
-    "month_start",
-    "product",
-    "quantile",
-    "radians",
-    "round",
-    "shift",
-    "sign",
-    "sin",
-    "sinh",
-    "sort",
-    "sqrt",
-    "std",
-    "sum",
-    "tail",
-    "tan",
-    "tanh",
-    "total_days",
-    "total_hours",
-    "total_minutes",
-    "total_seconds",
-    "var",
-];
-
 /// A filter on column `col` of sheet `sheet`: an expression in which `*`
 /// is this row's cell in that column (filter-by-expression D160, D161).
 /// It is checked as a formula of the sheet's own rows is, so the engine
@@ -762,8 +674,6 @@ pub fn compile_filter(
 /// refused where it is written: another column, a sheet, an index, an `if`.
 fn as_filter(e: &mut Expr, name: &str) -> Result<(), Diagnostic> {
     let span = e.span;
-    let calls = "a filter takes the tests Polars has: `starts_with`, `contains`, `is_in`, \
-                 `is_null` and the rest";
     match &mut e.kind {
         ExprKind::Cursor => {
             e.kind = ExprKind::Name(name.to_string());
@@ -808,14 +718,12 @@ fn as_filter(e: &mut Expr, name: &str) -> Result<(), Diagnostic> {
             as_filter(b, name)
         }
         ExprKind::VecLit(items) => items.iter_mut().try_for_each(|i| as_filter(i, name)),
-        ExprKind::Call(f, _, args) if FILTER_CALLS.contains(&f.as_str()) => {
-            args.iter_mut().try_for_each(|a| as_filter(a, name))
-        }
-        ExprKind::Call(f, at, _) => {
-            Err(Diagnostic::new(*at, format!("a filter cannot call `{f}`")).with_help(calls))
-        }
+        // Every function a sheet formula has, and the file's own: what it
+        // is given is still this cell or a value written out, and the
+        // checker says whether the types fit.
+        ExprKind::Call(_, _, args) => args.iter_mut().try_for_each(|a| as_filter(a, name)),
         // A function is always written with its parentheses.
-        ExprKind::Field(_, f, at) if FILTER_CALLS.contains(&f.as_str()) => {
+        ExprKind::Field(_, f, at) if crate::funcs::FUNCTIONS.iter().any(|d| d.name == *f) => {
             Err(Diagnostic::new(*at, format!("`{f}` is a function"))
                 .with_help(format!("write `*.{f}()`")))
         }
@@ -1778,6 +1686,7 @@ impl<'a> Checker<'a> {
             let mut levels = None;
             let mut map = String::new();
             let mut shade = true;
+            let mut lines = true;
         let mut flags = [false; 2];
         let mut fit = "";
         let mut axis_flags = [(false, false); 4];
@@ -1863,11 +1772,16 @@ impl<'a> Checker<'a> {
                         match key {
                             "logx" => flags[0] = on,
                             "logy" => flags[1] = on,
-                            "shade" => shade = on,
                             _ => legend = Some(on),
                         }
                     }
                     _ => self.err(c.value_span, format!("`{key}` is `true` or `false`")),
+                },
+                "shade" => match c.value.as_str() {
+                    "true" => {}
+                    "false" => shade = false,
+                    "none" => (shade, lines) = (false, false),
+                    _ => self.err(c.value_span, "`shade` is `true`, `false` or `none`"),
                 },
                 "palette" => match crate::file::PLOT_PALETTES.iter().find(|p| **p == c.value) {
                     Some(name) => palette = name,
@@ -2049,6 +1963,7 @@ impl<'a> Checker<'a> {
                 levels,
                 map,
                 shade,
+                lines,
                 labels: axis_flags[0],
                 ticks: axis_flags[1],
                 units: axis_flags[2],

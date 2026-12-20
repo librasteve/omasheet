@@ -125,6 +125,8 @@ pub struct Spec {
     pub names: bool,
     /// For a contour plot: fill the bands between the lines.
     pub shade: bool,
+    /// For a contour plot: draw the lines between the bands.
+    pub lines: bool,
     /// Each value written at its mark, beyond its error bar: of `x`, of `y`
     /// or both.
     pub labels: Axes,
@@ -202,6 +204,7 @@ impl Spec {
             tiles: None,
             names: false,
             shade: true,
+            lines: true,
             labels: Axes::default(),
             ticks: Axes::default(),
             logx: false,
