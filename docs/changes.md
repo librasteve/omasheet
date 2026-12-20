@@ -8,6 +8,7 @@ Each release's notes are in `docs/releases/`:
 
 | Notes | Covers |
 |---|---|
+| [0.1.15](releases/0.1.15.md) | GPS points as GeoPolars has them, contour plots over maps, word scales and recut formats |
 | [0.1.14](releases/0.1.14.md) | `Color` and a color picker with Omarchy themes, `Bel` and `dB`, `??`/`!!`, template strings, the `Clock`, `Duration` and `Time` split |
 | [0.1.13](releases/0.1.13.md) | plots with curve fitting, imperial and other non-SI units, durations, the type laws |
 | [0.1.8 to 0.1.12](releases/0.1.12.md) | five releases: units, `Decimal` scale and exact `Fraction`, windowed columns in Polars, `Boolean` formats and logic, built-in constants |
@@ -18,6 +19,13 @@ The releases page on GitHub has the installers: <https://github.com/librasteve/o
 ## Breaking changes
 
 A file written for an older version may need the changes below. `omasheet lint file.omx` reports what no longer reads, with the line and usually a `help:` line that says what to write.
+
+### In 0.1.15
+
+- **A `GPS` point is longitude then latitude**: `51.5074,-0.1278` becomes `-0.1278,51.5074`, and `GPS(lat, lon)` becomes `GPS(lon, lat)`. An old cell with both numbers within 90 is still read, as a different place, so check every point.
+- **`round()` of a `Fraction` takes a tie to the even digit**, so `round(<5/2>)` is `2`. Use `round_ties_away()` for the other rule.
+- **A `Percent` with no format is shown in full**, not to two places. Use `Percent[.2f]` or `Percent[general]`.
+- **The `s` conversion of a format is gone**: use `g`.
 
 ### In 0.1.14
 
