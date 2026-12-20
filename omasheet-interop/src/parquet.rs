@@ -943,7 +943,10 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<Imported, String> {
         .map(|(_, v)| omasheet_engine::geoparquet::geo_columns(v))
         .unwrap_or_default()
     {
-        let held = df.column(&column).ok().map(|c| c.as_materialized_series().clone());
+        let held = df
+            .column(&column)
+            .ok()
+            .map(|c| c.as_materialized_series().clone());
         let points = match (encoding.as_str(), dims, held) {
             // Its list of geometry types may be empty: the bytes say.
             ("WKB", _, Some(s)) => omasheet_engine::geoparquet::points_from_wkb(&s),

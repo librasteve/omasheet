@@ -331,12 +331,8 @@ pub mod qobject {
         /// Declare `count` columns from `first` as the types and units they
         /// have, shown by `general`. Empty, or why not.
         #[qinvokable]
-        fn set_columns_general(
-            self: Pin<&mut File>,
-            sheet: i32,
-            first: i32,
-            count: i32,
-        ) -> QString;
+        fn set_columns_general(self: Pin<&mut File>, sheet: i32, first: i32, count: i32)
+        -> QString;
         /// Declare the type of `count` columns from `first` as `ty`, or with
         /// no `ty` leave them to take their type from their cells.
         #[qinvokable]

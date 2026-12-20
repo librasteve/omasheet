@@ -123,13 +123,22 @@ pub fn parse_literal_with(text: &str, units: bool) -> Option<Lit> {
         }
         // A quantity and its uncertainty: `90° ± 1°`, `5kg ± 300g`, and with
         // the unit on one side only, `90 ± 1°` or `90° ± 1`.
-        [Tok::Quantity(v, v_s, u), Tok::PlusMinus, Tok::Quantity(s, s_s, su), Tok::Eof] => {
+        [
+            Tok::Quantity(v, v_s, u),
+            Tok::PlusMinus,
+            Tok::Quantity(s, s_s, su),
+            Tok::Eof,
+        ] => {
             // Money is not converted here: it takes the one currency.
             let money = siquant::Registry::builtin().rate(&u.to_string()).is_some();
             if *v_s != 0.0 || *s_s != 0.0 || u.dims() != su.dims() || (money && u != su) {
                 return None;
             }
-            let s = if u == su { *s } else { s * su.factor() / u.factor() };
+            let s = if u == su {
+                *s
+            } else {
+                s * su.factor() / u.factor()
+            };
             return (s >= 0.0).then(|| Lit::Quantity(sign * v, s, u.clone()));
         }
         [v, Tok::PlusMinus, Tok::Quantity(s, s_s, u), Tok::Eof] => {

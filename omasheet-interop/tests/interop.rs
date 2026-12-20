@@ -2458,7 +2458,11 @@ fn a_point_column_is_written_as_geoparquet_and_read_back() {
     for want in [": GPS", ": GPS_PointXYZ", ": GPS_PointXYZM"] {
         assert!(back.source.contains(want), "{want}:\n{}", back.source);
     }
-    assert!(back.source.contains("-0.1278,51.5074,35.2,12.0"), "{}", back.source);
+    assert!(
+        back.source.contains("-0.1278,51.5074,35.2,12.0"),
+        "{}",
+        back.source
+    );
     assert!(back.notices.is_empty(), "{:?}", back.notices);
 }
 
@@ -2499,7 +2503,9 @@ fn geoparquet_of_another_tool_is_read_by_its_geo_metadata() {
     assert!(back.source.contains("-0.1278,51.5074"), "{}", back.source);
     assert!(back.source.contains("2.3522,48.8566"), "{}", back.source);
     assert!(
-        back.notices.iter().any(|n| n.contains("only GeoParquet points") && n.contains("shape")),
+        back.notices
+            .iter()
+            .any(|n| n.contains("only GeoParquet points") && n.contains("shape")),
         "{:?}",
         back.notices
     );
@@ -2510,12 +2516,27 @@ fn geopandas_geoparquet_points_are_read_in_both_encodings() {
     // Written by GeoPandas (its test data, GeoParquet 1.1.0): Well-Known
     // Binary and the native encoding, with `POINT EMPTY` and null rows.
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
-    for file in ["geopandas-points-wkb.parquet", "geopandas-points-native.parquet"] {
+    for file in [
+        "geopandas-points-wkb.parquet",
+        "geopandas-points-native.parquet",
+    ] {
         let bytes = std::fs::read(format!("{dir}/{file}")).unwrap();
         let back = parquet::import("t", &bytes).unwrap_or_else(|e| panic!("{file}: {e}"));
-        assert!(back.source.contains("geometry : GPS"), "{file}:\n{}", back.source);
-        assert!(back.source.contains("30.0,10.0"), "{file}:\n{}", back.source);
-        assert!(back.source.contains("40.0,40.0"), "{file}:\n{}", back.source);
+        assert!(
+            back.source.contains("geometry : GPS"),
+            "{file}:\n{}",
+            back.source
+        );
+        assert!(
+            back.source.contains("30.0,10.0"),
+            "{file}:\n{}",
+            back.source
+        );
+        assert!(
+            back.source.contains("40.0,40.0"),
+            "{file}:\n{}",
+            back.source
+        );
         assert!(back.notices.is_empty(), "{file}: {:?}", back.notices);
     }
 }
@@ -2528,6 +2549,10 @@ fn native_points_as_polars_writes_them_are_read() {
     let bytes = std::fs::read(format!("{dir}/polars-points-native.parquet")).unwrap();
     let back = parquet::import("t", &bytes).expect("imports");
     assert!(back.source.contains(": GPS_PointXYZ"), "{}", back.source);
-    assert!(back.source.contains("-4.2202,56.5452,1214.0"), "{}", back.source);
+    assert!(
+        back.source.contains("-4.2202,56.5452,1214.0"),
+        "{}",
+        back.source
+    );
     assert!(back.notices.is_empty(), "{:?}", back.notices);
 }

@@ -77,7 +77,10 @@ pub(super) fn picture(
     pixels: f64,
     at: impl Fn(f64, f64) -> (f64, f64),
 ) -> Option<String> {
-    let mut zoom = (pixels * 360.0 / SIDE as f64).log2().round().clamp(0.0, 18.0) as u32;
+    let mut zoom = (pixels * 360.0 / SIDE as f64)
+        .log2()
+        .round()
+        .clamp(0.0, 18.0) as u32;
     // Where a longitude and latitude are on the whole map at a zoom.
     let place = |(lon, lat): (f64, f64), zoom: u32| {
         let world = (SIDE as f64) * f64::from(1u32 << zoom);

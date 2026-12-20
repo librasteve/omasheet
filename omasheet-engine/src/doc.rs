@@ -1094,10 +1094,7 @@ pub fn format_suggestions(ty: &str, unit: &str) -> Vec<(String, String)> {
     // and the first of the Quantity list.
     if let S::Quantity(id) = s {
         let own: Vec<(String, &str)> = if omasheet_omx::colfmt::is_angle(id) {
-            vec![
-                ("dms".into(), "45°30′30″"),
-                ("dms.1".into(), "45°30′30.0″"),
-            ]
+            vec![("dms".into(), "45°30′30″"), ("dms.1".into(), "45°30′30.0″")]
         } else if omasheet_omx::colfmt::is_time(id) {
             vec![
                 ("%H:%M:%S".into(), "+01:30:00"),
@@ -7644,9 +7641,9 @@ mod tests {
         // Where that cannot be exact, the base unit of the dimension is written.
         doc.set_column_format(0, &[0], Some("lb")).unwrap();
         assert!(
-            doc.unit_question()
-                .unwrap()
-                .starts_with("To show as lb, rewrite 2 cells to base units (kg), same actual value?")
+            doc.unit_question().unwrap().starts_with(
+                "To show as lb, rewrite 2 cells to base units (kg), same actual value?"
+            )
         );
         assert!(doc.rewrite_units());
         assert!(doc.text().contains("| 2kg "), "{}", doc.text());
@@ -9949,15 +9946,15 @@ mod tests {
         for line in md.lines() {
             if let Some(title) = line.strip_prefix("## ") {
                 sections.push((title.to_string(), Vec::new()));
-            } else if let (Some(row), Some((_, rows))) = (line.strip_prefix("| `"), sections.last_mut())
+            } else if let (Some(row), Some((_, rows))) =
+                (line.strip_prefix("| `"), sections.last_mut())
                 && let Some((f, shows)) = row.split_once("` | ")
             {
                 rows.push((f.to_string(), shows.trim_end_matches(" |").to_string()));
             }
         }
-        let lists = |ty: &str, unit: &str| -> Vec<(String, String)> {
-            format_suggestions(ty, unit)
-        };
+        let lists =
+            |ty: &str, unit: &str| -> Vec<(String, String)> { format_suggestions(ty, unit) };
         let md_of = |title: &str, unit: &str| -> Vec<(String, String)> {
             sections
                 .iter()
@@ -10680,10 +10677,12 @@ mod tests {
         assert_eq!(sheet.rows[1][0].display, "2.3522,48.8566");
         assert_eq!(sheet.rows[0][2].display, "GPS");
         // Three parts is a `GPS_PointXYZ`, four a `GPS_PointXYZM`.
-        let doc = Document::from_text(
-            "sheet T\n\nA | B\n-0.1,51.5,35.2 | -0.1,51.5,35.2,12.0\n",
-        );
-        let types: Vec<String> = doc.snapshot().sheets[0].columns.iter().map(|c| c.ty.clone()).collect();
+        let doc = Document::from_text("sheet T\n\nA | B\n-0.1,51.5,35.2 | -0.1,51.5,35.2,12.0\n");
+        let types: Vec<String> = doc.snapshot().sheets[0]
+            .columns
+            .iter()
+            .map(|c| c.ty.clone())
+            .collect();
         assert_eq!(types, ["GPS_PointXYZ", "GPS_PointXYZM"]);
         // Its parts are angles in degrees.
         let doc = Document::from_text(
@@ -10715,8 +10714,11 @@ mod tests {
         use polars::prelude::*;
         let dir = std::env::temp_dir().join(format!("omasheet-geo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let little = crate::geoparquet::point_wkb(&omasheet_omx::Gps::xy(-0.1278, 51.5074).unwrap());
-        let wkb: BinaryChunked = vec![Some(&little[..]), None].into_iter().collect_ca("Pos".into());
+        let little =
+            crate::geoparquet::point_wkb(&omasheet_omx::Gps::xy(-0.1278, 51.5074).unwrap());
+        let wkb: BinaryChunked = vec![Some(&little[..]), None]
+            .into_iter()
+            .collect_ca("Pos".into());
         let mut frame = DataFrame::new_infer_height(vec![
             wkb.into_series().into_column(),
             Column::new("Lon".into(), [-0.1278, 2.3522]),
@@ -10737,7 +10739,11 @@ mod tests {
         );
         doc.set_base(dir.to_str().unwrap());
         let rows = &doc.snapshot().sheets[0].rows;
-        assert!(doc.snapshot().problems.is_empty(), "{:?}", doc.snapshot().problems);
+        assert!(
+            doc.snapshot().problems.is_empty(),
+            "{:?}",
+            doc.snapshot().problems
+        );
         assert_eq!(rows[0][0].display, "-0.1278,51.5074");
         assert_eq!(rows[1][0].display, "");
         assert_eq!(rows[0][1].display, "-0.1278,51.5074,35.2");

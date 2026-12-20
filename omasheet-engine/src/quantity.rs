@@ -828,7 +828,11 @@ pub fn show_in(q: &Quantity, f: &omasheet_omx::colfmt::QuantityFormat, style: &S
         Some(unit) => q.convert(unit).unwrap_or_else(|_| q.clone()),
         None => q.clone(),
     };
-    match Quantity::new(scaled.value() / by, scaled.sigma() / by, scaled.unit().clone()) {
+    match Quantity::new(
+        scaled.value() / by,
+        scaled.sigma() / by,
+        scaled.unit().clone(),
+    ) {
         Ok(small) => with_word(&show_unscaled(&small, f, style), &scale.symbol),
         Err(_) => show_unscaled(q, f, style),
     }

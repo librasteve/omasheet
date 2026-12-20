@@ -53,11 +53,9 @@ fn text(node: &Node, cx: &Cx) -> Option<Out> {
             // Zeros that say nothing are not written: `1.50` is `1.5`, and
             // a time on the minute has no seconds.
             let expr = match out.dtype {
-                DataType::Decimal(_, s) if s > 0 => cut(
-                    cut(written, r"(\.\d*?)0+$", "${1}"),
-                    r"\.$",
-                    "",
-                ),
+                DataType::Decimal(_, s) if s > 0 => {
+                    cut(cut(written, r"(\.\d*?)0+$", "${1}"), r"\.$", "")
+                }
                 DataType::Datetime(..) | DataType::Time => cut(
                     cut(
                         cut(cut(written, " ", "T"), r"(\.\d*?)0+$", "${1}"),
@@ -281,9 +279,7 @@ pub fn compare_written(op: BinOp, l: &Node, r: &Node, cx: &Cx) -> Option<Out> {
     };
     // A `Float` beside a decimal written out, `*.exp() > 1.5`: both `f64`.
     let decimal = |node: &Node| match &node.kind {
-        Ir::Lit(Lit::Decimal(d) | Lit::Percent(d)) => {
-            Out::new(lit(d.to_f64()), DataType::Float64)
-        }
+        Ir::Lit(Lit::Decimal(d) | Lit::Percent(d)) => Out::new(lit(d.to_f64()), DataType::Float64),
         _ => None,
     };
     for (one, other, turned) in [(l, r, false), (r, l, true)] {

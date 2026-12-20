@@ -214,7 +214,8 @@ pub fn points_to_wkb(column: &Series) -> Option<Series> {
     let rows: Vec<Option<Vec<u8>>> = (0..column.len())
         .map(|i| {
             let row: Option<Vec<f64>> = parts.iter().map(|p| p[i]).collect();
-            row.and_then(|r: Vec<f64>| Gps::of(&r)).map(|g| point_wkb(&g))
+            row.and_then(|r: Vec<f64>| Gps::of(&r))
+                .map(|g| point_wkb(&g))
         })
         .collect();
     let ca: BinaryChunked = rows
@@ -230,7 +231,11 @@ mod tests {
 
     #[test]
     fn a_point_is_written_and_read_back_at_each_width() {
-        for parts in [vec![-0.1278, 51.5074], vec![1.0, 2.0, 3.5], vec![1.0, 2.0, 3.5, 9.0]] {
+        for parts in [
+            vec![-0.1278, 51.5074],
+            vec![1.0, 2.0, 3.5],
+            vec![1.0, 2.0, 3.5, 9.0],
+        ] {
             let g = Gps::of(&parts).unwrap();
             assert_eq!(wkb_point(&point_wkb(&g)), Some(WkbPoint::Point(g)));
         }

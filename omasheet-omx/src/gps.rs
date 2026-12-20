@@ -102,7 +102,12 @@ mod tests {
     fn a_point_reads_in_two_to_four_parts() {
         assert_eq!(
             parse("-0.1278, 51.5074"),
-            Some(Gps { lon: -0.1278, lat: 51.5074, alt: None, m: None })
+            Some(Gps {
+                lon: -0.1278,
+                lat: 51.5074,
+                alt: None,
+                m: None
+            })
         );
         assert_eq!(parse("1,2,3,4").map(|g| g.dims()), Some(4));
         assert_eq!(parse("1,2,3").map(|g| g.dims()), Some(3));

@@ -1532,12 +1532,7 @@ fn cartesian(
                 }
             }
         }
-        Kind::Pie
-        | Kind::Donut
-        | Kind::Heatmap
-        | Kind::Hbar
-        | Kind::Hstacked
-        | Kind::Contour => {
+        Kind::Pie | Kind::Donut | Kind::Heatmap | Kind::Hbar | Kind::Hstacked | Kind::Contour => {
             unreachable!("not drawn on axes")
         }
     }

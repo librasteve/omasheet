@@ -132,7 +132,8 @@ pub(super) fn draw(
     text: &mut String,
     hits: &mut Vec<Hit>,
 ) -> Result<(), String> {
-    let (Some(lons), Some(lats), Some(series)) = (&table.xs, &table.ys, table.series.first()) else {
+    let (Some(lons), Some(lats), Some(series)) = (&table.xs, &table.ys, table.series.first())
+    else {
         return Err("a contour plot needs GPS points in `x`".to_string());
     };
     // Each row that has a point and a value: longitude, latitude, value, row.
@@ -295,7 +296,7 @@ pub(super) fn draw(
     for k in (0..bands).filter(|_| spec.shade) {
         // One path to a band, so that no seams show between its triangles.
         let mut d = String::new();
-        for t in triangles.chunks_exact(3) {
+        for t in triangles.as_chunks::<3>().0 {
             let part = clip(&clip(&corners(t), bounds[k], true), bounds[k + 1], false);
             if part.len() < 3 {
                 continue;
@@ -319,7 +320,7 @@ pub(super) fn draw(
         let mut d = String::new();
         // The longest piece of the line carries its value.
         let mut longest = (0.0, 0.0, 0.0);
-        for t in triangles.chunks_exact(3) {
+        for t in triangles.as_chunks::<3>().0 {
             let c = corners(t);
             let ends: Vec<Vertex> = (0..3)
                 .map(|i| (c[i], c[(i + 1) % 3]))
@@ -367,11 +368,7 @@ pub(super) fn draw(
     // Over the shades, so that it is seen.
     if let Some(style) = spec.background.filter(|b| !b.detail) {
         let stroke = if style.mono { ink } else { "#2b6cb0" };
-        let (width, opacity) = if style.sharp {
-            (1.4, 1.0)
-        } else {
-            (0.8, 0.4)
-        };
+        let (width, opacity) = if style.sharp { (1.4, 1.0) } else { (0.8, 0.4) };
         let d = coast([left, top, left + aw, top + ah], |lon, lat| {
             (px(lon * narrow), py(lat))
         });
@@ -428,16 +425,16 @@ pub(super) fn draw(
         .unwrap_or_default();
     if spec.shade {
         let _ = writeln!(
-        text,
-        "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"10\" opacity=\"0.75\">{}{}</text>\n<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"10\" opacity=\"0.75\">{}</text>",
-        sx + 16.0,
-        top + 8.0,
-        short(hi),
-        escape(&unit),
-        sx + 16.0,
-        top + sh,
-        short(lo)
-    );
+            text,
+            "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"10\" opacity=\"0.75\">{}{}</text>\n<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"10\" opacity=\"0.75\">{}</text>",
+            sx + 16.0,
+            top + 8.0,
+            short(hi),
+            escape(&unit),
+            sx + 16.0,
+            top + sh,
+            short(lo)
+        );
     }
 
     // How far it is, along the bottom left.

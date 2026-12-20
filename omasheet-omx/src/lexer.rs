@@ -250,9 +250,10 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
         // Money written the other way round: the sign first, `€5.50`, `$100`.
         if units && let Some((unit, at)) = units::money(text, i) {
             // A scale word may follow the amount, `£2million`.
-            let digits = at + text[at..]
-                .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '_')))
-                .unwrap_or(text.len() - at);
+            let digits = at
+                + text[at..]
+                    .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '_')))
+                    .unwrap_or(text.len() - at);
             let scale = units::scale_word_at(text, digits);
             let amount = if scale.is_some() {
                 &text[..digits]
@@ -1390,12 +1391,21 @@ mod tests {
 
     #[test]
     fn money_takes_a_scale_word() {
-        for text in ["£2million", "£2mn", "2million GBP", "2million£", "2million £"] {
+        for text in [
+            "£2million",
+            "£2mn",
+            "2million GBP",
+            "2million£",
+            "2million £",
+        ] {
             assert_eq!(quantity(text), (2e6, 0.0, "GBP".into()), "{text}");
         }
         assert_eq!(quantity("$2.5bn"), (2.5e9, 0.0, "USD".into()));
         // A space before the code is only after a scale word.
-        assert!(matches!(lex("2million m", 0, 0).unwrap()[0].tok, Tok::Int(2_000_000, _)));
+        assert!(matches!(
+            lex("2million m", 0, 0).unwrap()[0].tok,
+            Tok::Int(2_000_000, _)
+        ));
     }
 
     #[test]

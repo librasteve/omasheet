@@ -331,7 +331,7 @@ fn shifted(size: Size, k: i32, p: usize) -> Option<String> {
     match size {
         Size::Float(x) => fixed(Size::Float(x / 10f64.powi(k)), p),
         Size::Exact(r) => {
-            if i64::from(r.magnitude() as i32) - i64::from(k) >= MAX_DIGITS as i64 {
+            if i64::from(r.magnitude() as i32) - i64::from(k) >= MAX_DIGITS {
                 return None;
             }
             let digits = r.unscaled().unsigned_abs().to_string();
@@ -507,7 +507,10 @@ mod tests {
         let pi = Dec::new(314, 2).unwrap();
         assert_eq!(shown(pi, ".0e-2").as_deref(), Some("314e-2"));
         assert_eq!(shown(pi, ".3e3").as_deref(), Some("0.003e3"));
-        assert_eq!(shown(Dec::new(0, 0).unwrap(), ".1e-3").as_deref(), Some("0.0e-3"));
+        assert_eq!(
+            shown(Dec::new(0, 0).unwrap(), ".1e-3").as_deref(),
+            Some("0.0e-3")
+        );
         assert_eq!(
             format_number(&Value::Float(-0.00125), &fmt(".2e-3"), &style).as_deref(),
             Some("-1.25e-3")

@@ -143,8 +143,12 @@ pub fn cell_of(value: AnyValue<'_>, ty: S) -> Cell {
             match gps_parts(value) {
                 Some(parts) if parts.iter().all(Option::is_none) => Cell::Empty,
                 // `POINT EMPTY` of GeoArrow is a point of NaNs.
-                Some(parts) if parts.iter().flatten().count() == parts.len()
-                    && parts.iter().flatten().all(|v| v.is_nan()) => Cell::Empty,
+                Some(parts)
+                    if parts.iter().flatten().count() == parts.len()
+                        && parts.iter().flatten().all(|v| v.is_nan()) =>
+                {
+                    Cell::Empty
+                }
                 Some(parts) if parts.len() == ty.gps_dims() => {
                     let held: Option<Vec<f64>> = parts.into_iter().collect();
                     match held.and_then(|p| omasheet_omx::Gps::of(&p)) {
@@ -606,4 +610,3 @@ pub fn zoned_column(name: &str, zone: &str, values: &[Value]) -> Option<PlColumn
         .ok()
         .map(Series::into_column)
 }
-

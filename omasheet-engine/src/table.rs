@@ -144,10 +144,18 @@ impl Held {
                 // A GeoParquet point column is held as a struct of floats,
                 // without the extension type a native one may be marked with.
                 if crate::dtype::gps_dims(column.dtype()).is_some() {
-                    return Some(column.as_materialized_series().to_storage().clone().into_column());
+                    return Some(
+                        column
+                            .as_materialized_series()
+                            .to_storage()
+                            .clone()
+                            .into_column(),
+                    );
                 }
                 if column.dtype().to_storage() == DataType::Binary
-                    && crate::geoparquet::geo_points(path).iter().any(|(p, _)| p == name)
+                    && crate::geoparquet::geo_points(path)
+                        .iter()
+                        .any(|(p, _)| p == name)
                 {
                     return crate::geoparquet::points_from_wkb(column.as_materialized_series())
                         .map(|s| s.into_column());
@@ -358,7 +366,11 @@ fn fill(
     }
 
     for (name, ty) in &held {
-        if !sheet.cols.iter().any(|c| held_names(held_as(c)).contains(&name.as_str())) {
+        if !sheet
+            .cols
+            .iter()
+            .any(|c| held_names(held_as(c)).contains(&name.as_str()))
+        {
             // A name omasheet cannot write is reached by a `from` clause. A
             // column of nulls holds no type to offer, and a schema line
             // cannot be written without one, so the line is said rather
@@ -414,8 +426,8 @@ fn fill(
             let parts = held_names(&names[c]);
             let floats = parts
                 .iter()
-                .all(|p| schema.get(*p).is_some_and(|d| *d == DataType::Float64));
-            match parts.iter().find(|p| schema.get(**p).is_none()) {
+                .all(|p| schema.get(p).is_some_and(|d| *d == DataType::Float64));
+            match parts.iter().find(|p| schema.get(p).is_none()) {
                 Some(missing) => {
                     diags.push(Diagnostic::new(
                         col.span,

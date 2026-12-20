@@ -378,7 +378,12 @@ mod tests {
         assert!(read("08X").takes(S::Hex));
         assert!(read("08b").takes(S::Binary));
         assert!(read("#o").takes(S::Octal));
-        for (format, ty) in [("d", S::Binary), ("x", S::Binary), ("b", S::Octal), ("o", S::Hex)] {
+        for (format, ty) in [
+            ("d", S::Binary),
+            ("x", S::Binary),
+            ("b", S::Octal),
+            ("o", S::Hex),
+        ] {
             assert!(!read(format).takes(ty), "{format}");
         }
         assert!(!read(".2f").takes(S::Binary));

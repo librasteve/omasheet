@@ -68,9 +68,10 @@ pub fn money(text: &str, at: usize) -> Option<(Unit, usize)> {
 /// The scale word, `million` or `bn`, written at `text[at..]`: its power of
 /// ten and where it ends.
 pub fn scale_word_at(text: &str, at: usize) -> Option<(i16, usize)> {
-    let end = at + text[at..]
-        .find(|c: char| !c.is_ascii_alphabetic())
-        .unwrap_or(text.len() - at);
+    let end = at
+        + text[at..]
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(text.len() - at);
     let sc = siquant::scale_word(&text[at..end]).filter(|s| s.base == 10)?;
     let goes_on = text[end..]
         .chars()

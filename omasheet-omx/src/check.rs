@@ -1683,10 +1683,10 @@ impl<'a> Checker<'a> {
         let (mut x, mut y, mut y2, mut title) = (None, Vec::new(), Vec::new(), None);
         let mut color: Option<(String, Span)> = None;
         let (mut width, mut height, mut k, mut bins) = (None, None, None, None);
-            let mut levels = None;
-            let mut map = String::new();
-            let mut shade = true;
-            let mut lines = true;
+        let mut levels = None;
+        let mut map = String::new();
+        let mut shade = true;
+        let mut lines = true;
         let mut flags = [false; 2];
         let mut fit = "";
         let mut axis_flags = [(false, false); 4];
@@ -1812,11 +1812,12 @@ impl<'a> Checker<'a> {
                 "map" => {
                     let words: Vec<&str> = c.value.split_whitespace().collect();
                     // One of each pair at most.
-                    let fits = crate::file::PLOT_MAP.iter().all(|pair| {
-                        words.iter().filter(|w| pair.contains(w)).count() <= 1
-                    }) && words
+                    let fits = crate::file::PLOT_MAP
                         .iter()
-                        .all(|w| crate::file::PLOT_MAP.iter().any(|p| p.contains(w)));
+                        .all(|pair| words.iter().filter(|w| pair.contains(w)).count() <= 1)
+                        && words
+                            .iter()
+                            .all(|w| crate::file::PLOT_MAP.iter().any(|p| p.contains(w)));
                     if c.value == "false" {
                         map.clear();
                     } else if c.value == "true" {
@@ -3465,7 +3466,9 @@ impl<'a> Checker<'a> {
             // read as what it holds.
             (parsed, S::Gps | S::GpsZ | S::GpsZm) => {
                 let held = match parsed {
-                    Some(Lit::Gps(g)) => return (g.dims() == want.gps_dims()).then_some(Lit::Gps(g)),
+                    Some(Lit::Gps(g)) => {
+                        return (g.dims() == want.gps_dims()).then_some(Lit::Gps(g));
+                    }
                     Some(Lit::String(s)) => s,
                     _ => text.to_string(),
                 };
@@ -3543,8 +3546,9 @@ impl<'a> Checker<'a> {
                     S::Rgb => "0xff8800".into(),
                     S::Octal => "0o17".into(),
                     S::Binary => "0b1011".into(),
-                    S::Quantity(id) => crate::units::preferred(id)
-                        .map_or("5kg".into(), |u| format!("5{u}")),
+                    S::Quantity(id) => {
+                        crate::units::preferred(id).map_or("5kg".into(), |u| format!("5{u}"))
+                    }
                     _ => format!("a `{want}`"),
                 });
                 let help = format!("write e.g. `{example}`");
@@ -6249,7 +6253,11 @@ impl<'a> Checker<'a> {
                         } else {
                             "only a `String` takes a delimiter".to_string()
                         },
-                        if delimited { "usage: `Text.split(',')`" } else { "usage: `Value.split()`" },
+                        if delimited {
+                            "usage: `Text.split(',')`"
+                        } else {
+                            "usage: `Value.split()`"
+                        },
                     );
                     return fail;
                 }
@@ -6263,7 +6271,10 @@ impl<'a> Checker<'a> {
                 )
             }
             "join"
-                if matches!(args.first().map(|a| &a.kind), Some(ExprKind::Lit(Lit::String(_)))) =>
+                if matches!(
+                    args.first().map(|a| &a.kind),
+                    Some(ExprKind::Lit(Lit::String(_)))
+                ) =>
             {
                 let Some(ExprKind::Lit(Lit::String(type_name))) = args.first().map(|a| &a.kind)
                 else {
@@ -6511,7 +6522,14 @@ impl<'a> Checker<'a> {
                         Ty::Scalar(s) | Ty::Vector(s, _) if s.is_gps() => {
                             self.err(
                                 a.span,
-                                format!("a `{s}` has no {}", if name == "measure" { "measure" } else { "altitude" }),
+                                format!(
+                                    "a `{s}` has no {}",
+                                    if name == "measure" {
+                                        "measure"
+                                    } else {
+                                        "altitude"
+                                    }
+                                ),
                             );
                             return fail;
                         }

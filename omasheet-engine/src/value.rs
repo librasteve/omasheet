@@ -1154,10 +1154,7 @@ fn math_of(m: MathFn, v: &Value) -> Result<Value, String> {
         // A whole number of a fraction: an `Integer` where it fits one.
         (
             Value::Fraction(r),
-            MathFn::Round
-            | MathFn::RoundTiesAway
-            | MathFn::Floor
-            | MathFn::Ceil,
+            MathFn::Round | MathFn::RoundTiesAway | MathFn::Floor | MathFn::Ceil,
         ) => {
             let n = match m {
                 MathFn::Round => r.round_ties_even(),
@@ -1361,12 +1358,8 @@ pub fn round_digits(x: &Value, places: i64) -> Result<Value, String> {
         Value::Percent(d) => Value::Percent(narrowed(d)),
         // An infinity and a `NaN` have no places to round to.
         Value::Float(f) if !f.is_finite() => Value::Float(*f),
-        Value::Float(f) => {
-            Value::Float(nearest(*f, places))
-        }
-        Value::Scientific(v, s) => {
-            Value::Scientific(nearest(*v, places), *s)
-        }
+        Value::Float(f) => Value::Float(nearest(*f, places)),
+        Value::Scientific(v, s) => Value::Scientific(nearest(*v, places), *s),
         other => return Err(format!("cannot round {}", other.kind())),
     })
 }
@@ -2140,9 +2133,7 @@ pub fn copied_uncertain(v: &Value) -> Option<String> {
 pub fn format_scientific(v: f64, s: f64, f: &SciFormat, style: &Style) -> String {
     // With no uncertainty and no format of its own it is an inexact number,
     // shown as a `Float` is: without the noise, and cut.
-    let plain = f.places.is_none()
-        && f.exponent.is_none()
-        && f.conv == SciConv::General;
+    let plain = f.places.is_none() && f.exponent.is_none() && f.conv == SciConv::General;
     if s == 0.0 && plain && v.is_finite() {
         let text = shown_cleaned(v, style);
         return localised(padded_to(f, String::new(), text, String::new()), style);
@@ -2316,11 +2307,14 @@ pub fn format_general(v: &Value, quoted: bool, style: &Style) -> String {
         // Two places, and the mark after what is cut: `41.67%·`.
         Value::Percent(r) => {
             let text = shown_percent(r, false, group(style));
-            let cut = r.guarded().checked_mul(Dec::from_i64(100)).is_some_and(|h| {
-                let size = h.checked_abs().unwrap_or(h);
-                let rounded = size.rescale(PERCENT_DIGITS as i32).unwrap_or(size);
-                trimmed(rounded.to_plain_string()) != trimmed(size.to_plain_string())
-            });
+            let cut = r
+                .guarded()
+                .checked_mul(Dec::from_i64(100))
+                .is_some_and(|h| {
+                    let size = h.checked_abs().unwrap_or(h);
+                    let rounded = size.rescale(PERCENT_DIGITS as i32).unwrap_or(size);
+                    trimmed(rounded.to_plain_string()) != trimmed(size.to_plain_string())
+                });
             localised(if cut { format!("{text}{MORE}") } else { text }, style)
         }
         Value::Float(f) => localised(shown_cleaned(*f, style), style),
@@ -2706,7 +2700,10 @@ mod tests {
             format_general(&Value::Percent(rat(12_345_678, 100_000)), false, &app),
             "12,345.68%·"
         );
-        assert_eq!(format_general(&Value::Percent(rat(1, 8)), false, &app), "12.5%");
+        assert_eq!(
+            format_general(&Value::Percent(rat(1, 8)), false, &app),
+            "12.5%"
+        );
         assert_eq!(shown(Value::Complex(12345.0, -1.0)), "1.2345e4-1e0i");
         assert_eq!(shown(Value::Float(1_234_567.5)), "1.2345675e6");
         assert_eq!(shown(Value::Float(-0.000123)), "-1.23e-4");
@@ -2724,7 +2721,10 @@ mod tests {
         assert_eq!(shown(Value::Float(1.5e-20)), "1.5e-20");
         let full = |v: Value| format_styled(&v, false, &de.with_float_places(None));
         assert_eq!(full(Value::Float(1.5e-20)), "1.5e-20");
-        assert_eq!(shown(Value::Percent(rat(5, 12))), "41,6666666666666666666666666666666667%");
+        assert_eq!(
+            shown(Value::Percent(rat(5, 12))),
+            "41,6666666666666666666666666666666667%"
+        );
         assert_eq!(delocalised("12.345,5", &de), "12345.5");
         // In full, as a file writes it, whatever the locale.
         assert_eq!(

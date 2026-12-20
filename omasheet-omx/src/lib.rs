@@ -36,6 +36,6 @@ pub use check::{
     prelude,
 };
 pub use decimal::Dec;
-pub use gps::Gps;
 pub use diag::{Diagnostic, Sources, Span};
+pub use gps::Gps;
 pub use types::{S, Ty};

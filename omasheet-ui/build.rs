@@ -13,9 +13,11 @@ fn main() {
     let msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc");
     // SAFETY: the closure only adds a compiler flag.
     unsafe {
-        CxxQtBuilder::new_qml_module(
-            QmlModule::new("io.omacom.omasheet").qml_files(["qml/App.qml", "qml/Main.qml", "qml/Preview.qml"]),
-        )
+        CxxQtBuilder::new_qml_module(QmlModule::new("io.omacom.omasheet").qml_files([
+            "qml/App.qml",
+            "qml/Main.qml",
+            "qml/Preview.qml",
+        ]))
         .qt_module("Quick")
         .qt_module("QuickControls2")
         .qt_module("Network")

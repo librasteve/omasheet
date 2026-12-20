@@ -4199,13 +4199,23 @@ impl<'p> Engine<'p> {
                         Value::text(&q.unit().to_string()),
                     ],
                     Value::Color(c) => {
-                        vec![Value::Float(c.l), Value::Float(c.chroma()), Value::Float(c.alpha), degrees(c.hue())]
+                        vec![
+                            Value::Float(c.l),
+                            Value::Float(c.chroma()),
+                            Value::Float(c.alpha),
+                            degrees(c.hue()),
+                        ]
                     }
                     Value::String(s, _) => match delimiter {
                         Some(d) if !d.is_empty() => s.split(d).map(Value::text).collect(),
                         _ => return fail(span, "a delimiter that is not empty splits a `String`"),
                     },
-                    other => return fail(args[0].span, format!("a {} has no parts to split", other.kind())),
+                    other => {
+                        return fail(
+                            args[0].span,
+                            format!("a {} has no parts to split", other.kind()),
+                        );
+                    }
                 };
                 Ok(Value::Vector(Rc::new(parts)))
             };
@@ -4217,9 +4227,14 @@ impl<'p> Engine<'p> {
                 None => None,
             };
             return match self.eval(&args[0], fr)? {
-                Value::Vector(items) if !matches!(items.first(), Some(Value::String(..))) || args.len() < 2 => {
+                Value::Vector(items)
+                    if !matches!(items.first(), Some(Value::String(..))) || args.len() < 2 =>
+                {
                     Ok(Value::Vector(Rc::new(
-                        items.iter().map(|v| split(v, delimiter.as_deref())).collect::<R<Vec<_>>>()?,
+                        items
+                            .iter()
+                            .map(|v| split(v, delimiter.as_deref()))
+                            .collect::<R<Vec<_>>>()?,
                     )))
                 }
                 single => split(&single, delimiter.as_deref()),
@@ -4243,7 +4258,10 @@ impl<'p> Engine<'p> {
                 Value::Decimal(d) | Value::Percent(d) => Ok(d.to_f64()),
                 Value::Fraction(r) => Ok(r.to_f64()),
                 Value::Float(f) | Value::Scientific(f, _) => Ok(*f),
-                other => fail(args[i + 1].span, format!("expected a number, found {}", other.kind())),
+                other => fail(
+                    args[i + 1].span,
+                    format!("expected a number, found {}", other.kind()),
+                ),
             }
         };
         match target {
@@ -4255,17 +4273,23 @@ impl<'p> Engine<'p> {
             }
             Some(omasheet_omx::S::Complex) => Ok(Value::Complex(float(0)?, float(1)?)),
             Some(omasheet_omx::S::Datetime) => match (&parts[0], &parts[1]) {
-                (Value::Date(d), Value::Clock(ns)) => {
-                    Ok(Value::Datetime(*d as i64 * 86_400_000_000 + ns / 1000, None))
-                }
+                (Value::Date(d), Value::Clock(ns)) => Ok(Value::Datetime(
+                    *d as i64 * 86_400_000_000 + ns / 1000,
+                    None,
+                )),
                 _ => fail(span, "a `Datetime` joins a `Date` and a `Clock`"),
             },
             Some(omasheet_omx::S::Fraction) => match (&parts[0], &parts[1]) {
-                (Value::Int(n, _), Value::Int(d, _)) if *d > 0 => omasheet_omx::rational::Rat::new(*n as i128, *d as i128)
-                    .map(|r| Value::Fraction(Rc::new(r)))
-                    .ok_or(())
-                    .or_else(|_| fail(span, "a denominator that is positive")),
-                _ => fail(span, "a `Fraction` joins a numerator and a positive denominator, whole numbers"),
+                (Value::Int(n, _), Value::Int(d, _)) if *d > 0 => {
+                    omasheet_omx::rational::Rat::new(*n as i128, *d as i128)
+                        .map(|r| Value::Fraction(Rc::new(r)))
+                        .ok_or(())
+                        .or_else(|_| fail(span, "a denominator that is positive"))
+                }
+                _ => fail(
+                    span,
+                    "a `Fraction` joins a numerator and a positive denominator, whole numbers",
+                ),
             },
             Some(omasheet_omx::S::Quantity(_)) => match &parts[2] {
                 Value::String(u, _) => match siquant::Unit::parse(u, siquant::Scope::Live) {
@@ -4355,7 +4379,10 @@ impl<'p> Engine<'p> {
                         match metres {
                             Some(m) => m.value(),
                             None => {
-                                return fail(arg.span, "an altitude is a length, or a number of metres");
+                                return fail(
+                                    arg.span,
+                                    "an altitude is a length, or a number of metres",
+                                );
                             }
                         }
                     }
@@ -5069,9 +5096,13 @@ impl<'p> Engine<'p> {
             | Func::Alpha
             | Func::Mix => self.color(func, args, span, fr),
             Func::Split | Func::Join => self.split_join(func, args, span, fr),
-            Func::GpsNew | Func::Lat | Func::Lon | Func::Alt | Func::GpsM | Func::Distance | Func::Bearing => {
-                self.gps(func, args, span, fr)
-            }
+            Func::GpsNew
+            | Func::Lat
+            | Func::Lon
+            | Func::Alt
+            | Func::GpsM
+            | Func::Distance
+            | Func::Bearing => self.gps(func, args, span, fr),
             Func::Complex => {
                 let mut parts = [0.0; 2];
                 for (part, arg) in parts.iter_mut().zip(args) {
@@ -6861,14 +6892,23 @@ mod filter_lowering {
             ("N", "abs(*).log10() > 0"),
         ];
         for (column, filter) in cases {
-            let c = program.sheets[0].cols.iter().position(|c| c.name == column).unwrap();
+            let c = program.sheets[0]
+                .cols
+                .iter()
+                .position(|c| c.name == column)
+                .unwrap();
             let node = omasheet_omx::check::compile_filter(&program, 0, c, filter)
                 .unwrap_or_else(|d| panic!("{filter}: {}", d[0].message));
             let (frame, expr) = engine
                 .filter_plan(0, &node)
                 .unwrap_or_else(|| panic!("{filter}: not lowered"));
             let by_row: Vec<bool> = (0..program.sheets[0].nrows)
-                .map(|r| matches!(engine.eval(&node, &mut vec![(0, r)]), Ok(Value::Boolean(true))))
+                .map(|r| {
+                    matches!(
+                        engine.eval(&node, &mut vec![(0, r)]),
+                        Ok(Value::Boolean(true))
+                    )
+                })
                 .collect();
             assert_eq!(run_filter_plan(frame, expr), Some(by_row), "{filter}");
         }
@@ -6885,7 +6925,15 @@ mod filter_lowering {
         assert!(diags.is_empty(), "{}", diags[0].message);
         let engine = Engine::new(&program);
         for (c, written) in [
-            (0, ["2025-01-05T09:30", "2025-01-05T09:30:15", "2025-01-05T09:30:15.5", "2025-01-05T00:00"]),
+            (
+                0,
+                [
+                    "2025-01-05T09:30",
+                    "2025-01-05T09:30:15",
+                    "2025-01-05T09:30:15.5",
+                    "2025-01-05T00:00",
+                ],
+            ),
             (1, ["09:30", "09:30:15", "09:30:15.5", "00:00"]),
         ] {
             for (row, form) in written.iter().enumerate() {

@@ -222,10 +222,7 @@ impl QuantityFormat {
         let uf = read_unit_flags(flags);
         let star = uf.prefixed;
         let flagged = uf != SciFormat::default();
-        let (at, unit_text) = (
-            at + flags.chars().count() + lead(rest),
-            rest.trim_start(),
-        );
+        let (at, unit_text) = (at + flags.chars().count() + lead(rest), rest.trim_start());
         let error = |at: usize, len: usize, message: String| FormatError {
             at,
             len: len.max(1),
