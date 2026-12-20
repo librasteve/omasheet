@@ -9,15 +9,15 @@
 
 const TaxRate = 20%
 
-// Money as `Currency[USD; $.2f]`: held in dollars, shown by its sign to two
+// Money as `Currency[$USD; .2f]`: held in dollars, shown by its sign to two
 // places; a cell in another currency would be converted to it.
 sheet Sales
 
 Closed  : Datetime
-Revenue : Currency[USD; $.2f]
-Cost    : Currency[USD; $.2f]
-Profit  : Currency[USD; $.2f]
-Tax     : Currency[USD; $.2f]
+Revenue : Currency[$USD; .2f]
+Cost    : Currency[$USD; .2f]
+Profit  : Currency[$USD; .2f]
+Tax     : Currency[$USD; .2f]
 Margin  : Percent
 Growth  : Percent
 
@@ -50,7 +50,7 @@ sheet Summary
 // sales yet, and Mar has no goal.
 sheet Goals
 
-Target : Currency[USD; $.2f]
+Target : Currency[$USD; .2f]
 
 | Month | Target | Owner |
 | ----- | ------ | ----- |
@@ -77,14 +77,14 @@ sheet Against := Sales |> select(Month, Revenue, Profit) |> join(Goals, Month, l
 sheet Ledger
 
 When    : Date
-Amount  : Currency[GBP; $.2f]
+Amount  : Currency[$GBP; .2f]
 Rate    : Percent
-Running : Currency[GBP; $.2f]
-Balance : Currency[GBP; $.2f]
-Average : Currency[GBP; $.2f]
-Largest : Currency[GBP; $.2f]
-Change  : Currency[GBP; $.2f]
-Rolling : Currency[GBP; $.2f]
+Running : Currency[$GBP; .2f]
+Balance : Currency[$GBP; .2f]
+Average : Currency[$GBP; .2f]
+Largest : Currency[$GBP; .2f]
+Change  : Currency[$GBP; .2f]
+Rolling : Currency[$GBP; .2f]
 
 | When       | Account | Memo                                            | Amount | Rate  | Running | Balance | Average | Largest | Change | Place | Rolling | Filled |
 | ---------- | ------- | ----------------------------------------------- | ------ | ----- | ------- | ------- | ------- | ------- | ------ | ----- | ------- | ------ |

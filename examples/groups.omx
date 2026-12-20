@@ -5,7 +5,7 @@
 
 sheet Sales
 
-Price : Currency[USD; $.2f]
+Price : Currency[$USD; .2f]
 
 | Region | Rep     | Units | Price |
 | ------ | ------- | ----- | ----- |

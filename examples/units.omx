@@ -2,7 +2,7 @@
 // with no space: `5kg`, `300cm`, `20°C`. A unit of more than one term is
 // joined with `.` and takes `^` and a whole exponent, `kg.m^2.s^-2`, and
 // there is no `/`. It is shown as the SI recommends, `kg⋅m²⋅s⁻²`, and that
-// form is read too; a `^` in a column's format, `Speed[m.s^-1; ^]`, keeps
+// form is read too; a `^` in a column's format, `Speed[^m.s^-1]`, keeps
 // the form written here. The number is any number a Scientific is, so
 // `10.5(3)e-3kg` has its uncertainty, and it propagates through arithmetic
 // as it does for a Scientific.
@@ -73,13 +73,13 @@ Amount : Mass
 // in, whichever the cells were written in: a bare number is read in it. After
 // a `;` a number format as a Scientific takes may follow, `Mass[mg; .1f]`.
 // The unit is said once, in the column's head, and its cells are numbers; a
-// `v` before the conversion puts it down in each row, `Mass[g; v]`.
+// `v` before the conversion puts it down in each row, `Mass[vg]`.
 sheet Display
 
 Item   : String
 Kilos  : Mass
 Grams  : Mass[g]
-Rows   : Mass[g; v]
+Rows   : Mass[vg]
 Metres : Length
 
 | Item  | Kilos | Grams | Rows | Metres  |
@@ -93,7 +93,7 @@ Metres : Length
 // it, and an exact value, which has none, in nine significant digits.
 sheet Constants
 
-Value : Quantity[; .9s]
+Value : Quantity[; .9g]
 
 | Name                | Value              |
 | ------------------- | -----------------  |
@@ -221,17 +221,17 @@ Same   : Quantity
 // `%H:%M:%S` (an unsigned `01:30` is a `Clock`). A `Duration` is the exact
 // span between two moments, written `PT1H30M` and held to the microsecond:
 // `.Duration()` makes one of a `Time`, and `.Time()` a `Time` of one.
-sheet Times
+sheet Times[general]
 
 Task    : String
-Spent   : Time[min; general]
-Hours   : Time[h; general]
+Spent   : Time[min]
+Hours   : Time[h]
 HMS   : Time[%H:%M:%S]
 Iso     : Duration[iso]
-Days    : Time[d; general]
-Seconds : Time[s; general]
+Days    : Time[d]
+Seconds : Time[s]
 Share   : Percent[.0f]
-Pace    : Speed[km.h^-1; general]
+Pace    : Speed[km.h^-1]
 
 | Task    | Spent    | Hours | HMS | Iso | Seconds | Days | Share | Pace |
 | ------- | -------- | ----- | --- | --- | ------- | ---- | ----- | ---- |

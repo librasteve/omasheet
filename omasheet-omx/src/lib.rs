@@ -20,6 +20,7 @@ pub mod diag;
 pub mod duration;
 pub mod file;
 pub mod funcs;
+pub mod gps;
 pub mod ir;
 pub mod lexer;
 pub mod numfmt;
@@ -36,4 +37,5 @@ pub use check::{
 };
 pub use decimal::Dec;
 pub use diag::{Diagnostic, Sources, Span};
+pub use gps::Gps;
 pub use types::{S, Ty};

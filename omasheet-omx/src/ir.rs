@@ -231,11 +231,18 @@ pub enum Func {
     TypeOf,
     /// `Complex(re, im)`: a complex number from its two parts.
     Complex,
-    /// `GPS(lat, lon)`: a point on the Earth from its two parts.
+    /// `GPS(lon, lat)`: a point on the Earth from its two to four parts.
     GpsNew,
-    /// The latitude and the longitude of a point, in degrees.
+    /// `x.split()`: the parts of a value, as a vector.
+    Split,
+    /// `join('Type', parts…)`: a value of the type from its parts.
+    Join,
+    /// The longitude and the latitude of a point, in degrees, its altitude
+    /// in metres, and its measure.
     Lat,
     Lon,
+    Alt,
+    GpsM,
     /// The great-circle distance between two points, as a length, and the
     /// bearing from the first to the second, an angle in degrees.
     Distance,

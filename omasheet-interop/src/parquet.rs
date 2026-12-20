@@ -223,27 +223,25 @@ fn frame(
                     .map_err(|e| e.to_string())?
                     .into_series()
             }
-            // A struct of two `Decimal(38, 18)`s, `lat` and `lon`. A null cell
-            // has both parts null.
-            S::Gps => {
-                let part = |pick: fn(&Dec, &Dec) -> Dec, name: &str| {
-                    let v: Vec<Option<i128>> = cells
-                        .iter()
-                        .map(|v| match v {
-                            Value::Gps(lat, lon) => {
-                                pick(lat, lon).rescale(18).map(|d| d.unscaled())
-                            }
-                            _ => None,
-                        })
-                        .collect();
-                    let ca: Int128Chunked = v.into_iter().collect_ca(name.into());
-                    ca.into_decimal_unchecked(MAX_PRECISION as usize, 18)
-                        .into_series()
-                };
-                let (lat, lon) = (part(|a, _| *a, "lat"), part(|_, b| *b, "lon"));
-                StructChunked::from_series(name, cells.len(), [lat, lon].iter())
-                    .map_err(|e| e.to_string())?
-                    .into_series()
+            // A point is GeoParquet's, a `Point`, a `Point Z` or a `Point ZM`
+            // by the column's type, with the file's `geo` metadata naming it:
+            // the native struct of floats, or Well-Known Binary for one with
+            // a measure. A null cell is a null.
+            S::Gps | S::GpsZ | S::GpsZm => {
+                let rows: Vec<Option<Vec<u8>>> = cells
+                    .iter()
+                    .map(|v| match v {
+                        Value::Gps(g) => Some(omasheet_engine::geoparquet::point_wkb(g)),
+                        _ => None,
+                    })
+                    .collect();
+                let ca: BinaryChunked = rows.iter().map(|r| r.as_deref()).collect_ca(name);
+                kinds.push((col.name.clone(), ty.to_string()));
+                if omasheet_engine::geoparquet::encoding(ty.gps_dims()) == "WKB" {
+                    ca.into_series()
+                } else {
+                    native(ca.into_series(), ty.gps_dims())?
+                }
             }
             // A struct of two `Float64`s, `value` and `sigma`. A null cell
             // has both parts null.
@@ -565,6 +563,18 @@ fn write(
             if meta {
                 pairs.push((META.to_string(), skeleton(text, file.name(t), file)));
             }
+            // GeoParquet's `geo` metadata names the point columns.
+            let points: Vec<(String, usize)> = pairs
+                .iter()
+                .filter_map(|(k, v)| {
+                    let column = k.strip_prefix(KIND)?;
+                    Some((column.to_string(), S::from_name(v)?.gps_dims()))
+                })
+                .filter(|(_, dims)| *dims > 0)
+                .collect();
+            if let Some(geo) = omasheet_engine::geoparquet::geo_metadata(&points) {
+                pairs.push(("geo".to_string(), geo));
+            }
             let kept = (!pairs.is_empty()).then(|| KeyValueMetadata::from_static(pairs));
             ParquetWriter::new(&mut bytes)
                 .with_key_value_metadata(kept)
@@ -578,6 +588,18 @@ fn write(
         exported.notices = losses.notices();
         Ok(exported)
     })
+}
+
+/// Well-Known Binary points of `dims` parts as GeoArrow's struct of floats.
+/// A column with no point in it says nothing of its parts, and is made so.
+fn native(wkb: Series, dims: usize) -> Result<Series, String> {
+    let name = wkb.name().clone();
+    let dtype = omasheet_engine::dtype::gps_dtype(dims);
+    if wkb.null_count() == wkb.len() {
+        return Ok(Series::full_null(name, wkb.len(), &dtype));
+    }
+    omasheet_engine::geoparquet::points_from_wkb(&wkb)
+        .ok_or_else(|| format!("`{name}` does not hold points"))
 }
 
 /// The whole lines of `text` from `start` to `end`, without the last line
@@ -739,11 +761,16 @@ fn cell(value: AnyValue<'_>, ty: S) -> Datum {
                 _ => Datum::Empty,
             }
         }
-        // A `GPS` point: a struct of `lat` and `lon`, written as `lat,lon`.
-        value @ (AnyValue::Struct(..) | AnyValue::StructOwned(_)) if ty == S::Gps => {
+        // A point: GeoArrow's native struct of `x`, `y` and where it has them
+        // `z` and `m`, written as `lon,lat` with the rest after.
+        value @ (AnyValue::Struct(..) | AnyValue::StructOwned(_)) if ty.is_gps() => {
             match omasheet_engine::dtype::gps_parts(value) {
-                Some((Some(lat), Some(lon))) => {
-                    Datum::Lit(omasheet_engine::omx::convert::gps_text(&lat, &lon), S::Gps)
+                Some(parts) if parts.len() == ty.gps_dims() => {
+                    let held: Option<Vec<f64>> = parts.into_iter().collect();
+                    match held.and_then(|p| omasheet_engine::omx::Gps::of(&p)) {
+                        Some(g) => Datum::Lit(omasheet_engine::omx::convert::gps_text(&g), ty),
+                        None => Datum::Empty,
+                    }
                 }
                 _ => Datum::Empty,
             }
@@ -906,7 +933,38 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<Imported, String> {
         .iter()
         .find(|(k, _)| k == META)
         .map(|(_, v)| v.clone());
-    let df = reader.finish().map_err(|e| e.to_string())?;
+    let mut df = reader.finish().map_err(|e| e.to_string())?;
+    // A GeoParquet column of Well-Known Binary points is the struct of floats
+    // a point is held as, and any other geometry is said to be left out.
+    let mut geometry = Vec::new();
+    for (column, encoding, dims) in pairs
+        .iter()
+        .find(|(k, _)| k == "geo")
+        .map(|(_, v)| omasheet_engine::geoparquet::geo_columns(v))
+        .unwrap_or_default()
+    {
+        let held = df
+            .column(&column)
+            .ok()
+            .map(|c| c.as_materialized_series().clone());
+        let points = match (encoding.as_str(), dims, held) {
+            // Its list of geometry types may be empty: the bytes say.
+            ("WKB", _, Some(s)) => omasheet_engine::geoparquet::points_from_wkb(&s),
+            // GeoParquet 1.1's native encoding is the struct of floats a
+            // point is held as, read below as any such struct is.
+            // Its list of geometry types may be empty.
+            ("point", _, Some(s)) if omasheet_engine::dtype::gps_dims(s.dtype()).is_some() => {
+                Some(s)
+            }
+            _ => None,
+        };
+        match points {
+            Some(s) => {
+                let _ = df.with_column(s.into_column());
+            }
+            None => geometry.push(column),
+        }
+    }
     if let Some(kept) = kept {
         return restored(&kept, &df);
     }
@@ -923,6 +981,12 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<Imported, String> {
             }
             None => nested.push(column.name().to_string()),
         }
+    }
+    if !geometry.is_empty() {
+        notices.push(format!(
+            "only GeoParquet points are read, so these geometry columns were left out: {}",
+            geometry.join(", ")
+        ));
     }
     if !nested.is_empty() {
         notices.push(format!(

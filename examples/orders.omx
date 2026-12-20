@@ -36,13 +36,13 @@ sheet Customers
 sheet Orders
 
 Placed   : Datetime
-Price    : Currency[USD; $.2f]
+Price    : Currency[$USD; .2f]
 Paid     : Boolean
 Shipped  : Boolean
-Total    : Currency[USD; $.2f]
-Gross    : Currency[USD; $.2f]
-Discount : Currency[USD; $.2f]
-ToDate   : Currency[USD; $.2f]
+Total    : Currency[$USD; .2f]
+Gross    : Currency[$USD; .2f]
+Discount : Currency[$USD; .2f]
+ToDate   : Currency[$USD; .2f]
 
 | Placed           | CustomerID | Qty | Price | Paid  | Shipped | Customer | Region | Total | Gross | Discount | Rush | ToDate | Done | Open | Closed |
 | ---------------- | ---------- | --- | ----- | ----- | ------- | -------- | ------ | ----- | ----- | -------- | ---- | ------ | ---- | ---- | ------ |
@@ -76,7 +76,7 @@ Closed := (Paid // false) and (Shipped // false)
 
 sheet ByRegion
 
-Sales : Currency[USD; $.2f]
+Sales : Currency[$USD; .2f]
 
 | Region | Count | Sales |
 | ------ | ----- | ----- |

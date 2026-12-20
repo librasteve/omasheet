@@ -356,20 +356,20 @@ fn percents() {
         assert!(err.contains(message), "{expr}: {err}");
     }
 
-    // `.Percent` takes any number. It is rounded to two digits after the
-    // point to be shown, and is still held in full.
+    // `.Percent` takes any number. It is shown in full, as a `Decimal` is,
+    // and `general` is what rounds it, to two places.
     let show = |expr: &str| {
         let out = eval(None, "<expression>", expr);
         assert!(out.ok(), "`{expr}` failed:\n{}", out.errors.join("\n"));
         out.output.trim_end().to_string()
     };
-    assert_eq!(show("(5/12).Percent()"), "41.67%");
-    assert_eq!(show("(-5/12).Percent()"), "-41.67%");
-    assert_eq!(show("(1/3).Percent()"), "33.33%");
-    assert_eq!(show("(2/3).Percent()"), "66.67%");
-    assert_eq!(show("[20%, 10%, 10%].mean()"), "13.33%");
+    assert_eq!(show("(5/12).Percent()"), "41.6666666666666667%");
+    assert_eq!(show("(-5/12).Percent()"), "-41.6666666666666667%");
+    assert_eq!(show("(1/3).Percent()"), "33.3333333333333333%");
+    assert_eq!(show("(2/3).Percent()"), "66.6666666666666667%");
+    assert_eq!(show("[20%, 10%, 10%].mean()"), "13.3333333333333333%");
     assert_eq!(show("(1/8).Percent()"), "12.5%");
-    assert_eq!(show("0.12345%"), "0.12%");
+    assert_eq!(show("0.12345%"), "0.12345%");
     assert_eq!(calc("0.12345%"), "0.12345%");
     assert_eq!(calc("(0.4).Percent()"), "40%");
     assert_eq!(calc("2.Percent()"), "200%");
@@ -971,20 +971,26 @@ fn math_functions() {
     assert_eq!(calc("abs(-7.0/2)"), "3.5");
     assert_eq!(
         calc("[round(5/2), round(-5/2), floor(-7/2), ceil(7/2)]"),
-        "[3, -3, -4, 4]"
+        "[2, -2, -4, 4]"
     );
     assert_eq!(calc("[sign(-3), sign(0), sign(1/2)]"), "[-1, 0, 1]");
-    // A tie goes to the even number, as Polars rounds, a Fraction apart.
+    // A tie goes to the even number, as Polars rounds.
     assert_eq!(
         calc("[round(2.5e0), round(3.5e0), round(-2.5e0)]"),
         "[2, 4, -2]"
     );
     assert_eq!(calc("[round(2.5), round(3.5)]"), "[2, 4]");
+    assert_eq!(calc("round(0.125e0, 2) == 0.12e0"), "true");
+    assert_eq!(calc("round(<1/8>, 2) == <3/25>"), "true");
     assert_eq!(
-        calc("[round_ties_even(5/2), round_ties_even(7/2), round_ties_even(-5/2)]"),
-        "[2, 4, -2]"
+        calc("[round_ties_away(5/2), round_ties_away(-5/2), round_ties_away(7)]"),
+        "[3, -3, 7]"
     );
-    assert_eq!(calc("round_ties_even(2.5e0)"), "2");
+    assert_eq!(
+        calc("[round_ties_away(2.5), round_ties_away(-2.5), round_ties_away(2.25)]"),
+        "[3, -3, 2]"
+    );
+    assert_eq!(calc("round_ties_away(2.5e0)"), "3");
     // With a second argument, to that many decimal places, as Polars has
     // it. The number keeps its own type, and a Decimal's tie goes to the even digit.
     assert_eq!(calc("round(3.14159, 2)"), "3.14");
@@ -1005,7 +1011,7 @@ fn math_functions() {
     assert_eq!(calc("round(1234, 2)"), "1234");
     assert_eq!(calc("round(1/0, 2)"), "Inf");
     // The nearest hundred is said as the arithmetic it is.
-    assert_eq!(calc("round(1250 / 100) * 100"), "1300");
+    assert_eq!(calc("round(1250 / 100) * 100"), "1200");
     assert!(calc_err(None, "round(1, 2, 3)").contains("`round` takes 1 or 2 arguments"));
     assert!(calc_err(None, "round(1, 0.01)").contains("number of decimal places"));
     assert!(calc_err(None, "round(1, 'a')").contains("number of decimal places"));
@@ -4122,7 +4128,8 @@ fn a_column_walked_at_once_holds_what_its_cells_hold() {
     // the `Duration` and the `Time` apart: the three durations of `units.omx`
     // are made from a `Time` by `.Duration()`, which the engine works out.
     // One more for the `Period` and weeks of the totals in `datetimes.omx`.
-    assert_eq!(taken, 70, "the columns taken at once");
+    // Four more for the Natural Earth view and `World` sheet of `gps.omx`.
+    assert_eq!(taken, 74, "the columns taken at once");
 }
 
 /// The other order: the cells first, then the column. A value already read
@@ -4510,4 +4517,50 @@ fn rgb_is_hex_with_six_digits() {
     let errors = lint_errors(bad).join("\n");
     assert!(errors.contains("not an `Rgb`"), "{errors}");
     assert!(errors.contains("`0x0000ff`"), "{errors}");
+}
+
+#[test]
+fn split_and_join_take_a_value_apart_and_put_it_back() {
+    // A point, by its parts and its type.
+    assert_eq!(
+        calc("<-0.1278,51.5074,35.2>.split()"),
+        "[-0.1278, 51.5074, 35.2]"
+    );
+    assert_eq!(calc("join('GPS', -0.1278, 51.5074)"), "-0.1278,51.5074");
+    assert_eq!(
+        calc("join('GPS_PointXYZM', 1.0, 2.0, 3.0, 4.0).split()[3]"),
+        "4"
+    );
+    assert_eq!(calc("<1.5,2.5,3.5>.alt()"), "3.5m");
+    assert_eq!(calc("<1.5,2.5,3.5,9>.measure()"), "9");
+    // The others that list parts.
+    assert_eq!(calc("(3+4i).split()"), "[3, 4]");
+    assert_eq!(calc("join('Complex', 3.0, 4.0)"), "3+4i");
+    assert_eq!(calc("(2/3).split()"), "[2, 3]");
+    assert_eq!(calc("join('Fraction', 4, 6)"), "2/3");
+    assert_eq!(
+        calc("join('Datetime', 2025-01-31, 09:30).split()"),
+        "[2025-01-31, 09:30]"
+    );
+    assert_eq!(calc("(10.5(3)kg).split()"), "[10.5, 0.3, 'kg']");
+    assert_eq!(calc("'a,b,c'.split(',')"), "['a', 'b', 'c']");
+    assert_eq!(calc("join('String', '-', 'a', 'b')"), "a-b");
+    assert_eq!(calc("join('String', ',', 'a,b,c'.split(','))"), "a,b,c");
+    assert_eq!(calc("join('String', '-', 'a,b'.split(','), 'c')"), "a-b-c");
+    // What cannot be split or joined is refused before it runs.
+    for (expr, said) in [
+        ("true.split()", "a `Boolean` has no parts"),
+        ("(3+4i).split(',')", "only a `String` takes a delimiter"),
+        (
+            "join('Fraction', 1, 2, 3)",
+            "a `Fraction` has 2 parts, found 3",
+        ),
+        ("join('GPS', 0, 91)", "within 90"),
+        ("join('Boolean', 1)", "has no parts to join"),
+        ("<0,91>", "within 90"),
+        ("<1,2,3,4,5>", "two to four parts"),
+        ("<1.5,2.5>.alt()", "has no altitude"),
+    ] {
+        assert!(calc_err(None, expr).contains(said), "{expr}");
+    }
 }

@@ -10,8 +10,8 @@ sheet Bills
 
 Due  : Date
 Note : String
-Amount : Currency[GBP; $.2f]
-Each   : Currency[GBP; $.2f]
+Amount : Currency[$GBP; .2f]
+Each   : Currency[$GBP; .2f]
 
 | Bill        | Due        | Amount  | Each | Paid  | Note                                      |
 | ----------- | ---------- | ------- | ---- | ----- | ----------------------------------------- |

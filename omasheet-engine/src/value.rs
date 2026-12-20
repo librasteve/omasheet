@@ -48,9 +48,10 @@ pub enum Value {
     Quantity(Rc<crate::quantity::Qty>),
     /// A real and an imaginary part, each a `Float`: `3+4i`.
     Complex(f64, f64),
-    /// A point on the Earth: a latitude and a longitude in degrees, each an
-    /// exact `Decimal`. It has no arithmetic and no order.
-    Gps(Dec, Dec),
+    /// A point on the Earth: a longitude and a latitude in degrees, each a
+    /// `Float`, and an altitude and a measure where its type has them. It has
+    /// no arithmetic and no order.
+    Gps(omasheet_omx::Gps),
     /// Text, and whether it was written bare in a cell, to be read as
     /// Markdown where a file is shown as a document. Text written in quotes,
     /// or made by a formula, is as it is; a template string is the one formula text read as Markdown.
@@ -179,7 +180,7 @@ impl Value {
             Lit::Scientific(v, s) => Value::Scientific(*v, *s),
             Lit::Quantity(v, s, u) => crate::quantity::from_lit(*v, *s, u),
             Lit::Complex(re, im) => Value::Complex(*re, *im),
-            Lit::Gps(lat, lon) => Value::Gps(*lat, *lon),
+            Lit::Gps(g) => Value::Gps(*g),
             Lit::Color(c) => Value::Color(c.clone()),
             Lit::String(s) => Value::text(s),
             Lit::Boolean(b) => Value::Boolean(*b),
@@ -254,7 +255,7 @@ impl Value {
             Value::Scientific(v, s) => Lit::Scientific(*v, *s),
             Value::Quantity(q) => crate::quantity::to_lit(q),
             Value::Complex(re, im) => Lit::Complex(*re, *im),
-            Value::Gps(lat, lon) => Lit::Gps(*lat, *lon),
+            Value::Gps(g) => Lit::Gps(*g),
             Value::Color(c) => Lit::Color(c.clone()),
             Value::String(s, _) => Lit::String(s.to_string()),
             Value::Boolean(b) => Lit::Boolean(*b),
@@ -1147,17 +1148,17 @@ fn math_of(m: MathFn, v: &Value) -> Result<Value, String> {
         }
         (Value::Fraction(r), MathFn::Sign) => return Ok(Value::int(i64::from(r.signum()))),
         (Value::Decimal(r), MathFn::Round) => return Ok(whole(r.round())),
-        (Value::Decimal(r), MathFn::RoundTiesEven) => return Ok(whole(r.round())),
+        (Value::Decimal(r), MathFn::RoundTiesAway) => return Ok(whole(r.round_ties_away())),
         (Value::Decimal(r), MathFn::Floor) => return Ok(whole(r.floor())),
         (Value::Decimal(r), MathFn::Ceil) => return Ok(whole(r.ceil())),
         // A whole number of a fraction: an `Integer` where it fits one.
         (
             Value::Fraction(r),
-            MathFn::Round | MathFn::RoundTiesEven | MathFn::Floor | MathFn::Ceil,
+            MathFn::Round | MathFn::RoundTiesAway | MathFn::Floor | MathFn::Ceil,
         ) => {
             let n = match m {
-                MathFn::Round => r.round(),
-                MathFn::RoundTiesEven => r.round_ties_even(),
+                MathFn::Round => r.round_ties_even(),
+                MathFn::RoundTiesAway => r.round(),
                 MathFn::Floor => r.floor(),
                 _ => r.ceil(),
             };
@@ -1310,7 +1311,7 @@ fn complex_math(m: MathFn, re: f64, im: f64) -> Result<Value, String> {
         MathFn::Arccosh => c_acosh(z),
         MathFn::Arctanh => c_atanh(z),
         MathFn::Round
-        | MathFn::RoundTiesEven
+        | MathFn::RoundTiesAway
         | MathFn::Floor
         | MathFn::Ceil
         | MathFn::Radians
@@ -1319,6 +1320,15 @@ fn complex_math(m: MathFn, re: f64, im: f64) -> Result<Value, String> {
         }
     };
     Ok(Value::Complex(c.0, c.1))
+}
+
+/// A float to `places` decimal places, judged on its binary value, a tie to
+/// the even digit, as it is shown. Multiplying by a power of ten first would
+/// make ties of numbers that are not, such as `2.785`.
+fn nearest(f: f64, places: i32) -> f64 {
+    format!("{f:.*}", places.min(17) as usize)
+        .parse()
+        .unwrap_or(f)
 }
 
 /// The nearest multiple of `scale`, which is what `round(x, 0.01)` means:
@@ -1340,7 +1350,7 @@ pub fn round_digits(x: &Value, places: i64) -> Result<Value, String> {
             let factor = Rat::from_i64(10)
                 .powi(places)
                 .ok_or_else(|| TOO_LARGE.to_string())?;
-            let rounded = r.mul(&factor).round();
+            let rounded = r.mul(&factor).round_ties_even();
             Value::Fraction(Rc::new(
                 rounded.div(&factor).ok_or_else(|| TOO_LARGE.to_string())?,
             ))
@@ -1348,14 +1358,8 @@ pub fn round_digits(x: &Value, places: i64) -> Result<Value, String> {
         Value::Percent(d) => Value::Percent(narrowed(d)),
         // An infinity and a `NaN` have no places to round to.
         Value::Float(f) if !f.is_finite() => Value::Float(*f),
-        Value::Float(f) => {
-            let factor = 10f64.powi(places.min(17));
-            Value::Float((f * factor).round() / factor)
-        }
-        Value::Scientific(v, s) => {
-            let factor = 10f64.powi(places.min(17));
-            Value::Scientific((v * factor).round() / factor, *s)
-        }
+        Value::Float(f) => Value::Float(nearest(*f, places)),
+        Value::Scientific(v, s) => Value::Scientific(nearest(*v, places), *s),
         other => return Err(format!("cannot round {}", other.kind())),
     })
 }
@@ -1478,8 +1482,8 @@ pub fn equal(a: &Value, b: &Value) -> Result<Option<bool>, String> {
         return Ok(Some(a.same(b)));
     }
     // A point has no order, but is equal to another at the same place.
-    if let (Value::Gps(a, b), Value::Gps(c, d)) = (a, b) {
-        return Ok(Some(a == c && b == d));
+    if let (Value::Gps(a), Value::Gps(b)) = (a, b) {
+        return Ok(Some(a == b));
     }
     // A `Complex` has no order but is equal to another when both of its
     // parts are, exactly (D202).
@@ -1775,8 +1779,8 @@ fn trimmed(text: String) -> String {
 
 /// A `Percent` as so many in a hundred. In full when `exact`, `12.5%`;
 /// otherwise rounded to [`PERCENT_DIGITS`] digits after the point, `41.67%`,
-/// and from `1e15%` in e notation, `1.43e+19%`. It is never marked with
-/// [`MORE`]: rounding is the rule.
+/// and from `1e15%` in e notation, `1.43e+19%`. It is not marked with
+/// [`MORE`] here: `general` does that, in [`format_general`].
 pub fn format_percent(r: &Dec, exact: bool) -> String {
     shown_percent(r, exact, None)
 }
@@ -1787,8 +1791,8 @@ fn shown_percent(r: &Dec, exact: bool, sep: Option<char>) -> String {
     let hundred = r.checked_mul(Dec::from_i64(100));
     if exact {
         return match hundred {
-            Some(h) => format!("{}%", h.to_plain_string()),
-            None => format!("{}%", r.to_plain_string()),
+            Some(h) => format!("{}%", grouped(h.to_plain_string(), sep)),
+            None => format!("{}%", grouped(r.to_plain_string(), sep)),
         };
     }
     // The size in hundredths, as digits and a power of ten, which is exact
@@ -1930,12 +1934,11 @@ fn format_complex(re: f64, im: f64, exact: bool, sep: Option<char>) -> String {
 /// grouping, as for a `Float`. Asked for a conversion, a value with no
 /// uncertainty is shown in the same form, as `11.0000(0)`.
 pub fn format_uncertain(v: f64, s: f64, f: &SciFormat, sep: Option<char>) -> String {
-    // `s`: the uncertainty leads (D-Q2). With one, the precision is not
-    // used; without, it is the significant digits, turned into the places
-    // of the mantissa that `g` would show.
-    if f.conv == SciConv::Auto {
+    // `g` with a precision, as C has it: the uncertainty leads. With one, the
+    // precision is not used; without, it is the significant digits, turned
+    // into the places of the mantissa that `g` with no precision would show.
+    if f.conv == SciConv::General && f.places.is_some() {
         let mut g = *f;
-        g.conv = SciConv::General;
         g.places = match f.places {
             Some(p) if s == 0.0 && v.is_finite() && v != 0.0 => {
                 let magnitude = v.abs().log10().floor() as i32;
@@ -1945,7 +1948,7 @@ pub fn format_uncertain(v: f64, s: f64, f: &SciFormat, sep: Option<char>) -> Str
                     magnitude
                 };
                 let places = (p as i32 - 1 - (magnitude - exponent)).max(0) as usize;
-                // As `g`, with no noughts at the end of the mantissa.
+                // With no noughts at the end of the mantissa.
                 let mantissa = format!("{:.places$}", v.abs() / 10f64.powi(exponent));
                 let places = match mantissa.split_once('.') {
                     Some((_, fraction)) => fraction.trim_end_matches('0').len(),
@@ -1956,8 +1959,13 @@ pub fn format_uncertain(v: f64, s: f64, f: &SciFormat, sep: Option<char>) -> Str
             Some(_) if s == 0.0 => Some(0),
             _ => None,
         };
-        return format_uncertain(v, s, &g, sep);
+        return uncertain_by_places(v, s, &g, sep);
     }
+    uncertain_by_places(v, s, f, sep)
+}
+
+/// [`format_uncertain`], with the places of a `g` as the mantissa's own.
+fn uncertain_by_places(v: f64, s: f64, f: &SciFormat, sep: Option<char>) -> String {
     let fixed = f.places.is_some() || f.exponent.is_some() || f.conv != SciConv::General;
     if s == 0.0 && !fixed {
         return padded_to(
@@ -2003,7 +2011,6 @@ pub fn format_uncertain(v: f64, s: f64, f: &SciFormat, sep: Option<char>) -> Str
         SciConv::Exp => f.exponent.unwrap_or(magnitude),
         SciConv::General if place <= 0 && (-2..15).contains(&magnitude) => 0,
         SciConv::General => magnitude,
-        SciConv::Auto => unreachable!("`s` is worked out as `g` above"),
     };
     let unit = 10f64.powi(exponent);
     let (mantissa, error) = (v / unit, s / unit);
@@ -2126,9 +2133,7 @@ pub fn copied_uncertain(v: &Value) -> Option<String> {
 pub fn format_scientific(v: f64, s: f64, f: &SciFormat, style: &Style) -> String {
     // With no uncertainty and no format of its own it is an inexact number,
     // shown as a `Float` is: without the noise, and cut.
-    let plain = f.places.is_none()
-        && f.exponent.is_none()
-        && matches!(f.conv, SciConv::Auto | SciConv::General);
+    let plain = f.places.is_none() && f.exponent.is_none() && f.conv == SciConv::General;
     if s == 0.0 && plain && v.is_finite() {
         let text = shown_cleaned(v, style);
         return localised(padded_to(f, String::new(), text, String::new()), style);
@@ -2258,21 +2263,14 @@ pub(crate) fn scientific_literal(v: f64, s: f64) -> String {
     format_uncertain(v, s, &f, None)
 }
 
-/// A point in degrees, minutes and seconds, with `places` of a second:
-/// `51°30′26.6″N 0°7′40.1″W`. The seconds are rounded once, so one that
-/// rounds up to 60 carries into the minute.
-pub fn gps_dms(lat: &Dec, lon: &Dec, places: usize) -> String {
-    let part = |d: &Dec, pos: char, neg: char| {
-        let scale = Rat::from_i64(10)
-            .powi(places as i32)
-            .unwrap_or_else(|| Rat::from_i64(1));
-        let total = Rat::from_dec(d.checked_abs().unwrap_or(*d))
-            .mul(&Rat::from_i64(3600))
-            .mul(&scale)
-            .round()
-            .to_i64()
-            .unwrap_or(0);
+/// A point in degrees, minutes and seconds, with `places` of a second,
+/// longitude first: `0°7′40.1″W 51°30′26.6″N`, and where the point has them
+/// an altitude, `35.2m`, and a measure, `M12`. The seconds are rounded once,
+/// so one that rounds up to 60 carries into the minute.
+pub fn gps_dms(g: &omasheet_omx::Gps, places: usize) -> String {
+    let part = |d: f64, pos: char, neg: char| {
         let unit = 10_i64.pow(places as u32);
+        let total = (d.abs() * 3600.0 * unit as f64).round() as i64;
         let (deg, rest) = (total / (3600 * unit), total % (3600 * unit));
         let (min, sec) = (rest / (60 * unit), rest % (60 * unit));
         let secs = if places == 0 {
@@ -2280,10 +2278,17 @@ pub fn gps_dms(lat: &Dec, lon: &Dec, places: usize) -> String {
         } else {
             format!("{}.{:0width$}", sec / unit, sec % unit, width = places)
         };
-        let hemisphere = if d.is_negative() { neg } else { pos };
+        let hemisphere = if d < 0.0 { neg } else { pos };
         format!("{deg}°{min}′{secs}″{hemisphere}")
     };
-    format!("{} {}", part(lat, 'N', 'S'), part(lon, 'E', 'W'))
+    let mut out = format!("{} {}", part(g.lon, 'E', 'W'), part(g.lat, 'N', 'S'));
+    if let Some(alt) = g.alt {
+        out.push_str(&format!(" {alt}m"));
+    }
+    if let Some(m) = g.m {
+        out.push_str(&format!(" M{m}"));
+    }
+    out
 }
 
 /// type-spike: a value as the `general` format shows it, by the rules for
@@ -2299,6 +2304,19 @@ pub fn format_general(v: &Value, quoted: bool, style: &Style) -> String {
         Value::Int(n, b) => b.show(*n),
         Value::Decimal(r) => localised(size(*r), style),
         Value::Fraction(r) => shown_rational(r, style),
+        // Two places, and the mark after what is cut: `41.67%·`.
+        Value::Percent(r) => {
+            let text = shown_percent(r, false, group(style));
+            let cut = r
+                .guarded()
+                .checked_mul(Dec::from_i64(100))
+                .is_some_and(|h| {
+                    let size = h.checked_abs().unwrap_or(h);
+                    let rounded = size.rescale(PERCENT_DIGITS as i32).unwrap_or(size);
+                    trimmed(rounded.to_plain_string()) != trimmed(size.to_plain_string())
+                });
+            localised(if cut { format!("{text}{MORE}") } else { text }, style)
+        }
         Value::Float(f) => localised(shown_cleaned(*f, style), style),
         Value::Scientific(v, s) => format_scientific(*v, *s, &SciFormat::default(), style),
         Value::Quantity(q) => crate::quantity::format(q, &SciFormat::default(), style, false),
@@ -2353,7 +2371,8 @@ pub(crate) fn format_value(v: &Value, quoted: bool, style: &Style, exact: bool) 
             }
         }
         Value::Percent(r) if exact => format_percent(r, true),
-        Value::Percent(r) => localised(shown_percent(r, false, group(style)), style),
+        // Shown in full, as a `Decimal` is: only `general` rounds it.
+        Value::Percent(r) => localised(shown_percent(r, true, group(style)), style),
         Value::Float(f) if exact => format_float(*f, true),
         Value::Float(f) => float_literal(*f),
         // type-spike: these too are shown in full, as `Float`s are:
@@ -2367,7 +2386,7 @@ pub(crate) fn format_value(v: &Value, quoted: bool, style: &Style, exact: bool) 
         Value::Quantity(q) => crate::quantity::format(q, &SciFormat::default(), style, true),
         Value::Complex(re, im) if exact => format_complex(*re, *im, true, None),
         Value::Complex(re, im) => complex_literal(*re, *im),
-        Value::Gps(lat, lon) => omasheet_omx::convert::gps_text(lat, lon),
+        Value::Gps(g) => omasheet_omx::convert::gps_text(g),
         Value::Color(c) => c.text(),
         Value::String(s, _) if quoted => omasheet_omx::lexer::quoted(s),
         Value::String(s, _) => s.to_string(),
@@ -2497,25 +2516,16 @@ mod tests {
 
     #[test]
     fn a_point_in_degrees_minutes_and_seconds() {
-        let d = |s: &str| Dec::parse(s).unwrap();
-        assert_eq!(
-            gps_dms(&d("51.5074"), &d("-0.1278"), 0),
-            "51°30′27″N 0°7′40″W"
-        );
-        assert_eq!(
-            gps_dms(&d("51.5074"), &d("-0.1278"), 1),
-            "51°30′26.6″N 0°7′40.1″W"
-        );
-        assert_eq!(
-            gps_dms(&d("-33.8688"), &d("151.2093"), 0),
-            "33°52′8″S 151°12′33″E"
-        );
-        assert_eq!(gps_dms(&d("0"), &d("0"), 2), "0°0′0.00″N 0°0′0.00″E");
+        let p = |lon: f64, lat: f64| omasheet_omx::Gps::xy(lon, lat).unwrap();
+        assert_eq!(gps_dms(&p(-0.1278, 51.5074), 0), "0°7′40″W 51°30′27″N");
+        assert_eq!(gps_dms(&p(-0.1278, 51.5074), 1), "0°7′40.1″W 51°30′26.6″N");
+        assert_eq!(gps_dms(&p(151.2093, -33.8688), 0), "151°12′33″E 33°52′8″S");
+        assert_eq!(gps_dms(&p(0.0, 0.0), 2), "0°0′0.00″E 0°0′0.00″N");
         // Seconds that round up to sixty carry into the minute and the degree.
-        assert_eq!(
-            gps_dms(&d("10.99999"), &d("-10.99999"), 0),
-            "11°0′0″N 11°0′0″W"
-        );
+        assert_eq!(gps_dms(&p(-10.99999, 10.99999), 0), "11°0′0″W 11°0′0″N");
+        // An altitude and a measure follow.
+        let g = omasheet_omx::Gps::of(&[-0.1278, 51.5074, 35.2, 12.0]).unwrap();
+        assert_eq!(gps_dms(&g, 0), "0°7′40″W 51°30′27″N 35.2m M12");
     }
 
     #[test]
@@ -2683,7 +2693,16 @@ mod tests {
         );
         assert_eq!(
             shown(Value::Percent(rat(12_345_678, 100_000))),
-            "12,345.68%"
+            "12,345.678%"
+        );
+        // Only `general` rounds a percentage, to two places, and marks it.
+        assert_eq!(
+            format_general(&Value::Percent(rat(12_345_678, 100_000)), false, &app),
+            "12,345.68%·"
+        );
+        assert_eq!(
+            format_general(&Value::Percent(rat(1, 8)), false, &app),
+            "12.5%"
         );
         assert_eq!(shown(Value::Complex(12345.0, -1.0)), "1.2345e4-1e0i");
         assert_eq!(shown(Value::Float(1_234_567.5)), "1.2345675e6");
@@ -2702,7 +2721,10 @@ mod tests {
         assert_eq!(shown(Value::Float(1.5e-20)), "1.5e-20");
         let full = |v: Value| format_styled(&v, false, &de.with_float_places(None));
         assert_eq!(full(Value::Float(1.5e-20)), "1.5e-20");
-        assert_eq!(shown(Value::Percent(rat(5, 12))), "41,67%");
+        assert_eq!(
+            shown(Value::Percent(rat(5, 12))),
+            "41,6666666666666666666666666666666667%"
+        );
         assert_eq!(delocalised("12.345,5", &de), "12345.5");
         // In full, as a file writes it, whatever the locale.
         assert_eq!(

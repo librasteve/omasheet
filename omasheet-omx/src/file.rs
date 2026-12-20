@@ -40,10 +40,14 @@ pub struct FileAst {
 }
 
 /// The controls a `plot` takes.
-pub const PLOT_KEYS: &str = "type, data, x, y, y2, color, title, width, height, k, bins, labels, ticks, units, origin, logx, logy, fit, legend, palette";
+pub const PLOT_KEYS: &str = "type, data, x, y, y2, color, title, width, height, k, bins, levels, labels, ticks, units, origin, logx, logy, fit, map, shade, legend, palette";
 
 /// The controls of a plot that are `true` or `false`.
 pub const PLOT_FLAGS: [&str; 3] = ["logx", "logy", "legend"];
+
+/// The words of a plot's `map`, a pair for each choice: the coastlines or a
+/// street map, in color or not, faint or not.
+pub const PLOT_MAP: [[&str; 2]; 3] = [["outline", "detail"], ["color", "mono"], ["muted", "sharp"]];
 
 /// The palettes of a plot, the first being the default.
 pub const PLOT_PALETTES: [&str; 7] = [
@@ -83,7 +87,7 @@ pub fn axis_flag(value: &str) -> Option<(bool, bool)> {
 }
 
 /// The kinds of plot.
-pub const PLOT_KINDS: &str = "line, bar, pie, candle, scatter, area, stacked, step, histogram, box, heatmap, waterfall, bubble, donut, hbar, hstacked";
+pub const PLOT_KINDS: &str = "line, bar, pie, candle, scatter, area, stacked, step, histogram, box, heatmap, waterfall, bubble, donut, hbar, hstacked, contour";
 
 /// `plot <Name>` and its `key: value` lines, to the next blank line.
 #[derive(Debug)]
@@ -156,6 +160,9 @@ pub struct SheetDecl {
     /// The columns a `Name : [general]` line names: the format alone, with
     /// no type declared; each with where its name is.
     pub general: Vec<(String, Span)>,
+    /// `sheet Sales[general]`: every column that takes `general` and has no
+    /// format of its own is shown by it. Where the `[general]` is.
+    pub all_general: Option<Span>,
     pub header: Vec<(String, Span)>,
     pub rows: Vec<Vec<CellSrc>>,
     /// The header line, the separator line if any, and each kept row's line
@@ -171,6 +178,10 @@ pub struct SheetDecl {
     pub row_lines: Vec<Span>,
     pub computed: Vec<ComputedDecl>,
 }
+
+/// What stands between the names of a `from Lon, Lat, Alt` clause where it is
+/// held in one string, which a column name cannot hold.
+pub const MULTI: char = '\u{1f}';
 
 #[derive(Debug)]
 pub struct SchemaLine {
@@ -529,6 +540,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     formula: Some(SourceDecl { expr, expr_span }),
                     schema: Vec::new(),
                     general: Vec::new(),
+                    all_general: None,
                     header: Vec::new(),
                     header_line: Span::default(),
                     separator_line: None,
@@ -545,10 +557,15 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             }
         }
 
-        // sheet <Name>
+        // sheet <Name>, or sheet <Name>[general]
         if let Some(rest) = after_keyword(trimmed, "sheet") {
             let n = ident_len(rest);
-            if n > 0 && rest[n..].trim().is_empty() {
+            let all = rest[n..]
+                .trim()
+                .strip_prefix('[')
+                .and_then(|b| b.strip_suffix(']'))
+                .filter(|b| crate::colfmt::is_general(b));
+            if n > 0 && (rest[n..].trim().is_empty() || all.is_some()) {
                 ast.sheets.extend(sheet.take().map(|mut t| {
                     t.settle_widths();
                     t
@@ -561,6 +578,10 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     formula: None,
                     schema: Vec::new(),
                     general: Vec::new(),
+                    all_general: all.map(|_| {
+                        let open = name_at + n + (rest[n..].len() - rest[n..].trim_start().len());
+                        Span::new(src, open, open + rest[n..].trim().len())
+                    }),
                     header: Vec::new(),
                     header_line: Span::default(),
                     separator_line: None,
@@ -596,6 +617,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     formula: None,
                     schema: Vec::new(),
                     general: Vec::new(),
+                    all_general: None,
                     header: Vec::new(),
                     header_line: Span::default(),
                     separator_line: None,
@@ -919,10 +941,21 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             let mut from_span = Span::default();
             if let Some(rest) = after {
                 let rest_at = ty_at + (body.len() - rest.len());
+                // A point is made of the columns of the file, named in the
+                // order of its cell text: `from Lon, Lat, Alt`.
+                let parts: Vec<&str> = rest.trim().split(',').map(str::trim).collect();
+                let names = parts.len() >= 2
+                    && parts.iter().all(|p| {
+                        !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || c == '_')
+                    });
                 match quoted(rest) {
                     Some((name, used)) if rest[used..].trim().is_empty() => {
                         from_span = Span::new(src, rest_at, rest_at + used);
                         from = Some(name);
+                    }
+                    _ if names => {
+                        from_span = Span::new(src, rest_at, rest_at + rest.trim_end().len());
+                        from = Some(parts.join(&MULTI.to_string()));
                     }
                     _ => diags.push(
                         Diagnostic::new(

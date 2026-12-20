@@ -235,7 +235,7 @@ fn a_click_on_a_mark_finds_its_cell() {
 fn a_kind_the_data_does_not_suit_says_why() {
     let doc = doc();
     let fit = doc.plot_fit("Trend");
-    assert_eq!(fit.len(), 16);
+    assert_eq!(fit.len(), 17);
     let why = |kind: &str| fit.iter().find(|(k, _)| k == kind).unwrap().1.clone();
     assert_eq!(why("line"), "");
     assert_eq!(why("bar"), "");

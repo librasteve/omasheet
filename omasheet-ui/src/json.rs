@@ -30,6 +30,8 @@ pub fn plot_info(
     numeric: &[String],
     unit_cols: &[String],
     color_cols: &[String],
+    point_cols: &[String],
+    altitude: &str,
     fit: &[(String, String)],
     origin_in: (bool, bool),
 ) -> String {
@@ -50,6 +52,10 @@ pub fn plot_info(
     out.push_str(&strings(unit_cols));
     out.push_str(",\"colorCols\":");
     out.push_str(&strings(color_cols));
+    out.push_str(",\"pointCols\":");
+    out.push_str(&strings(point_cols));
+    out.push_str(",\"altitude\":");
+    string(&mut out, altitude);
     out.push_str(",\"fit\":{");
     for (i, (kind, why)) in fit.iter().enumerate() {
         if i > 0 {
@@ -120,6 +126,10 @@ fn cell_rows(out: &mut String, rows: &[Vec<CellSnap>]) {
             if let Some(unit) = &cell.unit {
                 out.push(',');
                 field(out, "u", unit);
+            }
+            if let Some(lead) = &cell.unit_lead {
+                out.push(',');
+                field(out, "ul", lead);
             }
             out.push(',');
             field(out, "s", &cell.source);
@@ -197,6 +207,8 @@ pub fn snapshot(snap: &Snapshot) -> String {
             field(out, "format", c.format.as_deref().unwrap_or(""));
             out.push(',');
             field(out, "unit", &c.unit);
+            out.push(',');
+            field(out, "inferred", &c.inferred_unit);
             out.push(',');
             field(out, "align", c.style.align_letter());
             out.push_str(&format!(",\"width\":{}", c.style.width));
@@ -329,7 +341,7 @@ mod tests {
         ));
         assert!(json.contains("\"d\":\"say \\\"hi\\\"\""), "{json}");
         assert!(json.contains(
-            "\"formula\":\"B * 2\",\"format\":\"\",\"unit\":\"\",\"align\":\"\",\"width\":0,\"style\":0,\"lifted\":false,\"computed\":true,\"declared\":false"
+            "\"formula\":\"B * 2\",\"format\":\"\",\"unit\":\"\",\"inferred\":\"\",\"align\":\"\",\"width\":0,\"style\":0,\"lifted\":false,\"computed\":true,\"declared\":false"
         ));
         assert!(json.contains("\"d\":\"4\""));
         // The built-in constants are listed, none of them the file's own.

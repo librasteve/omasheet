@@ -37,8 +37,9 @@ pub fn type_of(dtype: &DataType) -> Option<S> {
         DataType::Null => S::Any,
         // The one struct a sheet can render: a `Complex` (D199).
         d if is_complex(d) => S::Complex,
-        // A `GPS` point: a struct of two decimals, `lat` and `lon`.
-        d if is_gps(d) => S::Gps,
+        // A point: GeoArrow's native `PointXY`, `PointXYZ` or `PointXYZM`, a
+        // struct of two to four `Float64`s, `x`, `y`, `z` and `m`.
+        d if gps_dims(d).is_some() => S::gps_of(gps_dims(d).unwrap_or(2)).unwrap_or(S::Gps),
         // And the other: a `Scientific`, a value and its uncertainty.
         d if is_uncertain(d) => S::Scientific,
         _ => return None,
@@ -136,16 +137,25 @@ pub fn cell_of(value: AnyValue<'_>, ty: S) -> Cell {
                 _ => Cell::Invalid,
             }
         }
-        // A `GPS` point is a struct of two decimals. Both null is a null; one
-        // is not a point.
-        value @ (AnyValue::Struct(..) | AnyValue::StructOwned(_)) if ty == S::Gps => {
+        // A point is a struct of two to four `Float64`s. All its parts null
+        // is a null; one is not a point.
+        value @ (AnyValue::Struct(..) | AnyValue::StructOwned(_)) if ty.is_gps() => {
             match gps_parts(value) {
-                Some((Some(lat), Some(lon)))
-                    if lat.to_f64().abs() <= 90.0 && lon.to_f64().abs() <= 180.0 =>
+                Some(parts) if parts.iter().all(Option::is_none) => Cell::Empty,
+                // `POINT EMPTY` of GeoArrow is a point of NaNs.
+                Some(parts)
+                    if parts.iter().flatten().count() == parts.len()
+                        && parts.iter().flatten().all(|v| v.is_nan()) =>
                 {
-                    Cell::Lit(Lit::Gps(lat, lon))
+                    Cell::Empty
                 }
-                Some((None, None)) => Cell::Empty,
+                Some(parts) if parts.len() == ty.gps_dims() => {
+                    let held: Option<Vec<f64>> = parts.into_iter().collect();
+                    match held.and_then(|p| omasheet_omx::Gps::of(&p)) {
+                        Some(g) => Cell::Lit(Lit::Gps(g)),
+                        None => Cell::Invalid,
+                    }
+                }
                 _ => Cell::Invalid,
             }
         }
@@ -250,7 +260,7 @@ pub fn dtype(ty: S, scale: u32) -> Option<DataType> {
         S::Decimal | S::Fraction | S::Percent => decimal(scale),
         S::Float => DataType::Float64,
         S::Complex => complex_dtype(),
-        S::Gps => gps_dtype(),
+        S::Gps | S::GpsZ | S::GpsZm => gps_dtype(ty.gps_dims()),
         S::Scientific => uncertain_dtype(),
         S::String | S::Url | S::Email | S::Uuid | S::Color => DataType::String,
         S::Boolean => DataType::Boolean,
@@ -273,35 +283,43 @@ pub fn complex_dtype() -> DataType {
     ])
 }
 
-/// The dtype a `GPS` point is stored as: a struct of two `Decimal(38, 18)`s,
-/// `lat` and `lon`, in degrees.
-pub fn gps_dtype() -> DataType {
-    DataType::Struct(vec![
-        Field::new("lat".into(), decimal(18)),
-        Field::new("lon".into(), decimal(18)),
-    ])
+/// The dtype a point of `dims` parts is held as: GeoArrow's native point,
+/// a struct of `Float64`s, `x` the longitude, `y` the latitude, `z` the
+/// altitude in metres and `m` the measure.
+pub fn gps_dtype(dims: usize) -> DataType {
+    DataType::Struct(
+        ["x", "y", "z", "m"]
+            .iter()
+            .take(dims.clamp(2, 4))
+            .map(|n| Field::new((*n).into(), DataType::Float64))
+            .collect(),
+    )
 }
 
-/// Whether a dtype is exactly the struct a `GPS` point is stored as.
-pub fn is_gps(dtype: &DataType) -> bool {
-    *dtype == gps_dtype()
+/// How many parts the point is that a dtype holds, 2, 3 or 4, if it is one
+/// of the structs of [`gps_dtype`].
+pub fn gps_dims(dtype: &DataType) -> Option<usize> {
+    // Polars marks a native point with GeoArrow's extension type: what it is
+    // stored as is the struct.
+    let storage = dtype.to_storage();
+    (2..=4).find(|n| storage == gps_dtype(*n))
 }
 
-/// The latitude and longitude of one value of a [`gps_dtype`] column, each
+/// The parts of one value of a [`gps_dtype`] column, longitude first, each
 /// `None` where it is null. `None` if the value is not such a struct.
-pub fn gps_parts(value: AnyValue<'_>) -> Option<(Option<Dec>, Option<Dec>)> {
+pub fn gps_parts(value: AnyValue<'_>) -> Option<Vec<Option<f64>>> {
     let AnyValue::StructOwned(parts) = value.into_static() else {
         return None;
     };
-    let part = |v: &AnyValue<'_>| match v {
-        AnyValue::Decimal(unscaled, _, scale) => Dec::new(*unscaled, *scale as i32).map(Some),
-        AnyValue::Null => Some(None),
-        _ => None,
-    };
-    match parts.0.as_slice() {
-        [lat, lon] => Some((part(lat)?, part(lon)?)),
-        _ => None,
-    }
+    parts
+        .0
+        .iter()
+        .map(|v| match v {
+            AnyValue::Float64(x) => Some(Some(*x)),
+            AnyValue::Null => Some(None),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The dtype a `Scientific` is stored as: a struct of two `Float64`s, `value`
@@ -562,8 +580,8 @@ pub fn column_of(name: &str, ty: S, values: &[Value]) -> Option<PlColumn> {
         // Polars has no arithmetic for a struct, so a `Complex` column is
         // the engine's to calculate and is never handed over (D200).
         S::Complex => return None,
-        // Nor for a `GPS` point, a struct of two decimals.
-        S::Gps => return None,
+        // Nor for a point, a struct of floats.
+        S::Gps | S::GpsZ | S::GpsZm => return None,
         // Nor for a color, which Polars knows only as text.
         S::Color => return None,
         // Nor for a `Scientific`, nor for a quantity.

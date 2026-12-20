@@ -64,6 +64,14 @@ pub struct Plot {
     pub height: Option<u32>,
     pub k: Option<f64>,
     pub bins: Option<usize>,
+    pub levels: Option<usize>,
+    /// What is behind a contour plot, as words of `PLOT_MAP`; empty for
+    /// nothing.
+    pub map: String,
+    /// The bands of a contour plot filled, not its lines alone.
+    pub shade: bool,
+    /// For a contour plot: draw the lines between the bands.
+    pub lines: bool,
     /// Data labels, axis tick marks, logarithmic axes, a fitted line, and
     /// the units of the columns on the axes and in the legend.
     /// Each of the first three is for the x axis and the y axis.
@@ -162,6 +170,7 @@ impl Column {
             return Some(Cow::Owned(Format::Quantity(QuantityFormat {
                 unit,
                 number: Some(Default::default()),
+                scale: None,
             })));
         }
         self.format_as(self.format.as_ref())
@@ -182,6 +191,7 @@ impl Column {
                 Some(Cow::Owned(Format::Quantity(QuantityFormat {
                     unit: Some(unit),
                     number: q.number,
+                    scale: q.scale,
                 })))
             }
             // A `Time` left to cells written as a clock is shown as one.
@@ -201,6 +211,7 @@ impl Column {
                 Some(Cow::Owned(Format::Quantity(QuantityFormat {
                     unit: Some(unit),
                     number,
+                    scale: None,
                 })))
             }
             (None, _) => None,
@@ -612,96 +623,6 @@ pub fn compile_expr(prog: &Program, text: &str, src: u32) -> Result<(Node, Ty), 
     }
 }
 
-/// What a filter may call (filter-by-expression D162): the tests Polars
-/// has, the parts of a date or time, and every function the directory has
-/// under a name Polars gives its own. A filter written as a sheet formula,
-/// `T |> filter(...)`, is not held to this list: it takes any function.
-const FILTER_CALLS: &[&str] = &[
-    "is_null",
-    "is_not_null",
-    "is_nan",
-    "is_not_nan",
-    "is_finite",
-    "is_infinite",
-    "is_in",
-    "starts_with",
-    "ends_with",
-    "contains",
-    "matches",
-    "contains_any",
-    "len_chars",
-    "to_lowercase",
-    "to_uppercase",
-    "is_leap_year",
-    "is_unique",
-    "is_duplicated",
-    "is_first_distinct",
-    "is_last_distinct",
-    "year",
-    "month",
-    "day",
-    "weekday",
-    "quarter",
-    "week",
-    "ordinal_day",
-    "hour",
-    "minute",
-    "second",
-    "millisecond",
-    "microsecond",
-    "nanosecond",
-    "date",
-    "time",
-    "abs",
-    "arccos",
-    "arcsin",
-    "arctan",
-    "base_utc_offset",
-    "cast",
-    "ceil",
-    "convert_time_zone",
-    "cos",
-    "cosh",
-    "count",
-    "degrees",
-    "exp",
-    "fill_null",
-    "filter",
-    "first",
-    "floor",
-    "head",
-    "join",
-    "last",
-    "len",
-    "log10",
-    "max",
-    "mean",
-    "median",
-    "min",
-    "month_end",
-    "month_start",
-    "product",
-    "quantile",
-    "radians",
-    "round",
-    "shift",
-    "sign",
-    "sin",
-    "sinh",
-    "sort",
-    "sqrt",
-    "std",
-    "sum",
-    "tail",
-    "tan",
-    "tanh",
-    "total_days",
-    "total_hours",
-    "total_minutes",
-    "total_seconds",
-    "var",
-];
-
 /// A filter on column `col` of sheet `sheet`: an expression in which `*`
 /// is this row's cell in that column (filter-by-expression D160, D161).
 /// It is checked as a formula of the sheet's own rows is, so the engine
@@ -753,8 +674,6 @@ pub fn compile_filter(
 /// refused where it is written: another column, a sheet, an index, an `if`.
 fn as_filter(e: &mut Expr, name: &str) -> Result<(), Diagnostic> {
     let span = e.span;
-    let calls = "a filter takes the tests Polars has: `starts_with`, `contains`, `is_in`, \
-                 `is_null` and the rest";
     match &mut e.kind {
         ExprKind::Cursor => {
             e.kind = ExprKind::Name(name.to_string());
@@ -799,14 +718,12 @@ fn as_filter(e: &mut Expr, name: &str) -> Result<(), Diagnostic> {
             as_filter(b, name)
         }
         ExprKind::VecLit(items) => items.iter_mut().try_for_each(|i| as_filter(i, name)),
-        ExprKind::Call(f, _, args) if FILTER_CALLS.contains(&f.as_str()) => {
-            args.iter_mut().try_for_each(|a| as_filter(a, name))
-        }
-        ExprKind::Call(f, at, _) => {
-            Err(Diagnostic::new(*at, format!("a filter cannot call `{f}`")).with_help(calls))
-        }
+        // Every function a sheet formula has, and the file's own: what it
+        // is given is still this cell or a value written out, and the
+        // checker says whether the types fit.
+        ExprKind::Call(_, _, args) => args.iter_mut().try_for_each(|a| as_filter(a, name)),
         // A function is always written with its parentheses.
-        ExprKind::Field(_, f, at) if FILTER_CALLS.contains(&f.as_str()) => {
+        ExprKind::Field(_, f, at) if crate::funcs::FUNCTIONS.iter().any(|d| d.name == *f) => {
             Err(Diagnostic::new(*at, format!("`{f}` is a function"))
                 .with_help(format!("write `*.{f}()`")))
         }
@@ -1766,6 +1683,10 @@ impl<'a> Checker<'a> {
         let (mut x, mut y, mut y2, mut title) = (None, Vec::new(), Vec::new(), None);
         let mut color: Option<(String, Span)> = None;
         let (mut width, mut height, mut k, mut bins) = (None, None, None, None);
+        let mut levels = None;
+        let mut map = String::new();
+        let mut shade = true;
+        let mut lines = true;
         let mut flags = [false; 2];
         let mut fit = "";
         let mut axis_flags = [(false, false); 4];
@@ -1856,6 +1777,12 @@ impl<'a> Checker<'a> {
                     }
                     _ => self.err(c.value_span, format!("`{key}` is `true` or `false`")),
                 },
+                "shade" => match c.value.as_str() {
+                    "true" => {}
+                    "false" => shade = false,
+                    "none" => (shade, lines) = (false, false),
+                    _ => self.err(c.value_span, "`shade` is `true`, `false` or `none`"),
+                },
                 "palette" => match crate::file::PLOT_PALETTES.iter().find(|p| **p == c.value) {
                     Some(name) => palette = name,
                     None => self.err(
@@ -1882,9 +1809,35 @@ impl<'a> Checker<'a> {
                         ),
                     }
                 }
+                "map" => {
+                    let words: Vec<&str> = c.value.split_whitespace().collect();
+                    // One of each pair at most.
+                    let fits = crate::file::PLOT_MAP
+                        .iter()
+                        .all(|pair| words.iter().filter(|w| pair.contains(w)).count() <= 1)
+                        && words
+                            .iter()
+                            .all(|w| crate::file::PLOT_MAP.iter().any(|p| p.contains(w)));
+                    if c.value == "false" {
+                        map.clear();
+                    } else if c.value == "true" {
+                        map = "outline".to_string();
+                    } else if fits && !words.is_empty() {
+                        map = words.join(" ");
+                    } else {
+                        self.err(
+                            c.value_span,
+                            "`map` is `outline` or `detail`, then `color` or `mono` and `muted` or `sharp`, or `false`",
+                        );
+                    }
+                }
                 "bins" => match c.value.parse::<usize>() {
                     Ok(n) if (1..=200).contains(&n) => bins = Some(n),
                     _ => self.err(c.value_span, "`bins` is a whole number, 1 to 200"),
+                },
+                "levels" => match c.value.parse::<usize>() {
+                    Ok(n) if (2..=30).contains(&n) => levels = Some(n),
+                    _ => self.err(c.value_span, "`levels` is a whole number, 2 to 30"),
                 },
                 _ => match c.value.parse::<f64>() {
                     Ok(n) if n > 0.0 && n.is_finite() => k = Some(n),
@@ -2008,6 +1961,10 @@ impl<'a> Checker<'a> {
                 height,
                 k,
                 bins,
+                levels,
+                map,
+                shade,
+                lines,
                 labels: axis_flags[0],
                 ticks: axis_flags[1],
                 units: axis_flags[2],
@@ -3504,15 +3461,20 @@ impl<'a> Checker<'a> {
                     }
                 }),
             },
-            // A point is read from its text, `lat,lon`, the space round the
-            // comma allowed. Quoted text is read as what it holds.
-            (parsed, S::Gps) => {
+            // A point is read from its text, `lon,lat`, the space round the
+            // comma allowed, and with the parts its column has. Quoted text is
+            // read as what it holds.
+            (parsed, S::Gps | S::GpsZ | S::GpsZm) => {
                 let held = match parsed {
-                    Some(Lit::Gps(lat, lon)) => return Some(Lit::Gps(lat, lon)),
+                    Some(Lit::Gps(g)) => {
+                        return (g.dims() == want.gps_dims()).then_some(Lit::Gps(g));
+                    }
                     Some(Lit::String(s)) => s,
                     _ => text.to_string(),
                 };
-                crate::text::parse_gps(&held).map(|(_, lat, lon)| Lit::Gps(lat, lon))
+                crate::text::parse_gps(&held)
+                    .filter(|g| g.dims() == want.gps_dims())
+                    .map(Lit::Gps)
             }
             // A color column also reads a short hex. A name is `<red>`.
             (parsed, S::Color) => {
@@ -3560,6 +3522,7 @@ impl<'a> Checker<'a> {
                     (Lit::Int(..), S::Float) => Some(format!("{text}e0")),
                     (Lit::Int(..), S::Fraction) => Some(format!("{text}/1")),
                     (Lit::Decimal(_), S::Float) => Some(format!("{text}e0")),
+                    (Lit::Int(n, _), S::Rgb) => Some(format!("0x{n:06x}")),
                     _ => None,
                 };
                 let a = |t: S| {
@@ -3569,17 +3532,26 @@ impl<'a> Checker<'a> {
                         "a"
                     }
                 };
-                let help = match written {
-                    Some(w) => format!("write `{w}`, or use `{found}`"),
-                    None if want == S::Rgb => format!(
-                        "write it in hex, `0x{:06x}`, or use `{found}`",
-                        match l {
-                            Lit::Int(n, _) => *n,
-                            _ => 0,
-                        }
-                    ),
-                    None => format!("use `{found}`, or write a `{want}` literal"),
-                };
+                // One short example of what the column takes: the cell's own
+                // number where it can be rewritten as that.
+                let example = written.unwrap_or_else(|| match want {
+                    S::Int => "42".into(),
+                    S::Decimal => "1.5".into(),
+                    S::Float => "1.5e0".into(),
+                    S::Fraction => "1/2".into(),
+                    S::Percent => "50%".into(),
+                    S::Scientific => "1.5(2)".into(),
+                    S::Complex => "1+2i".into(),
+                    S::Hex => "0xff".into(),
+                    S::Rgb => "0xff8800".into(),
+                    S::Octal => "0o17".into(),
+                    S::Binary => "0b1011".into(),
+                    S::Quantity(id) => {
+                        crate::units::preferred(id).map_or("5kg".into(), |u| format!("5{u}"))
+                    }
+                    _ => format!("a `{want}`"),
+                });
+                let help = format!("write e.g. `{example}`");
                 self.err_help(
                     span,
                     format!(
@@ -3620,7 +3592,9 @@ impl<'a> Checker<'a> {
                     S::Url => "enter a web address such as `https://example.com`, or start the cell with `=` for a formula",
                     S::Email => "enter an email address such as `name@example.com`, or start the cell with `=` for a formula",
                     S::Uuid => "enter a UUID such as `7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f`, or start the cell with `=` for a formula",
-                    S::Gps => "enter a latitude and longitude in decimal degrees such as `51.5074,-0.1278`, or start the cell with `=` for a formula",
+                    S::Gps => "enter a longitude and latitude in decimal degrees such as `-0.1278,51.5074`, or start the cell with `=` for a formula",
+                    S::GpsZ => "enter a longitude, latitude and altitude such as `-0.1278,51.5074,35.2`, or start the cell with `=` for a formula",
+                    S::GpsZm => "enter a longitude, latitude, altitude and measure such as `-0.1278,51.5074,35.2,12`, or start the cell with `=` for a formula",
                     S::Color => "enter a color such as `#ff8800`, `oklch(70% 0.15 30)` or `<red>`, or start the cell with `=` for a formula",
                     _ => "a formula cell starts with `=`",
                 },
@@ -6242,6 +6216,103 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+            // `x.split()` gives the parts of a value as a vector, and
+            // `join('Type', parts…)` makes a value of the type from them.
+            "split" => {
+                if !(1..=2).contains(&args.len()) {
+                    self.err_help(
+                        span,
+                        "`split` takes the value, and for a `String` a delimiter",
+                        "usage: `Value.split()` or `Text.split(',')`",
+                    );
+                    return fail;
+                }
+                let (node, ty) = self.lower(&args[0], sc);
+                let held = match &ty {
+                    Ty::Scalar(s) => Some(*s),
+                    _ => None,
+                };
+                let element = match held {
+                    None => S::Any,
+                    Some(s) if s.is_gps() || s == S::Complex => S::Float,
+                    Some(S::Fraction) => S::Int,
+                    Some(S::String) => S::String,
+                    Some(S::Datetime | S::Color | S::Quantity(_)) => S::Any,
+                    Some(S::Any) => S::Any,
+                    Some(other) => {
+                        self.err(args[0].span, format!("a `{other}` has no parts to split"));
+                        return fail;
+                    }
+                };
+                let delimited = held == Some(S::String);
+                if delimited != (args.len() == 2) && held.is_some_and(|s| s != S::Any) {
+                    self.err_help(
+                        span,
+                        if delimited {
+                            "a `String` is split by a delimiter".to_string()
+                        } else {
+                            "only a `String` takes a delimiter".to_string()
+                        },
+                        if delimited {
+                            "usage: `Text.split(',')`"
+                        } else {
+                            "usage: `Value.split()`"
+                        },
+                    );
+                    return fail;
+                }
+                let mut nodes = vec![node];
+                for a in &args[1..] {
+                    nodes.push(self.lower(a, sc).0);
+                }
+                (
+                    Node::new(Ir::Call(Func::Split, nodes), span),
+                    Ty::Vector(element, None),
+                )
+            }
+            "join"
+                if matches!(
+                    args.first().map(|a| &a.kind),
+                    Some(ExprKind::Lit(Lit::String(_)))
+                ) =>
+            {
+                let Some(ExprKind::Lit(Lit::String(type_name))) = args.first().map(|a| &a.kind)
+                else {
+                    return fail;
+                };
+                let Some(target) = S::from_name(type_name) else {
+                    self.err(args[0].span, format!("`{type_name}` is not a type"));
+                    return fail;
+                };
+                let parts = match target {
+                    s if s.is_gps() => s.gps_dims(),
+                    S::Complex | S::Datetime | S::Fraction => 2,
+                    S::Quantity(_) => 3,
+                    S::Color => 4,
+                    S::String => 0,
+                    other => {
+                        self.err(args[0].span, format!("a `{other}` has no parts to join"));
+                        return fail;
+                    }
+                };
+                let given = args.len() - 1;
+                if (parts > 0 && given != parts) || (parts == 0 && given < 2) {
+                    self.err(
+                        span,
+                        if parts == 0 {
+                            "a `String` is joined from a delimiter and the pieces".to_string()
+                        } else {
+                            format!("a `{target}` has {parts} parts, found {given}")
+                        },
+                    );
+                    return fail;
+                }
+                let nodes = args.iter().map(|a| self.lower(a, sc).0).collect();
+                (
+                    Node::new(Ir::Call(Func::Join, nodes), span),
+                    Ty::Scalar(target),
+                )
+            }
             // `group_by`, `agg` and `join` make a sheet of new rows, so
             // they are the whole of a sheet's formula and are read there.
             "group_by" | "rollup" | "agg" | "apply" | "join" => {
@@ -6294,9 +6365,28 @@ impl<'a> Checker<'a> {
                     Ty::Scalar(S::Complex),
                 )
             }
-            // A point on the Earth: `GPS(lat, lon)`, its parts, and the way
-            // from one to another.
-            "GPS" if args.len() == 2 => {
+            // A point on the Earth: `GPS(lon, lat)`, with an altitude and a
+            // measure for the point types of three and four parts, its
+            // parts, and the way from one to another.
+            "GPS" | "GPS_PointXY" | "GPS_PointXYZ" | "GPS_PointXYZM"
+                if (2..=4).contains(&args.len()) =>
+            {
+                let wanted = match name {
+                    "GPS_PointXY" => Some(2),
+                    "GPS_PointXYZ" => Some(3),
+                    "GPS_PointXYZM" => Some(4),
+                    _ => None,
+                };
+                if wanted.is_some_and(|n| n != args.len()) {
+                    self.err(
+                        span,
+                        format!(
+                            "`{name}` takes {} parts, in order longitude, latitude, altitude, measure",
+                            wanted.unwrap_or(0)
+                        ),
+                    );
+                    return fail;
+                }
                 let mut nodes = Vec::new();
                 for a in args {
                     let (node, ty) = self.lower(a, sc);
@@ -6315,7 +6405,7 @@ impl<'a> Checker<'a> {
                         self.err(
                             a.span,
                             format!(
-                                "`GPS` needs a latitude and a longitude in degrees, but this is {}",
+                                "`{name}` needs a longitude and a latitude in degrees, then an altitude in metres and a measure, but this is {}",
                                 ty.describe()
                             ),
                         );
@@ -6325,7 +6415,7 @@ impl<'a> Checker<'a> {
                 }
                 (
                     Node::new(Ir::Call(Func::GpsNew, nodes), span),
-                    Ty::Scalar(S::Gps),
+                    Ty::Scalar(S::gps_of(args.len()).unwrap_or(S::Gps)),
                 )
             }
             // `oklch(l, c, h)` and the parts of a color.
@@ -6399,11 +6489,13 @@ impl<'a> Checker<'a> {
                     Ty::Scalar(S::Float),
                 )
             }
-            "lat" | "lon" | "distance" | "bearing" => {
+            "lat" | "lon" | "alt" | "measure" | "distance" | "bearing" => {
                 let two = matches!(name, "distance" | "bearing");
                 let usage = match name {
                     "lat" => "Here.lat()",
                     "lon" => "Here.lon()",
+                    "alt" => "Here.alt()",
+                    "measure" => "Here.measure()",
                     "distance" => "Here.distance(There)",
                     _ => "Here.bearing(There)",
                 };
@@ -6412,16 +6504,40 @@ impl<'a> Checker<'a> {
                 }
                 let mut nodes = Vec::new();
                 let mut vector = None;
+                // The parts a point needs to have for this: `alt` needs three.
+                let part_needs = match name {
+                    "alt" => 3,
+                    "measure" => 4,
+                    _ => 2,
+                };
                 for a in args {
                     let (node, ty) = self.lower(a, sc);
                     match ty {
-                        Ty::Any | Ty::Scalar(S::Any | S::Gps | S::String) => {}
-                        Ty::Vector(S::Any | S::Gps | S::String, n) if !two => vector = Some(n),
+                        Ty::Any | Ty::Scalar(S::Any | S::String) => {}
+                        Ty::Scalar(s) if s.is_gps() && s.gps_dims() >= part_needs => {}
+                        Ty::Vector(S::Any | S::String, n) if !two => vector = Some(n),
+                        Ty::Vector(s, n) if !two && s.is_gps() && s.gps_dims() >= part_needs => {
+                            vector = Some(n)
+                        }
+                        Ty::Scalar(s) | Ty::Vector(s, _) if s.is_gps() => {
+                            self.err(
+                                a.span,
+                                format!(
+                                    "a `{s}` has no {}",
+                                    if name == "measure" {
+                                        "measure"
+                                    } else {
+                                        "altitude"
+                                    }
+                                ),
+                            );
+                            return fail;
+                        }
                         other => {
                             self.err_help(
                                 a.span,
                                 format!("`{name}` takes a GPS point, found {}", other.describe()),
-                                "a point is written `51.5074,-0.1278`, or made with `GPS(lat, lon)`",
+                                "a point is written `-0.1278,51.5074`, or made with `GPS(lon, lat)`",
                             );
                             return fail;
                         }
@@ -6431,14 +6547,21 @@ impl<'a> Checker<'a> {
                 let func = match name {
                     "lat" => Func::Lat,
                     "lon" => Func::Lon,
+                    "alt" => Func::Alt,
+                    "measure" => Func::GpsM,
                     "distance" => Func::Distance,
                     _ => Func::Bearing,
                 };
                 let part = match name {
                     "lat" | "lon" => match crate::types::QId::from_name("Angle") {
                         Some(q) => S::Quantity(q),
-                        None => S::Decimal,
+                        None => S::Float,
                     },
+                    "alt" => match crate::types::QId::from_name("Length") {
+                        Some(q) => S::Quantity(q),
+                        None => S::Float,
+                    },
+                    "measure" => S::Float,
                     "distance" => match crate::types::QId::from_name("Length") {
                         Some(q) => S::Quantity(q),
                         None => S::Float,
@@ -7364,6 +7487,21 @@ impl<'a> Checker<'a> {
                     .and_then(|l| l.format.clone())
                     .or_else(|| general.then_some(crate::colfmt::Format::General))
                     .or_else(|| self.fmt_formats.get(&(t, c)).cloned());
+                // `sheet Sales[general]`: a column that takes `general` and has
+                // no number format of its own is shown by it, its unit kept.
+                let whole = self
+                    .ast
+                    .and_then(|ast| ast.sheets.get(info.decl))
+                    .is_some_and(|decl| decl.all_general.is_some())
+                    && (ty.is_numeric() || ty.is_quantity() || ty == S::Duration);
+                let format = match format {
+                    None if whole => Some(crate::colfmt::Format::General),
+                    Some(crate::colfmt::Format::Quantity(mut q)) if whole && q.number.is_none() => {
+                        q.number = Some(crate::colfmt::SciFormat::default());
+                        Some(crate::colfmt::Format::Quantity(q))
+                    }
+                    other => other,
+                };
                 let zone = line
                     .filter(|l| l.ty == S::Datetime)
                     .and_then(|l| l.zone.clone());

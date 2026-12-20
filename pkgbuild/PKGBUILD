@@ -4,7 +4,7 @@
 # container; `makepkg` here builds on this machine.
 
 pkgname=omasheet
-pkgver=0.1.14
+pkgver=0.1.15
 pkgrel=1
 pkgdesc='Text-native spreadsheet: plain-text .omx files, with a Qt Quick app'
 arch=('x86_64' 'aarch64')
@@ -34,6 +34,7 @@ depends=(
   "$(_at_least qt6-svg)"
   'xdg-desktop-portal'
 )
+optdepends=('qt6-webview: web links previewed beside the sheet')
 makedepends=(
   'cargo'
   'gcc'

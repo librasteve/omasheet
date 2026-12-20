@@ -1,13 +1,7 @@
-sheet Sheet1
+sheet Sheet1[general]
 
-A : [general]
-B : Fraction[general]
-H : [general]
-G : [general]
-F : [general]
-E : [general]
-D : [general]
-C : Decimal[general]
+B : Fraction
+C : Decimal
 
 | A           | B           | C              | D           | E           | F           | G   | H   |
 | ----------- | ----------- | -------------- | ----------- | ----------- | ----------- | --- | --- |

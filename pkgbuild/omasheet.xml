@@ -5,4 +5,8 @@
     <sub-class-of type="text/plain"/>
     <glob pattern="*.omx"/>
   </mime-type>
+  <mime-type type="application/vnd.apache.parquet">
+    <comment>Apache Parquet file</comment>
+    <glob pattern="*.parquet"/>
+  </mime-type>
 </mime-info>

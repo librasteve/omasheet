@@ -3,9 +3,7 @@
 // needs no unit of its own: `MiB.s^-1`, `kb.s^-1`. A binary prefix and a `.` on
 // its own is a scale, as `k.` is: `1Ki.` is 1024.
 
-sheet Literals
-
-Value : [general]
+sheet Literals[general]
 
 | Name     | Value       |
 | -------- | ----------- |
@@ -18,9 +16,7 @@ Value : [general]
 | scale    | 1Ki.        |
 | mebi     | 1.5Mi.      |
 
-sheet Arithmetic
-
-Value : [general]
+sheet Arithmetic[general]
 
 | Name        | Value                  |
 | ----------- | ---------------------- |
@@ -40,8 +36,8 @@ Value : [general]
 sheet Disks
 
 Disk : String
-Size : Data[GiB; v.0f]
-Free : Data[GiB; v.0f]
+Size : Data[vGiB; .0f]
+Free : Data[vGiB; .0f]
 
 | Disk   | Size   | Free   |
 | ------ | ------ | ------ |
@@ -51,7 +47,7 @@ Free : Data[GiB; v.0f]
 
 sheet Totals
 
-Value : Data[GiB; v.0f]
+Value : Data[vGiB; .0f]
 
 | Name  | Value                 |
 | ----- | --------------------- |

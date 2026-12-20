@@ -87,11 +87,11 @@ A named rate stays as it is written in a product or quotient, so ask for the uni
 
 ## Angles, temperature and time
 
-Angles have the radian `rad`, the steradian `sr` and the degree, minute and second of arc, written together as `45°30′30″`; `sin`, `cos` and `tan` take an angle in any unit. `20°C` is Celsius, and an interval of two temperatures keeps the unit: `20°C - 10°C` is `1e1°C`. Light has the candela `cd`, the lumen `lm`, the lux `lx` and, for the brightness of a screen, the `nit`, a candela per square metre (`1000nit`, kind `Luminance`). Time has `s`, `min`, `h`, `d`, `wk` and `yr`, with every prefix of the second down to `fs`, and a `Time` column holds a length of time with its own display format, as in the benchmark sheet's `Time[ms; v_.1f]`. A `Duration` is the exact span between two moments, `PT1H30M`, and `.Duration()` and `.Time()` cast between them.
+Angles have the radian `rad`, the steradian `sr` and the degree, minute and second of arc, written together as `45°30′30″`; `sin`, `cos` and `tan` take an angle in any unit. `20°C` is Celsius, and an interval of two temperatures keeps the unit: `20°C - 10°C` is `1e1°C`. Light has the candela `cd`, the lumen `lm`, the lux `lx` and, for the brightness of a screen, the `nit`, a candela per square metre (`1000nit`, kind `Luminance`). Time has `s`, `min`, `h`, `d`, `wk` and `yr`, with every prefix of the second down to `fs`, and a `Time` column holds a length of time with its own display format, as in the benchmark sheet's `Time[v_ms; .1f]`. A `Duration` is the exact span between two moments, `PT1H30M`, and `.Duration()` and `.Time()` cast between them.
 
 ## Money
 
-Money is a kind of quantity, `Currency`, and the currencies are units by their codes. See [Exact money](exact-money.md).
+Money, `Currency`, does the role of a quantity, and the currencies are units by their codes. See [Exact money](exact-money.md).
 
 ## Uncertainty
 

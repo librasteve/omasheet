@@ -30,9 +30,7 @@ sheet Literals
 | bitcoin   | 0.001BTC |
 | owed      | -$5      |
 
-sheet Conversions
-
-Value : [general]
+sheet Conversions[general]
 
 | Name        | Value                    |
 | ----------- | ------------------------ |
@@ -54,15 +52,15 @@ Value : [general]
 sheet Prices
 
 Item    : String
-Dollars : Currency[USD; $]
-Euros   : Currency[EUR; $]
-Pounds : Currency[GBP; $]
-Aussie : Currency[AUD; $]
-Swiss   : Currency[CHF; $]
+Dollars : Currency[$USD]
+Euros   : Currency[$EUR]
+Pounds : Currency[$GBP]
+Aussie : Currency[$AUD]
+Swiss   : Currency[$CHF]
 Coin    : Currency[BTC]
-Yen     : Currency[JPY; $.0f]
-YenAfter : Currency[JPY; $>.0f]
-EuroSpaced : Currency[EUR; $>_]
+Yen     : Currency[$JPY; .0f]
+YenAfter : Currency[$>JPY; .0f]
+EuroSpaced : Currency[$>_EUR]
 
 | Item | Dollars | Euros | Pounds | Aussie | Swiss   | Coin     | Yen   | YenAfter | EuroSpaced |
 | ---- | ------- | ----- | ------ | ------ | ------- | -------- | ----- | -------- | ---------- |

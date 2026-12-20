@@ -7,6 +7,7 @@ base=https://github.com/librasteve/omasheet/releases/download/demo-data
 for file in \
     yellow_tripdata_2026-01.parquet \
     fhvhv_tripdata_2019-03.parquet \
+    overture_places.parquet \
     fhvhv_tripdata_2021-06.csv.gz
 do
     target=${file%.gz}

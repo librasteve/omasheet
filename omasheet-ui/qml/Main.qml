@@ -298,6 +298,20 @@ ApplicationWindow {
     function lineCount() {
         return lineList().length;
     }
+    // The columns the Set popups act on: those picked one by one with ⌘-click,
+    // else the run the cursor is in.
+    function selCols() {
+        if (disjoint && !extraRows)
+            return lineList();
+        var out = [];
+        for (var c = selLeft; c <= selRight; c++)
+            out.push(c);
+        return out;
+    }
+    // The same as runs of columns, `[first, last]` each.
+    function selRuns() {
+        return disjoint && !extraRows ? lineRanges : [[selLeft, selRight]];
+    }
     // ⌘-click on row number or column header `index`: add that line to the
     // selection, or take it out if it is in it; with ⇧, run the latest
     // pick on to it. As in Excel.
@@ -519,7 +533,16 @@ ApplicationWindow {
     // ink; it is drawn again, after a pause, when the file, the size or the
     // theme changes. It is closed on every open, until it is asked for.
     property bool showPlot: false
-    onShowPlotChanged: plotTimer.restart()
+    onShowPlotChanged: {
+        // The plots and the preview take the same room, so one at a time.
+        if (showPlot)
+            previewUrl = "";
+        plotTimer.restart();
+    }
+    // The web page in the preview pane, or "" with the pane away.
+    property string previewUrl: ""
+    readonly property bool showPreview: previewUrl.length > 0
+    readonly property int previewWidth: Math.max(fontSize * 18, Math.min(plotShare * width, width))
     // The share of the window the plot pane takes: half until the divider
     // is dragged, and kept as the window is resized.
     property real plotShare: 0.5
@@ -554,7 +577,7 @@ ApplicationWindow {
     readonly property int plotTotalWidth: Math.max(fontSize * 18 + plotSettingsWidth, Math.min(plotShare * width, width))
     readonly property int plotPaneWidth: plotTotalWidth - plotSettingsWidth
     property var plotNames: []
-    readonly property var plotKinds: ["line", "bar", "pie", "candle", "scatter", "area", "stacked", "step", "histogram", "box", "heatmap", "waterfall", "bubble", "donut", "hbar", "hstacked"]
+    readonly property var plotKinds: ["line", "bar", "pie", "candle", "scatter", "area", "stacked", "step", "histogram", "box", "heatmap", "waterfall", "bubble", "donut", "hbar", "hstacked", "contour"]
     property var plotAllNames: []
     property var plotParents: []
     property int plotIndex: 0
@@ -812,6 +835,12 @@ ApplicationWindow {
     function openLink(link) {
         if (!/^[a-z][a-z0-9+.-]*:/i.test(link) && file.filePath.length > 0)
             link = "file://" + file.filePath.replace(/[^\/]*$/, "") + link;
+        // A web page is shown beside the sheet; anything else is the system's.
+        if (/^https?:/i.test(link)) {
+            showPlot = false;
+            previewUrl = link;
+            return;
+        }
         Qt.openUrlExternally(link);
     }
 
@@ -1057,11 +1086,31 @@ ApplicationWindow {
         else
             settingsStep(1);
     }
+    // Closes the Set panels and says which were open.
     function closeMeta() {
+        var was = [];
         for (var i = 0; i < metaPanels.length; i++) {
             var panel = metaPanel(metaPanels[i]);
-            if (panel.visible)
+            if (panel.visible) {
+                was.push(metaPanels[i]);
                 panel.close();
+            }
+        }
+        return was;
+    }
+    // Opens again, beside the selected column, the panels `closeMeta` found
+    // open, so a click on another header carries it over to that column; only
+    // when exactly one was open, and not if it does not take the new selection.
+    function reopenMeta(was) {
+        if (was.length !== 1)
+            return;
+        for (var i = 0; i < was.length; i++) {
+            if (!metaAvailable(was[i]))
+                continue;
+            if (was[i] === "filter")
+                columnPopup.openFor(selLeft, headCells.itemAt(selLeft));
+            else
+                pickFor(metaPanel(was[i]));
         }
     }
 
@@ -1092,14 +1141,14 @@ ApplicationWindow {
     }
 
     function typeLabel(col) {
-        // `general` is shown by its mark, `Decimal[·]`, `Mass[kg; ·]`, the
+        // `general` is shown by its mark, `Decimal[·]`, `Mass[kg;·]`, the
         // `·` it puts after what it cuts; any other format as `[]`.
         var general = col.format === "general" || /;\s*general$/.test(col.format || "");
         // `Quantity` is long, and is set `Q` where it has a unit to show.
         if (isQuantityType(col.type) && col.unit)
             return (col.type === "Quantity" ? "Q" : col.type) + "["
                 + (col.format && col.format.charAt(0) === "*" ? "*" : "") + prettyUnit(col.unit)
-                + (general ? "; ·" : "") + "]";
+                + (general ? ";·" : "") + "]";
         return col.type + (general ? "[·]" : col.format ? "[]" : "");
     }
 
@@ -1439,12 +1488,18 @@ ApplicationWindow {
     // The columns (by name) and rows (by number) in force.
     readonly property var readerHidden: {
         colViewRev;
-        var cols = {}, rows = {}, n = 0;
+        var cols = {}, rows = {};
         var st = sheet ? (colView[sheet.name] || {}).stack || [] : [];
         for (var i = 0; i < st.length; i++) {
-            for (var c = 0; c < st[i].cols.length; c++) { cols[st[i].cols[c]] = true; n++; }
-            for (var r = 0; r < st[i].rows.length; r++) { rows[st[i].rows[r]] = true; n++; }
+            for (var c = 0; c < st[i].cols.length; c++) cols[st[i].cols[c]] = true;
+            for (var r = 0; r < st[i].rows.length; r++) rows[st[i].rows[r]] = true;
         }
+        // Each row and column of the sheet counts once, however many hides
+        // span it; one since deleted or renamed counts not at all.
+        var n = Object.keys(rows).filter(function(r) { return +r < sheet.nrows; }).length;
+        for (var k = 0; sheet && sheet.columns && k < sheet.columns.length; k++)
+            if (cols[sheet.columns[k].name])
+                n++;
         return { cols: cols, rows: rows, count: n };
     }
     readonly property int hiddenByReader: readerHidden.count
@@ -1864,8 +1919,8 @@ ApplicationWindow {
     property int filterSerial: 0
     // The filter as Rust is given it, and everything that changes what it
     // shows: the sheet, its filters, and the file's every revision.
-    readonly property string filterSpec: {
-        filterRev;
+    property string filterSpec: ""
+    function computeFilterSpec() {
         var f = filters[sheet.name];
         var parts = [];
         if (f && !sheet.isConsts)
@@ -1874,6 +1929,15 @@ ApplicationWindow {
                     parts.push(name + "\u001f" + f[name]);
         return parts.join("\u001e");
     }
+    // Updated on change rather than bound, so that a refresh which bumps
+    // filterRev while the sheet is being replaced cannot loop.
+    function updateFilterSpec() {
+        var spec = computeFilterSpec();
+        if (spec !== filterSpec)
+            filterSpec = spec;
+    }
+    onFilterRevChanged: updateFilterSpec()
+    onFiltersChanged: updateFilterSpec()
     readonly property string filterKey: tab + "\u001d" + filterSpec + "\u001d" + file.revision
         + "\u001d" + (hasBlocks ? "b" + foldedRowHeads : "") + "\u001d" + readerRowList
     onFilterKeyChanged: runFilter()
@@ -1960,7 +2024,7 @@ ApplicationWindow {
         onTriggered: win.rowTops = win.wrapCols.length === 0 || win.shownCount > 3000 ? null : win.wrapTops()
     }
     onWrapColsChanged: wrapTimer.restart()
-    onSheetChanged: wrapTimer.restart()
+    onSheetChanged: { wrapTimer.restart(); updateFilterSpec(); }
     onShownCountChanged: wrapTimer.restart()
     onColWidthsChanged: wrapTimer.restart()
     function wrapTops() {
@@ -3918,8 +3982,40 @@ ApplicationWindow {
             file.joinSince(undo);
             return;
         }
+        if (clearsDeclaration()) {
+            var step = file.undoMark(), runs = selRuns();
+            var formatted = selCols().some(function(c) { return !!sheet.columns[c].format; });
+            for (var k = 0; k < runs.length; k++) {
+                file.setColumnTypes(tab, runs[k][0], runs[k][1] - runs[k][0] + 1, "");
+                if (formatted)
+                    file.setColumnFormat(tab, runs[k][0], runs[k][1] - runs[k][0] + 1, "");
+            }
+            file.joinSince(step);
+            return;
+        }
         if (!sheet.isConsts)
             keeping(0, 0, function() { file.clearCells(tab, selTop, selLeft, selBottom, selRight); });
+    }
+
+    // Clearing columns that hold no values, and have a type, unit or format
+    // set, takes those off instead: the second clear, after the first
+    // emptied them.
+    function clearsDeclaration() {
+        if (sheet.isConsts || sheet.paged || disjoint)
+            return false;
+        var cols = selCols(), set = false;
+        for (var i = 0; i < cols.length; i++) {
+            var col = sheet.columns[cols[i]];
+            if (!col || col.computed)
+                return false;
+            for (var r = 0; r < sheet.nrows; r++) {
+                var cell = sheet.rows[r][cols[i]];
+                if (cell && (cell.s || cell.d))
+                    return false;
+            }
+            set = set || col.declared || !!col.format || !!col.unit;
+        }
+        return set;
     }
 
     // Where a paste goes: `[top, left, bottom, right]`. One whole row takes
@@ -4325,9 +4421,35 @@ ApplicationWindow {
     function setFormatOf(text) {
         if (sheet.isConsts)
             return file.setConstFormat(text);
-        var problem = file.setColumnFormat(tab, selLeft, selRight - selLeft + 1, text);
+        var runs = selRuns(), undo = file.undoMark(), problem = "";
+        for (var k = 0; k < runs.length && problem.length === 0; k++)
+            problem = file.setColumnFormat(tab, runs[k][0], runs[k][1] - runs[k][0] + 1, text);
+        file.joinSince(undo);
         offerUnits();
         return problem;
+    }
+    function setColumnsGeneral() {
+        var runs = selRuns(), undo = file.undoMark(), problem = "";
+        for (var k = 0; k < runs.length && problem.length === 0; k++)
+            problem = file.setColumnsGeneral(tab, runs[k][0], runs[k][1] - runs[k][0] + 1);
+        file.joinSince(undo);
+        offerUnits();
+        if (problem.length > 0)
+            errorDialog.say(problem);
+    }
+    // `Fix type` for column `c`, or if it is declared `Clear type`.
+    function toggleDeclared(c) {
+        var column = sheet.columns[c];
+        if (!column || (!column.declared && !column.type))
+            return;
+        var problem = "";
+        if (column.declared)
+            file.setColumnTypes(tab, c, 1, "");
+        else
+            problem = file.setColumnsGeneral(tab, c, 1);
+        offerUnits();
+        if (problem.length > 0)
+            errorDialog.say(problem);
     }
     // Ask about cells that a change of type, unit or format leaves behind,
     // once the change, which may be made in two steps, is done.
@@ -4339,8 +4461,12 @@ ApplicationWindow {
         });
     }
     function checkFormatOf(text) {
-        return sheet.isConsts ? file.checkConstFormat(text)
-            : file.checkColumnFormat(tab, selLeft, selRight - selLeft + 1, text);
+        if (sheet.isConsts)
+            return file.checkConstFormat(text);
+        var runs = selRuns(), problem = "";
+        for (var k = 0; k < runs.length && problem.length === 0; k++)
+            problem = file.checkColumnFormat(tab, runs[k][0], runs[k][1] - runs[k][0] + 1, text);
+        return problem;
     }
     function pickFor(popup) {
         var head = headCells.itemAt(selLeft);
@@ -4365,10 +4491,21 @@ ApplicationWindow {
         if (sheet.isConsts)
             return kind === "format" && allFormattable();
         if (kind === "filter")
-            return selLeft === selRight;
+            return selLeft === selRight && !disjoint;
+        if (kind === "unit")
+            return unitOpen();
         if (kind !== "format")
             return true;
-        return allFormattable();
+        return true;
+    }
+    // Next, from the type panel to the unit panel for a quantity, else to the
+    // format; from the unit panel to the format. One that is not open to the
+    // selection is passed by.
+    function nextMeta(from) {
+        var kind = from === "type" && typePopup.now() === "Quantity" ? "unit" : "format";
+        closeMeta();
+        if (metaAvailable(kind))
+            pickFor(metaPanel(kind));
     }
     function cycleMeta(dir) {
         // With more than one panel open, F4 moves the focus between them
@@ -4412,13 +4549,13 @@ ApplicationWindow {
     // quantities their unit, `Mass[g]`: with `declared`, only if each is
     // declared as it.
     function sharedSpec(declared) {
-        var found = "";
-        for (var c = selLeft; c <= selRight; c++) {
-            var column = sheet.columns[c];
+        var found = "", cols = selCols();
+        for (var i = 0; i < cols.length; i++) {
+            var column = sheet.columns[cols[i]];
             if (!column || (declared && !column.declared))
                 return "";
             var spec = column.type + (isQuantityType(column.type) && column.unit ? "[" + column.unit + "]" : "");
-            if (c > selLeft && spec !== found)
+            if (i > 0 && spec !== found)
                 return "";
             found = spec;
         }
@@ -4440,15 +4577,23 @@ ApplicationWindow {
         return quantityNames.indexOf(type) >= 0;
     }
 
-    // The steps of setting a column go in order, its type and then its format.
-    // `Set unit…` is always open: a unit makes the column a kind of quantity,
-    // whatever it was.
-    // `Set format…` waits for a type, declared or inferred.
+    // The steps of setting a column go in order, its type, its unit and then its format.
+    // `Set unit…` waits for a declared type that is a quantity, but not money.
+    // `Set format…` is always open; an undeclared column is offered `general` only.
+    function unitOpen() {
+        var spec = sharedSpec(true);
+        var at = spec.indexOf("[");
+        var type = at < 0 ? spec : spec.substring(0, at);
+        // Money is not a quantity as the others are: its currency is its type.
+        return !sheet.isConsts && isQuantityType(type) && type !== "Currency";
+    }
     function allFormattable() {
         // The constants: their Value column.
         if (sheet.isConsts)
             return selLeft === 2 && selRight === 2 && sheet.nrows > 0;
-        for (var c = selLeft; c <= selRight; c++) {
+        var cols = selCols();
+        for (var q = 0; q < cols.length; q++) {
+            var c = cols[q];
             var column = sheet.columns[c];
             // A type the column was declared, or has from its cells; one that
             // is not declared takes only `general`, where it is Any or
@@ -4476,11 +4621,7 @@ ApplicationWindow {
     }
 
     function anyDeclared() {
-        for (var c = selLeft; c <= selRight; c++) {
-            if (sheet.columns[c] && sheet.columns[c].declared)
-                return true;
-        }
-        return false;
+        return selCols().some(function(c) { return sheet.columns[c] && sheet.columns[c].declared; });
     }
 
     // Declare the selected columns as `type`, or with none leave them to
@@ -4488,7 +4629,10 @@ ApplicationWindow {
     function setColumnTypes(type) {
         if (sheet.isConsts)
             return;
-        file.setColumnTypes(tab, selLeft, selRight - selLeft + 1, type);
+        var runs = selRuns(), undo = file.undoMark();
+        for (var k = 0; k < runs.length; k++)
+            file.setColumnTypes(tab, runs[k][0], runs[k][1] - runs[k][0] + 1, type);
+        file.joinSince(undo);
         offerUnits();
     }
 
@@ -5717,8 +5861,8 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: !win.showSource
-            // The plot pane takes the right of it.
-            Layout.rightMargin: win.showPlot ? win.plotTotalWidth : 0
+            // The plot pane or the preview takes the right of it.
+            Layout.rightMargin: win.showPlot ? win.plotTotalWidth : win.showPreview ? win.previewWidth : 0
             focus: true
 
             Keys.onPressed: function(event) {
@@ -6196,8 +6340,7 @@ ApplicationWindow {
                                     function selectHere(mouse) {
                                         // Select the whole column.
                                         win.commitEditing();
-                                        if (mouse.button === Qt.LeftButton)
-                                            win.closeMeta();
+                                        var was = mouse.button === Qt.LeftButton ? win.closeMeta() : [];
                                         if (!(mouse.modifiers & Qt.ShiftModifier))
                                             win.extraLines = [];
                                         win.byRow = false;
@@ -6207,6 +6350,7 @@ ApplicationWindow {
                                         win.anchorCol = (mouse.modifiers & Qt.ShiftModifier) ? win.anchorCol : headCell.index;
                                         win.curRow = 0;
                                         win.curCol = headCell.index;
+                                        win.reopenMeta(was);
                                     }
                                     onPressed: function(mouse) {
                                         if (mouse.button === Qt.RightButton) {
@@ -6217,8 +6361,9 @@ ApplicationWindow {
                                         // ⌘-click picks columns one by one.
                                         if ((mouse.modifiers & Qt.ControlModifier) && !win.sheet.isConsts) {
                                             moving = false;
-                                            win.closeMeta();
+                                            var was = win.closeMeta();
                                             win.addLine(false, headCell.index, (mouse.modifiers & Qt.ShiftModifier) !== 0);
+                                            win.reopenMeta(was);
                                             return;
                                         }
                                         moving = win.selKind === "column" && !(mouse.modifiers & Qt.ShiftModifier) && !win.disjoint
@@ -6261,11 +6406,17 @@ ApplicationWindow {
                                         }
                                         win.selectLine(false, c, true);
                                     }
-                                    // Rename the column where its name is.
+                                    // On the type, fix or clear it, as the
+                                    // menu does; above it, rename the column where
+                                    // its name is.
                                     onDoubleClicked: function(mouse) {
                                         if (mouse.button !== Qt.LeftButton || win.sheet.isConsts || !headCell.column)
                                             return;
                                         win.notice = "";
+                                        if (typeLine.visible && mouse.y >= headLabels.y + typeLine.y) {
+                                            win.toggleDeclared(headCell.index);
+                                            return;
+                                        }
                                         if (!win.refusedRename(headCell.index))
                                             headCell.renaming = true;
                                     }
@@ -6605,18 +6756,37 @@ ApplicationWindow {
                                             && !!cellItem.cell && !cellItem.cell.e
                                             && shownText.length > unitText.length
                                             && shownText.slice(-unitText.length) === unitText
+                                        // A currency sign before the number, `€4.50`, is set apart as
+                                        // a unit is, after any sign of the number.
+                                        readonly property string leadText: !!cellItem.cell && !!cellItem.cell.ul ? cellItem.cell.ul : ""
+                                        readonly property int leadAt: !marked && !lines && leadText.length > 0
+                                            && !!cellItem.cell && !cellItem.cell.e ? shownText.indexOf(leadText) : -1
+                                        readonly property bool leadSet: leadAt >= 0 && leadAt <= 1
                                         function escaped(t) {
                                             return t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+                                        }
+                                        function muted(t) {
+                                            return "<font color=\"" + win.unitColor + "\">" + escaped(t) + "</font>";
+                                        }
+                                        function unitMarkup() {
+                                            var t = shownText, tail = "";
+                                            if (unitSet) {
+                                                tail = muted(unitText);
+                                                t = t.slice(0, -unitText.length);
+                                            }
+                                            if (leadSet && leadAt + leadText.length <= t.length)
+                                                return escaped(t.slice(0, leadAt)) + muted(leadText)
+                                                    + escaped(t.slice(leadAt + leadText.length)) + tail;
+                                            return escaped(t) + tail;
                                         }
                                         // Styled text has no `<code>`: it is set in
                                         // teletype, in the code color.
                                         text: marked ? cellItem.cell.h
                                                 .replace(/<code>/g, "<tt><font color=\"" + win.codeColor + "\">")
                                                 .replace(/<\/code>/g, "</font></tt>")
-                                            : unitSet ? escaped(shownText.slice(0, -unitText.length))
-                                                + "<font color=\"" + win.unitColor + "\">" + escaped(unitText) + "</font>"
+                                            : unitSet || leadSet ? unitMarkup()
                                             : shownText
-                                        textFormat: marked || unitSet ? Text.StyledText : Text.PlainText
+                                        textFormat: marked || unitSet || leadSet ? Text.StyledText : Text.PlainText
                                         // Opened, it is drawn over the rows
                                         // below rather than growing the row.
                                         height: opened ? Math.max(parent.height, contentHeight + 6) : wrapped ? parent.height - 4 : parent.height
@@ -6779,10 +6949,16 @@ ApplicationWindow {
                                         Component.onDestruction: win.hover(cellArea, "", false)
                                         // An error is also floated beside the cell, for the
                                         // pointer resting on it or the cursor selecting it.
-                                        ToolTip.visible: failed && !cellMenu.visible && !win.editing
-                                            && (containsMouse || cellItem.current)
+                                        // So is what a click on a web link does.
+                                        readonly property bool previewable: /^https?:/i.test(link)
+                                        ToolTip.visible: !cellMenu.visible && !win.editing
+                                            && (failed ? containsMouse || cellItem.current : previewable)
                                         ToolTip.delay: containsMouse ? 400 : 0
-                                        ToolTip.text: failed ? cellItem.cell.e : ""
+                                        // The text stands whether or not there is a link:
+                                        // one that changes as the tip is asked for comes
+                                        // too late to be shown.
+                                        ToolTip.text: failed ? cellItem.cell.e
+                                            : (Qt.platform.os === "osx" ? "\u2318" : "Ctrl") + "-click to open"
                                         // A link in the cell under the pointer, opened with Ctrl and a click.
                                         readonly property string link: containsMouse
                                             ? cellText.linkAt(mouseX - cellText.x, mouseY - cellText.y) : ""
@@ -7744,6 +7920,95 @@ ApplicationWindow {
         }
     }
 
+    // A linked web page, beside the grid where the plots would be.
+    Rectangle {
+        id: previewPane
+        parent: root
+        visible: win.showPreview && !win.showSource
+        x: root.width - win.previewWidth
+        y: grid.y
+        width: win.previewWidth
+        height: grid.height
+        color: win.pageColor
+        clip: true
+
+        PaneEdge {
+            lineAt: 0
+            property real startX: 0
+            property int startWidth: 0
+            onPressed: function(mouse) {
+                startX = mapToItem(root, mouse.x, 0).x;
+                startWidth = win.previewWidth;
+            }
+            onPositionChanged: function(mouse) {
+                if (pressed)
+                    win.plotShare = Math.min(1, Math.max(0.1, (startWidth - (mapToItem(root, mouse.x, 0).x - startX)) / win.width));
+            }
+        }
+
+        RowLayout {
+            id: previewHeader
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 10
+            anchors.rightMargin: 8
+            Text {
+                Layout.fillWidth: true
+                text: win.previewUrl
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                color: win.mutedColor
+                font.family: win.font.family
+                font.pixelSize: win.smallSize
+            }
+            ToolButton {
+                text: "Open in browser"
+                font.pixelSize: win.smallSize
+                onClicked: Qt.openUrlExternally(win.previewUrl)
+            }
+            ToolButton {
+                text: "\u2715"
+                font.pixelSize: win.smallSize
+                onClicked: {
+                    win.previewUrl = "";
+                    grid.forceActiveFocus();
+                }
+            }
+        }
+
+        Loader {
+            anchors.top: previewHeader.bottom
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 6
+            active: win.showPreview
+            source: "Preview.qml"
+            // A native web view is drawn over everything, so it stands aside
+            // while a popup or a dialog is over the pane: not for one, as a
+            // tooltip, that is clear of it.
+            visible: {
+                var over = previewPane.Overlay.overlay;
+                if (!over.visible)
+                    return true;
+                for (var i = 0; i < over.children.length; i++) {
+                    var c = over.children[i];
+                    if (c.visible && c.x + c.width > previewPane.x && c.y + c.height > previewPane.y)
+                        return false;
+                }
+                return true;
+            }
+            onLoaded: item.page = Qt.binding(function() { return win.previewUrl; })
+            // With no web view to be had, the browser has the page.
+            onStatusChanged: {
+                if (status === Loader.Error) {
+                    Qt.openUrlExternally(win.previewUrl);
+                    win.previewUrl = "";
+                }
+            }
+        }
+    }
+
     // The plots of the file, beside the grid. The grid leaves its right side
     // to it, and it is laid over that.
     Rectangle {
@@ -7875,6 +8140,10 @@ ApplicationWindow {
                             win.plotProblem = "";
                             win.plotIndex = index;
                             plotNav.forceActiveFocus();
+                        }
+                        onDoubleClicked: {
+                            win.plotIndex = index;
+                            promptDialog.ask("renamePlot");
                         }
                         // Where the keys are: a frame round the plot chosen.
                         Rectangle {
@@ -8123,7 +8392,7 @@ ApplicationWindow {
                     height: nameColumn.height
                     Column {
                         id: nameColumn
-                        width: parent.width - moreButton.width - placeButtons.width - 4
+                        width: parent.width - placeButtons.width - 4
                         Text {
                             width: parent.width
                             elide: Text.ElideRight
@@ -8154,7 +8423,7 @@ ApplicationWindow {
                     // are shown, the one in use lit.
                     Row {
                         id: placeButtons
-                        anchors.right: moreButton.left
+                        anchors.right: parent.right
                         Repeater {
                             model: [false, true]
                             FooterButton {
@@ -8169,26 +8438,6 @@ ApplicationWindow {
                                     below: placeButton.modelData
                                     ink: placeButton.active ? win.accentColor : win.mutedColor
                                 }
-                            }
-                        }
-                    }
-                    FooterButton {
-                        id: moreButton
-                        anchors.right: parent.right
-                        label: "⋯"
-                        quiet: true
-                        property bool navStop: true
-                        tip: "Rename or delete the plot"
-                        onClicked: plotMenu.popup(moreButton, 0, moreButton.height)
-                    }
-                    Menu {
-                        id: plotMenu
-                        MenuItem { text: "Rename plot…"; onTriggered: promptDialog.ask("renamePlot") }
-                        MenuItem {
-                            text: "Delete plot"
-                            onTriggered: {
-                                win.plotProblem = file.deletePlot(win.plotNames[win.plotIndex]);
-                                win.plotIndex = Math.max(0, win.plotIndex - 1);
                             }
                         }
                     }
@@ -8362,7 +8611,9 @@ ApplicationWindow {
                     readonly property bool showX: kind !== "histogram" && kind !== "box"
                     readonly property bool xNumeric: kind === "scatter" || kind === "bubble"
                     readonly property var numeric: win.plotInfo.numeric || []
-                    readonly property string xName: win.plotInfo.controls.x || win.plotInfo.columns[0] || ""
+                    // A contour's `x`, left unsaid, is the first column of points.
+                    readonly property string xName: win.plotInfo.controls.x
+                        || (kind === "contour" ? (win.plotInfo.pointCols || [])[0] : win.plotInfo.columns[0]) || ""
                     readonly property var others: win.plotInfo.columns.filter(function(c) { return c !== xName; })
                     // The columns offered, kept as they are unless they change, so
                     // that ticking a control does not make the chips again.
@@ -8372,6 +8623,9 @@ ApplicationWindow {
                         var cols = win.plotInfo.columns || [];
                         // Only a column that leaves another of numbers for the values.
                         var x = cols.filter(function(c) {
+                            // A number is not offered as a contour's points.
+                            if ((win.plotInfo.controls.type || "") === "contour")
+                                return numeric.indexOf(c) < 0;
                             if (xNumeric && numeric.indexOf(c) < 0) return false;
                             return numeric.some(function(n) { return n !== c; });
                         });
@@ -8405,7 +8659,7 @@ ApplicationWindow {
                     readonly property bool labelsOk: onAxes || kind === "hbar" || kind === "hstacked" || kind === "histogram"
                     SettingsLabel {
                         visible: axes.showX
-                        text: axes.onAxes ? "X-axis" : axes.kind === "heatmap" ? "Rows" : "Labels"
+                        text: axes.onAxes ? "X-axis" : axes.kind === "heatmap" ? "Rows" : axes.kind === "contour" ? "Points" : "Labels"
                     }
                     Flow {
                         visible: axes.showX
@@ -8417,7 +8671,7 @@ ApplicationWindow {
                                 required property string modelData
                                 text: modelData
                                 on: modelData === axes.xName
-                                onClicked: win.setPlot("x", modelData === win.plotInfo.columns[0] ? "" : modelData)
+                                onClicked: win.setPlot("x", axes.kind !== "contour" && modelData === win.plotInfo.columns[0] ? "" : modelData)
                             }
                         }
                     }
@@ -8450,18 +8704,31 @@ ApplicationWindow {
                         }
                     }
                     SettingsLabel {
-                        text: axes.onAxes ? "Y-axis" : axes.kind === "heatmap" ? "Columns" : "Values"
+                        text: axes.onAxes ? "Y-axis" : axes.kind === "heatmap" ? "Columns" : axes.kind === "contour" ? "Value" : "Values"
                     }
                     Flow {
                         width: parent.width
                         spacing: 6
+                        // A contour's points with altitudes are a value too,
+                        // the one taken where `y` is left unsaid.
+                        SettingsChip {
+                            visible: axes.kind === "contour" && text.length > 0
+                            text: win.plotInfo.altitude || ""
+                            on: axes.given.length === 0
+                            onClicked: win.setPlot("y", "")
+                        }
                         Repeater {
                             model: axes.candidates
                             SettingsChip {
                                 required property string modelData
                                 text: modelData
-                                on: axes.current.indexOf(modelData) >= 0
+                                on: axes.kind === "contour" ? modelData === (axes.given[0] || "") : axes.current.indexOf(modelData) >= 0
                                 onClicked: {
+                                    // One column; none chosen is the altitude.
+                                    if (axes.kind === "contour") {
+                                        win.setPlot("y", modelData);
+                                        return;
+                                    }
                                     var next = axes.candidates.filter(function(c) {
                                         return c === modelData ? axes.current.indexOf(c) < 0 : axes.current.indexOf(c) >= 0;
                                     });
@@ -8622,6 +8889,114 @@ ApplicationWindow {
                             text: win.plotInfo.controls.bins || ""
                             placeholderText: "auto"
                             onCommitted: function(value) { win.setPlot("bins", value) }
+                        }
+                    }
+                    SettingsLabel {
+                        visible: win.plotInfo.controls.type === "contour"
+                        text: "Contours"
+                    }
+                    Flow {
+                        visible: win.plotInfo.controls.type === "contour"
+                        width: parent.width
+                        spacing: 6
+                        Repeater {
+                            model: [["Shaded", ""], ["Lines", "false"], ["None", "none"]]
+                            SettingsChip {
+                                required property var modelData
+                                text: modelData[0]
+                                on: modelData[1] === (win.plotInfo.controls.shade === "true" ? "" : win.plotInfo.controls.shade || "")
+                                onClicked: win.setPlot("shade", modelData[1])
+                            }
+                        }
+                    }
+                    SettingsLabel {
+                        visible: win.plotInfo.controls.type === "contour"
+                        text: "Background"
+                    }
+                    // Three choices, written as one: `detail mono muted`.
+                    Column {
+                        id: backgroundChoice
+                        visible: win.plotInfo.controls.type === "contour"
+                        width: parent.width
+                        spacing: 6
+                        readonly property var words: {
+                            var raw = win.plotInfo.controls.map || "";
+                            return raw === "true" ? ["outline"] : raw === "false" ? [] : raw.split(" ");
+                        }
+                        readonly property string backing: words.indexOf("detail") >= 0 ? "detail"
+                            : words.join("").length > 0 ? "outline" : ""
+                        readonly property string hue: words.indexOf("mono") >= 0 ? "mono" : "color"
+                        readonly property string strength: words.indexOf("sharp") >= 0 ? "sharp" : "muted"
+                        function choose(layer, hue, strength) {
+                            win.setPlot("map", layer.length > 0 ? [layer, hue, strength].join(" ") : "");
+                        }
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+                            Repeater {
+                                model: [["Off", ""], ["Outline", "outline"], ["Detail", "detail"]]
+                                SettingsChip {
+                                    required property var modelData
+                                    text: modelData[0]
+                                    on: modelData[1] === backgroundChoice.backing
+                                    onClicked: backgroundChoice.choose(modelData[1], backgroundChoice.hue, backgroundChoice.strength)
+                                }
+                            }
+                        }
+                        Flow {
+                            visible: backgroundChoice.backing.length > 0
+                            width: parent.width
+                            spacing: 6
+                            Repeater {
+                                model: [["Mono", "mono"], ["Color", "color"]]
+                                SettingsChip {
+                                    required property var modelData
+                                    text: modelData[0]
+                                    on: modelData[1] === backgroundChoice.hue
+                                    onClicked: backgroundChoice.choose(backgroundChoice.backing, modelData[1], backgroundChoice.strength)
+                                }
+                            }
+                        }
+                        Flow {
+                            visible: backgroundChoice.backing.length > 0
+                            width: parent.width
+                            spacing: 6
+                            Repeater {
+                                model: [["Muted", "muted"], ["Sharp", "sharp"]]
+                                SettingsChip {
+                                    required property var modelData
+                                    text: modelData[0]
+                                    on: modelData[1] === backgroundChoice.strength
+                                    onClicked: backgroundChoice.choose(backgroundChoice.backing, backgroundChoice.hue, modelData[1])
+                                }
+                            }
+                        }
+                    }
+                    Row {
+                        visible: win.plotInfo.controls.type === "contour"
+                        spacing: 8
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Levels"
+                            color: win.mutedColor
+                            font.family: win.font.family
+                            font.pixelSize: win.smallSize
+                        }
+                        SettingsField {
+                            width: Math.round(win.smallSize * 3.6) + 20
+                            maximumLength: 2
+                            inputMethodHints: Qt.ImhDigitsOnly
+                            validator: IntValidator { bottom: 2; top: 30 }
+                            text: win.plotInfo.controls.levels || ""
+                            placeholderText: "8"
+                            onCommitted: function(value) { win.setPlot("levels", value) }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "2..30"
+                            color: win.mutedColor
+                            font.family: win.font.family
+                            font.pixelSize: win.smallSize
                         }
                     }
                 }
@@ -8819,6 +9194,17 @@ ApplicationWindow {
                             placeholderText: "360"
                             onCommitted: function(value) { win.setPlot("height", value) }
                         }
+                    }
+                }
+
+                PopupButton {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "Delete Plot"
+                    danger: true
+                    property bool navStop: true
+                    onClicked: {
+                        deletePlotDialog.plot = win.plotNames[win.plotIndex];
+                        deletePlotDialog.open();
                     }
                 }
             }
@@ -9242,6 +9628,10 @@ ApplicationWindow {
                     for (var q = 0; q < 3; q++)
                         box(0.1 + q * 0.29, 0.08 + r * 0.29, 0.26, 0.26, 0.15 + 0.4 * ((r * 2 + q * 3) % 5) / 4 + 0.3 * (r === q ? 1 : 0));
                 break;
+            case "contour":
+                for (var ring = 3; ring >= 1; ring--)
+                    dot(0.5 - ring * 0.04, 0.5 + ring * 0.02, ring * 0.14, 0.3);
+                break;
             case "hbar":
                 box(0.08, 0.08, 0.86, 0.22, 0.9); box(0.08, 0.39, 0.62, 0.22, 0.9); box(0.08, 0.7, 0.4, 0.22, 0.9);
                 break;
@@ -9284,6 +9674,53 @@ ApplicationWindow {
         }
     }
 
+    // Text of a Set popup or help pane, to be selected with the mouse and copied.
+    component SelectText: TextEdit {
+        readOnly: true
+        selectByMouse: true
+        selectionColor: win.accentColor
+        selectedTextColor: win.pageColor
+        textFormat: TextEdit.PlainText
+    }
+
+    // Over a list row whose text can be copied: a drag selects within the text
+    // it started on, and only a click that did not drag picks the row.
+    component RowSelect: MouseArea {
+        id: rowSelect
+        property var texts: []
+        property var from: null
+        property int anchor: 0
+        property real pressX: 0
+        property bool dragged: false
+        signal picked()
+        signal chosen()
+        function at(text, x) { return text.positionAt(text.mapFromItem(rowSelect, x, 0).x, text.height / 2); }
+        hoverEnabled: true
+        preventStealing: true
+        onPressed: function(mouse) {
+            dragged = false;
+            pressX = mouse.x;
+            from = null;
+            for (var i = 0; i < texts.length; i++) {
+                texts[i].deselect();
+                var x = texts[i].mapFromItem(rowSelect, mouse.x, 0).x;
+                if (texts[i].visible && x >= 0 && x <= texts[i].width) {
+                    from = texts[i];
+                    anchor = at(from, mouse.x);
+                }
+            }
+        }
+        onPositionChanged: function(mouse) {
+            if (!pressed || !from || (!dragged && Math.abs(mouse.x - pressX) < 4))
+                return;
+            dragged = true;
+            from.forceActiveFocus();
+            from.select(anchor, at(from, mouse.x));
+        }
+        onClicked: if (!dragged) picked()
+        onDoubleClicked: chosen()
+    }
+
     // A small button of the column popup, which looks like one whether the
     // mouse is over it or not: filled with the accent when it is the one
     // Enter would mean, outlined otherwise.
@@ -9293,6 +9730,9 @@ ApplicationWindow {
         property bool primary: false
         // Quieter text, for a button off to the side of the main ones.
         property bool muted: false
+        // Red, for a button that deletes.
+        property bool danger: false
+        readonly property color red: "#b5615c"
         signal clicked()
         implicitWidth: Math.max(label.implicitWidth + 16, Math.round(win.captionSize * 4.2))
         implicitHeight: Math.round(win.captionSize * 2)
@@ -9310,12 +9750,13 @@ ApplicationWindow {
             : activeFocus ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.22)
             : (press.containsMouse ? win.lineColor : "transparent")
         border.width: activeFocus ? 2 : primary ? 0 : 1
-        border.color: activeFocus ? (primary ? win.textColor : win.accentColor) : win.lineColor
+        border.color: activeFocus ? (primary ? win.textColor : win.accentColor) : danger ? red : win.lineColor
         Text {
             id: label
             anchors.centerIn: parent
             text: popupButton.text
             color: popupButton.primary ? win.pageColor
+                : popupButton.danger ? popupButton.red
                 : popupButton.muted ? win.mutedColor : win.textColor
             font.family: win.font.family
             font.pixelSize: win.captionSize
@@ -9813,7 +10254,7 @@ ApplicationWindow {
                 height: 1
                 color: win.lineColor
             }
-            Text {
+            SelectText {
                 Layout.fillWidth: true
                 Layout.maximumWidth: columnPopup.availableWidth
                 Layout.topMargin: 4
@@ -10137,7 +10578,7 @@ ApplicationWindow {
         MenuRule { visible: cellMenu.columns || (win.sheet.isConsts && win.allFormattable()) }
         // The filter box from the column's header, for the one column.
         MenuEntry {
-            text: "Set filter\u2026"
+            text: "Apply filter\u2026"
             visible: cellMenu.columns && !win.sheet.isConsts
             enabled: visible && cellMenu.editable && win.selLeft === win.selRight
                 && win.sheet.columns.length > 0 && !win.hasBlocks
@@ -10150,13 +10591,13 @@ ApplicationWindow {
         MenuEntry {
             text: "Set type\u2026"
             visible: cellMenu.columns && !win.sheet.isConsts
-            enabled: visible && cellMenu.editable && win.sheet.columns.length > 0
+            enabled: visible && (cellMenu.editable || win.disjoint) && win.sheet.columns.length > 0
             onTriggered: win.pickFor(typePopup)
         }
         MenuEntry {
             text: "Set unit\u2026"
             visible: cellMenu.columns && !win.sheet.isConsts
-            enabled: visible && cellMenu.editable && win.sheet.columns.length > 0
+            enabled: visible && (cellMenu.editable || win.disjoint) && win.sheet.columns.length > 0 && win.unitOpen()
             onTriggered: win.pickFor(unitPopup)
         }
         MenuEntry {
@@ -10164,8 +10605,20 @@ ApplicationWindow {
             // The constants have no whole columns to select, but their Value
             // column takes a format: it is offered with a Value cell.
             visible: cellMenu.columns || (win.sheet.isConsts && win.allFormattable())
-            enabled: visible && (cellMenu.editable || win.sheet.isConsts) && win.sheet.columns.length > 0 && win.allFormattable()
+            enabled: visible && (cellMenu.editable || win.disjoint || win.sheet.isConsts) && win.sheet.columns.length > 0
+                && (win.sheet.isConsts ? win.allFormattable() : true)
             onTriggered: win.pickFor(formatPopup)
+        }
+        // The three above in one, with the type and unit the columns have.
+        MenuEntry {
+            // Where every column picked is declared, it takes that off again,
+            // and the format with it.
+            readonly property bool fixed: cellMenu.columns && !win.sheet.isConsts && win.sheet.columns.length > 0
+                && win.selCols().every(function(c) { return win.sheet.columns[c] && win.sheet.columns[c].declared; })
+            text: fixed ? "Clear type" : "Fix type"
+            visible: cellMenu.columns && !win.sheet.isConsts
+            enabled: visible && (cellMenu.editable || win.disjoint) && win.sheet.columns.length > 0
+            onTriggered: fixed ? win.setColumnTypes("") : win.setColumnsGeneral()
         }
         // The columns' own entries, below the Set ones; Change to formula is last.
         MenuRule { visible: cellMenu.columns || (win.sheet.isConsts && win.allFormattable()) }
@@ -10255,11 +10708,16 @@ ApplicationWindow {
         // A button to take back what the box sets, `Clear type`: its label, and
         // whether there is anything to clear. It stays open, as Apply does.
         property string clearText: ""
+        // Said under the box when nothing in the list matches what is typed.
+        property bool saysNothingMatches: true
         property bool clearable: false
         signal cleared()
         // A box with its own help, from a button beside Apply: the prefixes.
         property bool helpable: false
         signal helpAsked()
+        // A Next button, to carry on to the following Set panel: `type` or
+        // `unit`, the panel this is. Empty for none.
+        property string nextFrom: ""
         // Buttons under the search box, one for each sector, `Metric`, `Non-Metric`, `All Units` and `Currency`, for
         // a list that has units of other systems in it: which to show.
         // The sector shown, `metric` (the default), `other` (non-metric),
@@ -10334,17 +10792,29 @@ ApplicationWindow {
             if (!keep)
                 error = "";
             var all = provider(search.text.trim());
-            var shown = all.filter(function(e) {
-                if (systems && sector !== "all" && e.sector !== sector)
-                    return false;
-                // Money is a sector of its own, its buttons; `All Units` is the
-                // units of measure, and a search that names a currency finds it.
-                if (systems && sector === "all" && e.sector === "currency" && want.length === 0 && !e.keep)
-                    return false;
-                return want.length === 0 || e.keep
-                    || e.label.toLowerCase().indexOf(want) >= 0
-                    || (e.hint || "").toLowerCase().indexOf(want) >= 0;
-            });
+            function inSector(which) {
+                return all.filter(function(e) {
+                    if (systems && which !== "all" && e.sector !== which)
+                        return false;
+                    // Money is a sector of its own, its buttons; `All Units` is the
+                    // units of measure, and a search that names a currency finds it.
+                    if (systems && which === "all" && e.sector === "currency" && want.length === 0 && !e.keep)
+                        return false;
+                    return want.length === 0 || e.keep
+                        || e.label.toLowerCase().indexOf(want) >= 0
+                        || (e.hint || "").toLowerCase().indexOf(want) >= 0;
+                });
+            }
+            var shown = inSector(sector);
+            // Nothing in the sector shown, but something in another: the search
+            // goes on to `All Units`, so that it can be found and applied.
+            if (systems && want.length > 0 && shown.length === 0 && sector !== "all") {
+                var elsewhere = inSector("all");
+                if (elsewhere.length > 0) {
+                    sector = "all";
+                    shown = elsewhere;
+                }
+            }
             entries = shown;
             var list = [], last = null;
             for (var i = 0; i < shown.length; i++) {
@@ -10391,6 +10861,12 @@ ApplicationWindow {
         }
         function focusSearch() {
             search.forceActiveFocus();
+        }
+        // Start with `text` in the search box, selected, so that typing
+        // replaces it.
+        function seed(text) {
+            search.text = text;
+            search.selectAll();
         }
         // The groups of the list, in order.
         function groups() {
@@ -10497,8 +10973,17 @@ ApplicationWindow {
                 take(index);
             else if (changed)
                 apply();
+            else if (nextFrom.length > 0)
+                next();
             else
                 close();
+        }
+        // The Next button: applies what is marked first, and stays if refused.
+        function next() {
+            if (changed)
+                apply();
+            if (error.length === 0)
+                win.nextMeta(nextFrom);
         }
         // Complete what is typed: as far as the entries that begin with it
         // agree, then to the one marked.
@@ -10578,7 +11063,7 @@ ApplicationWindow {
         }
         contentItem: ColumnLayout {
             // Tab goes round these, the text box and then the buttons.
-            function ring() { return [search, pickClear, pickHelp, pickApply, pickClose]; }
+            function ring() { return [search, pickClear, pickHelp, pickApply, pickNext, pickClose]; }
             // F4 goes on to the next Set panel. The window's shortcut does not reach
             // here while a box has the keyboard, so the key is taken as it comes up
             // from the control that has it.
@@ -10717,6 +11202,8 @@ ApplicationWindow {
                             listView.currentIndex++;
                         else if (pickApply.enabled)
                             pickApply.forceActiveFocus();
+                        else if (pickNext.visible)
+                            pickNext.forceActiveFocus();
                         else
                             pickClose.forceActiveFocus();
                     }
@@ -10779,11 +11266,11 @@ ApplicationWindow {
                     }
                 }
             }
-            Text {
+            SelectText {
                 visible: picker.note.length > 0
                 Layout.fillWidth: true
                 Layout.maximumWidth: picker.availableWidth
-                elide: Text.ElideRight
+                clip: true
                 text: "Set: " + picker.note
                 color: win.mutedColor
                 font.family: win.font.family
@@ -10814,11 +11301,12 @@ ApplicationWindow {
                         ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.22)
                         : rowArea.containsMouse ? Qt.rgba(win.textColor.r, win.textColor.g, win.textColor.b, 0.08)
                         : "transparent"
-                    Text {
+                    SelectText {
+                        id: rowName
                         anchors.verticalCenter: parent.verticalCenter
                         x: row.head ? 4 : 8 + (modelData.group ? Math.round(win.fontSize * 1.2) : 0)
                         width: row.width - x - (hint.visible ? hint.implicitWidth + 12 : 8) - (row.ticked ? tickMark.width + 4 : 0)
-                        elide: Text.ElideRight
+                        clip: true
                         text: row.head
                             ? (picker.closed[modelData.group] && search.text.trim().length === 0 ? "▸ " : "▾ ")
                                 + modelData.group + "  (" + modelData.count + ")"
@@ -10841,7 +11329,7 @@ ApplicationWindow {
                         font.family: win.font.family
                         font.pixelSize: win.fontSize
                     }
-                    Text {
+                    SelectText {
                         id: hint
                         visible: !row.head && !!modelData.hint
                         anchors.verticalCenter: parent.verticalCenter
@@ -10852,12 +11340,12 @@ ApplicationWindow {
                         font.family: win.font.family
                         font.pixelSize: win.smallSize
                     }
-                    MouseArea {
+                    RowSelect {
                         id: rowArea
                         anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: picker.take(row.index)
-                        onDoubleClicked: {
+                        texts: [rowName, hint]
+                        onPicked: picker.take(row.index)
+                        onChosen: {
                             picker.take(row.index);
                             if (!row.head)
                                 picker.apply();
@@ -10866,23 +11354,23 @@ ApplicationWindow {
                 }
                 ScrollBar.vertical: ScrollBar {}
             }
-            Text {
+            SelectText {
                 visible: picker.error.length > 0
                 Layout.fillWidth: true
                 Layout.maximumWidth: picker.availableWidth
-                wrapMode: Text.Wrap
+                wrapMode: TextEdit.Wrap
                 text: picker.error
                 color: win.errorColor
                 font.family: win.font.family
                 font.pixelSize: win.smallSize
             }
-            Text {
+            SelectText {
                 // A fault shows as the box turning red, not as words while
                 // it is typed, as in the filter box.
-                visible: picker.rows.length === 0 && picker.fault.length === 0
+                visible: picker.saysNothingMatches && picker.rows.length === 0 && picker.fault.length === 0
                 Layout.fillWidth: true
                 Layout.maximumWidth: picker.availableWidth
-                wrapMode: Text.Wrap
+                wrapMode: TextEdit.Wrap
                 text: "Nothing matches"
                 color: win.mutedColor
                 font.family: win.font.family
@@ -10927,12 +11415,22 @@ ApplicationWindow {
                         picker.apply();
                         search.forceActiveFocus();
                     }
-                    Keys.onRightPressed: pickClose.forceActiveFocus()
+                    Keys.onRightPressed: if (pickNext.visible) pickNext.forceActiveFocus(); else pickClose.forceActiveFocus()
+                    Keys.onUpPressed: search.forceActiveFocus()
+                }
+                PopupButton {
+                    id: pickNext
+                    text: "Next"
+                    visible: picker.nextFrom.length > 0
+                    primary: !picker.changed
+                    onClicked: picker.next()
+                    Keys.onLeftPressed: if (pickApply.enabled) pickApply.forceActiveFocus()
                     Keys.onUpPressed: search.forceActiveFocus()
                 }
                 PopupButton {
                     id: pickClose
                     text: "Close"
+                    visible: picker.nextFrom.length === 0
                     primary: !picker.changed
                     onClicked: picker.close()
                     Keys.onLeftPressed: if (pickApply.enabled) pickApply.forceActiveFocus()
@@ -10982,6 +11480,7 @@ ApplicationWindow {
     // `Force`, comes from the unit chosen in `Set unit…`.
     PickerPopup {
         id: typePopup
+        nextFrom: "type"
         taller: 1.5
         minRows: 16
         placeholder: "e.g. Decimal"
@@ -10997,7 +11496,8 @@ ApplicationWindow {
                 ["Scientific", false], ["Complex", false]]],
             ["Text", [["String", false], ["Email", true], ["Url", true], ["Uuid", true]]],
             ["Dates and times", [["Datetime", false], ["Date", true], ["Clock", true], ["Duration", true]]],
-            ["Other", [["Boolean", false], ["Quantity", false], ["Currency", false], ["GPS", false], ["Color", false]]]
+            ["Navigation", [["GPS", false], ["GPS_PointXYZ", true], ["GPS_PointXYZM", true]]],
+            ["Other", [["Boolean", false], ["Quantity", false], ["Currency", false], ["Color", false]]]
         ]
         provider: function(text) {
             var out = [];
@@ -11044,6 +11544,9 @@ ApplicationWindow {
     // it is typed once it is one.
     PickerPopup {
         id: unitPopup
+        nextFrom: "unit"
+        // A unit may be written in, `mm`, whether or not the list has it.
+        saysNothingMatches: false
         clearText: "Clear unit"
         clearable: current.length > 0
         // A column of quantities with no unit: the type alone. The type
@@ -11151,16 +11654,27 @@ ApplicationWindow {
             // No unit declared: the one an inferred quantity is held in, `s` for a
             // `Duration`, is where the list opens, with it marked.
             inferred = "";
+            // The inferred unit as the cells have it, `km` where the list
+            // ticks `m`, for the search box.
+            var expected = "";
             if (at < 0) {
                 var seen = win.sharedSpec(false);
                 var i0 = seen.indexOf("[");
-                if (i0 >= 0)
-                    inferred = tickFor(seen.substring(i0 + 1, seen.length - 1));
-                else if (seen === "Duration")
+                if (i0 >= 0) {
+                    expected = seen.substring(i0 + 1, seen.length - 1);
+                    inferred = tickFor(expected);
+                } else if (win.isQuantityType(seen) && seen !== "Duration" && seen !== "Currency") {
+                    // A `Quantity` with no unit: the one its cells are written in.
+                    var first = win.sheet.columns[win.selCols()[0]];
+                    expected = first && first.inferred ? first.inferred : "";
+                    inferred = tickFor(expected);
+                } else if (seen === "Duration")
                     inferred = "s";
                 // Money held in the dollar, the unit of its kind.
                 else if (seen === "Currency")
                     inferred = "USD";
+                if (expected.length === 0)
+                    expected = inferred;
             }
             // Opens on the sector of the unit the column has, or is inferred to
             // have, as `Non-Metric` for `ft` and `Currency` for `EUR`, else
@@ -11171,6 +11685,8 @@ ApplicationWindow {
             sector = found.length > 0 ? found[0].sector
                 : kind.split("[")[0] === "Currency" ? "currency" : "metric";
             openFor(c, item, at < 0 ? "" : spec.substring(at + 1, spec.length - 1), ["SI Base"]);
+            if (expected.length > 0)
+                seed(expected);
         }
     }
 
@@ -11178,6 +11694,38 @@ ApplicationWindow {
     // or of a filter writes, for the type of the column, in sections that apply to
     // some types and not others. `source()` gives its lines, `back()` says where the
     // keyboard goes when it closes.
+    // Drag a help pane by its title: laid over the title text, it moves the
+    // pane `box`, and keeps the title on the window. The pane goes back beside
+    // its box the next time it is opened.
+    component MoveHandle: MouseArea {
+        id: handle
+        required property var box
+        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        property real fromX: 0
+        property real fromY: 0
+        property real wasX: 0
+        property real wasY: 0
+        onPressed: function(mouse) {
+            var at = mapToItem(null, mouse.x, mouse.y);
+            fromX = at.x;
+            fromY = at.y;
+            wasX = box.x;
+            wasY = box.y;
+        }
+        onPositionChanged: function(mouse) {
+            if (!pressed)
+                return;
+            var at = mapToItem(null, mouse.x, mouse.y);
+            var origin = box.parent.mapToItem(null, 0, 0);
+            var x = origin.x + wasX + at.x - fromX;
+            var y = origin.y + wasY + at.y - fromY;
+            x = Math.max(8, Math.min(x, win.width - box.width - 8));
+            y = Math.max(0, Math.min(y, win.height - Math.round(win.fontSize * 3)));
+            box.x = x - origin.x;
+            box.y = y - origin.y;
+        }
+    }
+
     component LegendPopup: Popup {
         id: legend
         property string title: ""
@@ -11185,24 +11733,40 @@ ApplicationWindow {
         property real stretch: 0
         property var source: function() { return ""; }
         property var back: function() { grid.forceActiveFocus(); }
+        // What the row that is a lone `;` opens, if anything.
+        property var link: null
+        // Always above the Set popups, whichever opened or was used last.
+        z: 10
         padding: 8
-        width: Math.min(Math.round(win.fontSize * 32), win.width - 16)
+        width: Math.min(Math.round(win.fontSize * 33.5), win.width - 16)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         focus: true
         // The lines of the legend: `{title}` for a heading, else `{symbol, meaning, example}`.
         property var lines: []
+        // The headings whose rows are folded away, by title.
+        property var closed: ({})
+        function toggle(title) {
+            var next = Object.assign({}, closed);
+            next[title] = !next[title];
+            closed = next;
+        }
         onOpened: {
             var rows = legend.source().split("\n");
             var out = [];
+            var shut = {};
+            var section = "";
             for (var i = 0; i < rows.length; i++) {
                 var f = rows[i].split("\t");
-                if (f[0] === "#")
-                    out.push({title: f[1]});
-                else if (f[0] === ":")
-                    out.push({note: f[1]});
+                if (f[0] === "#") {
+                    section = f[1];
+                    shut[section] = f[2] === "closed";
+                    out.push({title: section});
+                } else if (f[0] === ":")
+                    out.push({note: f[1], section: section});
                 else if (f.length >= 3)
-                    out.push({symbol: f[0], meaning: f[1], example: f[2]});
+                    out.push({symbol: f[0], meaning: f[1], example: f[2], section: section});
             }
+            closed = shut;
             lines = out;
             legendList.positionViewAtBeginning();
         }
@@ -11228,13 +11792,14 @@ ApplicationWindow {
             Keys.onEscapePressed: legend.close()
             Keys.onReturnPressed: legend.close()
             Keys.onEnterPressed: legend.close()
-            Text {
+            SelectText {
                 Layout.fillWidth: true
                 text: legend.title
                 color: win.textColor
                 font.family: win.font.family
                 font.pixelSize: win.fontSize
                 font.bold: true
+                MoveHandle { anchors.fill: parent; box: legend }
             }
             ListView {
                 id: legendList
@@ -11254,69 +11819,91 @@ ApplicationWindow {
                     required property var modelData
                     readonly property bool head: modelData.title !== undefined
                     readonly property bool note: modelData.note !== undefined
-                    readonly property real room: width - 14
+                    readonly property real room: width - 24
+                    readonly property bool folded: !head && legend.closed[modelData.section] === true
                     width: ListView.view.width
-                    height: head ? Math.round(win.fontSize * 2.1)
+                    visible: !folded
+                    height: folded ? 0 : head ? Math.round(win.fontSize * 2.1)
                         : note ? noteText.implicitHeight + 8
                         : symbolText.implicitHeight + meaningText.implicitHeight + 8
-                    Text {
+                    SelectText {
                         visible: legendRow.head
                         anchors.left: parent.left
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 2
-                        text: legendRow.head ? legendRow.modelData.title : ""
-                        color: win.mutedColor
+                        text: !legendRow.head ? ""
+                            : (legend.closed[legendRow.modelData.title] ? "▸ " : "▾ ") + legendRow.modelData.title
+                        color: win.accentColor
                         font.family: win.font.family
                         font.pixelSize: win.smallSize
                         font.bold: true
                     }
-                    Text {
+                    // A click on a heading folds or unfolds its section.
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: legendRow.head
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: legend.toggle(legendRow.modelData.title)
+                    }
+                    SelectText {
                         id: noteText
                         visible: legendRow.note
                         anchors.left: parent.left
                         anchors.top: parent.top
                         anchors.topMargin: 2
                         width: legendRow.room
-                        wrapMode: Text.Wrap
-                        text: legendRow.note ? legendRow.modelData.note : ""
+                        wrapMode: TextEdit.Wrap
+                        // Text in backticks is code, in the accent color: the whole
+                        // app is in the mono font, so the font cannot mark it.
+                        textFormat: TextEdit.RichText
+                        text: legendRow.note ? legendRow.modelData.note
+                            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                            .replace(/`([^`]*)`/g, "<span style=\"color:" + win.accentColor + "\">$1</span>") : ""
                         color: win.textColor
                         font.family: win.font.family
                         font.pixelSize: win.smallSize
                     }
-                    Text {
+                    SelectText {
                         id: symbolText
                         visible: !legendRow.head && !legendRow.note
                         anchors.left: parent.left
                         anchors.top: parent.top
                         anchors.topMargin: 2
                         width: Math.min(implicitWidth, legendRow.room)
-                        elide: Text.ElideRight
+                        clip: true
                         text: visible ? legendRow.modelData.symbol : ""
                         color: win.textColor
                         font.family: win.monoFamily
                         font.pixelSize: win.smallSize
                     }
-                    Text {
+                    SelectText {
                         visible: symbolText.visible
                         anchors.right: parent.right
-                        anchors.rightMargin: 14
+                        anchors.rightMargin: 24
                         anchors.top: parent.top
                         anchors.topMargin: 2
                         width: Math.min(implicitWidth, legendRow.room - symbolText.width - 12)
-                        elide: Text.ElideRight
-                        horizontalAlignment: Text.AlignRight
+                        clip: true
+                        horizontalAlignment: TextEdit.AlignRight
                         text: visible ? legendRow.modelData.example : ""
                         color: win.mutedColor
                         font.family: win.monoFamily
                         font.pixelSize: win.smallSize
                     }
-                    Text {
+                    // The `;` row opens the scales, where the legend has them.
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !!legend.link && !legendRow.head && !legendRow.note && legendRow.modelData.symbol === ";"
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        onClicked: legend.link()
+                    }
+                    SelectText {
                         id: meaningText
                         visible: symbolText.visible
                         anchors.left: parent.left
                         anchors.top: symbolText.bottom
                         width: legendRow.room
-                        wrapMode: Text.Wrap
+                        wrapMode: TextEdit.Wrap
                         text: visible ? legendRow.modelData.meaning : ""
                         color: win.mutedColor
                         font.family: win.font.family
@@ -11369,15 +11956,61 @@ ApplicationWindow {
         }
     }
 
+    // Opened by a press, the cell menu may not have the keyboard.
+    Shortcut { sequence: "Esc"; enabled: cellMenu.visible; onActivated: cellMenu.close() }
+
+    // A press outside every Set popup and help pane closes them all. Over the
+    // popups so as to see each press, which it only watches and lets through.
+    // A press on a column header is the header's: a left one closes the popup
+    // or carries it over to that column, a right one leaves it open.
+    Item {
+        id: outsidePress
+        parent: Overlay.overlay
+        anchors.fill: parent
+        z: 100000
+        // There only while one of them is open: over a menu, it would keep
+        // a click outside from closing it.
+        visible: !cellMenu.visible && helps.concat(panels).some(function(p) { return p.visible; })
+        readonly property var helps: [filterHelp, formatHelp, prefixHelp, scaleHelp]
+        readonly property var panels: [columnPopup, typePopup, unitPopup, formatPopup]
+        function within(item, at) {
+            return !!item && item.contains(item.mapFromItem(null, at.x, at.y));
+        }
+        function pressed(at) {
+            var all = helps.concat(panels);
+            for (var i = 0; i < all.length; i++)
+                if (all[i].visible && within(all[i].contentItem.parent, at))
+                    return;
+            if (unitsDialog.visible)
+                return;
+            for (var h = 0; h < helps.length; h++)
+                if (helps[h].visible)
+                    helps[h].close();
+            if (!within(headRow, at))
+                win.closeMeta();
+        }
+        PointHandler {
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onActiveChanged: if (active) outsidePress.pressed(point.scenePosition)
+        }
+    }
+
     // The formats, from `Set format…`: `resources/format_help.txt` in the engine.
     LegendPopup {
         id: formatHelp
-        title: "Formats for " + formatPopup.type
+        // The group of the column type, as in the format help: `Real`, `Quantity`...
+        title: "Formats [" + file.formatGroup(formatPopup.type) + "]"
+        // 15% narrower than the other legends.
+        width: Math.min(Math.round(win.fontSize * 28.5), win.width - 16)
+        // A press in the scales beside it does not close it.
+        closePolicy: scaleHelp.visible ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        // The `;` row opens the scales beside it.
+        link: function() { scaleHelp.openBeside(formatHelp); }
         source: function() { return file.formatHelp(formatPopup.type); }
         back: function() { formatPopup.visible ? field.forceActiveFocus() : grid.forceActiveFocus(); }
     }
 
-    // The operators, from `Set filter…`: `resources/filter_help.txt`.
+    // The operators, from `Apply filter…`: `resources/filter_help.txt`.
     LegendPopup {
         id: filterHelp
         readonly property string kind: columnPopup.col >= 0 && win.sheet.columns[columnPopup.col]
@@ -11392,6 +12025,7 @@ ApplicationWindow {
     // alone, powers of two.
     Popup {
         id: prefixHelp
+        z: 10
         padding: 8
         width: Math.min(Math.round(win.fontSize * 24), win.width - 16)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -11472,18 +12106,19 @@ ApplicationWindow {
             Keys.onEscapePressed: prefixHelp.close()
             Keys.onReturnPressed: prefixHelp.close()
             Keys.onEnterPressed: prefixHelp.close()
-            Text {
+            SelectText {
                 Layout.fillWidth: true
                 text: "Prefixes"
                 color: win.textColor
                 font.family: win.font.family
                 font.pixelSize: win.fontSize
                 font.bold: true
+                MoveHandle { anchors.fill: parent; box: prefixHelp }
             }
-            Text {
+            SelectText {
                 Layout.fillWidth: true
                 Layout.maximumWidth: prefixHelp.availableWidth
-                wrapMode: Text.Wrap
+                wrapMode: TextEdit.Wrap
                 text: "Put before a unit: 1km is 1000m. Use binary ones for data: 1Kib is 1024b. Use with a dot for numbers: 1M. is 1,000,000."
                 color: win.mutedColor
                 font.family: win.font.family
@@ -11496,14 +12131,14 @@ ApplicationWindow {
                 implicitHeight: Math.round(win.smallSize * 1.8)
                 Repeater {
                     model: ["Symbol", "Name", "Power", "Size"]
-                    Text {
+                    SelectText {
                         required property int index
                         required property string modelData
                         x: prefixHelp.colX(index)
                         width: prefixHelp.colW(index)
                         anchors.verticalCenter: parent.verticalCenter
-                        horizontalAlignment: Text.AlignLeft
-                        elide: Text.ElideRight
+                        horizontalAlignment: TextEdit.AlignLeft
+                        clip: true
                         text: modelData
                         color: win.mutedColor
                         font.family: win.font.family
@@ -11534,14 +12169,14 @@ ApplicationWindow {
                             [prefixHelp.power(prefixRow.modelData), false],
                             [prefixHelp.value(prefixRow.modelData), false]
                         ]
-                        Text {
+                        SelectText {
                             required property int index
                             required property var modelData
                             x: prefixHelp.colX(index)
                             width: prefixHelp.colW(index)
                             anchors.verticalCenter: parent.verticalCenter
-                            horizontalAlignment: Text.AlignLeft
-                            elide: Text.ElideRight
+                            horizontalAlignment: TextEdit.AlignLeft
+                            clip: true
                             text: modelData[0]
                             color: win.textColor
                             font.family: modelData[1] ? win.monoFamily : win.font.family
@@ -11595,6 +12230,199 @@ ApplicationWindow {
         }
     }
 
+    // The scales, from the `;` row of the Formats pane: the words that follow
+    // a `;` in a format, and the power of ten each stands for.
+    Popup {
+        id: scaleHelp
+        z: 10
+        padding: 8
+        width: Math.min(Math.round(win.fontSize * 28), win.width - 16)
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        property var table: []
+        // How much taller than its usual height the list has been dragged.
+        property real stretch: 0
+        // The widths of the columns, in ems of the text, for the head and the rows alike.
+        readonly property var widths: [8.4, 11, 4]
+        function colW(i) { return Math.round(win.fontSize * widths[i]); }
+        function colX(i) {
+            var x = 0;
+            for (var k = 0; k < i; k++)
+                x += colW(k) + 8;
+            return x;
+        }
+        focus: true
+        onOpened: {
+            var rows = file.scaleTable().split("\n");
+            var out = [];
+            for (var i = 0; i < rows.length; i++) {
+                var f = rows[i].split("\t");
+                if (f.length < 3)
+                    continue;
+                out.push({symbol: f[0], name: f[1], exp: parseInt(f[2])});
+            }
+            table = out;
+            scaleList.positionViewAtBeginning();
+        }
+        onClosed: formatHelp.visible ? formatHelp.forceActiveFocus() : grid.forceActiveFocus()
+        // Beside the box it came from, to its right where there is room.
+        function openBeside(box) {
+            parent = box.parent;
+            var right = box.x + box.width + 6;
+            var here = box.parent.mapToItem(null, right, 0).x;
+            x = here + width <= win.width - 8 ? right : Math.max(-box.parent.mapToItem(null, 0, 0).x + 8, box.x - width - 6);
+            y = box.y;
+            open();
+        }
+        // `10^3`, `10^-6`.
+        function power(p) {
+            return "10^" + p.exp;
+        }
+        background: Rectangle {
+            color: win.overColor
+            border.color: win.lineColor
+            radius: 3
+        }
+        contentItem: ColumnLayout {
+            spacing: 4
+            // Escape and Enter close it, and not the box it came from.
+            focus: true
+            Keys.onEscapePressed: scaleHelp.close()
+            Keys.onReturnPressed: scaleHelp.close()
+            Keys.onEnterPressed: scaleHelp.close()
+            SelectText {
+                Layout.fillWidth: true
+                text: "Scales"
+                color: win.textColor
+                font.family: win.font.family
+                font.pixelSize: win.fontSize
+                font.bold: true
+                MoveHandle { anchors.fill: parent; box: scaleHelp }
+            }
+            SelectText {
+                Layout.fillWidth: true
+                Layout.maximumWidth: scaleHelp.availableWidth
+                wrapMode: TextEdit.Wrap
+                text: "Put after a ; in a format: the number is shown as so many of it, and the word follows. A scale is a power of ten and no unit: 5ppm is 0.000005."
+                color: win.mutedColor
+                font.family: win.font.family
+                font.pixelSize: win.smallSize
+            }
+            // The head and the rows are laid out by the same fixed columns, so
+            // that they line up whatever the text in them.
+            Item {
+                Layout.fillWidth: true
+                implicitHeight: Math.round(win.smallSize * 1.8)
+                Repeater {
+                    model: ["Word", "Name", "Power"]
+                    SelectText {
+                        required property int index
+                        required property string modelData
+                        x: scaleHelp.colX(index)
+                        width: scaleHelp.colW(index)
+                        anchors.verticalCenter: parent.verticalCenter
+                        horizontalAlignment: TextEdit.AlignLeft
+                        clip: true
+                        text: modelData
+                        color: win.mutedColor
+                        font.family: win.font.family
+                        font.pixelSize: win.smallSize
+                        font.bold: true
+                    }
+                }
+            }
+            ListView {
+                id: scaleList
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(Math.round(win.fontSize * 4), Math.min(
+                    Math.min(contentHeight, Math.round(win.fontSize * 22)) + scaleHelp.stretch,
+                    Math.round(win.height * 0.7), win.roomFor(scaleList, scaleHelp.y, Math.round(win.fontSize * 7))))
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: scaleHelp.table
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Item {
+                    id: scaleRow
+                    required property var modelData
+                    // A rule between the runs of words.
+                    readonly property bool rule: modelData.symbol === "-"
+                    width: ListView.view.width
+                    height: rule ? 9 : Math.round(win.fontSize * 1.6)
+                    Rectangle {
+                        visible: scaleRow.rule
+                        anchors.verticalCenter: parent.verticalCenter
+                        // Short of the scroll bar.
+                        width: parent.width - 14
+                        height: 1
+                        color: win.lineColor
+                    }
+                    Repeater {
+                        model: scaleRow.rule ? [] : [
+                            [scaleRow.modelData.symbol, true],
+                            [scaleRow.modelData.name, false],
+                            [scaleHelp.power(scaleRow.modelData), false]
+                        ]
+                        SelectText {
+                            required property int index
+                            required property var modelData
+                            x: scaleHelp.colX(index)
+                            width: scaleHelp.colW(index)
+                            anchors.verticalCenter: parent.verticalCenter
+                            horizontalAlignment: TextEdit.AlignLeft
+                            clip: true
+                            text: modelData[0]
+                            color: win.textColor
+                            font.family: modelData[1] ? win.monoFamily : win.font.family
+                            font.pixelSize: win.smallSize
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                PopupButton {
+                    text: "Close"
+                    primary: true
+                    onClicked: scaleHelp.close()
+                }
+            }
+            // A handle on the bottom edge to stretch the list down by.
+            Item {
+                Layout.fillWidth: true
+                implicitHeight: Math.round(win.smallSize * 1.1)
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: Math.round(win.smallSize * 3)
+                    height: 3
+                    radius: 1.5
+                    color: win.mutedColor
+                    opacity: scaleStretch.containsMouse || scaleStretch.pressed ? 1 : 0.5
+                }
+                MouseArea {
+                    id: scaleStretch
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.SizeVerCursor
+                    property real fromY: 0
+                    property real was: 0
+                    onPressed: function(mouse) {
+                        fromY = mapToItem(null, mouse.x, mouse.y).y;
+                        was = scaleHelp.stretch;
+                    }
+                    onPositionChanged: function(mouse) {
+                        if (!pressed)
+                            return;
+                        var most = win.roomFor(scaleList, scaleHelp.y, Math.round(win.fontSize * 7))
+                            - Math.min(scaleList.contentHeight, Math.round(win.fontSize * 22));
+                        scaleHelp.stretch = Math.min(Math.max(0, most), Math.max(-Math.round(win.fontSize * 6),
+                            was + mapToItem(null, mouse.x, mouse.y).y - fromY));
+                    }
+                }
+            }
+        }
+    }
+
+
     // The format a column shows its values in, from `Set format…`, as the
     // filter box takes an expression: a field seeded with the format in use,
     // or an example of one where there is none, checked as it is typed, with
@@ -11612,14 +12440,18 @@ ApplicationWindow {
         property string applied: ""
         property string fault: ""
         property var choices: []
+        // Whether a column picked declares no type, which the labels then say.
+        property bool untyped: false
         // How much taller than usual the list has been stretched.
         property real stretch: 0
+        // Room added under the list, which makes the box about a fifth taller.
+        readonly property int extra: Math.round(win.fontSize * 4.5)
         readonly property bool changed: fault.length === 0 && field.text.trim() !== applied
         padding: 8
         width: win.setPopupWidth
         // Escape and Enter, and a click in the legend beside it, are the
         // legend's, with it open.
-        closePolicy: formatHelp.visible ? Popup.NoAutoClose : Popup.CloseOnEscape
+        closePolicy: formatHelp.visible || scaleHelp.visible ? Popup.NoAutoClose : Popup.CloseOnEscape
         onClosed: win.metaClosed()
         onOpened: Qt.callLater(focusField)
         function focusField() { field.forceActiveFocus(); field.selectAll(); }
@@ -11654,11 +12486,13 @@ ApplicationWindow {
             }
             // A column that declares no type takes only `general`.
             var undeclared = false;
-            for (var s = win.selLeft; !win.sheet.isConsts && s <= win.selRight; s++)
-                undeclared = undeclared || !!(win.sheet.columns[s] && !win.sheet.columns[s].declared);
+            var picked = win.selCols();
+            for (var s = 0; !win.sheet.isConsts && s < picked.length; s++)
+                undeclared = undeclared || !!(win.sheet.columns[picked[s]] && !win.sheet.columns[picked[s]].declared);
             var general = undeclared && win.checkFormatOf("general").length === 0;
+            untyped = undeclared;
             if (undeclared)
-                list = general ? [{format: "general", shows: "rounded, mixed (e,f) notation"}] : [];
+                list = general ? [{format: "general", shows: "natural, but inexact"}] : [];
             choices = list;
             applied = now();
             // What is in force, or the first of those the type takes, never
@@ -11743,7 +12577,7 @@ ApplicationWindow {
         }
         contentItem: ColumnLayout {
             // Tab goes round these, the text box and then the buttons.
-            function ring() { return [field, formatClear, formatLegend, formatApply, formatClose]; }
+            function ring() { return [field, formatClear, formatLegend, formatScales, formatApply, formatClose]; }
             // F4 goes on to the next Set panel. The window's shortcut does not reach
             // here while a box has the keyboard, so the key is taken as it comes up
             // from the control that has it.
@@ -11785,12 +12619,13 @@ ApplicationWindow {
                     }
                 }
             }
-            Text {
+            SelectText {
                 Layout.fillWidth: true
                 Layout.maximumWidth: formatPopup.availableWidth
-                elide: Text.ElideRight
+                clip: true
                 text: "Format of " + (win.sheet.columns[formatPopup.col] ? win.sheet.columns[formatPopup.col].name : "")
-                    + " (" + formatPopup.type + (formatPopup.unit ? ", " + formatPopup.unit : "") + ")"
+                    + (formatPopup.untyped ? ":"
+                        : " (" + formatPopup.type + (formatPopup.unit ? ", " + formatPopup.unit : "") + ")")
                 color: win.mutedColor
                 font.family: win.font.family
                 font.pixelSize: win.smallSize
@@ -11863,22 +12698,22 @@ ApplicationWindow {
                 }
             }
             // What is wrong with it, or what reads.
-            Text {
+            SelectText {
                 visible: formatPopup.fault.length > 0
                 Layout.fillWidth: true
                 Layout.maximumWidth: formatPopup.availableWidth
                 // One line: a fault is a few words, and past the width of the
                 // pane it is cut short.
-                elide: Text.ElideRight
+                clip: true
                 text: formatPopup.fault
                 color: win.errorColor
                 font.family: win.font.family
                 font.pixelSize: win.smallSize
             }
-            Text {
+            SelectText {
                 visible: formatPopup.choices.length > 0
                 Layout.topMargin: 2
-                text: "Format examples for " + formatPopup.type + ":"
+                text: "Format examples for " + (formatPopup.untyped ? "[type not set]" : formatPopup.type) + ":"
                 color: win.mutedColor
                 font.family: win.font.family
                 font.pixelSize: win.smallSize
@@ -11887,7 +12722,7 @@ ApplicationWindow {
                 id: choiceList
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.max(Math.round(win.fontSize * 4), Math.min(
-                    Math.min(contentHeight, Math.round(win.fontSize * 12)) + formatPopup.stretch,
+                    Math.min(contentHeight, Math.round(win.fontSize * 12)) + formatPopup.extra + formatPopup.stretch,
                     Math.round(win.height * 0.7), win.roomFor(choiceList, formatPopup.y, Math.round(win.fontSize * 7))))
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
@@ -11908,38 +12743,37 @@ ApplicationWindow {
                         : "transparent"
                     // The format in a column of its own, and what it shows beside
                     // it, cut short rather than past the edge.
-                    Text {
+                    SelectText {
                         id: formatText
                         x: 8
                         anchors.verticalCenter: parent.verticalCenter
                         // As wide as the longest format, but never past 45% of the row.
                         width: Math.min(formatPopup.formatWidth, Math.round(parent.width * 0.45))
-                        elide: Text.ElideRight
                         clip: true
                         text: choice.modelData.format
                         color: win.textColor
                         font.family: win.monoFamily
                         font.pixelSize: win.smallSize
                     }
-                    Text {
+                    SelectText {
+                        id: showsText
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: formatText.right
                         anchors.leftMargin: 8
                         anchors.right: parent.right
                         anchors.rightMargin: 8
-                        elide: Text.ElideRight
                         clip: true
                         text: choice.modelData.shows
                         color: win.mutedColor
                         font.family: win.font.family
                         font.pixelSize: win.smallSize
                     }
-                    MouseArea {
+                    RowSelect {
                         id: choiceArea
                         anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: formatPopup.take(choice.index)
-                        onDoubleClicked: {
+                        texts: [formatText, showsText]
+                        onPicked: formatPopup.take(choice.index)
+                        onChosen: {
                             formatPopup.take(choice.index);
                             formatPopup.apply();
                         }
@@ -11966,6 +12800,14 @@ ApplicationWindow {
                     text: "Formats"
                     muted: true
                     onClicked: formatHelp.openBeside(formatPopup)
+                }
+                // The words for a `;` in a format, for the types that take one.
+                PopupButton {
+                    id: formatScales
+                    text: "Scales"
+                    muted: true
+                    visible: file.formatGroup(formatPopup.type) === "Real"
+                    onClicked: scaleHelp.openBeside(formatHelp.visible ? formatHelp : formatPopup)
                 }
                 Item { Layout.fillWidth: true }
                 // Lit while there is a format that reads and is not in force.
@@ -12018,7 +12860,7 @@ ApplicationWindow {
                         if (!pressed)
                             return;
                         var most = win.roomFor(choiceList, formatPopup.y, Math.round(win.fontSize * 7))
-                            - Math.min(choiceList.contentHeight, Math.round(win.fontSize * 12));
+                            - Math.min(choiceList.contentHeight, Math.round(win.fontSize * 12)) - formatPopup.extra;
                         formatPopup.stretch = Math.min(Math.max(0, most), Math.max(-Math.round(win.fontSize * 6),
                             was + mapToItem(null, mouse.x, mouse.y).y - fromY));
                     }
@@ -12431,12 +13273,19 @@ ApplicationWindow {
     Dialog {
         font.pixelSize: win.dialogSize
         id: unitsDialog
-        anchors.centerIn: parent
+        // On whole pixels, so that the border is drawn crisp.
+        x: Math.round((parent.width - width) / 2)
+        y: Math.round((parent.height - height) / 2)
         modal: true
+        // Over the Set popups, and without darkening the window.
+        z: 20
+        dim: false
         width: 440
         focus: true
         title: "Units"
-        standardButtons: Dialog.Yes | Dialog.No
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        // Escape cancels; a click outside does not.
+        closePolicy: Popup.CloseOnEscape
         property string question: ""
         function ask(text) {
             question = text;
@@ -12445,21 +13294,53 @@ ApplicationWindow {
         // Each button names its key.
         Component.onCompleted: {
             standardButton(Dialog.Yes).text = "Yes    Y";
-            standardButton(Dialog.No).text = "No    N";
+            standardButton(Dialog.Cancel).text = "Cancel    C";
+            // The title and the bar of buttons paint their own backgrounds,
+            // in a colour of their own, over the border: the box is the one
+            // background.
+            if (header && header.background)
+                header.background.visible = false;
+            if (footer && footer.background)
+                footer.background.visible = false;
+        }
+        // In dark mode a soft light glow lifts it off the Set popup behind it:
+        // a few wide, faint layers under the box.
+        background: Item {
+            // The Material title bar rounds itself to the background's.
+            property real radius: 4
+            Repeater {
+                model: file.darkMode ? 8 : 0
+                Rectangle {
+                    required property int index
+                    anchors.fill: parent
+                    anchors.margins: -(index + 1) * 3
+                    radius: 4 + (index + 1) * 3
+                    antialiasing: true
+                    color: Qt.rgba(1, 1, 1, 0.018)
+                }
+            }
+            Rectangle {
+                anchors.fill: parent
+                color: win.overColor
+                border.color: win.lineColor
+                radius: 4
+            }
         }
         Shortcut { sequence: "Y"; enabled: unitsDialog.visible; onActivated: unitsDialog.accept() }
         Shortcut { sequence: "Return"; enabled: unitsDialog.visible; onActivated: unitsDialog.accept() }
-        Shortcut { sequence: "N"; enabled: unitsDialog.visible; onActivated: unitsDialog.reject() }
-        Label {
+        Shortcut { sequence: "C"; enabled: unitsDialog.visible; onActivated: unitsDialog.reject() }
+        SelectText {
             width: parent.width
             text: unitsDialog.question
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
+            wrapMode: TextEdit.Wrap
+            color: win.textColor
             font.family: win.font.family
             font.features: win.font.features
             font.pixelSize: win.dialogSize
         }
         onAccepted: file.rewriteUnits(win.tab)
+        // Cancel takes back the change that raised the question, as one step.
+        onRejected: file.undo()
         // Back to a Set box still open, or else the sheet.
         onClosed: win.metaClosed()
     }
@@ -12550,6 +13431,38 @@ ApplicationWindow {
             font.pixelSize: win.dialogSize
         }
         onAccepted: win.deleteSheetNow()
+        onClosed: grid.forceActiveFocus()
+    }
+
+    Dialog {
+        id: deletePlotDialog
+        property string plot: ""
+        anchors.centerIn: parent
+        modal: true
+        width: 440
+        focus: true
+        title: "Delete plot"
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        // Each button names its key.
+        Component.onCompleted: {
+            standardButton(Dialog.Ok).text = "Delete    D";
+            standardButton(Dialog.Cancel).text = "Cancel    C";
+        }
+        Shortcut { sequence: "D"; enabled: deletePlotDialog.visible; onActivated: deletePlotDialog.accept() }
+        Shortcut { sequence: "C"; enabled: deletePlotDialog.visible; onActivated: deletePlotDialog.reject() }
+        Label {
+            width: parent.width
+            text: "Delete the plot " + deletePlotDialog.plot + "?"
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            font.family: win.font.family
+            font.features: win.font.features
+            font.pixelSize: win.dialogSize
+        }
+        onAccepted: {
+            win.plotProblem = file.deletePlot(plot);
+            win.plotIndex = Math.max(0, win.plotIndex - 1);
+        }
         onClosed: grid.forceActiveFocus()
     }
 
@@ -12755,6 +13668,7 @@ ApplicationWindow {
                 kind = "computed";
             formulaBox.checked = kind === "computed";
             frameBox.checked = false;
+            generalBox.generalWanted = false;
             dataUrl = "";
             countBox.text = "5";
             problem.text = "";
@@ -12856,9 +13770,17 @@ ApplicationWindow {
                 if (frameBox.checked)
                     message = dataUrl.toString().length === 0 ? "Choose a file"
                         : file.insertView(at < 0 ? win.snap.sheets.length : at, nameField.text, dataUrl);
-                else
+                else {
+                    var mark = file.undoMark();
                     message = at < 0 ? file.addSheet(nameField.text, formula)
                                      : file.insertSheet(at, nameField.text, formula);
+                    // The new sheet is where it was put in.
+                    if (message.length === 0 && generalBox.checked) {
+                        var where = at < 0 ? win.snap.sheets.length - 1 : Math.min(at, win.snap.sheets.length - 1);
+                        message = file.setSheetGeneral(where, true);
+                    }
+                    file.joinSince(mark);
+                }
             } else {
                 // New rows go at the end, and new columns at `at` or the end.
                 win.keeping(win.sheet.nrows, at < 0 ? win.sheet.columns.length : at, function() {
@@ -12952,7 +13874,7 @@ ApplicationWindow {
                 property string value: "line"
                 spacing: 4
                 Repeater {
-                    model: ["line", "bar", "pie", "candle", "scatter", "area", "stacked", "step", "histogram", "box", "heatmap", "waterfall", "bubble", "donut", "hbar", "hstacked"]
+                    model: ["line", "bar", "pie", "candle", "scatter", "area", "stacked", "step", "histogram", "box", "heatmap", "waterfall", "bubble", "donut", "hbar", "hstacked", "contour"]
                     RadioButton {
                         required property string modelData
                         text: modelData
@@ -13004,6 +13926,20 @@ ApplicationWindow {
                         frameDialog.open();
                     }
                 }
+            }
+            // `sheet Name[general]`: its columns that take it are shown by
+            // `general`. A sheet of formulas or a dataframe has none to say.
+            CheckBox {
+                id: generalBox
+                visible: promptDialog.kind === "sheet"
+                enabled: !formulaBox.checked && !frameBox.checked
+                checked: enabled && generalWanted
+                property bool generalWanted: false
+                text: "Format[general]"
+                font.family: win.font.family
+                font.features: win.font.features
+                font.pixelSize: win.dialogSize
+                onToggled: generalWanted = checked
             }
             Label {
                 Layout.fillWidth: true

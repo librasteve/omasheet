@@ -39,6 +39,16 @@ pub fn format_number(v: &Value, f: &NumFormat, style: &Style) -> Option<String> 
         return Some(whole(n, f, style));
     }
     let (negative, size) = match v {
+        // Both parts by the one format, the imaginary part always with its
+        // sign: `.2f` shows `3+4i` as `3.00+4.00i`.
+        Value::Complex(re, im) => {
+            let part = |x: f64, f: &NumFormat| format_number(&Value::Float(x), f, style);
+            let mut signed = f.clone();
+            signed.plus = true;
+            signed.space = false;
+            let i = if im.is_finite() { "i" } else { "\\i" };
+            return Some(format!("{}{}{i}", part(*re, f)?, part(*im, &signed)?));
+        }
         Value::Int(n, _) => (*n < 0, Size::Exact(Dec::from_i64(*n).checked_abs()?)),
         // A percentage is shown as so many in a hundred, with a `%` after
         // the number the format makes.
@@ -76,7 +86,14 @@ pub fn format_number(v: &Value, f: &NumFormat, style: &Style) -> Option<String> 
         Some(sc) => (in_scale(size, sc)?, sc.symbol.as_str()),
         None => (size, ""),
     };
-    let body = places(size, f)?;
+    // A scale alone, `; ppm`, is shown in full: of a float, in the 15 digits
+    // it holds true.
+    let float_in_full = matches!(size, Size::Float(_)) && f.is_scale_alone();
+    let body = if float_in_full {
+        places(size, &NumFormat::parse(&format!(".15g;{word}")).ok()?)?
+    } else {
+        places(size, f)?
+    };
     Some(format!(
         "{}{word}",
         laid_out(f, sign(negative, f), "", &body, style)
@@ -233,6 +250,15 @@ fn places(size: Size, f: &NumFormat) -> Option<String> {
             }
             Some(text)
         }
+        Conv::Exp { upper } if f.exponent.is_some() => {
+            let k = f.exponent.unwrap_or(0);
+            let mut text = shifted(size, k, p)?;
+            if f.alt && p == 0 {
+                text.push('.');
+            }
+            let letter = if upper { 'E' } else { 'e' };
+            Some(format!("{text}{letter}{k}"))
+        }
         Conv::Exp { upper } => {
             let (mantissa, e) = scientific(size, p);
             Some(exponent_form(mantissa, e, p == 0 && f.alt, upper))
@@ -294,26 +320,48 @@ fn fixed(size: Size, p: usize) -> Option<String> {
             if r.magnitude() >= MAX_DIGITS {
                 return None;
             }
-            let (digits, scale) = (r.unscaled().unsigned_abs().to_string(), r.scale() as i64);
-            // The size times ten to the `p`, as a whole number of digits.
-            let shift = p as i64 - scale;
-            let n = if shift >= 0 {
-                digits + &"0".repeat(shift as usize)
-            } else {
-                rounded(&digits, (-shift) as usize)
-            };
-            let n = if n.len() <= p {
-                "0".repeat(p + 1 - n.len()) + &n
-            } else {
-                n
-            };
-            let (whole, part) = n.split_at(n.len() - p);
-            Some(if p == 0 {
-                whole.to_string()
-            } else {
-                format!("{whole}.{part}")
-            })
+            let digits = r.unscaled().unsigned_abs().to_string();
+            Some(placed(digits, r.scale() as i64, p))
         }
+    }
+}
+
+/// The size in units of ten to the `k`, with `p` places.
+fn shifted(size: Size, k: i32, p: usize) -> Option<String> {
+    match size {
+        Size::Float(x) => fixed(Size::Float(x / 10f64.powi(k)), p),
+        Size::Exact(r) => {
+            if i64::from(r.magnitude() as i32) - i64::from(k) >= MAX_DIGITS {
+                return None;
+            }
+            let digits = r.unscaled().unsigned_abs().to_string();
+            Some(placed(digits, r.scale() as i64 + i64::from(k), p))
+        }
+    }
+}
+
+/// `digits` over ten to the `scale`, written with `p` places.
+fn placed(digits: String, scale: i64, p: usize) -> String {
+    // The size times ten to the `p`, as a whole number of digits.
+    let shift = p as i64 - scale;
+    let n = if shift >= 0 {
+        let n = digits + &"0".repeat(shift as usize);
+        // Nought stays one nought before the places.
+        let kept = n.trim_start_matches('0');
+        kept.to_string()
+    } else {
+        rounded(&digits, (-shift) as usize)
+    };
+    let n = if n.len() <= p {
+        "0".repeat(p + 1 - n.len()) + &n
+    } else {
+        n
+    };
+    let (whole, part) = n.split_at(n.len() - p);
+    if p == 0 {
+        whole.to_string()
+    } else {
+        format!("{whole}.{part}")
     }
 }
 
@@ -392,6 +440,7 @@ fn rounded(digits: &str, drop: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use omasheet_omx::S;
     use std::ffi::CString;
 
     fn fmt(text: &str) -> NumFormat {
@@ -439,11 +488,42 @@ mod tests {
     const FLAGS: [&str; 8] = ["", "+", " ", "-", "0", "#", "+0", "-+#"];
 
     #[test]
+    fn a_complex_has_both_parts_shown_by_the_one_format() {
+        let style = Style::default();
+        let shown = |re, im, text: &str| format_number(&Value::Complex(re, im), &fmt(text), &style);
+        assert_eq!(shown(3.0, 4.0, ".2f").as_deref(), Some("3.00+4.00i"));
+        assert_eq!(shown(-1.5, -2.0, ".1f").as_deref(), Some("-1.5-2.0i"));
+        assert_eq!(shown(3.0, 4.0, ".1e").as_deref(), Some("3.0e+00+4.0e+00i"));
+        // The imaginary part is signed whatever the flags say.
+        assert_eq!(shown(1.0, 2.0, " .0f").as_deref(), Some(" 1+2i"));
+        assert!(fmt(".2f").takes(S::Complex));
+        assert!(!fmt("d").takes(S::Complex));
+    }
+
+    #[test]
+    fn a_fixed_exponent_is_the_same_for_every_number() {
+        let style = Style::default();
+        let shown = |d: Dec, text: &str| format_number(&Value::Decimal(d), &fmt(text), &style);
+        let pi = Dec::new(314, 2).unwrap();
+        assert_eq!(shown(pi, ".0e-2").as_deref(), Some("314e-2"));
+        assert_eq!(shown(pi, ".3e3").as_deref(), Some("0.003e3"));
+        assert_eq!(
+            shown(Dec::new(0, 0).unwrap(), ".1e-3").as_deref(),
+            Some("0.0e-3")
+        );
+        assert_eq!(
+            format_number(&Value::Float(-0.00125), &fmt(".2e-3"), &style).as_deref(),
+            Some("-1.25e-3")
+        );
+    }
+
+    #[test]
     fn a_scale_shows_so_many_of_it_and_its_word() {
         let style = Style::default();
         let shown = |d: Dec, text: &str| format_number(&Value::Decimal(d), &fmt(text), &style);
         let five = Dec::new(5, 6).unwrap();
         assert_eq!(shown(five, ".1f; ppm").as_deref(), Some("5.0ppm"));
+        assert_eq!(shown(five, "; ppm").as_deref(), Some("5ppm"));
         assert_eq!(
             shown(Dec::new(-5, 6).unwrap(), ".0f; ppm").as_deref(),
             Some("-5ppm")

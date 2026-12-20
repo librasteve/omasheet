@@ -44,9 +44,11 @@
 //!   same unit.
 //! - **Most calls.** [`call`] says which are here and why the rest are not;
 //!   the short of it is that a conversion, a rounding and a zone are
-//!   omasheet's own rules rather than Polars', and that `abs`, `sign`,
-//!   `round`, `floor`, `ceil`, `exp`, `log` and the trigonometric functions
-//!   are Polars' but behind a feature this build does not enable.
+//!   omasheet's own rules rather than Polars'. A filter lowers many more
+//!   ([`filter`]), where only the truth of a test is kept.
+
+mod filter;
+pub use filter::Filtering;
 
 use crate::Value;
 use crate::dtype::{decimal, is_uncertain, quantity_dtype, type_of, uncertain_dtype};
@@ -112,6 +114,10 @@ pub struct Cx<'a> {
     /// that the caller's test for a null it cannot account for can tell
     /// from a failure.
     windowed: std::cell::Cell<bool>,
+    /// Set where what is lowered is a filter's test.
+    pub filtering: Option<Filtering<'a>>,
+    /// What each function being lowered was given, innermost last.
+    args: RefCell<Vec<Vec<Out>>>,
 }
 
 impl<'a> Cx<'a> {
@@ -127,6 +133,8 @@ impl<'a> Cx<'a> {
             taken: RefCell::new(Vec::new()),
             risks: RefCell::new(Vec::new()),
             windowed: std::cell::Cell::new(false),
+            filtering: None,
+            args: RefCell::new(Vec::new()),
         }
     }
 
@@ -239,10 +247,25 @@ fn inner(node: &Node, cx: &Cx) -> Option<Out> {
         // A column of the rows of a group, which `run_group` has over the
         // whole sheet and groups after: one value of it per row.
         Ir::GroupCol(col) => cx.read(*col),
-        Ir::Call(func, args) => call(*func, args, cx),
+        Ir::Call(func, args) => call(*func, args, cx).or_else(|| filter::call(*func, args, cx)),
+        // In a filter, the file's own function is its body with what it was
+        // given in place of its arguments.
+        Ir::Apply { args, body, .. } if cx.filtering.is_some() => {
+            let given: Option<Vec<Out>> = args.iter().map(|a| inner(a, cx)).collect();
+            cx.args.borrow_mut().push(given?);
+            let out = inner(body, cx);
+            cx.args.borrow_mut().pop();
+            out
+        }
+        Ir::Arg(i) => cx.args.borrow().last()?.get(*i).cloned(),
+        Ir::Single(value) if cx.filtering.is_some() => inner(value, cx),
         Ir::Binary(BinOp::In, l, r) => within(inner(l, cx)?, r, cx),
         Ir::Unary(op, operand) => unary(*op, inner(operand, cx)?),
-        Ir::Binary(op, l, r) => binary(*op, inner(l, cx)?, inner(r, cx)?, cx),
+        Ir::Binary(op, l, r) => cx
+            .filtering
+            .as_ref()
+            .and_then(|_| filter::compare_written(*op, l, r, cx))
+            .or_else(|| binary(*op, inner(l, cx)?, inner(r, cx)?, cx)),
         Ir::If(cond, yes, no) => {
             let cond = inner(cond, cx)?;
             if cond.dtype != DataType::Boolean {

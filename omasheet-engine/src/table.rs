@@ -111,14 +111,57 @@ impl Held {
                 None => (**column).clone(),
                 Some((start, len)) => column.slice(start as i64, len),
             }),
-            Held::Column { path, name, .. } => ParquetReader::new(open(path).ok()?)
-                .with_columns(Some(vec![name.clone()]))
-                .with_slice(slice)
-                .finish()
-                .ok()?
-                .columns()
-                .first()
-                .cloned(),
+            // A point made of several columns, `from Lon, Lat, Alt`.
+            Held::Column { path, name, .. } if name.contains(omasheet_omx::file::MULTI) => {
+                let parts: Vec<String> = held_names(name).iter().map(|s| s.to_string()).collect();
+                let frame = ParquetReader::new(open(path).ok()?)
+                    .with_columns(Some(parts.clone()))
+                    .with_slice(slice)
+                    .finish()
+                    .ok()?;
+                let floats: Vec<Series> = parts
+                    .iter()
+                    .zip(["x", "y", "z", "m"])
+                    .map(|(p, n)| {
+                        let mut s = frame.column(p).ok()?.as_materialized_series().clone();
+                        s.rename(n.into());
+                        Some(s)
+                    })
+                    .collect::<Option<_>>()?;
+                StructChunked::from_series(name.as_str().into(), frame.height(), floats.iter())
+                    .ok()
+                    .map(|s| s.into_series().into_column())
+            }
+            Held::Column { path, name, .. } => {
+                let column = ParquetReader::new(open(path).ok()?)
+                    .with_columns(Some(vec![name.clone()]))
+                    .with_slice(slice)
+                    .finish()
+                    .ok()?
+                    .columns()
+                    .first()
+                    .cloned()?;
+                // A GeoParquet point column is held as a struct of floats,
+                // without the extension type a native one may be marked with.
+                if crate::dtype::gps_dims(column.dtype()).is_some() {
+                    return Some(
+                        column
+                            .as_materialized_series()
+                            .to_storage()
+                            .clone()
+                            .into_column(),
+                    );
+                }
+                if column.dtype().to_storage() == DataType::Binary
+                    && crate::geoparquet::geo_points(path)
+                        .iter()
+                        .any(|(p, _)| p == name)
+                {
+                    return crate::geoparquet::points_from_wkb(column.as_materialized_series())
+                        .map(|s| s.into_column());
+                }
+                Some(column)
+            }
             Held::Absent => None,
         }
     }
@@ -278,9 +321,14 @@ fn fill(
     let percents = percent_columns(path);
     // And the kind of each column of quantities, `Mass[g]`.
     let kinds = quantity_kinds(path);
+    // And the GeoParquet columns of Well-Known Binary points, by their parts.
+    let points = crate::geoparquet::geo_points(path);
     let held: Vec<(String, S)> = schema
         .iter()
         .filter_map(|(name, dtype)| {
+            if let Some((_, dims)) = points.iter().find(|(p, _)| p == name.as_str()) {
+                return S::gps_of(*dims).map(|ty| (name.to_string(), ty));
+            }
             type_of(dtype).map(|ty| {
                 let ty = if percents.iter().any(|p| p == name.as_str()) {
                     S::Percent
@@ -318,7 +366,11 @@ fn fill(
     }
 
     for (name, ty) in &held {
-        if !sheet.cols.iter().any(|c| held_as(c) == name) {
+        if !sheet
+            .cols
+            .iter()
+            .any(|c| held_names(held_as(c)).contains(&name.as_str()))
+        {
             // A name omasheet cannot write is reached by a `from` clause. A
             // column of nulls holds no type to offer, and a schema line
             // cannot be written without one, so the line is said rather
@@ -367,7 +419,44 @@ fn fill(
         if !matches!(col.kind, ColKind::Frame) {
             continue;
         }
-        let Some(dtype) = schema.get(names[c].as_str()) else {
+        // A point made of several columns is held as the struct of floats it
+        // would be, when each of them is a `Float64` the file has.
+        let made;
+        let found_dtype = if names[c].contains(omasheet_omx::file::MULTI) {
+            let parts = held_names(&names[c]);
+            let floats = parts
+                .iter()
+                .all(|p| schema.get(p).is_some_and(|d| *d == DataType::Float64));
+            match parts.iter().find(|p| schema.get(p).is_none()) {
+                Some(missing) => {
+                    diags.push(Diagnostic::new(
+                        col.span,
+                        format!("the file has no column `{missing}`"),
+                    ));
+                    frames.set(t, c, Held::Absent);
+                    continue;
+                }
+                None if floats && col.ty.is_gps() && col.ty.gps_dims() == parts.len() => {
+                    made = crate::dtype::gps_dtype(parts.len());
+                    Some(&made)
+                }
+                None => {
+                    diags.push(Diagnostic::new(
+                        col.span,
+                        format!(
+                            "`{}` is made of {} columns that are each a `Float64`, longitude first",
+                            col.name,
+                            col.ty.gps_dims()
+                        ),
+                    ));
+                    frames.set(t, c, Held::Absent);
+                    continue;
+                }
+            }
+        } else {
+            schema.get(names[c].as_str())
+        };
+        let Some(dtype) = found_dtype else {
             diags.push(Diagnostic::new(
                 col.span,
                 format!("the file has no column `{}`", names[c]),
@@ -392,6 +481,12 @@ fn fill(
         }
         let found = kind
             .and_then(|k| crate::dtype::quantity_kind(dtype, k))
+            .or_else(|| {
+                points
+                    .iter()
+                    .find(|(p, _)| p == names[c].as_str())
+                    .and_then(|(_, dims)| S::gps_of(*dims))
+            })
             .or_else(|| type_of(dtype));
         match found {
             Some(ty) if col.declared && !ty.reads_as(col.ty) => diags.push(
@@ -861,6 +956,12 @@ fn suggest(name: &str) -> String {
 /// column's own name where there is none.
 fn held_as(col: &Column) -> &str {
     col.from.as_deref().unwrap_or(&col.name)
+}
+
+/// The names of the file's columns a held name stands for: more than one
+/// where a point is made of several, as `from Lon, Lat, Alt`.
+fn held_names(name: &str) -> Vec<&str> {
+    name.split(omasheet_omx::file::MULTI).collect()
 }
 
 // ---- A CSV, read through a Parquet copy (open-a-big-csv D153) ------------

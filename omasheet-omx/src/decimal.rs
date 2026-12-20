@@ -317,6 +317,26 @@ impl Dec {
         self.rescale(0).unwrap_or_else(|| self.trunc())
     }
 
+    /// To the nearest whole number, a tie away from zero.
+    pub fn round_ties_away(self) -> Dec {
+        let whole = self.trunc();
+        let factor = u32::try_from(self.scale).ok().and_then(pow10);
+        match factor {
+            Some(factor) if self.scale > 0 => {
+                let rest = (self.unscaled % factor).unsigned_abs();
+                if rest >= factor.unsigned_abs() - rest {
+                    Dec {
+                        unscaled: whole.unscaled + self.unscaled.signum(),
+                        scale: 0,
+                    }
+                } else {
+                    whole
+                }
+            }
+            _ => whole,
+        }
+    }
+
     /// The same number at `scale`, or `None` if widening it overflows. A
     /// narrower scale rounds to the nearest, a tie to the even digit.
     pub fn rescale(self, scale: i32) -> Option<Dec> {

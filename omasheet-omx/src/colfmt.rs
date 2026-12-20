@@ -183,16 +183,32 @@ impl fmt::Display for BoolFormat {
 /// that unit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuantityFormat {
-    /// `None` where the format names no unit, `Quantity[; .9s]`: each value
+    /// `None` where the format names no unit, `Quantity[; .9g]`: each value
     /// is shown in its own unit, or the kind's own unit for a named kind.
     pub unit: Option<siquant::Unit>,
     pub number: Option<SciFormat>,
+    /// `; million` after all that, for money: the amount shown as so many of
+    /// it, then the word, `£1.25million`.
+    pub scale: Option<&'static siquant::Scale>,
 }
 
 impl QuantityFormat {
     /// Read `text`, a unit and perhaps `;` and a number format, for a column
     /// of the quantity type `id`.
     pub fn parse(text: &str, id: QId) -> Result<QuantityFormat, FormatError> {
+        // A scale word last, `GBP; .2f; million`, comes off first.
+        let scaled = text.rsplit_once(';').and_then(|(before, word)| {
+            let scale = siquant::scale_word(word.trim()).filter(|s| s.base == 10)?;
+            Some((before, scale))
+        });
+        let (text, scale) = match scaled {
+            // Nothing between the two, `GBP; ; million`, is no number format.
+            Some((before, scale)) => {
+                let before = before.trim_end();
+                (before.strip_suffix(';').unwrap_or(before), Some(scale))
+            }
+            None => (text, None),
+        };
         let (unit_part, number_part) = match text.split_once(';') {
             Some((u, n)) => (u, Some(n)),
             None => (text, None),
@@ -200,20 +216,20 @@ impl QuantityFormat {
         let lead = |s: &str| s.chars().count() - s.trim_start().chars().count();
         let at = lead(unit_part);
         let unit_text = unit_part.trim();
-        // `*m`: the unit with whichever prefix suits each value.
-        let star = unit_text.starts_with('*');
-        let (at, unit_text) = if star {
-            (at + 1, unit_text[1..].trim_start())
-        } else {
-            (at, unit_text)
-        };
+        // The flags of the unit come before it, in any order: `*m` for the
+        // prefix that suits each value, `$EUR`, `v_m`, `^m.s^-1`.
+        let (flags, rest) = unit_text.split_at(unit_flags_len(unit_text));
+        let uf = read_unit_flags(flags);
+        let star = uf.prefixed;
+        let flagged = uf != SciFormat::default();
+        let (at, unit_text) = (at + flags.chars().count() + lead(rest), rest.trim_start());
         let error = |at: usize, len: usize, message: String| FormatError {
             at,
             len: len.max(1),
             message,
         };
         // The unit may be left out when a number format follows the `;`.
-        if unit_text.is_empty() && number_part.is_none() && !star {
+        if unit_text.is_empty() && number_part.is_none() && !flagged {
             return Err(error(0, 1, "needs a unit".to_string()));
         }
         if star && unit_text.is_empty() && id.named().is_none() {
@@ -243,16 +259,37 @@ impl QuantityFormat {
             }
             Some(unit)
         };
+        // A second `;` of money is for a scale word, which is not one yet.
+        let currency = match &unit {
+            Some(u) => u
+                .to_string()
+                .split('.')
+                .next()
+                .is_some_and(|c| siquant::Registry::builtin().rate(c).is_some()),
+            None => id.named().is_some_and(|t| t.name() == "Currency"),
+        };
+        if currency
+            && let Some(n) = number_part
+            && let Some((spec, word)) = n.split_once(';')
+        {
+            let start = unit_part.chars().count() + 1 + spec.chars().count() + 1 + lead(word);
+            return Err(error(
+                start,
+                word.trim().chars().count(),
+                "a scale word, as `ppm` or `million`".to_string(),
+            ));
+        }
         let number = match number_part {
-            None => None,
+            None => flagged.then_some(uf),
             // `g; general`: the usual number format, which rounds.
-            Some(n) if is_general(n) => Some(SciFormat::default()),
+            Some(n) if is_general(n) => Some(merged(SciFormat::default(), uf)),
             Some(n) => {
                 let start = unit_part.chars().count() + 1 + lead(n);
-                Some(SciFormat::parse_in(n, true).map_err(|mut e| {
+                let read = SciFormat::parse_in(n, true).map_err(|mut e| {
                     e.at += start;
                     e
-                })?)
+                })?;
+                Some(merged(read, uf))
             }
         };
         let number = if star {
@@ -290,12 +327,21 @@ impl QuantityFormat {
                 return Err(error(
                     start,
                     number_part.map_or(1, |s| s.chars().count()).max(1),
-                    "`_` spaces the unit in each row, which is shown in the head: write `v_`"
+                    "`_` spaces the unit in each row, which is shown in the head: write `v_` before the unit"
                         .to_string(),
                 ));
             }
         }
-        Ok(QuantityFormat { unit, number })
+        if let Some(s) = scale
+            && !currency
+        {
+            return Err(error(0, 1, format!("`{}` scales only money", s.symbol)));
+        }
+        Ok(QuantityFormat {
+            unit,
+            number,
+            scale,
+        })
     }
 
     /// Whether the column shows its unit once, in its head, and its cells
@@ -307,6 +353,69 @@ impl QuantityFormat {
             && !self
                 .number
                 .is_some_and(|n| n.unit_down || n == SciFormat::default())
+    }
+}
+
+/// How many bytes of `text` are flags of a quantity's unit, which come before
+/// it: `*`, `^`, `_`, `v`, and `$` with `>`, `p` or `c` after it.
+pub fn unit_flags_len(text: &str) -> usize {
+    let b = text.as_bytes();
+    let mut i = 0;
+    loop {
+        match b.get(i) {
+            Some(b'*' | b'^' | b'_' | b'v') => i += 1,
+            Some(b'$') => {
+                i += 1;
+                if b.get(i) == Some(&b'>') {
+                    i += 1;
+                }
+                if matches!(b.get(i), Some(b'p' | b'c')) {
+                    i += 1;
+                }
+            }
+            _ => return i,
+        }
+    }
+}
+
+/// The flags `unit_flags_len` found, as a format that has only them.
+fn read_unit_flags(flags: &str) -> SciFormat {
+    let mut f = SciFormat::default();
+    let mut chars = flags.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '*' => f.prefixed = true,
+            '^' => f.ascii = true,
+            '_' => f.gap = true,
+            'v' => f.unit_down = true,
+            _ => {
+                f.sign = true;
+                f.unit_down = true;
+                if chars.peek() == Some(&'>') {
+                    f.sign_after = true;
+                    chars.next();
+                }
+                if let Some(&m @ ('p' | 'c')) = chars.peek() {
+                    f.sub = Some(m);
+                    chars.next();
+                }
+            }
+        }
+    }
+    f
+}
+
+/// `number` with the flags `unit` has, which were written before the unit.
+fn merged(number: SciFormat, unit: SciFormat) -> SciFormat {
+    SciFormat {
+        gap: number.gap || unit.gap,
+        unit_down: number.unit_down || unit.unit_down,
+        prefixed: number.prefixed || unit.prefixed,
+        ascii: number.ascii || unit.ascii,
+        sign: number.sign || unit.sign,
+        sign_after: number.sign_after || unit.sign_after,
+        sub: number.sub.or(unit.sub),
+        ..number
     }
 }
 
@@ -341,18 +450,58 @@ fn takes_si_prefixes(symbol: &str) -> bool {
 
 impl fmt::Display for QuantityFormat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(n) = self.number.filter(|n| n.prefixed) {
-            let n = SciFormat {
+        self.unscaled(f)?;
+        match self.scale {
+            Some(s) => write!(f, "; {}", s.symbol),
+            None => Ok(()),
+        }
+    }
+}
+
+impl QuantityFormat {
+    /// All of it but the scale.
+    fn unscaled(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The flags of the unit go before it; where there is no unit, they
+        // stay with the number.
+        let lead = self.number.filter(|n| {
+            n.prefixed || (self.unit.is_some() && (n.unit_down || n.sign || n.gap || n.ascii))
+        });
+        if let Some(n) = lead {
+            let mut flags = String::new();
+            if n.prefixed {
+                flags.push('*');
+            } else if n.sign {
+                flags.push('$');
+                if n.sign_after {
+                    flags.push('>');
+                }
+                if let Some(c) = n.sub {
+                    flags.push(c);
+                }
+            } else if n.unit_down {
+                flags.push('v');
+            }
+            if n.gap {
+                flags.push('_');
+            }
+            if n.ascii {
+                flags.push('^');
+            }
+            let rest = SciFormat {
                 prefixed: false,
                 unit_down: false,
+                sign: false,
+                sign_after: false,
+                gap: false,
+                ascii: false,
+                sub: if n.sign { None } else { n.sub },
                 ..n
             };
-            f.write_str("*")?;
+            f.write_str(&flags)?;
             if let Some(u) = &self.unit {
                 write!(f, "{u}")?;
             }
-            let rest = n.to_string();
-            return if rest.is_empty() {
+            return if rest == SciFormat::default() {
                 Ok(())
             } else {
                 write!(f, "; {rest}")
@@ -434,18 +583,17 @@ pub struct SciFormat {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SciConv {
     /// `g`, or none: plain where the number is of a size to read, and with
-    /// an exponent where it is not.
+    /// an exponent where it is not. With a precision it is the significant
+    /// digits, as C has it, and the uncertainty leads: a value with one is
+    /// shown by it, `6.674 30(15)e-11`, whatever the precision; a value with
+    /// none, which has no digits of its own to go by, is shown to the
+    /// precision as significant digits: `.9g` is `1.05457182e-34`.
     #[default]
     General,
     /// `f`: plain, with the places asked for.
     Fixed,
     /// `e`: a mantissa and an exponent, its own or the one asked for.
     Exp,
-    /// `s`: as `g`, but the uncertainty leads. A value with an uncertainty
-    /// is shown by it, `6.674 30(15)e-11`, whatever the precision; a value
-    /// with none, which has no digits of its own to go by, is shown to the
-    /// precision as significant digits: `.9s` is `1.05457182e-34`.
-    Auto,
 }
 
 /// The most places a number has.
@@ -469,52 +617,6 @@ impl SciFormat {
         if chars.is_empty() {
             return Err(error(0, 0, "empty"));
         }
-        // `±`, `~`, `v` and `_` come first, each once, in that order.
-        if chars.first() == Some(&'±') {
-            f.plus_minus = true;
-            i += 1;
-        } else if chars.first() == Some(&'~') {
-            f.value_only = true;
-            i += 1;
-        }
-        if quantity && chars.get(i) == Some(&'v') {
-            f.unit_down = true;
-            i += 1;
-        } else if quantity && chars.get(i) == Some(&'$') {
-            f.unit_down = true;
-            f.sign = true;
-            i += 1;
-            if chars.get(i) == Some(&'>') {
-                f.sign_after = true;
-                i += 1;
-            }
-        }
-        // `p` or `c`: a hundredth of the money, pence or cents; with `$` in
-        // each row, and without it the unit is shown once in the head.
-        if quantity && let Some(&c) = chars.get(i).filter(|c| matches!(c, 'p' | 'c')) {
-            f.sub = Some(c);
-            i += 1;
-        }
-        if chars.get(i) == Some(&'_') {
-            f.gap = true;
-            i += 1;
-        }
-        if quantity && chars.get(i) == Some(&'^') {
-            f.ascii = true;
-            i += 1;
-        }
-        let flags = i;
-        while let Some(c) = chars.get(i) {
-            match c {
-                '-' => f.left = true,
-                '+' => f.plus = true,
-                ' ' => f.space = true,
-                '0' => f.zero = true,
-                '\'' => f.group = true,
-                _ => break,
-            }
-            i += 1;
-        }
         let digits = |i: &mut usize| {
             let start = *i;
             while chars.get(*i).is_some_and(|c| c.is_ascii_digit()) {
@@ -522,11 +624,56 @@ impl SciFormat {
             }
             chars[start..*i].iter().collect::<String>()
         };
+        // The flags, in any order, then the width. A `0` before the width's
+        // digits is the flag. `shaped` is whether
+        // anything asks for a conversion after it, and `grouped` is where `'` is.
+        let mut shaped = false;
+        let mut grouped = 0;
+        while let Some(&c) = chars.get(i) {
+            match c {
+                '±' if !f.plus_minus => f.plus_minus = true,
+                '~' if !f.value_only => f.value_only = true,
+                'v' if quantity && !f.unit_down => f.unit_down = true,
+                // `$`, or `$>`: money with its sign in each row.
+                '$' if quantity && !f.sign => {
+                    f.unit_down = true;
+                    f.sign = true;
+                    if chars.get(i + 1) == Some(&'>') {
+                        f.sign_after = true;
+                        i += 1;
+                    }
+                }
+                // `p` or `c`: a hundredth of the money, pence or cents; with
+                // `$` in each row, and without it the unit is shown once in
+                // the head.
+                'p' | 'c' if quantity => {
+                    if f.sub.is_some_and(|sub| sub != c) {
+                        return Err(error(i, 1, "`p` or `c`, not both"));
+                    }
+                    f.sub = Some(c);
+                }
+                '_' if !f.gap => f.gap = true,
+                '^' if quantity && !f.ascii => f.ascii = true,
+                '-' => (f.left, shaped) = (true, true),
+                '+' => (f.plus, shaped) = (true, true),
+                ' ' => (f.space, shaped) = (true, true),
+                '0' => (f.zero, shaped) = (true, true),
+                '\'' => {
+                    (f.group, shaped) = (true, true);
+                    grouped = i;
+                }
+                _ => break,
+            }
+            if f.plus_minus && f.value_only {
+                return Err(error(i, 1, "`±` or `~`, not both"));
+            }
+            i += 1;
+        }
         let start = i;
         let n = digits(&mut i);
         if !n.is_empty() {
             match n.parse::<usize>() {
-                Ok(n) if n <= MAX_WIDTH => f.width = Some(n),
+                Ok(n) if n <= MAX_WIDTH => (f.width, shaped) = (Some(n), true),
                 _ => {
                     return Err(error(start, n.len(), &format!("width at most {MAX_WIDTH}")));
                 }
@@ -535,6 +682,7 @@ impl SciFormat {
         if chars.get(i) == Some(&'.') {
             let start = i;
             i += 1;
+            shaped = true;
             let n = digits(&mut i);
             // `.` alone is a precision of nought, as C has it.
             match if n.is_empty() {
@@ -552,17 +700,16 @@ impl SciFormat {
                 }
             }
         }
-        let named = i > flags;
         match chars.get(i) {
-            None if !named => return Ok(f),
+            None if !shaped => return Ok(f),
             None => {
-                return Err(error(i, 0, "must end in 'e', 'f', 'g' or 's'"));
+                return Err(error(i, 0, "must end in 'e', 'f' or 'g'"));
             }
+            // `s`, which older files have, is `g`, as C has it.
             Some(c @ ('f' | 'F' | 'e' | 'E' | 'g' | 'G' | 's')) => {
                 f.conv = match c.to_ascii_lowercase() {
                     'f' => SciConv::Fixed,
                     'e' => SciConv::Exp,
-                    's' => SciConv::Auto,
                     _ => SciConv::General,
                 };
                 f.upper = c.is_ascii_uppercase();
@@ -571,11 +718,11 @@ impl SciFormat {
                 return Err(error(
                     i,
                     1,
-                    &format!("`{c}` is for whole numbers: use 'e', 'f', 'g' or 's'"),
+                    &format!("`{c}` is for whole numbers: use 'e', 'f' or 'g'"),
                 ));
             }
             Some(c) => {
-                return Err(error(i, 1, &format!("`{c}` is not 'e', 'f', 'g' or 's'")));
+                return Err(error(i, 1, &format!("`{c}` is not 'e', 'f' or 'g'")));
             }
         }
         i += 1;
@@ -597,7 +744,7 @@ impl SciFormat {
             return Err(error(i, chars.len() - i, "nothing after the conversion"));
         }
         if f.group && f.conv == SciConv::Exp {
-            return Err(error(flags, i - flags, "'  groups only 'f' and 'g'"));
+            return Err(error(grouped, i - grouped, "'  groups only 'f' and 'g'"));
         }
         Ok(f)
     }
@@ -651,7 +798,6 @@ impl fmt::Display for SciFormat {
             (SciConv::Exp, true) => Some('E'),
             (SciConv::General, false) => Some('g'),
             (SciConv::General, true) => Some('G'),
-            (SciConv::Auto, _) => Some('s'),
         };
         // `g` is understood where nothing else is said.
         let named = self.left
@@ -708,8 +854,8 @@ impl Format {
             },
             S::Date | S::Clock | S::Datetime => DateFormat::parse(text).map(Format::Date),
             S::Boolean => BoolFormat::parse(text).map(Format::Boolean),
-            // A point takes `dms` as an angle does: `51°30′26″N 0°7′40″W`.
-            S::Gps => match dms_places(text) {
+            // A point takes `dms` as an angle does: `0°7′40″W 51°30′26″N`.
+            S::Gps | S::GpsZ | S::GpsZm => match dms_places(text) {
                 Some(places) => places.map(Format::Dms),
                 None => Err(FormatError {
                     at: 0,
@@ -770,7 +916,7 @@ impl Format {
             Format::Text(_) => matches!(ty, S::String | S::Email | S::Url),
             Format::Duration(DurationStyle::Iso) => ty == S::Duration,
             Format::Duration(_) => matches!(ty, S::Quantity(id) if is_time(id)),
-            Format::Dms(_) => ty == S::Gps || matches!(ty, S::Quantity(id) if is_angle(id)),
+            Format::Dms(_) => ty.is_gps() || matches!(ty, S::Quantity(id) if is_angle(id)),
             Format::Color(_) => ty == S::Color,
             Format::Quantity(q) => match ty {
                 S::Quantity(id) => id
@@ -785,7 +931,7 @@ impl Format {
     /// type that takes no format.
     pub fn conversions_of(ty: S) -> Option<&'static str> {
         match ty {
-            S::Scientific => Some("`e`, `f`, `g` or `s`, with `±` first"),
+            S::Scientific => Some("`e`, `f` or `g`, with `±` first"),
             S::Quantity(id) if is_time(id) => Some(
                 "a unit of time, as `h`, then `;` and a number format; or any of `%H`, `%M` and `%S`, as `%H:%M`",
             ),
@@ -795,7 +941,7 @@ impl Format {
             S::Duration => Some("`iso`"),
             S::Date => Some("the conversions of a date, as `%d %b %Y`"),
             S::Boolean => Some("two different characters, as `10`, `xo` or `✓✗`"),
-            S::Gps => Some("`dms`, or `dms.1` with places of a second"),
+            S::Gps | S::GpsZ | S::GpsZm => Some("`dms`, or `dms.1` with places of a second"),
             S::String | S::Email | S::Url => Some("`clip` or `wrap`"),
             S::Color => Some("`oklch` or `hex`"),
             S::Clock => Some("the conversions of a time, as `%H:%M`"),
@@ -814,8 +960,8 @@ impl Format {
                 "a quantity format is a unit, as `g`, which may be followed by `;` and a number format, as `g; ±.3e-3`; an `Angle` also takes `dms`, or `dms.1` with places of a second"
             }
             S::Duration => "a `Duration` format is `iso`",
-            S::Gps => {
-                "a `GPS` format is `dms`, which shows degrees, minutes and seconds, `51°30′26″N 0°7′40″W`, or `dms.1` with places of a second"
+            S::Gps | S::GpsZ | S::GpsZm => {
+                "a `GPS` format is `dms`, which shows degrees, minutes and seconds, `0°7′40″W 51°30′26″N`, or `dms.1` with places of a second"
             }
             S::Boolean => {
                 "a `Boolean` format is two different characters: the symbol for true, then for false, as `xo` or `✓✗`"
@@ -948,6 +1094,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn flags_are_written_in_any_order_before_the_width() {
+        let read = |text: &str| SciFormat::parse_in(text, true);
+        assert_eq!(read("v_+8.2f"), read("+_v8.2f"));
+        assert_eq!(read("$>_'.0f"), read("'_$>.0f"));
+        assert_eq!(read("^v±-.1f"), read("±v^-.1f"));
+        assert_eq!(read("80.2f").unwrap().width, Some(80));
+        assert!(read("±~.1f").is_err());
+        assert!(read("pc.1f").is_err());
+        assert!(read("8v.1f").is_err());
+        assert!(read(".1fv").is_err());
+    }
+
+    #[test]
     fn the_dot_is_general_written_short() {
         for text in ["general", "·", " · "] {
             assert_eq!(
@@ -1064,18 +1223,18 @@ mod tests {
 
     #[test]
     fn the_s_conversion_and_a_quantity_format_with_no_unit() {
-        let f = SciFormat::parse(".9s").unwrap();
-        assert_eq!((f.conv, f.places), (SciConv::Auto, Some(9)));
-        assert_eq!(f.to_string(), ".9s");
+        let f = SciFormat::parse(".9g").unwrap();
+        assert_eq!((f.conv, f.places), (SciConv::General, Some(9)));
+        assert_eq!(f.to_string(), ".9g");
         assert!(SciFormat::parse("S").is_err());
         let any = QId::ANY;
-        let q = QuantityFormat::parse("; .9s", any).unwrap();
+        let q = QuantityFormat::parse("; .9g", any).unwrap();
         assert!(q.unit.is_none());
-        assert_eq!(q.to_string(), "; .9s");
+        assert_eq!(q.to_string(), "; .9g");
         assert!(QuantityFormat::parse("", any).is_err());
-        let gap = QuantityFormat::parse("; _.9s", any).unwrap();
+        let gap = QuantityFormat::parse("; _.9g", any).unwrap();
         assert!(gap.number.unwrap().gap);
-        assert_eq!(gap.to_string(), "; _.9s");
+        assert_eq!(gap.to_string(), "; _.9g");
         assert!(SciFormat::parse("_").unwrap().gap);
         assert_eq!(SciFormat::parse("±_.2f").unwrap().to_string(), "±_.2f");
         assert!(QuantityFormat::parse("g", any).unwrap().unit.is_some());
@@ -1088,30 +1247,33 @@ mod tests {
         assert!(QuantityFormat::parse("g", mass).unwrap().lifts(false));
         assert!(QuantityFormat::parse("g; .1f", mass).unwrap().lifts(false));
         assert!(QuantityFormat::parse("; .1f", mass).unwrap().lifts(true));
-        // `v` keeps it in each row, and is written back as read.
-        let down = QuantityFormat::parse("g; v.1f", mass).unwrap();
+        // `v` keeps it in each row, and is written before the unit; the old
+        // form, in the number's part, is read as well.
+        let down = QuantityFormat::parse("vg; .1f", mass).unwrap();
         assert!(!down.lifts(false));
-        assert_eq!(down.to_string(), "g; v.1f");
+        assert_eq!(down.to_string(), "vg; .1f");
+        assert_eq!(QuantityFormat::parse("g; v.1f", mass).unwrap(), down);
         assert_eq!(
             QuantityFormat::parse("g; v_.1f", mass).unwrap().to_string(),
-            "g; v_.1f"
+            "v_g; .1f"
         );
         assert_eq!(
             QuantityFormat::parse("g; ±v.1f", mass).unwrap().to_string(),
-            "g; ±v.1f"
+            "vg; ±.1f"
         );
+        assert_eq!(QuantityFormat::parse("vg", mass).unwrap().to_string(), "vg");
         // A quantity with no unit has one in each row already.
         assert!(
-            !QuantityFormat::parse("; .9s", QId::ANY)
+            !QuantityFormat::parse("; .9g", QId::ANY)
                 .unwrap()
                 .lifts(false)
         );
-        let e = QuantityFormat::parse("; v.9s", QId::ANY).unwrap_err();
+        let e = QuantityFormat::parse("; v.9g", QId::ANY).unwrap_err();
         assert!(e.message.contains("needs a unit"), "{}", e.message);
         // `_` spaces a unit in the row, so it needs `v` where there is one.
         let e = QuantityFormat::parse("g; _.1f", mass).unwrap_err();
         assert!(e.message.contains("v_"), "{}", e.message);
-        assert!(QuantityFormat::parse("; _.9s", QId::ANY).is_ok());
+        assert!(QuantityFormat::parse("; _.9g", QId::ANY).is_ok());
         // Only a quantity takes it.
         assert!(SciFormat::parse("v.1f").is_err());
     }
@@ -1158,10 +1320,12 @@ mod tests {
         let money = QId::from_name("Currency").unwrap();
         let f = QuantityFormat::parse("GBP; $p", money).unwrap();
         assert_eq!(f.number.unwrap().sub, Some('p'));
-        assert_eq!(f.to_string(), "GBP; $p");
+        assert_eq!(f.to_string(), "$pGBP");
+        assert_eq!(QuantityFormat::parse("$pGBP", money).unwrap(), f);
         let f = QuantityFormat::parse("USD; $c.1f", money).unwrap();
         assert_eq!(f.number.unwrap().sub, Some('c'));
-        assert_eq!(f.to_string(), "USD; $c.1f");
+        assert_eq!(f.to_string(), "$cUSD; .1f");
+        assert_eq!(QuantityFormat::parse("$cUSD; .1f", money).unwrap(), f);
     }
 
     #[test]
@@ -1171,15 +1335,17 @@ mod tests {
         assert!(f.number.unwrap().sign);
         // The sign is in each row, so the head holds no unit.
         assert!(!f.lifts(true));
-        assert_eq!(f.to_string(), "EUR; $");
+        assert_eq!(f.to_string(), "$EUR");
+        assert_eq!(QuantityFormat::parse("$EUR", money).unwrap(), f);
         let after = QuantityFormat::parse("JPY; $>_.0f", money).unwrap();
         assert!(after.number.unwrap().sign_after);
-        assert_eq!(after.to_string(), "JPY; $>_.0f");
+        assert_eq!(after.to_string(), "$>_JPY; .0f");
+        assert_eq!(QuantityFormat::parse("$>_JPY; .0f", money).unwrap(), after);
         assert_eq!(
             QuantityFormat::parse("USD; $'.2f", money)
                 .unwrap()
                 .to_string(),
-            "USD; $'.2f"
+            "$USD; '.2f"
         );
         // With no unit, each value by its own sign.
         assert!(QuantityFormat::parse("; $", QId::ANY).is_ok());
@@ -1196,9 +1362,10 @@ mod tests {
         assert_eq!(pretty_unit("kg"), "kg");
         assert_eq!(pretty_unit("k."), "k.");
         let speed = QId::ANY;
-        let f = QuantityFormat::parse("m.s^-1; ^", speed).unwrap();
+        let f = QuantityFormat::parse("^m.s^-1", speed).unwrap();
         assert!(f.number.unwrap().ascii);
-        assert_eq!(f.to_string(), "m.s^-1; ^");
+        assert_eq!(f.to_string(), "^m.s^-1");
+        assert_eq!(QuantityFormat::parse("m.s^-1; ^", speed).unwrap(), f);
         assert!(SciFormat::parse_in("v_^.1f", true).unwrap().ascii);
         // Only a quantity's format takes it.
         assert!(SciFormat::parse_in("^", false).is_err());

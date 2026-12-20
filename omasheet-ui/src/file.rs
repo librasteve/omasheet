@@ -328,6 +328,11 @@ pub mod qobject {
         /// Delete `count` columns from `first`.
         #[qinvokable]
         fn delete_columns(self: Pin<&mut File>, sheet: i32, first: i32, count: i32) -> QString;
+        /// Declare `count` columns from `first` as the types and units they
+        /// have, shown by `general`. Empty, or why not.
+        #[qinvokable]
+        fn set_columns_general(self: Pin<&mut File>, sheet: i32, first: i32, count: i32)
+        -> QString;
         /// Declare the type of `count` columns from `first` as `ty`, or with
         /// no `ty` leave them to take their type from their cells.
         #[qinvokable]
@@ -622,11 +627,19 @@ pub mod qobject {
         /// the binary ones.
         #[qinvokable]
         fn prefix_table(self: &File) -> QString;
+        /// The scale words for a help box, one to a line: word, name and
+        /// the exponent of ten, tab-separated, in the order of the file.
+        #[qinvokable]
+        fn scale_table(self: &File) -> QString;
         /// The legend of the Formats panel for a column type: `#`, a tab and a
         /// title for each section, and under it `symbol`, `meaning`, `example`
         /// tab-separated, one to a line.
         #[qinvokable]
         fn format_help(self: &File, ty: &QString) -> QString;
+        /// The group of formats a column type is shown, the name in the
+        /// Formats panel's title: `Real`, `Quantity`, `Currency`, ...
+        #[qinvokable]
+        fn format_group(self: &File, ty: &QString) -> QString;
         /// The legend of the Operators panel of the filter box for a column
         /// type, in the same form as `format_help`.
         #[qinvokable]
@@ -946,6 +959,8 @@ impl qobject::File {
             &doc.plot_numeric_columns(&name),
             &doc.plot_unit_columns(&name),
             &doc.plot_color_columns(&name),
+            &doc.plot_point_columns(&name),
+            &doc.plot_altitude_column(&name),
             &doc.plot_fit(&name),
             doc.plot_origin_in(&name),
         ))
@@ -1664,6 +1679,11 @@ impl qobject::File {
         });
     }
 
+    fn set_columns_general(self: Pin<&mut Self>, sheet: i32, first: i32, count: i32) -> QString {
+        let cols: Vec<usize> = (index(first)..index(first) + index(count)).collect();
+        self.try_edit(|doc| doc.set_columns_general(index(sheet), &cols))
+    }
+
     fn set_column_format(
         self: Pin<&mut Self>,
         sheet: i32,
@@ -2377,6 +2397,23 @@ impl qobject::File {
 
     fn format_help(&self, ty: &QString) -> QString {
         QString::from(&omasheet_engine::doc::format_help(&ty.to_string()))
+    }
+
+    fn format_group(&self, ty: &QString) -> QString {
+        QString::from(omasheet_engine::doc::format_group(&ty.to_string()))
+    }
+
+    fn scale_table(&self) -> QString {
+        // A `-` row is a rule, after the last of each run: the parts per, the
+        // short scale and its fractions, the finance words, and the Indian.
+        let mut lines: Vec<String> = Vec::new();
+        for s in siquant::scales() {
+            lines.push(format!("{}\t{}\t{}", s.symbol, s.name, s.exp));
+            if ["bp", "decillion", "decillionth", "tn"].contains(&s.symbol.as_str()) {
+                lines.push("-\t-\t0".to_string());
+            }
+        }
+        QString::from(&lines.join("\n"))
     }
 
     fn prefix_table(&self) -> QString {

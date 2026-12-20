@@ -13,10 +13,10 @@ const Target = 50ms
 sheet Benchmark
 
 Run    : String
-FileSize : Data[MiB; v_'.0f]
+FileSize : Data[v_MiB; '.0f]
 Rows   : Integer
-Warm   : Time[ms; v_.1f]
-Cold   : Time[ms; v_.1f]
+Warm   : Time[v_ms; .1f]
+Cold   : Time[v_ms; .1f]
 Change : Percent
 Beats_50ms  : Boolean[✓✗]
 

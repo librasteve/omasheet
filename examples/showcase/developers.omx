@@ -139,7 +139,7 @@ sheet Models
 Input      : Quantity[USD.Mtok^-1; .2f]
 CachedRead : Quantity[USD.Mtok^-1; .3f]
 Output     : Quantity[USD.Mtok^-1; .2f]
-Weekly     : Currency[USD; $]
+Weekly     : Currency[$USD]
 
 | Model                          | Vendor    | Input | CachedRead | Output | Basis          | Weekly |
 | ------------------------------ | --------- | ----- | ---------- | ------ | -------------- | ------ |
@@ -178,8 +178,8 @@ sheet Gpu
 // Memory is counted in binary units: a "16GB" card holds 16GiB.
 Vram       : Data[GiB]
 Power      : Power[W]
-Msrp       : Currency[USD; $.0f]
-Price      : Currency[USD; $.0f]
+Msrp       : Currency[$USD; .0f]
+Price      : Currency[$USD; .0f]
 Raster1080 : Percent[.1f]
 Raster1440 : Percent[.1f]
 Raster4K   : Percent[.1f]
@@ -228,7 +228,7 @@ PerJoule   := Pixels1440 / Power
 sheet Cpu
 
 Power      : Power[W]
-Price      : Currency[USD; $]
+Price      : Currency[$USD]
 Gaming     : Percent[.1f]
 GameValue  : Decimal[.2f]
 MultiValue : Decimal[.1f]
@@ -257,7 +257,7 @@ sheet Shortlist := Gpu |> filter(Fps1440 >= TargetFps) |> sort(Value1440, desc) 
 sheet Ram
 
 Size  : Data[GiB]
-Price : Currency[USD; $]
+Price : Currency[$USD]
 
 | Option   | Item                   | Size | Price  |
 | -------- | ---------------------- | ---- | ------ |
@@ -268,7 +268,7 @@ Price : Currency[USD; $]
 sheet Disk
 
 Size  : Data[TB]
-Price : Currency[USD; $]
+Price : Currency[$USD]
 PerTB : Quantity[USD.TB^-1; .0f]
 
 | Option   | Item                | Size | Price  | PerTB |
@@ -283,7 +283,7 @@ sheet Display
 
 Diagonal : Length[in]
 Refresh  : Frequency[Hz]
-Price    : Currency[USD; $]
+Price    : Currency[$USD]
 Fps      : Frequency[Hz; .0f]
 
 | Option  | Item                          | Diagonal | Resolution | Refresh | Price  | Fps |
@@ -297,7 +297,7 @@ Fps := if Resolution == 'UHD' then Gpu[; Card == GraphicsCard].Fps4K else Gpu[; 
 
 sheet Keyboards
 
-Price : Currency[USD; $]
+Price : Currency[$USD]
 
 | Keyboard       | Layout | Style                      | Price  |
 | -------------- | ------ | -------------------------- | ------ |
@@ -311,9 +311,9 @@ Price : Currency[USD; $]
 // Change an option here to price another build.
 sheet Builds
 
-Tower      : Currency[USD; $]
-ScreenCost : Currency[USD; $]
-Total      : Currency[USD; $]
+Tower      : Currency[$USD]
+ScreenCost : Currency[$USD]
+Total      : Currency[$USD]
 
 | Build       | Memory   | Storage  | Screen  | Tower | ScreenCost | Total |
 | ----------- | -------- | -------- | ------- | ----- | ---------- | ----- |
@@ -339,7 +339,7 @@ sheet Picks
 
 sheet Machine
 
-Price : Currency[USD; $]
+Price : Currency[$USD]
 
 | Part             | Item                               | Price                                           |
 | ---------------- | ---------------------------------- | ----------------------------------------------- |
@@ -354,12 +354,12 @@ Price : Currency[USD; $]
 
 sheet Savings
 
-ApiPerWeek   : Currency[USD; $]
-SavedPerWeek : Currency[USD; $]
+ApiPerWeek   : Currency[$USD]
+SavedPerWeek : Currency[$USD]
 LocalPerWeek : Time[h; .1f]
-PowerPerWeek : Currency[USD; $]
-SavedPerYear : Currency[USD; $]
-MachineCost  : Currency[USD; $]
+PowerPerWeek : Currency[$USD]
+SavedPerYear : Currency[$USD]
+MachineCost  : Currency[$USD]
 
 ApiPerWeek   := Models[; Model == ApiModel].Weekly.sum()
 SavedPerWeek := ApiSaving(ApiModel, LocalShare)
@@ -395,7 +395,7 @@ Discounted := (DiscountedYears(PaidModel, Share) * 12).Decimal()
 // The recommended case month by month: savings so far, less the machine.
 sheet Cashflow
 
-Net : Currency[USD; $.0f]
+Net : Currency[$USD; .0f]
 
 | Month | Net |
 | ----- | --- |
@@ -456,7 +456,7 @@ Net   := YearSaving(ApiModel, LocalShare) * Month / 12 - Investment
 sheet Returns
 
 Share      : Percent[.0f]
-YearSaved  : Currency[USD; $]
+YearSaved  : Currency[$USD]
 Payback    : Quantity[yr; .1f]
 ROI        : Percent[.0f]
 IRR        : Percent[.1f]

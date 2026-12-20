@@ -91,6 +91,19 @@ pub fn columns(engine: &Engine, program: &Program, plot: &Plot) -> Vec<String> {
     }
 }
 
+/// The first GPS point of a column, if that is what it holds.
+fn point_of(engine: &Engine, view: &View, c: usize) -> Option<omasheet_omx::Gps> {
+    view.rows
+        .iter()
+        .take(2000)
+        .map(|&r| engine.cell_shown(view.sheet, c, r))
+        .find(|v| !matches!(v, Value::Null))
+        .and_then(|v| match v {
+            Value::Gps(g) => Some(g),
+            _ => None,
+        })
+}
+
 /// The columns of a plot's data: that of its labels, and those of its
 /// values.
 fn chosen(
@@ -106,6 +119,33 @@ fn chosen(
         None => view.cols.first().copied(),
     };
     let tint = plot.color.as_deref().and_then(find);
+    if plot.kind == "contour" {
+        let points = |c: usize| point_of(engine, view, c).is_some();
+        let x_col = x_col
+            .filter(|&c| points(c))
+            .or_else(|| view.cols.iter().copied().find(|&c| points(c)))
+            .or(x_col);
+        // One column of values. Left unsaid, the altitude of the points, or
+        // else the first column of numbers.
+        let y_col = if !plot.y.is_empty() {
+            plot.y.iter().find_map(|n| find(n))
+        } else if x_col
+            .and_then(|c| point_of(engine, view, c))
+            .is_some_and(|g| g.alt.is_some())
+        {
+            None
+        } else {
+            view.cols.iter().copied().find(|&c| {
+                Some(c) != x_col
+                    && view
+                        .rows
+                        .iter()
+                        .take(2000)
+                        .all(|&r| number(&engine.cell_shown(view.sheet, c, r)).is_ok())
+            })
+        };
+        return (x_col, y_col.into_iter().collect());
+    }
     let y_cols: Vec<usize> = if plot.y.is_empty() {
         // Left unsaid, the columns of numbers: text beside them is no value.
         let rest: Vec<usize> = view
@@ -152,7 +192,7 @@ pub fn drawn_columns(engine: &Engine, program: &Program, plot: &Plot) -> Vec<Str
     };
     let (x_col, mut drawn) = chosen(engine, program, plot, &view);
     match plot.kind.as_str() {
-        "pie" | "donut" | "waterfall" => drawn.truncate(1),
+        "pie" | "donut" | "waterfall" | "contour" => drawn.truncate(1),
         "bubble" => drawn.truncate(2),
         _ => {}
     }
@@ -186,6 +226,39 @@ pub fn numeric_columns(engine: &Engine, program: &Program, plot: &Plot) -> Vec<S
             Vec::new()
         }
     }
+}
+
+/// The columns of that sheet that hold GPS points.
+pub fn point_columns(engine: &Engine, program: &Program, plot: &Plot) -> Vec<String> {
+    match engine.eval_top(&plot.data) {
+        Some(Value::Sheet(view)) => view
+            .cols
+            .iter()
+            .filter(|&&c| point_of(engine, &view, c).is_some())
+            .map(|&c| program.sheets[view.sheet].cols[c].name.clone())
+            .collect(),
+        _ => {
+            engine.take_diags();
+            Vec::new()
+        }
+    }
+}
+
+/// The column of a contour plot's points, where they have altitudes that can
+/// be its values.
+pub fn altitude_column(engine: &Engine, program: &Program, plot: &Plot) -> String {
+    let view = match engine.eval_top(&plot.data) {
+        Some(Value::Sheet(view)) if plot.kind == "contour" => view,
+        _ => {
+            engine.take_diags();
+            return String::new();
+        }
+    };
+    chosen(engine, program, plot, &view)
+        .0
+        .filter(|&c| point_of(engine, &view, c).is_some_and(|g| g.alt.is_some()))
+        .map(|c| program.sheets[view.sheet].cols[c].name.clone())
+        .unwrap_or_default()
 }
 
 /// The columns of that sheet that hold colors, as far as the first rows say.
@@ -387,7 +460,11 @@ pub fn draw_as(
             "the plot has no column for its labels".to_string(),
         ));
     };
-    if y_cols.is_empty() {
+    // A contour plot's values may be the altitudes of its points.
+    let altitude = kind == "contour"
+        && y_cols.is_empty()
+        && point_of(engine, &view, x_col).is_some_and(|g| g.alt.is_some());
+    if y_cols.is_empty() && !altitude {
         return Err(one(
             plot.data_span,
             "`data` has no column of values besides `x`".to_string(),
@@ -407,6 +484,9 @@ pub fn draw_as(
     }
     spec.k = plot.k.unwrap_or(spec.k);
     spec.bins = plot.bins;
+    spec.levels = plot.levels;
+    spec.shade = plot.shade;
+    spec.lines = plot.lines;
     spec.labels = plot.labels.into();
     spec.ticks = plot.ticks.into();
     spec.units = plot.units.into();
@@ -424,6 +504,15 @@ pub fn draw_as(
     };
     spec.legend = plot.legend;
     spec.palette = plot.palette.clone();
+    let has = |word: &str| plot.map.split(' ').any(|w| w == word);
+    if !plot.map.is_empty() {
+        spec.background = Some(omasheet_plot::Background {
+            detail: has("detail"),
+            mono: has("mono"),
+            sharp: has("sharp"),
+        });
+        spec.tiles = Some(crate::tiles::fetch);
+    }
     // The unit of a column: that of its first cell that has one.
     let unit_of = |engine: &Engine, c: usize| -> Option<String> {
         view.rows
@@ -465,6 +554,7 @@ pub fn draw_as(
             None
         },
         x_whole: whole(engine, x_col),
+        ys: None,
     };
     // The labels are numbers where every filled one is.
     let xs: Vec<Option<f64>> = view
@@ -539,6 +629,50 @@ pub fn draw_as(
         }
         table.series.push(series);
     }
+    if kind == "contour" {
+        let points: Vec<Option<omasheet_omx::Gps>> = view
+            .rows
+            .iter()
+            .map(|&r| match engine.cell_shown(view.sheet, x_col, r) {
+                Value::Gps(g) => Ok(Some(g)),
+                Value::Null | Value::Error => Ok(None),
+                _ => Err(one(
+                    plot.span,
+                    format!(
+                        "a contour plot needs GPS points in `x`, and `{}` is not",
+                        cols[x_col].name
+                    ),
+                )),
+            })
+            .collect::<Result<_, _>>()?;
+        table.xs = Some(points.iter().map(|p| p.map(|g| g.lon)).collect());
+        table.ys = Some(points.iter().map(|p| p.map(|g| g.lat)).collect());
+        // A column of `x` that is not the points names them.
+        let named = plot
+            .x
+            .as_deref()
+            .and_then(|name| view.cols.iter().copied().find(|&c| cols[c].name == name))
+            .filter(|&c| c != x_col);
+        if let Some(c) = named {
+            spec.names = true;
+            table.labels = view
+                .rows
+                .iter()
+                .map(|&r| {
+                    let v = engine.cell_shown(view.sheet, c, r);
+                    engine.show_in(&v, false, cols[c].shown_format().as_deref())
+                })
+                .collect();
+        }
+        if altitude {
+            table.series = vec![Series {
+                name: "altitude".to_string(),
+                unit: Some("m".to_string()),
+                values: points.iter().map(|p| p.and_then(|g| g.alt)).collect(),
+                ..Series::default()
+            }];
+        }
+    }
     let tint = plot
         .color
         .as_deref()
@@ -569,7 +703,11 @@ pub fn draw_as(
                 h: h.h,
                 sheet: view.sheet,
                 row: *view.rows.get(h.row)?,
-                col: *y_cols.get(h.series).or(y_cols.first())?,
+                col: y_cols
+                    .get(h.series)
+                    .or(y_cols.first())
+                    .copied()
+                    .unwrap_or(x_col),
             })
         })
         .collect();

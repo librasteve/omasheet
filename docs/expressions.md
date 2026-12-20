@@ -39,20 +39,27 @@ To round to cents, say so: `round(Price * Qty, 2)`.
 
 ### Rounding
 
-A tie is a value exactly half way between two results, so `0.125` to two places, and not `0.1250001`, which is simply nearer one of them. A `Decimal` or `Percent` tie goes to the even digit, which is banker's rounding: in a quotient, a product that has to fit eighteen places, a conversion to fewer places, a `Fraction` turned into a `Decimal`, and in what is shown. So `0.125` to two places is `0.12` and `0.375` is `0.38`. The same holds when Polars calculates the column (see Calculated in Polars).
+Polars' defaults to round-to-nearest, ties-to-even for Float (binary) and Decimal types. Omasheet does that too, including for Fractions. This is what Rust uses for `f64` arithmetic and conversions, but the Rust `f64::round()` method is the exception: it rounds ties away from zero. Omasheet offers the `round_ties_away()` variation of the `round()` function if that's what you want.
+
+A tie is a value exactly half way between two results, for example `0.125` to two places (and not `0.1250001`, which is simply nearer one of them). A tie goes to the even digit ("banker's rounding") for a `Decimal`, a `Percent`, a quotient, a product that has to fit eighteen places, a conversion to fewer places, a `Fraction` turned into a `Decimal`, and in what is displayed. So `0.125` to two places is `0.12` and `0.375` is `0.38`. The same holds when Polars calculates the column (see Calculated in Polars).
 
 A number shown by a column's format, `'.2f`, or by `.fmt()`, is rounded the same way, which is what C's `printf` does. So `Decimal[.2f]` shows `0.125` as `0.12` and `0.375` as `0.38`, and `2.675` as `2.68`. A `Float` is shown from its binary value, which is rarely a tie: `2.675` as a `Float` is a little below it, and is shown as `2.67`, as `printf` shows it. Showing does not change the value, which the cell editor, the file and `--exact` hold in full.
 
-`round(x)` and `round(x, n)` of a `Decimal` follow Polars: a tie goes to the even digit, so `round(2.5)` is `2.0`, `round(3.5)` is `4.0`, `round(0.125, 2)` is `0.12` and `round(2.785, 2)` is `2.78`. A `Float` does the same, `round(2.5e0)` is `2e0`, from its binary value. A `Fraction` is the one exception: its half goes away from zero, `round(<5/2>)` is `3`. `round_ties_even(x)` is the even tie for every type, a `Fraction` included: `round_ties_even(<5/2>)` is `2`.
+`round(x)` and `round(x, n)` of a `Decimal` follow Polars: a tie goes to the even digit, so `round(2.5)` is `2.0`, `round(3.5)` is `4.0`, `round(0.125, 2)` is `0.12` and `round(2.785, 2)` is `2.78`. A `Float` does the same, `round(2.5e0)` is `2e0`, from its binary value, and so does a `Fraction`: `round(<5/2>)` is `2`.
 
-To round a value, and not only show it, use `round(x, n)`: for a `Decimal` it ties the same way `.2f` shows, and it changes the value in the file, whatever the column shows. A shown total of shown prices can still differ by a cent from the sum of what was shown; sum the rounded values, `Price.round(2).sum()`, when the shown ones must add up.
+`round_ties_away(x)` is the tie away from zero for every type: `round_ties_away(2.5)` is `3` and `round_ties_away(-2.5)` is `-3`.
 
-A `Percent` is an exact number shown as so many in a hundred: `20%` is `1/5`.
+To round a value, use `round(x, n)`: for a `Decimal` it ties the same way `.2f` shows, and it changes the value in the file, whatever the column shows. A shown total of shown prices can still differ by a cent from the sum of what was shown: sum the rounded values, `Price.round(2).sum()`, when the shown ones must add up.
+
+A `Percent` is an decimal number shown as so many in a hundred: `20%` is `0.20`, rounded
+at two decimal places (`20.25%`).
+
+### Combining
 
 A quotient of whole numbers is a `Fraction`, exact whether or not it would end
 as a decimal, `7 / 4` is `7/4`; where it divides exactly it is an `Integer`,
-`4/2` is `2`. A quotient with a decimal in it is a `Decimal`: `7.0 / 4` is
-`1.75`.
+`4/2` is `2`. A quotient with a decimal as argument to a division
+operator produces a `Decimal`: `7.0 / 4` is `1.75`.
 
 `x.Fraction()` is the fraction of the number `x` is: `3/2` for `1.5`, and for a
 decimal quotient the fraction of what it was rounded to, so `(1.0/7).Fraction()`
@@ -164,7 +171,8 @@ vector is converted value by value.
 | `x.Percent()` | the same number as a percentage: `0.4` gives `40%`, `5/12` gives `41.67%` |
 | `x.Float()` | a floating-point number; of a `Complex`, its real part, where its imaginary part is zero, and otherwise an error |
 | `x.Complex()`, `Complex(re, im)` | a complex number from a real one, or from two |
-| `x.GPS()`, `GPS(lat, lon)` | a `GPS` point from text such as `'51.5,-0.1'`, or from a latitude and a longitude, as numbers or angles in degrees; see the `GPS` type in [the file format](format.md) |
+| `x.GPS()`, `GPS(lon, lat)` | a `GPS` point from text such as `'-0.1,51.5'`, or from a longitude and a latitude, as numbers or angles in degrees, and for the types of three and four parts an altitude in metres and a measure; see the `GPS` type in [the file format](format.md) |
+| `x.split()`, `join('Type', parts…)` | the parts of a value as a vector, and a value made from them: a point (longitude, latitude, altitude, measure as it has them), a `Complex` (re, im), a `Datetime` (a `Date` and a `Clock`), a `Fraction` (numerator, denominator), a `Quantity` (value, uncertainty, unit) and a `Color` (lightness, chroma, alpha, hue); a `String` is split at a delimiter, `'a,b'.split(',')` giving `['a', 'b']`, and `join('String', ',', parts…)` is the inverse, giving one `String`: each part is a piece or a vector of pieces, so `join('String', ',', 'a,b'.split(','))` is `a,b` |
 | `x.Color()`, `Color(text)`, `oklch(l, c, h)` | a `Color` from CSS text, or from its OKLCH parts; see the `Color` type in [the file format](format.md) |
 | `x.String()` | any value as text, written the way a file writes it |
 | `x.Boolean()` | `false` for zero, `true` for any other number |
@@ -282,7 +290,7 @@ Qi`, where `KiB` is 1024 B: `4GiB`, `100Mb`. A rate needs no unit of its own,
 
 For computing there are `tok` (token), `flop` (floating point operation), `op` (any other operation) and `px` (pixel), each counted apart, so that tokens are not added to flops. The rates have names too: `FLOPS` is `flop.s^-1`, `OPS` and `IOPS` are `op.s^-1`, and `bps` is `b.s^-1`; tokens a second are written `tok.s^-1`. All take the SI prefixes, `Mtok`, `PFLOPS`, `TOPS`, `Mpx`, and `bps` the binary ones too. Their kinds are `Tokens`, `TokenRate`, `Flops`, `FlopRate`, `Operations`, `OperationRate` and `Pixels`. They combine with any other unit, as a price, `3USD.Mtok^-1`, or an efficiency, `flop.J^-1`.
 
-Money is a kind of quantity too, `Currency`, of its own dimension `$`, with the US dollar `USD` for its unit. Every currency in [currency-api](https://latest.currency-api.pages.dev/v1/currencies/usd.json), about 340 of them with the crypto ones (`BTC`, `ETH`), is a unit by its code, `5GBP`, and the signs `$ € £ ¥ ￥ ₹ ₩ ฿ ₽ ₺ ₪ ₱ ₴ ₫ ₦` and `A$ C$ HK$ NZ$ S$` are a code each, written after the number, `5€`, or before it, `€5.50`. `$-1` is still the term before in a sequence, so a negative amount is `-$5`. An amount is a `Decimal`, so `$0.1 + $0.2 == $0.3`. A sum converts the right side to the unit of the left by the rates in use, and money mixes with the other units, `1GiB / $5` is `0.2GiB.USD^-1`. The rates change about once a day: the program has a snapshot of its own, a copy of the last fetch is kept in its cache directory, `omasheet rates` says what date they are as of and `omasheet rates update` fetches the latest; the app does so itself while a file with money in it is open, and says `rates 2026-11-18 (today)` in its status bar, `(cached)` or `(bundled)` for rates of an earlier day. A column `Price : Currency[EUR]` shows and holds euros, reads a bare number in them, and shows two places, or more for a unit worth more, unless the format gives places, `Currency[EUR; .4f]`; `$` in the format puts each amount down by its sign, `Currency[EUR; $]` is `€4.50`, and by its code where it has no sign, `3.00CHF`; `$>` puts it after the amount, `Currency[JPY; $>.0f]` is `144¥`, and `$>_` sets it apart by a space.
+Money does the role of a quantity too, as `Currency`, of its own dimension `$`, with the US dollar `USD` for its unit. Every currency in [currency-api](https://latest.currency-api.pages.dev/v1/currencies/usd.json), about 340 of them with the crypto ones (`BTC`, `ETH`), is a unit by its code, `5GBP`, and the signs `$ € £ ¥ ￥ ₹ ₩ ฿ ₽ ₺ ₪ ₱ ₴ ₫ ₦` and `A$ C$ HK$ NZ$ S$` are a code each, written after the number, `5€`, or before it, `€5.50`. `$-1` is still the term before in a sequence, so a negative amount is `-$5`. An amount is a `Decimal`, so `$0.1 + $0.2 == $0.3`. A sum converts the right side to the unit of the left by the rates in use, and money mixes with the other units, `1GiB / $5` is `0.2GiB.USD^-1`. The rates change about once a day: the program has a snapshot of its own, a copy of the last fetch is kept in its cache directory, `omasheet rates` says what date they are as of and `omasheet rates update` fetches the latest; the app does so itself while a file with money in it is open, and says `rates 2026-11-18 (today)` in its status bar, `(cached)` or `(bundled)` for rates of an earlier day. A column `Price : Currency[EUR]` shows and holds euros, reads a bare number in them, and shows two places, or more for a unit worth more, unless the format gives places, `Currency[EUR; .4f]`; `$` in the format puts each amount down by its sign, `Currency[$EUR]` is `€4.50`, and by its code where it has no sign, `3.00CHF`; `$>` puts it after the amount, `Currency[$>JPY; .0f]` is `144¥`, and `$>_` sets it apart by a space.
 
 ```
 5kg + 300g           5.3e0kg        the right side is converted to the left's unit
@@ -345,7 +353,7 @@ number is exact, so `1.5k.` is the integer 1500. The dot makes it a prefix and
 nothing else, which is why `m.` is milli while `5m` is five metres. Mind a
 stray dot after `m` or `T`: `5m.` is 0.005, not five metres.
 
-A few words are scales too, and need no dot, as none of them is a unit: `5ppm` reads as the number 0.000005, exact, with no dimension. They are listed in `vendor/siquant/resources/scales.yaml`, one line each (`ppm` for now). A column shows its numbers by a scale in its format, after a `;`, `Lead : Decimal[.1f; ppm]`, so 0.000005 is shown `5.0ppm`. The scale is only how it is shown: the cell holds the number, and a sum or a product is a plain number. A format with a scale needs places, so `d; ppm` is an error, and a `Percent` column does not take one.
+A few words are scales too, and need no dot, as none of them is a unit: `5ppm` reads as the number 0.000005, exact, with no dimension. They are listed in `vendor/siquant/resources/scales.yaml`, one line each: `ppm`, `ppb`, `ppq`, `permille`, `pcm` and `bp`; the short scale from `thousand` to `decillion` (a billion is 10^9) and the fractions `thousandth` to `decillionth`; `mn`, `bn` and `tn`; and `lakh` and `crore`. A column shows its numbers by a scale in its format, after a `;`, `Lead : Decimal[.1f; ppm]`, so 0.000005 is shown `5.0ppm`. The scale is only how it is shown: the cell holds the number, and a sum or a product is a plain number. A format with a scale needs places, so `d; ppm` is an error, and a `Percent` column does not take one.
 
 A column may be of a quantity type, which is covered under the types in the
 file format.

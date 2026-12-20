@@ -174,7 +174,7 @@ fn kind_of(s: S) -> Kind {
         S::Clock => Kind::Time,
         S::Datetime => Kind::Datetime,
         S::Duration => Kind::Duration,
-        S::Gps | S::Color => Kind::Text,
+        S::Gps | S::GpsZ | S::GpsZm | S::Color => Kind::Text,
         S::Complex | S::Any | S::Quantity(_) => Kind::Unknown,
     }
 }
@@ -549,8 +549,8 @@ impl Writer<'_> {
             Lit::Float(_) => return Err(LITERAL),
             Lit::Complex(..) => return Err(COMPLEX),
             // A workbook has no points: it is the text it is written as.
-            Lit::Gps(lat, lon) => {
-                return self.literal(&Lit::String(convert::gps_text(lat, lon)));
+            Lit::Gps(g) => {
+                return self.literal(&Lit::String(convert::gps_text(g)));
             }
             Lit::Color(c) => return self.literal(&Lit::String(c.text())),
             Lit::Scientific(..) => return Err(UNCERTAIN),
@@ -723,14 +723,12 @@ impl Writer<'_> {
                     MathFn::Radians => "RADIANS",
                     MathFn::Degrees => "DEGREES",
                     // A half goes away from zero, as in a file.
-                    MathFn::Round => {
+                    MathFn::Round | MathFn::RoundTiesAway => {
                         return Ok(Some(Expr::atom(
                             format!("ROUND({},0)", x.text),
                             Kind::Number,
                         )));
                     }
-                    // A file has no round to even.
-                    MathFn::RoundTiesEven => return Ok(None),
                     // `INT` goes down, whatever the sign.
                     MathFn::Floor => "INT",
                     MathFn::Ceil => {
