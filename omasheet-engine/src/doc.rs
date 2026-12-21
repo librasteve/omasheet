@@ -3259,17 +3259,29 @@ impl Document {
     /// The SVG of the plot `name`, drawn `size` pixels wide and high, or why
     /// it cannot be. Its ink is `currentColor`.
     pub fn plot_svg(&self, name: &str, size: (u32, u32)) -> Result<String, String> {
+        self.plot_svg_view(name, size, omasheet_plot::View::default())
+    }
+
+    /// As [`Doc::plot_svg`], of a contour plot zoomed and panned to `view`.
+    pub fn plot_svg_view(
+        &self,
+        name: &str,
+        size: (u32, u32),
+        view: omasheet_plot::View,
+    ) -> Result<String, String> {
         let engine = self.engine.as_ref().ok_or("the file has no calculation")?;
         let program = engine.program();
         let plot = crate::plot::find(program, name)
             .ok_or_else(|| format!("the file has no plot `{name}`"))?;
-        crate::plot::svg(engine, program, plot, Some(size)).map_err(|diags| {
-            diags
-                .iter()
-                .map(|d| d.message.clone())
-                .collect::<Vec<_>>()
-                .join("; ")
-        })
+        crate::plot::draw_view(engine, program, plot, Some(size), view)
+            .map(|(svg, _)| svg)
+            .map_err(|diags| {
+                diags
+                    .iter()
+                    .map(|d| d.message.clone())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
     }
 
     /// The cell plot `name`, drawn `size` pixels wide and high, stands for at
@@ -3281,10 +3293,22 @@ impl Document {
         x: f64,
         y: f64,
     ) -> Option<(String, usize, usize)> {
+        self.plot_cell_at_view(name, size, omasheet_plot::View::default(), x, y)
+    }
+
+    /// As [`Doc::plot_cell_at`], of a plot zoomed and panned to `view`.
+    pub fn plot_cell_at_view(
+        &self,
+        name: &str,
+        size: (u32, u32),
+        view: omasheet_plot::View,
+        x: f64,
+        y: f64,
+    ) -> Option<(String, usize, usize)> {
         let engine = self.engine.as_ref()?;
         let program = engine.program();
         let plot = crate::plot::find(program, name)?;
-        let (_, hits) = crate::plot::draw(engine, program, plot, Some(size)).ok()?;
+        let (_, hits) = crate::plot::draw_view(engine, program, plot, Some(size), view).ok()?;
         let hit = hits
             .iter()
             .filter(|h| x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h)

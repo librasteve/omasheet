@@ -8231,14 +8231,75 @@ ApplicationWindow {
             PlotShot { id: plotShotA; onStatusChanged: plotView.arrive() }
             PlotShot { id: plotShotB; onStatusChanged: plotView.arrive() }
 
-            // A click on a mark lights up the row it stands for.
+            // A click on a mark lights up the row it stands for. On a contour
+            // plot the wheel zooms about the pointer, a drag moves it, and a
+            // double click shows it whole again.
+            Timer { id: viewTimer; interval: 40; onTriggered: win.drawPlot() }
             MouseArea {
+                id: plotMarks
                 z: 2
                 x: 12
                 width: plotView.front ? plotView.front.imageWidth : 0
                 height: plotView.front ? plotView.front.imageHeight : 0
-                cursorShape: Qt.PointingHandCursor
+                readonly property bool contour: win.plotInfo.controls.type === "contour"
+                property real startX: 0
+                property real startY: 0
+                property real lastX: 0
+                property real lastY: 0
+                property bool moved: false
+                cursorShape: contour && pressed && moved ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                // The drawing's pixels for the pointer's, or null where it is not on one.
+                function drawn(mx, my) {
+                    var shot = plotView.front;
+                    if (!shot || shot.paintedWidth <= 0 || win.plotNames[win.plotIndex] !== shot.plot)
+                        return null;
+                    return { shot: shot,
+                             u: (mx - (width - shot.paintedWidth) / 2) / shot.paintedWidth * shot.drawW,
+                             v: my / shot.paintedHeight * shot.drawH };
+                }
+                onPressed: function(mouse) {
+                    startX = lastX = mouse.x;
+                    startY = lastY = mouse.y;
+                    moved = false;
+                }
+                onPositionChanged: function(mouse) {
+                    if (!contour || !pressed)
+                        return;
+                    if (!moved && Math.hypot(mouse.x - startX, mouse.y - startY) < 4)
+                        return;
+                    var at = drawn(mouse.x, mouse.y);
+                    if (at === null)
+                        return;
+                    moved = true;
+                    var k = at.shot.drawW / at.shot.paintedWidth;
+                    file.plotDrag(at.shot.plot, (mouse.x - lastX) * k, (mouse.y - lastY) * k);
+                    lastX = mouse.x;
+                    lastY = mouse.y;
+                    if (!viewTimer.running)
+                        viewTimer.start();
+                }
+                onWheel: function(wheel) {
+                    var at = contour ? drawn(wheel.x, wheel.y) : null;
+                    if (at === null) {
+                        wheel.accepted = false;
+                        return;
+                    }
+                    var titled = String(win.plotInfo.controls.title || "").length > 0;
+                    file.plotZoom(at.shot.plot, Math.pow(1.0015, wheel.angleDelta.y), at.u, at.v,
+                                  at.shot.drawW, at.shot.drawH, titled);
+                    if (!viewTimer.running)
+                        viewTimer.start();
+                }
+                onDoubleClicked: function(mouse) {
+                    var at = contour ? drawn(mouse.x, mouse.y) : null;
+                    if (at === null)
+                        return;
+                    file.plotResetView(at.shot.plot);
+                    viewTimer.start();
+                }
                 onClicked: function(mouse) {
+                    if (moved)
+                        return;
                     var shot = plotView.front;
                     if (shot.paintedWidth <= 0 || win.plotNames[win.plotIndex] !== shot.plot)
                         return;
@@ -13520,6 +13581,49 @@ ApplicationWindow {
         }
         onAccepted: win.deleteAllConstantsNow()
         onClosed: grid.forceActiveFocus()
+    }
+
+    // The file is read again where another program has changed it. Asked
+    // whether or not there are edits here, as vi does, and only while this
+    // window is the one in use.
+    Timer {
+        interval: 1000
+        repeat: true
+        running: win.active && file.filePath.length > 0
+            && !changedDialog.visible && !unsavedDialog.visible
+        onTriggered: if (file.diskChanged()) changedDialog.open()
+    }
+
+    Dialog {
+        font.pixelSize: win.dialogSize
+        id: changedDialog
+        anchors.centerIn: parent
+        modal: true
+        width: 440
+        focus: true
+        title: "File changed on disk"
+        function reload() { close(); file.reloadFromDisk(); }
+        function keep() { close(); file.keepCurrent(); }
+        function saveAs() { close(); file.keepCurrent(); saveDialog.open(); }
+        Shortcut { sequence: "R"; enabled: changedDialog.visible; onActivated: changedDialog.reload() }
+        Shortcut { sequence: "K"; enabled: changedDialog.visible; onActivated: changedDialog.keep() }
+        Shortcut { sequence: "S"; enabled: changedDialog.visible && file.modified; onActivated: changedDialog.saveAs() }
+        Label {
+            width: parent.width
+            text: file.fileName + " was changed by another program."
+                + (file.modified ? " Reloading drops the changes that are not saved here." : "")
+            wrapMode: Text.Wrap
+            font.family: win.font.family
+            font.features: win.font.features
+            font.pixelSize: win.dialogSize
+        }
+        footer: DialogButtonBox {
+            Button { text: "Reload    R"; onClicked: changedDialog.reload() }
+            Button { text: (file.modified ? "Keep mine" : "Keep current") + "    K"; onClicked: changedDialog.keep() }
+            Button { visible: file.modified; text: "Save as…    S"; onClicked: changedDialog.saveAs() }
+        }
+        // Escape keeps what is here: nothing is lost.
+        onRejected: file.keepCurrent()
     }
 
     Dialog {

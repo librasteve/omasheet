@@ -19,6 +19,7 @@ use std::fmt::Write as _;
 mod contour;
 mod street;
 pub use street::Tiles;
+pub use contour::middle as contour_middle;
 
 /// What kind of plot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +120,8 @@ pub struct Spec {
     pub levels: Option<usize>,
     /// For a contour plot: what is drawn behind it, if anything.
     pub background: Option<Background>,
+    /// For a contour plot: how far it is zoomed and where it is panned to.
+    pub view: View,
     /// Where the tiles of a detailed background come from.
     pub tiles: Option<Tiles>,
     /// For a contour plot: each point named by its label.
@@ -149,6 +152,59 @@ pub struct Spec {
     pub legend: Option<bool>,
     /// The name of a palette, or none for the first.
     pub palette: String,
+}
+
+/// How far a contour plot is zoomed in, and where it is panned to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    /// How many times larger than the plot that fits all its points; 1 is
+    /// that plot.
+    pub zoom: f64,
+    /// How far the middle has moved from the middle of its points, east and
+    /// then north, in the pixels of the plot at zoom 1.
+    pub pan: (f64, f64),
+}
+
+impl Default for View {
+    fn default() -> View {
+        View {
+            zoom: 1.0,
+            pan: (0.0, 0.0),
+        }
+    }
+}
+
+impl View {
+    /// The most it zooms in.
+    pub const MOST: f64 = 4096.0;
+
+    /// Zoomed by `factor` about the point (`x`, `y`) of the frame, which is
+    /// that many pixels to the right of and below its middle: the place
+    /// under it stays under it.
+    pub fn zoomed(self, factor: f64, (x, y): (f64, f64)) -> View {
+        let zoom = (self.zoom * factor).clamp(1.0, View::MOST);
+        if zoom == 1.0 {
+            return View::default();
+        }
+        View {
+            zoom,
+            pan: (
+                self.pan.0 + x / self.zoom - x / zoom,
+                self.pan.1 - y / self.zoom + y / zoom,
+            ),
+        }
+    }
+
+    /// Moved so that the map follows a drag of (`x`, `y`) pixels.
+    pub fn dragged(self, (x, y): (f64, f64)) -> View {
+        if self.zoom == 1.0 {
+            return self;
+        }
+        View {
+            zoom: self.zoom,
+            pan: (self.pan.0 - x / self.zoom, self.pan.1 + y / self.zoom),
+        }
+    }
 }
 
 /// What is drawn behind a contour plot.
@@ -201,6 +257,7 @@ impl Spec {
             bins: None,
             levels: None,
             background: None,
+            view: View::default(),
             tiles: None,
             names: false,
             shade: true,

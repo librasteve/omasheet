@@ -126,6 +126,26 @@ fn degrees(v: f64, step: f64, sides: [&str; 2]) -> String {
     format!("{}°{side}", tick_text(v.abs(), step))
 }
 
+/// The room round the frame of a contour plot, to the left, right and below.
+const LEFT: f64 = 58.0;
+const RIGHT: f64 = 74.0;
+const BOTTOM: f64 = 26.0;
+
+/// The top of its frame, below a title if there is one.
+fn above(titled: bool) -> f64 {
+    if titled { 38.0 } else { 14.0 }
+}
+
+/// The middle of the frame of a contour plot `width` by `height`, in its
+/// pixels, for a zoom about a point of it.
+pub fn middle(width: f64, height: f64, titled: bool) -> (f64, f64) {
+    let top = above(titled);
+    (
+        LEFT + (width - LEFT - RIGHT) / 2.0,
+        top + (height - top - BOTTOM) / 2.0,
+    )
+}
+
 pub(super) fn draw(
     spec: &Spec,
     table: &Table,
@@ -198,15 +218,19 @@ pub(super) fn draw(
 
     // The frame, the same scale each way.
     let (w, h) = (spec.width as f64, spec.height as f64);
-    let top = if spec.title.is_some() { 38.0 } else { 14.0 };
-    let (left, right, bottom) = (58.0, 74.0, 26.0);
+    let top = above(spec.title.is_some());
+    let (left, right, bottom) = (LEFT, RIGHT, BOTTOM);
     let (aw, ah) = (w - left - right, h - top - bottom);
     if aw < 40.0 || ah < 40.0 {
         return Err("there is no room for the plot: make it larger".to_string());
     }
     let (dx, dy) = ((east - west) * narrow, north - south);
-    let scale = (aw / (dx * 1.1)).min(ah / (dy * 1.1));
-    let (cx, cy) = ((west + east) / 2.0 * narrow, (south + north) / 2.0);
+    let fit = (aw / (dx * 1.1)).min(ah / (dy * 1.1));
+    let scale = fit * spec.view.zoom;
+    let (cx, cy) = (
+        (west + east) / 2.0 * narrow + spec.view.pan.0 / fit,
+        (south + north) / 2.0 + spec.view.pan.1 / fit,
+    );
     let px = |x: f64| left + aw / 2.0 + (x - cx) * scale;
     let py = |y: f64| top + ah / 2.0 - (y - cy) * scale;
 
@@ -277,6 +301,13 @@ pub(super) fn draw(
             );
         }
     }
+
+    // What is drawn from here to the scale lies in the frame, and is cut at
+    // its edge where it is zoomed in.
+    let _ = writeln!(
+        text,
+        "<clipPath id=\"frame\"><rect x=\"{left}\" y=\"{top}\" width=\"{aw:.1}\" height=\"{ah:.1}\"/></clipPath>\n<g clip-path=\"url(#frame)\">"
+    );
 
     // The levels, on round numbers, and the bands between them.
     let (mut levels, step) = nice_ticks(lo, hi, spec.levels.unwrap_or(8));
@@ -382,6 +413,9 @@ pub(super) fn draw(
 
     for &(lon, lat, _, row) in &found {
         let (x, y) = (px(lon * narrow), py(lat));
+        if x < left || x > left + aw || y < top || y > top + ah {
+            continue;
+        }
         let _ = writeln!(
             text,
             "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"2\" fill=\"{ink}\"/>"
@@ -404,6 +438,8 @@ pub(super) fn draw(
             series: 0,
         });
     }
+
+    text.push_str("</g>\n");
 
     // The scale of the shades, the lowest at the bottom.
     let (sx, sh) = (w - right + 14.0, ah.min(180.0));

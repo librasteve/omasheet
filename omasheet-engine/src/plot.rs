@@ -394,7 +394,18 @@ pub fn draw(
     plot: &Plot,
     size: Option<(u32, u32)>,
 ) -> Result<(String, Vec<PlotHit>), Vec<Diagnostic>> {
-    draw_as(engine, program, plot, &plot.kind, size)
+    draw_view(engine, program, plot, size, omasheet_plot::View::default())
+}
+
+/// As [`draw`], of a contour plot zoomed and panned to `view`.
+pub fn draw_view(
+    engine: &Engine,
+    program: &Program,
+    plot: &Plot,
+    size: Option<(u32, u32)>,
+    view: omasheet_plot::View,
+) -> Result<(String, Vec<PlotHit>), Vec<Diagnostic>> {
+    draw_kind(engine, program, plot, &plot.kind, size, view)
 }
 
 /// The most rows of `data` a plot will take; a sheet longer than this is
@@ -422,6 +433,17 @@ pub fn draw_as(
     plot: &Plot,
     kind: &str,
     size: Option<(u32, u32)>,
+) -> Result<(String, Vec<PlotHit>), Vec<Diagnostic>> {
+    draw_kind(engine, program, plot, kind, size, omasheet_plot::View::default())
+}
+
+fn draw_kind(
+    engine: &Engine,
+    program: &Program,
+    plot: &Plot,
+    kind: &str,
+    size: Option<(u32, u32)>,
+    zoomed: omasheet_plot::View,
 ) -> Result<(String, Vec<PlotHit>), Vec<Diagnostic>> {
     let one = |span, message: String| vec![Diagnostic::new(span, message)];
     let view: View = match engine.eval_top(&plot.data) {
@@ -476,6 +498,7 @@ pub fn draw_as(
             .ok_or_else(|| one(plot.span, format!("`{kind}` is not a kind of plot")))?,
     );
     spec.title = plot.title.clone();
+    spec.view = zoomed;
     if let Some((w, h)) = size {
         (spec.width, spec.height) = (w, h);
     } else {
