@@ -91,9 +91,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG || github.sha }}
+      # Homebrew has no Qt bottle for Intel (Tier 3), so it builds Qt from
+      # source and the job hangs for hours: take the prebuilt Qt instead.
+      - if: matrix.arch == 'x86_64'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.8.*
+          cache: true
       # A python that Homebrew cannot link over the runner's own fails the
       # install: link it by force and go on.
-      - run: |
+      - if: matrix.arch == 'arm64'
+        run: |
           brew install qt || {
             brew list --formula | grep '^python@' | xargs -n1 brew link --overwrite
             brew install qt
