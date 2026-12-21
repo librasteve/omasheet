@@ -32,9 +32,9 @@ depends=(
   "$(_at_least qt6-base)"
   "$(_at_least qt6-declarative)"
   "$(_at_least qt6-svg)"
+  'qt6-webview'
   'xdg-desktop-portal'
 )
-optdepends=('qt6-webview: web links previewed beside the sheet')
 makedepends=(
   'cargo'
   'gcc'
