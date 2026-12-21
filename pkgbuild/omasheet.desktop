@@ -8,5 +8,5 @@ Icon=omasheet
 Terminal=false
 Categories=Office;Spreadsheet;
 MimeType=application/x-omasheet;application/vnd.apache.parquet;text/csv;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;
-Keywords=spreadsheet;file;sheet;omx;csv;xlsx;parquet;
+Keywords=spreadsheet;file;sheet;omx;csv;xlsx;parquet;parquet;
 StartupWMClass=omasheet

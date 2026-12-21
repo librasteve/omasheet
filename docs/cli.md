@@ -17,6 +17,7 @@ Everything the app does is available on the command line. `omasheet` with no com
 | `omasheet render report.md` | render a Markdown document with its files calculated |
 | `omasheet theme load` | on Omarchy, print the theme in use as a sheet of its colors |
 | `omasheet theme apply file.omx --name NAME` | on Omarchy, make a sheet's `Role` and `Tint` columns a new theme and put it in use |
+| `omasheet filetypes` | on Linux, say what `.omx` and `.parquet` files open with; `omasheet filetypes register --parquet` makes them open with Omasheet |
 | `omasheet rates` | say what date the exchange rates are as of; `omasheet rates update` fetches the latest |
 
 ## Examples

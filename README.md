@@ -108,7 +108,12 @@ curl -fsSL https://raw.githubusercontent.com/librasteve/omasheet/main/install.sh
 
 **From OmaStore** — Omasheet is listed under Office in
 [OmaStore](https://github.com/KitsuneForgering/OmaStore), the community app
-store for Omarchy. Search for it there and click `install`.
+store for Omarchy. Search for it there and click `install`. The first time it
+starts, Omasheet makes `.omx` files open in it on a double click.
+
+**Opening files on Linux:** `omasheet filetypes` says what `.omx` and `.parquet`
+files open with; `omasheet filetypes register --parquet` makes both open with
+Omasheet (the installer asks about Parquet), and also fixes a build from source.
 
 **macOS** (Apple silicon or Intel) open Terminal app and use the same `curl` line; installs `Omasheet.app` into `/Applications` and the `omasheet` command into `/usr/local/bin`.
 

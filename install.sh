@@ -96,4 +96,16 @@ else
 fi
 
 info "Done: $(pacman -Q omasheet)"
+
+# .omx files open with Omasheet already, the package saying so. Parquet files
+# may open with something else the user chose, so they are only taken when
+# the user says so; it is a setting of theirs, so it is made as them, not root.
+if [[ -r /dev/tty ]] && command -v xdg-mime >/dev/null; then
+  printf '  Open .parquet files with Omasheet when double-clicked? [y/N] '
+  read -r answer </dev/tty || answer=
+  if [[ $answer == [yY]* ]]; then
+    omasheet filetypes register --parquet | sed 's/^/  /' ||
+      info "That did not work; run this to try again: omasheet filetypes register --parquet"
+  fi
+fi
 info "Open it from the launcher, or run: omasheet"

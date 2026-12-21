@@ -61,6 +61,10 @@ fn app() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    // An install that wrote its own launcher entry, as OmaStore does, has
+    // not told the desktop that .omx files open here: do it now.
+    omasheet_cli::filetypes::ensure();
+
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         engine

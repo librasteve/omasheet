@@ -3,6 +3,8 @@
 //! The `omasheet` command: its commands, and what it is given to open in
 //! the app when there is none.
 
+pub mod filetypes;
+
 use clap::{Args, Parser, Subcommand};
 use omasheet_engine::omx::date::{self, Style};
 use omasheet_engine::zone::Zone;
@@ -249,6 +251,24 @@ enum Command {
     Theme {
         #[command(subcommand)]
         action: ThemeAction,
+    },
+    /// On Linux, say which files open with Omasheet, or make them open with it
+    ///
+    /// `omasheet filetypes` says whether the desktop knows the .omx type, which
+    /// launcher entry runs Omasheet, and what .omx and .parquet files open
+    /// with. `omasheet filetypes register` registers the .omx type for this
+    /// user, makes the launcher entry open files, and makes Omasheet the
+    /// default for .omx files; with `--parquet`, for .parquet files as well.
+    /// The app does the first of these itself when it starts, if they are
+    /// needed; it never takes Parquet files unless asked.
+    Filetypes {
+        /// `register` to make files open with Omasheet
+        #[arg(value_parser = ["register"])]
+        action: Option<String>,
+
+        /// With `register`: open .parquet files with Omasheet too
+        #[arg(long, requires = "action")]
+        parquet: bool,
     },
 }
 
@@ -674,6 +694,7 @@ fn run(cli: Cli, open: impl FnOnce(Option<&Path>) -> ExitCode) -> Result<ExitCod
             plot(&file, &name, output.as_deref(), options)
         }
         Some(Command::Theme { action }) => theme(action),
+        Some(Command::Filetypes { action, parquet }) => filetypes(action.is_some(), parquet),
         None => Ok(open(cli.file.as_deref())),
         Some(Command::Print { file, env }) => {
             let mut options = env.options()?;
@@ -688,6 +709,28 @@ fn run(cli: Cli, open: impl FnOnce(Option<&Path>) -> ExitCode) -> Result<ExitCod
             )))
         }
     }
+}
+
+fn filetypes(register: bool, parquet: bool) -> Result<ExitCode, ExitCode> {
+    if !cfg!(target_os = "linux") {
+        return usage("file types are registered by the installer on macOS and Windows");
+    }
+    let (Some(dirs), Ok(exe)) = (filetypes::Dirs::from_env(), std::env::current_exe()) else {
+        return usage("cannot tell where this user's desktop files are: HOME is not set");
+    };
+    if !register {
+        print!("{}", filetypes::status(&dirs, &exe));
+        return Ok(ExitCode::SUCCESS);
+    }
+    match filetypes::register(&dirs, &exe, parquet, false) {
+        Ok(done) if done.is_empty() => println!("nothing to do: files already open with Omasheet"),
+        Ok(done) => done.iter().for_each(|line| println!("{line}")),
+        Err(why) => {
+            eprintln!("omasheet: {why}");
+            return Ok(ExitCode::FAILURE);
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// The directory a file's own sources are read relative to.
