@@ -1248,6 +1248,33 @@ fn parquet_round_trips_the_examples() {
     assert!(seen > 5, "only {seen} sheets seen");
 }
 
+/// A decimal of more than eighteen places is read as an exact `Fraction`. In
+/// a column of decimals it is still a number a Parquet decimal holds, so it
+/// is written and not left out.
+#[test]
+fn parquet_keeps_a_long_decimal_among_decimals() {
+    let file = "sheet T\n\n| N | V |\n| - | - |\n\
+        | 1 | 0.197294250281848929 |\n| 2 | -0.0035203528499108128 |\n";
+    let out = parquet_of(file, None);
+    assert!(out.notices.is_empty(), "{:?}", out.notices);
+    let back = parquet::import("T", &out.files[0].bytes).unwrap();
+    assert!(
+        back.source.contains("| 0.197294250281848929 "),
+        "{}",
+        back.source
+    );
+    assert!(
+        back.source.contains("| -0.0035203528499108128 "),
+        "{}",
+        back.source
+    );
+
+    let again = parquet_of(&back.source, None);
+    assert!(again.notices.is_empty(), "{:?}", again.notices);
+    let twice = parquet::import("T", &again.files[0].bytes).unwrap();
+    assert_eq!(back.source, twice.source);
+}
+
 // The scenarios of the `file-format` spec for a dataframe-backed table: a
 // sheet whose rows live in Parquet files rather than in its own text.
 
