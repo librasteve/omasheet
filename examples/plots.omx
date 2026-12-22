@@ -1,9 +1,11 @@
-// More plots, after the examples of plotly.rs: the kinds that suit
-// scientific data, and a few for business. Each is a `plot` declared like a
-// sheet, drawn where the app or a report asks for it.
-//
-// A line, scatter or area plot is drawn at its `x` where those are numbers,
-// and a scatter or bubble plot needs them.
+=note[Oscillator]
+More plots, after the examples of plotly.rs: the kinds that suit
+scientific data, and a few for business. Each is a `plot` declared like a
+sheet, drawn where the app or a report asks for it.
+
+A line, scatter or area plot is drawn at its `x` where those are numbers,
+and a scatter or bubble plot needs them.
+=end note
 
 sheet Oscillator[general]
 
@@ -105,7 +107,9 @@ type: scatter
 data: Calibration
 title: Voltage (V) against current (A)
 
-// Logarithmic scales.
+=note[Decay]
+Logarithmic scales.
+=end note
 sheet Decay
 
 | Minutes | Counts |

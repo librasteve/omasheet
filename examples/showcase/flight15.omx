@@ -66,9 +66,11 @@ fn DeltaV(ve, start, end) = ve * ln(start / end)
 // The kinetic energy of a mass moving at a speed.
 fn Kinetic(m, v) = 0.5 * m * v ** 2
 
-// ---------------------------------------------------------------------------
-// What is read from the published description of Flight 15 (13 November 2026,
-// Starbase pad 2). Times are seconds after liftoff.
+=note[Flight15]
+---------------------------------------------------------------------------
+What is read from the published description of Flight 15 (13 November 2026,
+Starbase pad 2). Times are seconds after liftoff.
+=end note
 
 sheet Flight15
 
@@ -92,10 +94,12 @@ sheet Flight15
 | Orbits           | 14       | About 14 orbits over more than 22 hours   | [Tech Insider](https://tech-insider.org/spacex-starship-flight-15-november-dual-catch-2026/) |
 | TileLimit        | 1400°C   | What the ship's heat-shield tiles withstand | [Starship wiki: Thermal Protection System](https://starship-spacex.fandom.com/wiki/Starship_Thermal_Protection_System_(TPS)) |
 
-// ---------------------------------------------------------------------------
-// Launch dynamics: mass, power, speed. Each stage burns from the time it
-// lights to the time it cuts off; the propellant it uses is its mass flow
-// times that, and the delta-v follows from the mass before and after.
+=note[Launch]
+---------------------------------------------------------------------------
+Launch dynamics: mass, power, speed. Each stage burns from the time it
+lights to the time it cuts off; the propellant it uses is its mass flow
+times that, and the delta-v follows from the mass before and after.
+=end note
 
 sheet Launch
 
@@ -141,9 +145,11 @@ DeltaV     := DeltaV(Exhaust, StartMass, EndMass)
 LiftoffTWR := Thrust / (StartMass * g0)
 JetPower   := 0.5 * Thrust * Exhaust
 
-// What the two stages add up to, against what the orbit needs: a circular
-// orbit at the flight's altitude (v squared is GM over the radius), and how
-// long the 14 orbits take, against the sourced "more than 22 hours".
+=note[Ascent]
+What the two stages add up to, against what the orbit needs: a circular
+orbit at the flight's altitude (v squared is GM over the radius), and how
+long the 14 orbits take, against the sourced "more than 22 hours".
+=end note
 sheet Ascent
 
 | Item           | Value                                                                  | What                                              |
@@ -169,11 +175,13 @@ const AscentPayloadKinetic = Ascent[Value; Item == 'PayloadKinetic'].first()
 const AscentPayloadLift = Ascent[Value; Item == 'PayloadLift'].first()
 const AscentBoosterTWR = Ascent[Value; Item == 'BoosterTWR'].first()
 
-// ---------------------------------------------------------------------------
-// Fuel: chemical reactions, energy and time. Starship burns methane with
-// liquid oxygen; RP-1 (Falcon 9) and hydrogen are there to compare. Each
-// row is one balanced reaction to carbon dioxide and water, with the heat it
-// gives out (textbook heats of combustion, per reaction as written).
+=note[Propellants]
+---------------------------------------------------------------------------
+Fuel: chemical reactions, energy and time. Starship burns methane with
+liquid oxygen; RP-1 (Falcon 9) and hydrogen are there to compare. Each
+row is one balanced reaction to carbon dioxide and water, with the heat it
+gives out (textbook heats of combustion, per reaction as written).
+=end note
 
 sheet Propellants
 
@@ -201,10 +209,12 @@ MixRatio       := (OxMoles * OxMolar) / (FuelMoles * FuelMolar)
 SpecificEnergy := (Heat / (FuelMoles * FuelMolar + OxMoles * OxMolar)).to('MJ.kg^-1')
 CO2PerKg       := (CO2Moles * MolarCO2 / (FuelMoles * FuelMolar + OxMoles * OxMolar))
 
-// Each stage burns methane and oxygen: how much, how fast, and how much of
-// the chemical energy turns into the motion of the exhaust. Raptor does not
-// burn it all as stoichiometric methane, so this is the ideal. A row for each
-// row of Launch.
+=note[Burn]
+Each stage burns methane and oxygen: how much, how fast, and how much of
+the chemical energy turns into the motion of the exhaust. Raptor does not
+burn it all as stoichiometric methane, so this is the ideal. A row for each
+row of Launch.
+=end note
 sheet Burn
 
 Stage          := Launch[Stage; *]
@@ -221,13 +231,15 @@ CO2            := (Launch[Propellant; *] * Propellants[CO2PerKg; 0]).to('Mg')
 HydrogenEnergy := (Launch[Propellant; *] * Propellants[SpecificEnergy; 2]).to('TJ')
 RP1Energy      := (Launch[Propellant; *] * Propellants[SpecificEnergy; 1]).to('TJ')
 
-// ---------------------------------------------------------------------------
-// Re-entry thermodynamics: temperature, speed, radiation, ablation. The ship
-// comes down belly first through the thickening air; each row is a band of
-// the descent, with the speed at its top and the seconds spent in it. The
-// speeds and dwell times are assumed (the bands total 15 minutes of the
-// ~21 between entry and the landing burn), and the densities are rounded
-// from the standard atmosphere.
+=note[Reentry]
+---------------------------------------------------------------------------
+Re-entry thermodynamics: temperature, speed, radiation, ablation. The ship
+comes down belly first through the thickening air; each row is a band of
+the descent, with the speed at its top and the seconds spent in it. The
+speeds and dwell times are assumed (the bands total 15 minutes of the
+~21 between entry and the landing burn), and the densities are rounded
+from the standard atmosphere.
+=end note
 
 sheet Reentry
 
@@ -267,7 +279,9 @@ Radiated  := (Emissivity * Sigma * WallTemp ** 4).to('kW.m^-2')
 Recession := (HeatFlux / (HeatOfAblation * AblatorDensity) * Dwell).to('mm')
 HeatLoad  := (HeatFlux * Dwell).to('MJ.m^-2')
 
-// The extremes and totals of the descent, and the ship's energy at entry.
+=note[Peak]
+The extremes and totals of the descent, and the ship's energy at entry.
+=end note
 sheet Peak
 
 | Item          | Value                                                              | What                                                     |

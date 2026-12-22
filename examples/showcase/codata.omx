@@ -1,11 +1,13 @@
-// CODATA 2022 recommended values of the fundamental physical constants,
-// from the NIST wall chart (NIST SP 961, May 2024):
-// https://physics.nist.gov/cuu/pdf/wall_2022.pdf
-//
-// Each value is a Quantity with its standard uncertainty in the last digits,
-// `6.674_30(15)e-11m^3.kg^-1.s^-2`. The seven constants that define the SI
-// are exact and carry none. The Checks sheet reproduces some of the derived
-// constants from the exact ones, to see that they agree with the chart.
+=note[Constants]
+CODATA 2022 recommended values of the fundamental physical constants,
+from the NIST wall chart (NIST SP 961, May 2024):
+https://physics.nist.gov/cuu/pdf/wall_2022.pdf
+
+Each value is a Quantity with its standard uncertainty in the last digits,
+`6.674_30(15)e-11m^3.kg^-1.s^-2`. The seven constants that define the SI
+are exact and carry none. The Checks sheet reproduces some of the derived
+constants from the exact ones, to see that they agree with the chart.
+=end note
 
 sheet Constants
 

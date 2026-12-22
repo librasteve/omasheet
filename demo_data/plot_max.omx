@@ -1,4 +1,6 @@
-// 1,000 rows, a good size for a plot (it takes up to 9,999): try each kind of plot here.
+=note[Signal]
+1,000 rows, a good size for a plot (it takes up to 9,999): try each kind of plot here.
+=end note
 
 sheet Signal
 

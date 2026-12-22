@@ -3277,6 +3277,79 @@ impl Document {
         &self.snapshot
     }
 
+    /// The file's notes, in the order written: each one's target as it is
+    /// written between the brackets, and its text.
+    pub fn notes(&self) -> Vec<(String, String)> {
+        self.ast()
+            .notes
+            .iter()
+            .map(|n| (n.target.clone(), n.text.clone()))
+            .collect()
+    }
+
+    /// Give what `target` (`Sales`, `Sales.Revenue`, `Sales[;3]`,
+    /// `Sales[Revenue;3]`, or empty for the file) says: a note is made or
+    /// changed, or taken out where `text` is empty. One line is written as a
+    /// one-liner, more as a block. A new note goes just over its sheet.
+    pub fn set_note(&mut self, target: &str, text: &str) -> Result<(), String> {
+        let Some(parsed) = NoteTarget::parse(target) else {
+            return Err(format!("`{target}` is not what a note can be about"));
+        };
+        let text = text.trim_matches(['\n', '\r']);
+        if text.lines().any(|l| l.trim() == "=end note") {
+            return Err("a note cannot hold a line `=end note`".into());
+        }
+        let ast = self.ast();
+        let sheet = parsed.sheet().map(str::to_string);
+        if let Some(name) = &sheet
+            && !ast.sheets.iter().any(|t| &t.name == name)
+        {
+            return Err(format!("there is no sheet `{name}`"));
+        }
+        let key = parsed.text();
+        let same: Vec<_> = ast
+            .notes
+            .iter()
+            .filter(|n| NoteTarget::parse(&n.target).is_some_and(|t| t.text() == key))
+            .collect();
+        let written = if text.trim().is_empty() {
+            String::new()
+        } else if text.contains('\n') {
+            format!("=note[{key}]\n{text}\n=end note\n")
+        } else {
+            format!("=note[{key}] {}\n", text.trim())
+        };
+        let written = if key.is_empty() {
+            written.replacen("=note[]", "=note", 1)
+        } else {
+            written
+        };
+        let mut out = self.text.clone();
+        let line_start = |t: &str, at: usize| t[..at].rfind('\n').map_or(0, |k| k + 1);
+        let line_after = |t: &str, at: usize| t[at..].find('\n').map_or(t.len(), |k| at + k + 1);
+        // Every note of the target goes, the first one's place taking the new text.
+        for (k, n) in same.iter().enumerate().rev() {
+            let (a, b) = (
+                line_start(&out, n.span.start as usize),
+                line_after(&out, n.span.end as usize),
+            );
+            out.replace_range(a..b, if k == 0 { &written } else { "" });
+        }
+        if same.is_empty() && !written.is_empty() {
+            let at = match ast.sheets.iter().find(|t| Some(&t.name) == sheet.as_ref()) {
+                Some(decl) => line_start(&out, decl.span.start as usize),
+                None => 0,
+            };
+            // Under the notes already over the sheet, and before the sheet.
+            out.insert_str(at, &written);
+            if sheet.is_none() && !out[at + written.len()..].starts_with('\n') {
+                out.insert(at + written.len(), '\n');
+            }
+        }
+        self.commit(out);
+        Ok(())
+    }
+
     /// The names of the file's plots, in the order written.
     pub fn plots(&self) -> Vec<String> {
         self.engine
@@ -6847,7 +6920,20 @@ impl Document {
         }
         // A formula must read what it read: a name that now means something
         // else, or nothing, is a rename not to make.
-        if compile(&text, 0).1.len() != compile(&self.text, 0).1.len() {
+        // The notes follow the sheet, so they are not what is checked.
+        let follow = |t: &NoteTarget| {
+            let to = |s: &String| if *s == old { new.clone() } else { s.clone() };
+            Some(match t {
+                NoteTarget::File => NoteTarget::File,
+                NoteTarget::Sheet(s) => NoteTarget::Sheet(to(s)),
+                NoteTarget::Column(s, c) => NoteTarget::Column(to(s), c.clone()),
+                NoteTarget::Row(s, r) => NoteTarget::Row(to(s), *r),
+                NoteTarget::Cell(s, c, r) => NoteTarget::Cell(to(s), c.clone(), *r),
+            })
+        };
+        if compile(&retarget_notes(&text, &follow), 0).1.len()
+            != compile(&self.text, 0).1.len()
+        {
             return Err(format!(
                 "renaming to `{new}` would change what a formula refers to"
             ));
@@ -6859,16 +6945,7 @@ impl Document {
                 text = Grid::of(decl).write(decl, &text);
             }
         }
-        self.commit_following(text, &|t| {
-            let to = |s: &String| if *s == old { new.clone() } else { s.clone() };
-            Some(match t {
-                NoteTarget::File => NoteTarget::File,
-                NoteTarget::Sheet(s) => NoteTarget::Sheet(to(s)),
-                NoteTarget::Column(s, c) => NoteTarget::Column(to(s), c.clone()),
-                NoteTarget::Row(s, r) => NoteTarget::Row(to(s), *r),
-                NoteTarget::Cell(s, c, r) => NoteTarget::Cell(to(s), c.clone(), *r),
-            })
-        });
+        self.commit_following(text, &follow);
         Ok(())
     }
 
@@ -6926,34 +7003,35 @@ impl Document {
     /// start of its line: the `//` comment lines and the notes about it
     /// above it, with the blank lines between them. Blank lines above all
     /// of it stay where they are.
-    fn over_sheet(&self, text: &str, mut start: usize, name: &str) -> usize {
+    fn over_sheet(&self, text: &str, start: usize, name: &str) -> usize {
+        let notes = parse_file(text, 0, &mut Vec::new()).notes;
         let mut found = start;
         let mut probe = start;
         loop {
             // Skip the blank lines directly above.
+            let mut gap = false;
             while probe > 0 {
                 let above = text[..probe - 1].rfind('\n').map_or(0, |k| k + 1);
                 if !text[above..probe].trim().is_empty() {
                     break;
                 }
                 probe = above;
+                gap = true;
             }
             if probe == 0 {
                 break;
             }
             let above = text[..probe - 1].rfind('\n').map_or(0, |k| k + 1);
-            let line = text[above..probe].trim();
-            if line.starts_with("//") {
+            // A `//` line is the sheet's only when nothing lies between.
+            if text[above..probe].trim().starts_with("//") && !gap {
                 probe = above;
                 found = above;
-                start = above;
                 continue;
             }
-            // A note: a one-liner, or the end of a block.
-            let note = parse_file(text, 0, &mut Vec::new())
-                .notes
-                .into_iter()
-                .find(|n| n.span.end as usize <= probe && n.span.end as usize > above);
+            // A note about the sheet: a one-liner, or the end of a block.
+            let note = notes
+                .iter()
+                .find(|n| (n.span.end as usize) > above && (n.span.end as usize) <= probe);
             match note {
                 Some(n) if NoteTarget::parse(&n.target).is_some_and(|t| t.sheet() == Some(name)) => {
                     let first = text[..n.span.start as usize]
@@ -6961,12 +7039,10 @@ impl Document {
                         .map_or(0, |k| k + 1);
                     probe = first;
                     found = first;
-                    start = first;
                 }
                 _ => break,
             }
         }
-        let _ = start;
         found
     }
 
@@ -11763,6 +11839,55 @@ mod tests {
         assert!(doc.text().contains("| 1 |\n\n// Three\nsheet V"));
         doc.move_sheet(1, 0).unwrap();
         assert_eq!(doc.text(), text);
+    }
+
+    const NOTED: &str = "=note[T] About T\n=note[T.A] The A\n=note[T[A;2]] Third\n\n\nsheet T\n\n| A |\n| - |\n| 1 |\n| 2 |\n| 3 |\n\nsheet U\n\n| X |\n| - |\n| 9 |\n";
+
+    #[test]
+    fn a_note_moves_with_its_sheet_across_a_gap() {
+        let mut doc = Document::from_text(NOTED);
+        doc.move_sheet(0, 1).unwrap();
+        let text = doc.text().to_string();
+        assert!(text.find("sheet U").unwrap() < text.find("=note[T] About T").unwrap());
+        assert!(doc.snapshot().problems.is_empty());
+        doc.move_sheet(1, 0).unwrap();
+        assert!(doc.text().starts_with("=note[T] About T"));
+    }
+
+    #[test]
+    fn a_note_follows_a_renamed_sheet_and_column() {
+        let mut doc = Document::from_text(NOTED);
+        doc.rename_sheet(0, "Tab").unwrap();
+        assert!(doc.text().contains("=note[Tab] About T"));
+        assert!(doc.text().contains("=note[Tab.A] The A"));
+        assert!(doc.text().contains("=note[Tab[A;2]] Third"));
+        doc.rename_column(0, 0, "B").unwrap();
+        assert!(doc.text().contains("=note[Tab.B] The A"));
+        assert!(doc.text().contains("=note[Tab[B;2]] Third"));
+        assert!(doc.snapshot().problems.is_empty());
+    }
+
+    #[test]
+    fn a_note_follows_rows_inserted_and_deleted() {
+        let mut doc = Document::from_text(NOTED);
+        doc.insert_rows(0, 0, 2);
+        assert!(doc.text().contains("=note[T[A;4]] Third"));
+        doc.delete_rows(0, 0, 2);
+        assert!(doc.text().contains("=note[T[A;2]] Third"));
+        doc.delete_rows(0, 2, 1);
+        assert!(!doc.text().contains("Third"));
+        assert!(doc.text().contains("=note[T.A] The A"));
+    }
+
+    #[test]
+    fn a_note_goes_with_a_deleted_column_or_sheet() {
+        let text = NOTED.replace("| A |\n| - |\n| 1 |\n| 2 |\n| 3 |", "| A | B |\n| - | - |\n| 1 | 4 |\n| 2 | 5 |\n| 3 | 6 |");
+        let mut doc = Document::from_text(&text);
+        doc.delete_columns(0, 0, 1).unwrap();
+        assert!(!doc.text().contains("The A") && !doc.text().contains("Third"));
+        assert!(doc.text().contains("=note[T] About T"));
+        doc.delete_sheet(0).unwrap();
+        assert!(!doc.text().contains("=note[T]"));
     }
 
     #[test]

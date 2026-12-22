@@ -61,6 +61,14 @@ pub mod qobject {
         /// The whole file as JSON: sheets, constants and problems.
         #[qinvokable]
         fn snapshot_json(self: &File) -> QString;
+        /// The file's notes as JSON, `[{"target": "Sales.Revenue", "text": "..."}]`,
+        /// in the order written.
+        #[qinvokable]
+        fn notes_json(self: &File) -> QString;
+        /// Give what `target` says as a note, or take it out with an empty
+        /// `text`. The problem, or empty.
+        #[qinvokable]
+        fn set_note(self: Pin<&mut File>, target: &QString, text: &QString) -> QString;
         /// The names of the file's plots, as a JSON list of strings.
         #[qinvokable]
         fn plots_json(self: &File) -> QString;
@@ -965,6 +973,27 @@ impl qobject::File {
             None => PathBuf::new(),
         };
         self.as_mut().rust_mut().doc.set_base(dir);
+    }
+
+    fn notes_json(&self) -> QString {
+        let mut out = String::from("[");
+        for (i, (target, text)) in self.rust().doc.notes().iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str("{\"target\":");
+            json::string(&mut out, target);
+            out.push_str(",\"text\":");
+            json::string(&mut out, text);
+            out.push('}');
+        }
+        out.push(']');
+        QString::from(&out)
+    }
+
+    fn set_note(self: Pin<&mut Self>, target: &QString, text: &QString) -> QString {
+        let (target, text) = (target.to_string(), text.to_string());
+        self.try_edit(|doc| doc.set_note(&target, &text))
     }
 
     fn plots_json(&self) -> QString {

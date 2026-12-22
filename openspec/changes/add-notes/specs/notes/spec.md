@@ -30,10 +30,10 @@
 
 #### Scenario: The notes pane
 - **WHEN** the notes icon is pressed
-- **THEN** the pane opens at the far left or the top, and again closes it
+- **THEN** the pane opens, with the note of the sheet, at the far left or below the grid as its placement icons say, and again closes it; the dots of the notes on columns, rows and cells show only while it is open
 
 #### Scenario: Source and preview
-- **WHEN** the toggle of a note in the pane is pressed
+- **WHEN** the pencil or the eye of a note is pressed
 - **THEN** it shows its Markdown to edit, or the Markdown rendered
 
 #### Scenario: Hover and pin
@@ -53,8 +53,8 @@
 ### Requirement: Descriptions
 
 #### Scenario: A sheet or a view
-- **WHEN** a `//` block lies directly above a `sheet` or `view`
-- **THEN** lint says to write `=note[Name]`
+- **WHEN** a sheet or a view has a description
+- **THEN** it is written as a note, `=note[Name]`
 
 #### Scenario: A function
 - **WHEN** a `//` block lies above an `fn` or a `const`

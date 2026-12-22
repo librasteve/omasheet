@@ -36,8 +36,10 @@ fn YearsTo(d, from, v) = ((d - from) / v).to('s') / Year
 // before it if the years are negative.
 fn DateAfter(years) = Epoch + round(years * 365.25).Integer()
 
-// Each row is a place or a probe, nearest first, with its distance from the
-// Sun in the unit that reads best and the rest worked from it.
+=note[Voyager]
+Each row is a place or a probe, nearest first, with its distance from the
+Sun in the unit that reads best and the rest worked from it.
+=end note
 sheet Voyager
 
 Place    : String

@@ -1,11 +1,13 @@
-// Sequences. `terms ... limit` fills a column: the terms given start it,
-// and the rest follow the rule. `$-1` is the term before this one, `$-2`
-// the one before that. With no rule the step is taken from the terms, as a
-// difference or as a ratio. `Inf` runs to the end of the column; any other
-// limit stops there and leaves the rows after it empty.
-//
-// A row of `*` written once with `xx 21` after it is that row 21 times: the
-// sheet's length, without a line for each row.
+=note[Numbers]
+Sequences. `terms ... limit` fills a column: the terms given start it,
+and the rest follow the rule. `$-1` is the term before this one, `$-2`
+the one before that. With no rule the step is taken from the terms, as a
+difference or as a ratio. `Inf` runs to the end of the column; any other
+limit stops there and leaves the rows after it empty.
+
+A row of `*` written once with `xx 21` after it is that row 21 times: the
+sheet's length, without a line for each row.
+=end note
 
 sheet Numbers
 
@@ -88,11 +90,13 @@ Quarter  := 2025-01-15, 2025-04-15 ... Inf
 // `month_end` for the last day of a month, from wherever the sequence starts.
 Due      := month_end(2025-01-10), month_end($-1 + 1.month()) ... Inf
 
-// Chance, as Raku has it. `rand()` is a Float from 0 up to 1. `roll` takes
-// values from a column and puts each back, so a count may pass its length;
-// `pick` deals each once, so it stops at the column's length. What is drawn
-// changes with every run (`--seed 7` repeats one), so this sheet shows only
-// what holds whatever is drawn.
+=note[Chance]
+Chance, as Raku has it. `rand()` is a Float from 0 up to 1. `roll` takes
+values from a column and puts each back, so a count may pass its length;
+`pick` deals each once, so it stops at the column's length. What is drawn
+changes with every run (`--seed 7` repeats one), so this sheet shows only
+what holds whatever is drawn.
+=end note
 
 sheet Chance
 
@@ -159,11 +163,13 @@ Interest := Opening * Rate
 Payment  := £300
 Closing  := Opening + Interest - Payment
 
-// `xx` in a formula repeats a value or a vector, as Raku's does, and `++`
-// puts two one after the other. `xx` binds more loosely than a sum, and `++`
-// more loosely than `xx`. A column's formula that gives a whole vector, and
-// reads no row of its own, fills the column from the top: it is worked out
-// once, so `(1..6).roll() xx 6` would be six rolls down the column.
+=note[Repeat]
+`xx` in a formula repeats a value or a vector, as Raku's does, and `++`
+puts two one after the other. `xx` binds more loosely than a sum, and `++`
+more loosely than `xx`. A column's formula that gives a whole vector, and
+reads no row of its own, fills the column from the top: it is worked out
+once, so `(1..6).roll() xx 6` would be six rolls down the column.
+=end note
 
 sheet Repeat
 
@@ -178,9 +184,11 @@ Spread  := 1 + 1 xx 6
 Padded  := Loan.Month.head(4) ++ ('' xx 2)
 N       := 1..6
 
-// Shorter than the sheet, the rows after it are empty, as a sequence's limit
-// leaves them; longer is an error. A formula that reads its own row is one
-// value a row, as before, and so is one value alone.
+=note[Short]
+Shorter than the sheet, the rows after it are empty, as a sequence's limit
+leaves them; longer is an error. A formula that reads its own row is one
+value a row, as before, and so is one value alone.
+=end note
 
 sheet Short
 

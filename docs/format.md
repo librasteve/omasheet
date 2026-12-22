@@ -573,6 +573,8 @@ sheet Orders
 - A note with its text on the same line is a one-liner and takes no `=end note`: `=note Here is a note`, or `=note[Orders.Qty] Units sold`.
 - A note is tied to what it names, not to the line after it: blank lines may separate it from its sheet, and it goes where its sheet goes.
 - A sheet may hold notes alone, with no table.
+- The description of a sheet or a view is a note, `=note[Name]`, written over it; `//` is for one-line comments and for what describes an `fn` or a `const`.
+- A report shows a sheet's note above its table and the others under it; an `.xlsx` export writes them as cell notes (a sheet's on the first header cell, a row's on its first cell); CSV, JSON and Parquet hold values only, and say that notes were left out.
 - A note does not calculate. `omasheet print --notes` prints them after the sheets.
 - `//` stays for a one-line comment and for the description of a `fn` or `const`.
 

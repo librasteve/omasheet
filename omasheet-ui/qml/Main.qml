@@ -712,9 +712,98 @@ ApplicationWindow {
         return text.length > 28 ? text.substring(0, 27) + "\u2026" : text;
     }
     Timer { id: plotTimer; interval: 150; onTriggered: win.drawPlot() }
+
+    // ---- notes ---------------------------------------------------------------
+    // The notes pane stands at the far left, as the plots do at the right: the
+    // notes about the file, this sheet, its columns, rows and cells, each a
+    // Markdown card that is shown rendered and edited as source. A note about
+    // a column, row or cell is also shown by hovering it, and pinned from the
+    // right-click menu.
+    property bool showNotes: false
+    // Every note of the file, `{target, text}`, as it was last read.
+    property var noteList: []
+    // What the pane lists: the note of this sheet, `{target, text}`.
+    property var noteCards: []
+    // The notes of this sheet, by `s`, `c:Column`, `r:3` and `x:Column:3`.
+    property var noteMap: ({})
+    // Beside the grid, at the far left, or below it: the mirror of the
+    // plots' settings, which stand beside the plot or under it.
+    property bool notesBelow: false
+    // The size as dragged, 0 until it is.
+    property real notesPref: 0
+    property real notesTall: 0
+    readonly property int notesWidth: Math.round(Math.max(fontSize * 12, Math.min(notesPref > 0 ? notesPref : fontSize * 22, width * 0.6)))
+    readonly property int notesHeight: Math.round(Math.max(fontSize * 8, Math.min(notesTall > 0 ? notesTall : fontSize * 13, height * 0.6)))
+    // Where the notes below the grid end on the right: at the plots.
+    readonly property int notesRight: width - (showPlot ? plotTotalWidth : showPreview ? previewWidth : 0)
+    // What the notes take off the foot, for the plots beside them to take back.
+    readonly property int notesInset: showNotes && !showSource && notesBelow ? notesHeight : 0
+    // What a target says as `{kind, sheet, col, row}`, or null.
+    function parseNote(target) {
+        var m;
+        if (target.length === 0) return {kind: "file", sheet: "", col: "", row: -1};
+        if ((m = /^(\w+)$/.exec(target))) return {kind: "sheet", sheet: m[1], col: "", row: -1};
+        if ((m = /^(\w+)\.(\w+)$/.exec(target))) return {kind: "column", sheet: m[1], col: m[2], row: -1};
+        if ((m = /^(\w+)\[\s*;\s*(\d+)\s*\]$/.exec(target))) return {kind: "row", sheet: m[1], col: "", row: parseInt(m[2])};
+        if ((m = /^(\w+)\[\s*(\w+)\s*;\s*(\d+)\s*\]$/.exec(target))) return {kind: "cell", sheet: m[1], col: m[2], row: parseInt(m[3])};
+        return null;
+    }
+    function noteTextFor(target) {
+        for (var i = 0; i < noteList.length; i++)
+            if (noteList[i].target.replace(/\s+/g, "") === target.replace(/\s+/g, ""))
+                return noteList[i].text;
+        return "";
+    }
+    function drawNotes() {
+        var all = [];
+        try { all = JSON.parse(file.notesJson()); } catch (e) { all = []; }
+        if (JSON.stringify(all) !== JSON.stringify(noteList))
+            noteList = all;
+        var here = tabs.length > 0 && !sheet.isConsts ? sheet.name : "";
+        var map = {}, cards = [];
+        if (here.length > 0)
+            cards.push({target: here, text: noteTextFor(here)});
+        for (var i = 0; i < all.length; i++) {
+            var t = parseNote(all[i].target);
+            if (!t || t.sheet !== here) continue;
+            if (t.kind === "sheet") map["s"] = all[i].text;
+            else if (t.kind === "column") map["c:" + t.col] = all[i].text;
+            else if (t.kind === "row") map["r:" + t.row] = all[i].text;
+            else if (t.kind === "cell") map["x:" + t.col + ":" + t.row] = all[i].text;
+        }
+        if (JSON.stringify(map) !== JSON.stringify(noteMap))
+            noteMap = map;
+        if (JSON.stringify(cards) !== JSON.stringify(noteCards))
+            noteCards = cards;
+    }
+    // What the selection is, as something a note can be about: `{target}`.
+    function selectionNoteTarget() {
+        if (tabs.length === 0 || sheet.isConsts) return null;
+        var n = sheet.name;
+        if (selKind === "all") return {target: n};
+        if (selKind === "column" && sheet.columns[selLeft])
+            return {target: n + "." + sheet.columns[selLeft].name};
+        if (selKind === "row") return {target: n + "[;" + selTop + "]"};
+        var c = sheet.columns[curCol];
+        return c ? {target: n + "[" + c.name + ";" + curRow + "]"} : null;
+    }
+    function saveNote(target, text) {
+        var problem = file.setNote(target, text);
+        if (problem.length > 0) notice = problem;
+    }
+    function pinNote() {
+        var t = selectionNoteTarget();
+        if (!t) return;
+        notePin.target = t.target;
+        notePin.x = Math.max(8, Math.min(cellMenu.x, win.width - notePin.width - 8));
+        notePin.y = Math.max(8, Math.min(cellMenu.y, win.height - 240));
+        notePin.open();
+    }
+    Timer { id: notesTimer; interval: 100; onTriggered: win.drawNotes() }
+    onShowNotesChanged: notesTimer.restart()
     Connections {
         target: file
-        function onRevisionChanged() { plotTimer.restart(); }
+        function onRevisionChanged() { plotTimer.restart(); notesTimer.restart(); }
         function onThemeForegroundChanged() { plotTimer.restart(); }
     }
     // Take the source as it has been edited: one step to undo.
@@ -2034,7 +2123,7 @@ ApplicationWindow {
         onTriggered: win.rowTops = win.wrapCols.length === 0 || win.shownCount > 3000 ? null : win.wrapTops()
     }
     onWrapColsChanged: wrapTimer.restart()
-    onSheetChanged: { wrapTimer.restart(); updateFilterSpec(); }
+    onSheetChanged: { wrapTimer.restart(); updateFilterSpec(); notesTimer.restart(); }
     onShownCountChanged: wrapTimer.restart()
     onColWidthsChanged: wrapTimer.restart()
     function wrapTops() {
@@ -2770,6 +2859,251 @@ ApplicationWindow {
             verticalAlignment: Image.AlignTop
             sourceSize.width: parent.drawW * Screen.devicePixelRatio
             sourceSize.height: parent.drawH * Screen.devicePixelRatio
+        }
+    }
+
+    // A note: its words as rendered Markdown, or as source to edit, as a
+    // Markdown cell of a notebook is. The pencil in its head, or a double
+    // click on the words, edits; the eye, Ctrl-Enter, or leaving the text
+    // keeps what was typed.
+    component NoteCard: Rectangle {
+        id: card
+        property string target: ""
+        property string noteText: ""
+        property bool source: false
+        // A cross in the head, for a note that stands over the sheet.
+        property bool closable: false
+        signal keep(string target, string text)
+        signal closed()
+        color: win.pageColor
+        border.color: win.lineColor
+        radius: 4
+        implicitHeight: cardColumn.implicitHeight + 14
+        Component.onCompleted: source = false
+        function finish() {
+            if (editor.text !== noteText)
+                card.keep(target, editor.text);
+        }
+        function toggle() {
+            if (card.source) card.finish();
+            card.source = !card.source;
+            if (card.source) editor.forceActiveFocus();
+        }
+        onNoteTextChanged: if (!editor.activeFocus) editor.text = noteText
+        ColumnLayout {
+            id: cardColumn
+            x: 8
+            y: 7
+            width: parent.width - 16
+            spacing: 4
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 2
+                Text {
+                    Layout.fillWidth: true
+                    text: "Note"
+                    color: win.mutedColor
+                    font.family: win.font.family
+                    font.pixelSize: win.captionSize
+                }
+                // As GitHub does: a pencil to write, an eye to see it rendered.
+                Item {
+                    Layout.preferredWidth: win.fontSize * 1.6
+                    Layout.preferredHeight: win.fontSize * 1.6
+                    NoteIcon {
+                        anchors.centerIn: parent
+                        width: win.fontSize * 1.1
+                        height: win.fontSize * 1.1
+                        kind: card.source ? "eye" : "pencil"
+                        ink: toggleArea.containsMouse ? win.accentColor : win.mutedColor
+                    }
+                    MouseArea {
+                        id: toggleArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: card.toggle()
+                        onContainsMouseChanged: win.hover(this, containsMouse ? (card.source ? "Preview the note" : "Edit the note as Markdown") : "", false)
+                        Component.onDestruction: win.hover(this, "", false)
+                    }
+                }
+                Item {
+                    visible: card.closable
+                    Layout.preferredWidth: win.fontSize * 1.6
+                    Layout.preferredHeight: win.fontSize * 1.6
+                    NoteIcon {
+                        anchors.centerIn: parent
+                        width: win.fontSize * 0.9
+                        height: win.fontSize * 0.9
+                        kind: "close"
+                        ink: closeArea.containsMouse ? win.accentColor : win.mutedColor
+                    }
+                    MouseArea {
+                        id: closeArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: { card.finish(); card.closed(); }
+                    }
+                }
+            }
+            // Source and preview stand in the same place and the card is as high as
+            // the taller of them, so that the words do not jump as it is toggled.
+            Item {
+                Layout.fillWidth: true
+                implicitHeight: Math.max(editor.implicitHeight, preview.implicitHeight)
+            TextArea {
+                id: editor
+                visible: card.source
+                width: parent.width
+                text: card.noteText
+                wrapMode: TextEdit.Wrap
+                selectByMouse: true
+                color: win.textColor
+                font.family: win.font.family
+                font.pixelSize: win.fontSize
+                placeholderText: "Markdown"
+                background: null
+                padding: 0
+                topPadding: 0
+                bottomPadding: 0
+                leftPadding: 0
+                rightPadding: 0
+                onActiveFocusChanged: if (!activeFocus) card.finish()
+                Keys.onPressed: function(event) {
+                    var ctrl = event.modifiers & (Qt.ControlModifier | Qt.MetaModifier);
+                    if (ctrl && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                        card.finish();
+                        card.source = false;
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Escape) {
+                        text = card.noteText;
+                        card.source = false;
+                        event.accepted = true;
+                    }
+                }
+            }
+            Text {
+                id: preview
+                visible: !card.source
+                width: parent.width
+                text: card.noteText.length > 0 ? card.noteText : "Double-click to write a note"
+                textFormat: card.noteText.length > 0 ? Text.MarkdownText : Text.PlainText
+                wrapMode: Text.Wrap
+                color: card.noteText.length > 0 ? win.textColor : win.mutedColor
+                font.family: win.font.family
+                font.pixelSize: win.fontSize
+                onLinkActivated: function(link) { Qt.openUrlExternally(link); }
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    onDoubleTapped: {
+                        card.source = true;
+                        editor.forceActiveFocus();
+                    }
+                }
+            }
+            }
+        }
+    }
+
+    // A dot in the top left corner of what has a note, and the note, rendered,
+    // in a tip while the pointer is on it. Both go with the notes icon.
+    component NoteTip: Item {
+        id: noted
+        property string text: ""
+        anchors.fill: parent
+        visible: text.length > 0 && win.showNotes
+        Rectangle {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.margins: 1
+            width: 6
+            height: 6
+            radius: 3
+            color: win.accentColor
+        }
+        HoverHandler { id: noteHover }
+        ToolTip {
+            visible: noteHover.hovered && noted.visible && !win.editing
+            delay: 400
+            width: win.fontSize * 24
+            padding: 8
+            contentItem: Column {
+                spacing: 3
+                Text {
+                    text: "Note"
+                    color: win.mutedColor
+                    font.family: win.font.family
+                    font.pixelSize: win.captionSize
+                }
+                Text {
+                    width: parent.width
+                    text: noted.text
+                    textFormat: Text.MarkdownText
+                    wrapMode: Text.Wrap
+                    color: win.textColor
+                    font.family: win.font.family
+                    font.pixelSize: win.fontSize
+                }
+            }
+            background: Rectangle {
+                color: win.pageColor
+                border.color: win.lineColor
+                radius: 4
+            }
+        }
+    }
+
+    // The pictures of the notes: a page, a pencil, an eye and a cross, in one ink.
+    component NoteIcon: Canvas {
+        property string kind: "note"
+        property color ink: win.mutedColor
+        onKindChanged: requestPaint()
+        onInkChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onPaint: {
+            var c = getContext("2d");
+            c.reset();
+            if (width < 4 || height < 4)
+                return;
+            var w = width, h = height, m = Math.min(w, h);
+            c.strokeStyle = ink;
+            c.lineWidth = Math.max(1.3, m * 0.1);
+            c.lineJoin = "round";
+            c.lineCap = "round";
+            c.beginPath();
+            if (kind === "eye") {
+                c.moveTo(w * 0.04, h * 0.5);
+                c.quadraticCurveTo(w * 0.5, h * -0.15, w * 0.96, h * 0.5);
+                c.quadraticCurveTo(w * 0.5, h * 1.15, w * 0.04, h * 0.5);
+                c.stroke();
+                c.beginPath();
+                c.arc(w * 0.5, h * 0.5, m * 0.17, 0, 2 * Math.PI);
+            } else if (kind === "pencil") {
+                c.moveTo(w * 0.14, h * 0.86);
+                c.lineTo(w * 0.2, h * 0.62);
+                c.lineTo(w * 0.66, h * 0.16);
+                c.lineTo(w * 0.84, h * 0.34);
+                c.lineTo(w * 0.38, h * 0.8);
+                c.closePath();
+                c.moveTo(w * 0.56, h * 0.26);
+                c.lineTo(w * 0.74, h * 0.44);
+            } else if (kind === "close") {
+                c.moveTo(w * 0.2, h * 0.2);
+                c.lineTo(w * 0.8, h * 0.8);
+                c.moveTo(w * 0.8, h * 0.2);
+                c.lineTo(w * 0.2, h * 0.8);
+            } else {
+                c.rect(w * 0.2, h * 0.08, w * 0.6, h * 0.84);
+                c.moveTo(w * 0.34, h * 0.32);
+                c.lineTo(w * 0.66, h * 0.32);
+                c.moveTo(w * 0.34, h * 0.5);
+                c.lineTo(w * 0.66, h * 0.5);
+                c.moveTo(w * 0.34, h * 0.68);
+                c.lineTo(w * 0.52, h * 0.68);
+            }
+            c.stroke();
         }
     }
 
@@ -5881,6 +6215,9 @@ ApplicationWindow {
             visible: !win.showSource
             // The plot pane or the preview takes the right of it.
             Layout.rightMargin: win.showPlot ? win.plotTotalWidth : win.showPreview ? win.previewWidth : 0
+            // The notes take the left of it, or the top.
+            Layout.leftMargin: win.showNotes && !win.showSource && !win.notesBelow ? win.notesWidth : 0
+            Layout.bottomMargin: win.notesInset
             focus: true
 
             Keys.onPressed: function(event) {
@@ -6157,6 +6494,7 @@ ApplicationWindow {
                                 z: index < win.frozenCols ? 4 : 0
                                 transform: Translate { x: headCell.index < win.frozenCols ? hflick.contentX : 0 }
                                 readonly property var column: win.sheet.columns[index]
+                                NoteTip { text: headCell.column ? win.noteMap["c:" + headCell.column.name] || "" : "" }
                                 // The name is being typed over, in place.
                                 property bool renaming: false
                                 Connections {
@@ -6609,6 +6947,7 @@ ApplicationWindow {
                                     font.pixelSize: win.captionSize
                                 }
                                 Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: win.lineColor }
+                                NoteTip { text: win.noteMap["r:" + rowItem.row] || "" }
                                 Rectangle { visible: !!win.rowEnds[rowItem.row]; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: win.blockLineColor }
                                 Rectangle { visible: !!win.rowSeams[rowItem.row]; anchors.bottom: parent.bottom; anchors.bottomMargin: 3; width: parent.width; height: 1; color: win.blockLineColor }
                                 Rectangle { visible: !!win.rowSeams.lead && rowItem.row === win.firstRow; anchors.top: parent.top; width: parent.width; height: 1; color: win.blockLineColor }
@@ -6940,6 +7279,7 @@ ApplicationWindow {
                                         opacity: 0.6
                                     }
 
+                                    NoteTip { text: cellItem.column ? win.noteMap["x:" + cellItem.column.name + ":" + cellItem.row] || "" : "" }
                                     MouseArea {
                                         id: cellArea
                                         anchors.fill: parent
@@ -7732,6 +8072,7 @@ ApplicationWindow {
                 // Lit while the file defines functions of its own, as `plot` is while it has plots.
                 FooterButton { id: fnButton; label: "fn()"; quiet: true; lit: file.revision >= 0 && file.hasCustomFunctions(); tip: "The functions, and the ones this file defines (F1)"; onClicked: functionsDialog.open() }
                 FooterButton { id: plotButton; label: "plot"; bars: true; quiet: true; active: win.showPlot; lit: win.plotNames.length > 0; tip: "Show the plots of the file (F7)"; onClicked: win.showPlot = !win.showPlot }
+                FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; active: win.showNotes; lit: win.noteList.length > 0; tip: "Show the notes of the file and the sheet"; onClicked: win.showNotes = !win.showNotes }
                 FooterButton { id: sourceButton; label: "</>"; quiet: true; active: win.showSource; onClicked: win.viewSource(!win.showSource) }
                 FooterButton { id: helpButton; label: "?"; quiet: true; onClicked: helpDialog.open() }
             }
@@ -8027,6 +8368,94 @@ ApplicationWindow {
         }
     }
 
+    // The note of the sheet, at the far left or below the grid, as the plots'
+    // settings stand beside the plot or under it. The grid leaves that side
+    // to it, and it is laid over that.
+    Rectangle {
+        id: notesPane
+        parent: root
+        visible: win.showNotes && !win.showSource
+        x: 0
+        y: win.notesBelow ? grid.y + grid.height : grid.y
+        width: win.notesBelow ? win.notesRight : win.notesWidth
+        height: win.notesBelow ? win.notesHeight : grid.height
+        color: win.pageColor
+        clip: true
+
+        // Where it stands: beside the grid or above it, the one in use lit.
+        Row {
+            id: notesPlace
+            anchors.right: parent.right
+            anchors.rightMargin: 10
+            y: win.notesBelow ? 10 : 4
+            Repeater {
+                model: [false, true]
+                FooterButton {
+                    id: notesPlaceButton
+                    required property bool modelData
+                    active: win.notesBelow === modelData
+                    tip: modelData ? "Notes below the grid" : "Notes beside the grid"
+                    onClicked: win.notesBelow = modelData
+                    PlaceGlyph {
+                        anchors.centerIn: parent
+                        below: notesPlaceButton.modelData
+                        mirror: true
+                        ink: notesPlaceButton.active ? win.accentColor : win.mutedColor
+                    }
+                }
+            }
+        }
+        Flickable {
+            anchors.fill: parent
+            anchors.topMargin: notesPlace.y + notesPlace.height + 4
+            anchors.leftMargin: 8
+            anchors.rightMargin: win.notesBelow ? 8 : 11
+            anchors.bottomMargin: 8
+            contentWidth: width
+            contentHeight: notesColumn.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ColumnLayout {
+                id: notesColumn
+                width: parent.width
+                spacing: 8
+                Repeater {
+                    model: win.noteCards
+                    NoteCard {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        target: modelData.target
+                        noteText: modelData.text
+                        onKeep: function(t, text) { win.saveNote(t, text); }
+                    }
+                }
+            }
+        }
+        // The slider: take hold of the edge to change the width, or, below the
+        // grid, the height. The pane clips, so the line and the grip are inside it.
+        PaneEdge {
+            lineAt: win.notesBelow ? 0 : 6
+            flat: win.notesBelow
+            x: win.notesBelow ? 0 : parent.width - 9
+            y: 0
+            property real startAt: 0
+            property real startSize: 0
+            onPressed: function(mouse) {
+                var at = mapToItem(root, mouse.x, mouse.y);
+                startAt = win.notesBelow ? at.y : at.x;
+                startSize = win.notesBelow ? win.notesHeight : win.notesWidth;
+            }
+            onPositionChanged: function(mouse) {
+                if (!pressed) return;
+                var at = mapToItem(root, mouse.x, mouse.y);
+                if (win.notesBelow)
+                    win.notesTall = startSize - (at.y - startAt);
+                else
+                    win.notesPref = startSize + at.x - startAt;
+            }
+        }
+    }
+
     // The plots of the file, beside the grid. The grid leaves its right side
     // to it, and it is laid over that.
     Rectangle {
@@ -8036,7 +8465,7 @@ ApplicationWindow {
         x: root.width - win.plotTotalWidth
         y: grid.y
         width: win.plotPaneWidth
-        height: grid.height - win.plotSettingsHeight
+        height: grid.height + win.notesInset - win.plotSettingsHeight
         color: win.pageColor
         clip: true
         onWidthChanged: plotTimer.restart()
@@ -8445,9 +8874,9 @@ ApplicationWindow {
             }
         }
         x: root.width - width
-        y: grid.y + grid.height - height
+        y: grid.y + grid.height + win.notesInset - height
         width: win.plotSettingsBelow ? win.plotTotalWidth : win.plotSettingsWidth
-        height: win.plotSettingsBelow ? win.plotSettingsHeight : grid.height
+        height: win.plotSettingsBelow ? win.plotSettingsHeight : grid.height + win.notesInset
         color: win.pageColor
 
         // The edge: take hold of it to change the width of the settings, or,
@@ -9594,6 +10023,8 @@ ApplicationWindow {
     // or its foot.
     component PlaceGlyph: Rectangle {
         property bool below: false
+        // The filled part at the left, not the right; the foot stays the foot.
+        property bool mirror: false
         property color ink: win.mutedColor
         width: Math.round(win.fontSize * 1.15)
         height: Math.round(win.fontSize * 0.95)
@@ -9602,7 +10033,7 @@ ApplicationWindow {
         border.width: 1
         border.color: ink
         Rectangle {
-            x: parent.below ? 2 : parent.width - width - 2
+            x: parent.below || parent.mirror ? 2 : parent.width - width - 2
             y: parent.below ? parent.height - height - 2 : 2
             width: parent.below ? parent.width - 4 : Math.round(parent.width * 0.35)
             height: parent.below ? Math.round(parent.height * 0.35) : parent.height - 4
@@ -10098,6 +10529,8 @@ ApplicationWindow {
         property bool quiet: false
         // Three bars drawn in place of the label: a chart, for the plot pane.
         property bool bars: false
+        // A picture of `NoteIcon` in place of the label.
+        property string glyph: ""
         // The bars in the accent color, open or not: there is a plot to see.
         property bool lit: false
         property color textColor: win.textColor
@@ -10120,7 +10553,7 @@ ApplicationWindow {
             border.color: win.accentColor
             visible: button.activeFocus
         }
-        implicitWidth: bars ? win.fontSize * 2 + 8 : buttonText.implicitWidth + 22
+        implicitWidth: bars || glyph.length > 0 ? win.fontSize * 2 + 8 : buttonText.implicitWidth + 22
         implicitHeight: win.fontSize * 2
         // In the footer's row these keep their width: the tabs, which can
         // scroll, are what gives way when there is not room for everything.
@@ -10146,9 +10579,17 @@ ApplicationWindow {
                 }
             }
         }
+        NoteIcon {
+            visible: button.glyph.length > 0
+            anchors.centerIn: parent
+            width: Math.round(win.fontSize * 1.2)
+            height: Math.round(win.fontSize * 1.2)
+            kind: button.glyph
+            ink: button.active || button.lit ? win.accentColor : win.mutedColor
+        }
         Text {
             id: buttonText
-            visible: !button.bars
+            visible: !button.bars && button.glyph.length === 0
             anchors.centerIn: parent
             text: button.label
             color: button.quiet ? win.mutedColor : button.textColor
@@ -10602,6 +11043,33 @@ ApplicationWindow {
         }
     }
 
+    // A note pinned from the right-click menu: it stays where it was put, over
+    // the sheet, until its cross is pressed.
+    Popup {
+        id: notePin
+        parent: Overlay.overlay
+        property string target: ""
+        width: win.fontSize * 24
+        padding: 6
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onAboutToHide: pinCard.finish()
+        onOpened: if (win.noteTextFor(target).length === 0) pinCard.source = true
+        onClosed: grid.forceActiveFocus()
+        background: Rectangle { color: win.pageColor; border.color: win.lineColor; radius: 4 }
+        contentItem: Item {
+            implicitHeight: pinCard.implicitHeight
+            NoteCard {
+                id: pinCard
+                width: parent.width
+                target: notePin.target
+                closable: true
+                noteText: win.noteTextFor(notePin.target)
+                onKeep: function(t, text) { win.saveNote(t, text); }
+                onClosed: notePin.close()
+            }
+        }
+    }
+
     Menu {
         id: cellMenu
         // Lines picked one by one are copied, cleared or deleted, and
@@ -10655,6 +11123,7 @@ ApplicationWindow {
         // Whole columns take no transposed paste: they take the type, unit and
         // format of the columns copied instead.
         MenuEntry { text: "Paste format"; visible: !win.sheet.isConsts && cellMenu.columns; enabled: win.canPasteFormat && !win.disjoint; onTriggered: win.pasteFormat() }
+        MenuEntry { text: "Note\u2026"; visible: !win.sheet.isConsts; enabled: win.selectionNoteTarget() !== null; onTriggered: win.pinNote() }
         // A calculated column is its formula: there is nothing in it to clear.
         MenuEntry {
             text: "Clear"

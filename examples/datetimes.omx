@@ -72,11 +72,13 @@ Worked := Shifts.Shift.sum().Time()
 First  := Shifts.On.min()
 Days   := (Shifts.On.max() - Shifts.On.min()).Time()
 
-// A column of dates or times shown by a C `strftime` format after its type in
-// brackets, with `%f` for a fraction of a second, glibc's flags, `%-d`, and
-// `%]` for a `]`. The value is unchanged; only how it is shown. Names of days
-// and months are the locale's, which this example prints in the `C` locale, so
-// in English. `%Z` is the zone's abbreviation, `%z` its offset.
+=note[Diary]
+A column of dates or times shown by a C `strftime` format after its type in
+brackets, with `%f` for a fraction of a second, glibc's flags, `%-d`, and
+`%]` for a `]`. The value is unchanged; only how it is shown. Names of days
+and months are the locale's, which this example prints in the `C` locale, so
+in English. `%Z` is the zone's abbreviation, `%z` its offset.
+=end note
 sheet Diary
 
 Day    : Date[%a %-d %b %Y]
@@ -118,8 +120,10 @@ Back    := Tokyo.convert_time_zone('America/New_York')
 // A converted value is still the same instant.
 Same    := Tokyo == Placed
 
-// Noon to noon over three nights in New York: an ordinary one, the night the
-// clocks go forward, and the night they go back.
+=note[Clocks]
+Noon to noon over three nights in New York: an ordinary one, the night the
+clocks go forward, and the night they go back.
+=end note
 sheet Clocks
 
 | Night   | From             | To               | Wall | Elapsed |
@@ -138,11 +142,13 @@ Elapsed := (To.utc() - From.utc()).total_hours()
 // clocks had not gone forward, so through UTC and back it comes out as 03:30.
 const Skipped = (2025-03-09 + 02:30).utc().convert_time_zone('America/New_York')
 
-// A column may keep a zone of its own, whatever the file's is: what is typed
-// into it is the wall clock of that zone, and each value is shown with its
-// offset, which follows that zone's daylight saving: GMT (+00:00), then BST
-// (+01:00). A Parquet file that holds a zone is read, and written, the same
-// way.
+=note[Logs]
+A column may keep a zone of its own, whatever the file's is: what is typed
+into it is the wall clock of that zone, and each value is shown with its
+offset, which follows that zone's daylight saving: GMT (+00:00), then BST
+(+01:00). A Parquet file that holds a zone is read, and written, the same
+way.
+=end note
 sheet Logs
 
 Logged : Datetime("Europe/London")

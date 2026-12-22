@@ -96,9 +96,11 @@ fn DiscountedYears(model, share) = if Left(model, share) > 0 then 0 - ln(Left(mo
 
 // ---- 1. Demand: what a week of work needs ----
 
-// One developer's coding-agent tokens in a week. An assumption, not a
-// measurement: mostly cached input, as in published agent sessions, and sized
-// to cost about what is reported for Claude Code, $13 an active day.
+=note[Workload]
+One developer's coding-agent tokens in a week. An assumption, not a
+measurement: mostly cached input, as in published agent sessions, and sized
+to cost about what is reported for Claude Code, $13 an active day.
+=end note
 sheet Workload
 
 Fresh  : Tokens[Mtok]
@@ -115,7 +117,9 @@ Total  : Tokens[Mtok]
 
 Total := Fresh + Cached + Output
 
-// The rate the week's work needs, on average.
+=note[Throughput]
+The rate the week's work needs, on average.
+=end note
 sheet Throughput
 
 Tokens : Tokens[Mtok]
@@ -131,9 +135,11 @@ Rate := (Tokens / WorkWeek).to('tok.s^-1')
 
 // ---- 2. Options considered: paid and local models, then parts ----
 
-// API prices for each million tokens. Where a cached price was not found it
-// is assumed to be a tenth of the input price. Cache write charges are left
-// out.
+=note[Models]
+API prices for each million tokens. Where a cached price was not found it
+is assumed to be a tenth of the input price. Cache write charges are left
+out.
+=end note
 sheet Models
 
 Input      : Quantity[USD.Mtok^-1; .2f]
@@ -152,9 +158,11 @@ Weekly     : Currency[$USD]
 
 Weekly := Input * Workload.Fresh.sum() + CachedRead * Workload.Cached.sum() + Output * Workload.Output.sum()
 
-// Open models run on Omarchy with Ollama or LM Studio, with community speeds
-// measured on an RX 9070 XT using ROCm. Larger ones spill out of the card's
-// 16GiB. Cached input is taken to cost no time, which flatters them.
+=note[Local]
+Open models run on Omarchy with Ollama or LM Studio, with community speeds
+measured on an RX 9070 XT using ROCm. Larger ones spill out of the card's
+16GiB. Cached input is taken to cost no time, which flatters them.
+=end note
 sheet Local
 
 PromptRate : TokenRate[tok.s^-1; .0f]
@@ -251,7 +259,9 @@ GameValue  := (Gaming * 100 * ($100 / Price)).Decimal()
 // Cinebench points for each $100.
 MultiValue := (MultiCore * ($100 / Price)).Decimal()
 
-// The cards that reach the target, best value first.
+=note[Shortlist]
+The cards that reach the target, best value first.
+=end note
 sheet Shortlist := Gpu |> filter(Fps1440 >= TargetFps) |> sort(Value1440, desc) |> select(Card, Vram, Price, Fps1440, Value1440)
 
 sheet Ram
@@ -308,7 +318,9 @@ Price : Currency[$USD]
 | NuPhy Air75 V3 | 75%    | Low profile                | 139.95 |
 | Lofree Flow100 | 96%    | Low profile                | 169    |
 
-// Change an option here to price another build.
+=note[Builds]
+Change an option here to price another build.
+=end note
 sheet Builds
 
 Tower      : Currency[$USD]
@@ -325,7 +337,9 @@ Tower      := Machine.Price.sum() + Ram[; Option == Memory].Price + Disk[; Optio
 ScreenCost := Display[; Option == Screen].Price
 Total      := Tower + ScreenCost
 
-// ---- 3. Recommendation: the picks, the machine and what it returns ----
+=note[Picks]
+---- 3. Recommendation: the picks, the machine and what it returns ----
+=end note
 
 sheet Picks
 
@@ -368,9 +382,11 @@ PowerPerWeek := PowerCost(LocalShare)
 SavedPerYear := YearSaving(ApiModel, LocalShare)
 MachineCost  := Investment
 
-// Time to break even: how long the savings take to repay the machine, from
-// the day it is bought. Discounted counts later savings at their value after
-// inflation.
+=note[Breakeven]
+Time to break even: how long the savings take to repay the machine, from
+the day it is bought. Discounted counts later savings at their value after
+inflation.
+=end note
 sheet Breakeven
 
 Months     : Decimal[.1f]
@@ -392,7 +408,9 @@ Months     := (YearsToRepay(PaidModel, Share) * 12).Decimal()
 Date       := Bought + (YearsToRepay(PaidModel, Share) * 365.25).round().Integer()
 Discounted := (DiscountedYears(PaidModel, Share) * 12).Decimal()
 
-// The recommended case month by month: savings so far, less the machine.
+=note[Cashflow]
+The recommended case month by month: savings so far, less the machine.
+=end note
 sheet Cashflow
 
 Net : Currency[$USD; .0f]
@@ -452,7 +470,9 @@ Net : Currency[$USD; .0f]
 Month := 0, 1 ... 48
 Net   := YearSaving(ApiModel, LocalShare) * Month / 12 - Investment
 
-// Three years, savings at the end of each, and nothing for the machine after.
+=note[Returns]
+Three years, savings at the end of each, and nothing for the machine after.
+=end note
 sheet Returns
 
 Share      : Percent[.0f]
@@ -479,7 +499,9 @@ ROI        := (YearSaved * 3 / Investment - 1).Percent()
 IRR        := Irr(YearSaved.value().Float(), Investment.value().Float()).Percent()
 RealReturn := ((1 + IRR) / (1 + Inflation) - 1).Percent()
 
-// ---- Sources ----
+=note[Sources]
+---- Sources ----
+=end note
 
 sheet Sources
 
@@ -517,9 +539,11 @@ Link : Url
 | Electricity price                      | https://electricityrateperkwh.com/commercial-rates/                                                                       |
 | Inflation                              | https://www.bls.gov/news.release/cpi.htm                                                                                  |
 
-// The prompts that would rebuild this workbook and its report, in order, for
-// another purchase: change the words in [brackets]. They assume the omasheet
-// skill.
+=note[Prompts]
+The prompts that would rebuild this workbook and its report, in order, for
+another purchase: change the words in [brackets]. They assume the omasheet
+skill.
+=end note
 sheet Prompts
 
 Prompt : String[wrap]

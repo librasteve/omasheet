@@ -1,7 +1,9 @@
-// Number formats: a column of numbers shown by a C `printf` conversion,
-// without its `%`, after its type in brackets. The value is unchanged; only
-// how it is shown. `'` would group the digits by the locale's separator,
-// which this example leaves out so that it prints the same everywhere.
+=note[Manual]
+Number formats: a column of numbers shown by a C `printf` conversion,
+without its `%`, after its type in brackets. The value is unchanged; only
+how it is shown. `'` would group the digits by the locale's separator,
+which this example leaves out so that it prints the same everywhere.
+=end note
 
 sheet Manual
 

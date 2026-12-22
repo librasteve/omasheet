@@ -18,8 +18,10 @@ Hello := `hi I am {Name}, and the answer is {Answer()}`
 Line  := `{Qty} x {Name} at {Price.fmt('.2f')} each`
 Total := `{Name}: {Price * Qty} (braces \{like this\})`
 
-// A template may hold another, and `concat` is the same thing written as a
-// function call.
+=note[Lists]
+A template may hold another, and `concat` is the same thing written as a
+function call.
+=end note
 sheet Lists
 
 | Item | Row |

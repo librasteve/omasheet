@@ -1,23 +1,25 @@
-// Whole numbers in other bases, and the bitwise operations on them.
-//
-//   Registers  Hex, Octal and Binary: literals, formats, conversions, and
-//              which base arithmetic gives; permission bits by shift and mask
-//   Words      the other bitwise operators, on 16-bit words
-//   Totals     aggregates, a negative literal, and bitwise in a cell
-//
-// Hex, Octal and Binary each hold what an Integer holds, shown in base 16, 8
-// or 2; only how it is shown differs. `0xff`, `0o17` and `0b101` are literals
-// of these types, in a cell and in a formula, with the prefix and the hex
-// digits in either case and `_` among the digits. A negative one is shown as
-// its 64-bit two's complement and written `-0xff`. Two numbers of one base
-// give that base, and any other mix an Integer.
-//
-// The bitwise operators are Raku's: `+&`, `+|` and `+^` for and, or and xor,
-// `+^` before a number for its complement, and `+<` and `+>` for the shifts.
-// `+&`, `+<` and `+>` bind as `*` does and `+|` and `+^` as `+` does, so a
-// flag test needs no brackets. A shift keeps the base of the number it
-// shifts, and `+>` fills with the sign. `and`, `or` and `not` stay the
-// Boolean words they are.
+=note[Registers]
+Whole numbers in other bases, and the bitwise operations on them.
+
+  Registers  Hex, Octal and Binary: literals, formats, conversions, and
+             which base arithmetic gives; permission bits by shift and mask
+  Words      the other bitwise operators, on 16-bit words
+  Totals     aggregates, a negative literal, and bitwise in a cell
+
+Hex, Octal and Binary each hold what an Integer holds, shown in base 16, 8
+or 2; only how it is shown differs. `0xff`, `0o17` and `0b101` are literals
+of these types, in a cell and in a formula, with the prefix and the hex
+digits in either case and `_` among the digits. A negative one is shown as
+its 64-bit two's complement and written `-0xff`. Two numbers of one base
+give that base, and any other mix an Integer.
+
+The bitwise operators are Raku's: `+&`, `+|` and `+^` for and, or and xor,
+`+^` before a number for its complement, and `+<` and `+>` for the shifts.
+`+&`, `+<` and `+>` bind as `*` does and `+|` and `+^` as `+` does, so a
+flag test needs no brackets. A shift keeps the base of the number it
+shifts, and `+>` fills with the sign. `and`, `or` and `not` stay the
+Boolean words they are.
+=end note
 
 sheet Registers
 

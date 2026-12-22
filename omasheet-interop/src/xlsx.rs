@@ -646,9 +646,37 @@ pub fn export(
             titles,
         };
         let mut formulas = 0;
+        let noted = omasheet_engine::omx::file::parse_file(text, 0, &mut Vec::new()).notes;
         for &t in &file.sheets {
             let sheet = &file.program.sheets[t];
             let page = book.add_worksheet();
+            // A note is a cell's note: the header's for a sheet or a column.
+            {
+                use omasheet_engine::omx::file::NoteTarget;
+                let at = |c: &str| sheet.cols.iter().position(|k| k.name == c);
+                let mut cells: Vec<((u32, u16), Vec<&str>)> = Vec::new();
+                for n in &noted {
+                    let place = match NoteTarget::parse(&n.target) {
+                        Some(NoteTarget::Sheet(s)) if s == sheet.name => Some((0, 0)),
+                        Some(NoteTarget::Column(s, c)) if s == sheet.name => at(&c).map(|c| (0, c)),
+                        Some(NoteTarget::Row(s, r)) if s == sheet.name => Some((r as u32 + 1, 0)),
+                        Some(NoteTarget::Cell(s, c, r)) if s == sheet.name => {
+                            at(&c).map(|c| (r as u32 + 1, c))
+                        }
+                        _ => None,
+                    };
+                    let Some((row, col)) = place else { continue };
+                    let key = (row, col as u16);
+                    match cells.iter_mut().find(|(k, _)| *k == key) {
+                        Some((_, texts)) => texts.push(&n.text),
+                        None => cells.push((key, vec![&n.text])),
+                    }
+                }
+                for ((row, col), texts) in cells {
+                    let note = rust_xlsxwriter::Note::new(texts.join("\n\n"));
+                    page.insert_note(row, col, &note).map_err(fail)?;
+                }
+            }
             let title = writer.titles[t].as_deref().unwrap_or(&sheet.name);
             page.set_name(title).map_err(fail)?;
             for (c, col) in sheet.cols.iter().enumerate() {

@@ -1,5 +1,7 @@
-// Exact arithmetic. Every number here is exact unless it is asked to be a
-// Float, a floating-point number, as the Float column is.
+=note[Sums]
+Exact arithmetic. Every number here is exact unless it is asked to be a
+Float, a floating-point number, as the Float column is.
+=end note
 
 sheet Sums
 

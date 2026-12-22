@@ -400,6 +400,33 @@ fn aggregate_of(node: &Node) -> Option<(usize, usize)> {
 }
 
 /// Rows and columns of a sheet as a Markdown table, numbers to the right.
+/// A sheet shown with its notes: the note about the sheet as a paragraph
+/// above it, and the notes about its columns, rows and cells as a list
+/// under it.
+fn with_notes(notes: &[omasheet_engine::omx::file::NoteDecl], name: &str, table: String) -> String {
+    use omasheet_engine::omx::file::NoteTarget;
+    let mut above = String::new();
+    let mut under = String::new();
+    for note in notes {
+        match NoteTarget::parse(&note.target) {
+            Some(NoteTarget::Sheet(s)) if s == name => {
+                above.push_str(note.text.trim());
+                above.push_str("\n\n");
+            }
+            Some(t) if t.sheet() == Some(name) => {
+                let mut lines = note.text.trim().lines();
+                under.push_str(&format!("- `{}`: {}\n", t.text(), lines.next().unwrap_or("")));
+                for line in lines {
+                    under.push_str(&format!("  {line}\n"));
+                }
+            }
+            _ => {}
+        }
+    }
+    let under = if under.is_empty() { under } else { format!("\n\n{under}") };
+    format!("{above}{}{under}", table.trim_end_matches('\n')) + if table.ends_with('\n') { "\n" } else { "" }
+}
+
 fn sheet(
     engine: &Engine,
     program: &omasheet_engine::omx::Program,
@@ -735,10 +762,8 @@ pub fn render(name: &str, text: &str, load: &Load, format: Format, options: Opti
                     rows: Rc::new((0..program.sheets[t].nrows).collect()),
                     cols: Rc::new((0..program.sheets[t].cols.len()).collect()),
                 };
-                (
-                    decl.span.start,
-                    sheet(&engine, &program, &view, format, Some(decl)),
-                )
+                let table = sheet(&engine, &program, &view, format, Some(decl));
+                (decl.span.start, with_notes(&declared.notes, &decl.name, table))
             })
             .collect();
         for decl in &declared.plots {

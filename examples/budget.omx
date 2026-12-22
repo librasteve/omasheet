@@ -9,8 +9,10 @@
 
 const TaxRate = 20%
 
-// Money as `Currency[$USD; .2f]`: held in dollars, shown by its sign to two
-// places; a cell in another currency would be converted to it.
+=note[Sales]
+Money as `Currency[$USD; .2f]`: held in dollars, shown by its sign to two
+places; a cell in another currency would be converted to it.
+=end note
 sheet Sales
 
 Closed  : Datetime
@@ -46,8 +48,10 @@ sheet Summary
 | Average margin | = Sales.Margin.mean()                                   |
 | Books closed   | = Sales.Closed.max()                                    |
 
-// What each month was meant to bring in. Feb was set twice, Apr has no
-// sales yet, and Mar has no goal.
+=note[Goals]
+What each month was meant to bring in. Feb was set twice, Apr has no
+sales yet, and Mar has no goal.
+=end note
 sheet Goals
 
 Target : Currency[$USD; .2f]
@@ -59,21 +63,25 @@ Target : Currency[$USD; .2f]
 | Feb   | 12500  | Cy    |
 | Apr   | 14000  | Ann   |
 
-// Each month's sales beside its goals: `join` pairs the rows whose keys are
-// equal, a row for every pair, so Feb is there twice. `left` keeps Mar, which
-// has no goal; Apr, with no sales, does not appear.
+=note[Against]
+Each month's sales beside its goals: `join` pairs the rows whose keys are
+equal, a row for every pair, so Feb is there twice. `left` keeps Mar, which
+has no goal; Apr, with no sales, does not appear.
+=end note
 sheet Against := Sales |> select(Month, Revenue, Profit) |> join(Goals, Month, left)
 
-// A bank ledger in pounds, for two accounts. A bare number is read in the
-// column's currency, and `£0` is the nought a first row starts from.
-//
-// The rows are NOT in date order, which is the usual way for a running total
-// to go wrong without a word. A window function given an order key goes down
-// the column by that key and puts each answer back on its own row; `by
-// Account` runs a separate window for each account.
-//
-// A memo is text written bare, so it may hold Markdown: bold, a link, italic
-// and code. In quotes it would be as it is.
+=note[Ledger]
+A bank ledger in pounds, for two accounts. A bare number is read in the
+column's currency, and `£0` is the nought a first row starts from.
+
+The rows are NOT in date order, which is the usual way for a running total
+to go wrong without a word. A window function given an order key goes down
+the column by that key and puts each answer back on its own row; `by
+Account` runs a separate window for each account.
+
+A memo is text written bare, so it may hold Markdown: bold, a link, italic
+and code. In quotes it would be as it is.
+=end note
 sheet Ledger
 
 When    : Date

@@ -490,7 +490,17 @@ fn export(
         write(&path, &out.bytes)?;
         eprintln!("wrote {}", path.display());
     }
-    note(&exported.notices);
+    let mut notices = exported.notices.clone();
+    if ext != "xlsx" {
+        let found = omasheet_omx::file::parse_file(&text, 0, &mut Vec::new()).notes;
+        if !found.is_empty() {
+            notices.push(format!(
+                "the file's {} note(s) are left out: {ext} holds values only",
+                found.len()
+            ));
+        }
+    }
+    note(&notices);
     Ok(ExitCode::SUCCESS)
 }
 

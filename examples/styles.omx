@@ -1,6 +1,8 @@
-// Styled sheets: alignment from the rule line, bold, italic and headings
-// from the header row and the leftmost cells. The Sales sheet below shows
-// blocks: totals at three levels in both directions.
+=note[Drinks]
+Styled sheets: alignment from the rule line, bold, italic and headings
+from the header row and the leftmost cells. The Sales sheet below shows
+blocks: totals at three levels in both directions.
+=end note
 
 sheet Drinks
 
@@ -15,12 +17,14 @@ Price : Decimal
 
 Net := Qty * Price
 
-// Totals at three levels in both directions. A heading level declares a
-// block, and `^` marks the rows and columns that sum a block up: they stand
-// at its foot, and stay in view when the block is folded. A `^ ###` sums
-// up the `###` block it ends, and a plain `^` the block nearest to it.
-// `block` is the rows under the head, so every summary row is the same
-// formula. Fold the blocks in the app to read the sheet down to any level.
+=note[Sales]
+Totals at three levels in both directions. A heading level declares a
+block, and `^` marks the rows and columns that sum a block up: they stand
+at its foot, and stay in view when the block is folded. A `^ ###` sums
+up the `###` block it ends, and a plain `^` the block nearest to it.
+`block` is the rows under the head, so every summary row is the same
+formula. Fold the blocks in the app to read the sheet down to any level.
+=end note
 
 sheet Sales
 
@@ -57,10 +61,12 @@ sheet Check
 | Regions added | = Sales[FY_Sum; 10] + Sales[FY_Sum; 20] |
 | Halves added  | = Sales[H1_Sum; 21] + Sales[H2_Sum; 21] |
 
-// A subtotal, a local total and a regional total are summary rows, `^`,
-// under what they sum, and several may close one block: a sum, a mean and
-// a maximum. `block` is the rows under a head, up to the end of its block,
-// with no heading of their own, so no row is counted twice.
+=note[Costs]
+A subtotal, a local total and a regional total are summary rows, `^`,
+under what they sum, and several may close one block: a sum, a mean and
+a maximum. `block` is the rows under a head, up to the end of its block,
+with no heading of their own, so no row is counted twice.
+=end note
 sheet Costs
 
 | Place            | Net                    |
@@ -83,11 +89,13 @@ sheet Costs
 | ^ ## APAC sum    | = [Net; block].sum()   |
 | ^ # World sum    | = [Net; block].sum()   |
 
-// `rollup` is `group_by` laid out as blocks, for a query to give its
-// result the shape written by hand above: a head row for each group of the
-// outer keys, the groups inside it, and a summary row of the same
-// aggregates at its foot. It is read-only, and folds in the app like the
-// sheets above, the head of a closed block showing its summary.
+=note[Revenue]
+`rollup` is `group_by` laid out as blocks, for a query to give its
+result the shape written by hand above: a head row for each group of the
+outer keys, the groups inside it, and a summary row of the same
+aggregates at its foot. It is read-only, and folds in the app like the
+sheets above, the head of a closed block showing its summary.
+=end note
 sheet Revenue
 
 | Region | Country | City     | Sales | Orders |
@@ -103,11 +111,13 @@ sheet Revenue
 
 sheet ByPlace := Revenue |> rollup(Region, Country, City) |> agg(Sales.sum(), Orders.sum())
 
-// Long text at the edge of a column. Each column is 14 characters wide, the
-// length of its `---`. Nothing said, a text spills over the empty cells to
-// its right; `String[clip]` cuts it off at the column's edge and
-// `String[wrap]` carries it on to more lines. The style bar's ⇢ menu sets
-// them, for text columns only.
+=note[Texty]
+Long text at the edge of a column. Each column is 14 characters wide, the
+length of its `---`. Nothing said, a text spills over the empty cells to
+its right; `String[clip]` cuts it off at the column's edge and
+`String[wrap]` carries it on to more lines. The style bar's ⇢ menu sets
+them, for text columns only.
+=end note
 sheet Texty
 
 Clip : String[clip]
