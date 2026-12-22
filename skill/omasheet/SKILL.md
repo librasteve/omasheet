@@ -85,6 +85,14 @@ sheet Summary
 
 - `// comment` on a line of its own. The comment above an `fn` is its
   description.
+- `=note[Target]` … `=end note` is a note, Markdown text on lines of its own:
+  `=note[Orders]` a sheet or view, `=note[Orders.Qty]` a column,
+  `=note[Orders[;3]]` a row, `=note[Orders[Qty;3]]` a cell, a bare `=note` the
+  file. A one-liner has its text on the same line and no end:
+  `=note[Orders.Qty] Units sold`. A note belongs to what it names, so blank
+  lines may sit between it and its sheet. `omasheet print --notes` shows them.
+  Describe a sheet or view with a note; `//` is for one-line comments and for
+  the description of an `fn` or `const`.
 - `const Name = expression` and `fn Name(a, b) = expression`, anywhere. A
   function sees its parameters, constants and sheets, not the row it was
   called from: pass the row's values in.

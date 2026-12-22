@@ -91,6 +91,9 @@ pub mod qobject {
             height: i32,
             titled: bool,
         );
+        /// Zoom contour plot `name` by `factor` about the middle of its frame.
+        #[qinvokable]
+        fn plot_zoom_middle(self: Pin<&mut File>, name: &QString, factor: f64);
         /// Move contour plot `name`, as zoomed in, by a drag of (`dx`, `dy`) pixels.
         #[qinvokable]
         fn plot_drag(self: Pin<&mut File>, name: &QString, dx: f64, dy: f64);
@@ -985,6 +988,12 @@ impl qobject::File {
         let name = name.to_string();
         let (mx, my) = omasheet_plot::contour_middle(f64::from(width), f64::from(height), titled);
         let view = self.view_of(&name).zoomed(factor, (x - mx, y - my));
+        self.as_mut().rust_mut().plot_views.insert(name, view);
+    }
+
+    fn plot_zoom_middle(mut self: Pin<&mut Self>, name: &QString, factor: f64) {
+        let name = name.to_string();
+        let view = self.view_of(&name).zoomed(factor, (0.0, 0.0));
         self.as_mut().rust_mut().plot_views.insert(name, view);
     }
 

@@ -557,6 +557,25 @@ accepts them in your locale's form.
   subtraction are on the instant. Only a column of cells declares a zone, not
   one read from a file, and a zone the system does not know is an error.
 
+## Notes
+
+A note is text that belongs to the file, a sheet, a column, a row or a cell. It is written between `=note` and `=end note`, each on a line of its own, and is Markdown:
+
+```omx
+=note[Orders]
+Orders for a **small** shop.
+=end note
+
+sheet Orders
+```
+
+- The brackets say what the note is about: `=note[Orders]` a sheet or a view, `=note[Orders.Qty]` a column, `=note[Orders[;3]]` a row, `=note[Orders[Qty;3]]` a cell. A bare `=note` belongs to the file.
+- A note with its text on the same line is a one-liner and takes no `=end note`: `=note Here is a note`, or `=note[Orders.Qty] Units sold`.
+- A note is tied to what it names, not to the line after it: blank lines may separate it from its sheet, and it goes where its sheet goes.
+- A sheet may hold notes alone, with no table.
+- A note does not calculate. `omasheet print --notes` prints them after the sheets.
+- `//` stays for a one-line comment and for the description of a `fn` or `const`.
+
 ## Plots
 
 `plot Name` declares a plot of a sheet, with its controls as `key: value` lines up to the next blank line. A line that starts `//` is a comment.

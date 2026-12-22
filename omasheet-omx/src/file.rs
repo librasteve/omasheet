@@ -37,6 +37,114 @@ pub struct FileAst {
     pub funcs: Vec<FuncDecl>,
     pub sheets: Vec<SheetDecl>,
     pub plots: Vec<PlotDecl>,
+    /// `=note[Target]` blocks, in file order.
+    pub notes: Vec<NoteDecl>,
+}
+
+/// `=note[Target]` to `=end note`: text that belongs to a sheet, a column,
+/// a row or a cell, or to nothing at all with a bare `=note`.
+#[derive(Debug)]
+pub struct NoteDecl {
+    /// What is inside the brackets (`Sales`, `Sales.Revenue`,
+    /// `Sales[Revenue; 3]`), empty for a bare `=note`.
+    pub target: String,
+    /// The text between the two lines, joined with newlines.
+    pub text: String,
+    /// From the `=note` line to the end of the `=end note` line.
+    pub span: Span,
+}
+
+/// What a note is about, read from the brackets of `=note[...]`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NoteTarget {
+    /// A bare `=note`.
+    File,
+    /// `Sales`: a sheet or a view.
+    Sheet(String),
+    /// `Sales.Revenue`
+    Column(String, String),
+    /// `Sales[;3]`, the rows counting from 0.
+    Row(String, usize),
+    /// `Sales[Revenue;3]`
+    Cell(String, String, usize),
+}
+
+impl NoteTarget {
+    /// Read the text between the brackets, or `None` if it is none of the
+    /// four forms.
+    pub fn parse(text: &str) -> Option<NoteTarget> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Some(NoteTarget::File);
+        }
+        let n = ident_len(text);
+        if n == 0 {
+            return None;
+        }
+        let (name, rest) = (&text[..n], text[n..].trim_start());
+        if rest.is_empty() {
+            return Some(NoteTarget::Sheet(name.to_string()));
+        }
+        if let Some(col) = rest.strip_prefix('.') {
+            let col = col.trim();
+            return (ident_len(col) == col.len() && !col.is_empty())
+                .then(|| NoteTarget::Column(name.to_string(), col.to_string()));
+        }
+        let inner = rest.strip_prefix('[')?.strip_suffix(']')?;
+        let (col, row) = inner.split_once(';')?;
+        let (col, row) = (col.trim(), row.trim());
+        let row: usize = row.parse().ok()?;
+        if col.is_empty() {
+            return Some(NoteTarget::Row(name.to_string(), row));
+        }
+        (ident_len(col) == col.len()).then(|| NoteTarget::Cell(name.to_string(), col.to_string(), row))
+    }
+
+    /// The target as it is written between the brackets.
+    pub fn text(&self) -> String {
+        match self {
+            NoteTarget::File => String::new(),
+            NoteTarget::Sheet(s) => s.clone(),
+            NoteTarget::Column(s, c) => format!("{s}.{c}"),
+            NoteTarget::Row(s, r) => format!("{s}[;{r}]"),
+            NoteTarget::Cell(s, c, r) => format!("{s}[{c};{r}]"),
+        }
+    }
+
+    /// The sheet it names, if it names one.
+    pub fn sheet(&self) -> Option<&str> {
+        match self {
+            NoteTarget::File => None,
+            NoteTarget::Sheet(s)
+            | NoteTarget::Column(s, _)
+            | NoteTarget::Row(s, _)
+            | NoteTarget::Cell(s, _, _) => Some(s),
+        }
+    }
+}
+
+/// A note's opening line: its target (empty for a bare `=note`) and the
+/// text after it on the same line, which makes it a one-liner with no
+/// `=end note`; `None` if the line does not open a note.
+fn note_target(trimmed: &str) -> Option<(&str, &str)> {
+    let rest = trimmed.strip_prefix("=note")?;
+    if let Some(after) = rest.strip_prefix('[') {
+        // The brackets of a cell, `Sales[Revenue;3]`, are inside these.
+        let mut depth = 1;
+        let close = after.char_indices().find_map(|(i, c)| {
+            match c {
+                '[' => depth += 1,
+                ']' => depth -= 1,
+                _ => {}
+            }
+            (depth == 0).then_some(i)
+        })?;
+        return Some((after[..close].trim(), after[close + 1..].trim()));
+    }
+    if rest.is_empty() || rest.starts_with(char::is_whitespace) {
+        return Some(("", rest.trim()));
+    }
+    None
 }
 
 /// The controls a `plot` takes.
@@ -518,6 +626,49 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
         let above = std::mem::take(&mut doc);
         if trimmed.is_empty() {
             i += 1;
+            continue;
+        }
+
+        // =note[Target] ... =end note
+        if let Some((target, inline)) = note_target(trimmed) {
+            if !inline.is_empty() {
+                ast.notes.push(NoteDecl {
+                    target: target.to_string(),
+                    text: inline.to_string(),
+                    span: Span::new(src, at, at + trimmed.len()),
+                });
+                i += 1;
+                continue;
+            }
+            let close = (i + 1..lines.len()).find(|&j| lines[j].text.trim() == "=end note");
+            let Some(close) = close else {
+                diags.push(
+                    Diagnostic::new(
+                        Span::new(src, at, at + trimmed.len()),
+                        "this note is never closed",
+                    )
+                    .with_help("end it with a line `=end note`"),
+                );
+                i += 1;
+                continue;
+            };
+            ast.sheets.extend(sheet.take().map(|mut t| {
+                t.settle_widths();
+                t
+            }));
+            in_body = false;
+            after_header = false;
+            let text = lines[i + 1..close]
+                .iter()
+                .map(|l| l.text.trim_end())
+                .collect::<Vec<_>>()
+                .join("\n");
+            ast.notes.push(NoteDecl {
+                target: target.to_string(),
+                text,
+                span: Span::new(src, at, lines[close].start + lines[close].text.trim_end().len()),
+            });
+            i = close + 1;
             continue;
         }
 

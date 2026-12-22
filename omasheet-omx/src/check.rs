@@ -562,6 +562,13 @@ pub fn compile(text: &str, src: u32) -> (Program, Vec<Diagnostic>) {
             ck.ensure_plot(decl);
         }
     }
+    if let Some(ast) = ck.ast {
+        for note in &ast.notes {
+            ck.check_note(note);
+        }
+        let mut found = mem::take(&mut ck.cur);
+        ck.done.append(&mut found);
+    }
     let order = ck.order();
     diags.append(&mut ck.done);
     diags.sort_by_key(|d| (d.span.start, d.span.end));
@@ -1662,6 +1669,66 @@ impl<'a> Checker<'a> {
         self.const_deps[i] = mem::replace(&mut self.deps, saved.1);
         let mut found = mem::replace(&mut self.cur, saved.0);
         self.done.append(&mut found);
+    }
+
+    /// Check where a note points: a sheet, a column, a row or a cell that
+    /// the file has.
+    fn check_note(&mut self, note: &crate::file::NoteDecl) {
+        use crate::file::NoteTarget;
+        let Some(target) = NoteTarget::parse(&note.target) else {
+            self.err_help(
+                note.span,
+                format!("`{}` is not what a note can be about", note.target),
+                "write =note[Sheet], =note[Sheet.Column], =note[Sheet[;3]] or =note[Sheet[Column;3]]",
+            );
+            return;
+        };
+        let Some(sheet) = target.sheet() else { return };
+        let Some(t) = self.sheets.iter().position(|t| t.name == sheet) else {
+            let help = match closest(sheet, self.sheets.iter().map(|t| t.name.as_str())) {
+                Some(near) => format!("did you mean `{near}`?"),
+                None => "a note names a sheet or a view of the file".to_string(),
+            };
+            self.err_help(note.span, format!("there is no sheet `{sheet}`"), help);
+            return;
+        };
+        let column = match &target {
+            NoteTarget::Column(_, c) | NoteTarget::Cell(_, c, _) => Some(c),
+            _ => None,
+        };
+        if let Some(c) = column {
+            if !self.sheets[t].cols.iter().any(|x| x.name == *c) {
+                let names = self.sheets[t].cols.iter().map(|x| x.name.as_str());
+                let help = match closest(c, names) {
+                    Some(near) => format!("did you mean `{near}`?"),
+                    None => format!("`{sheet}` has no column `{c}`"),
+                };
+                self.err_help(note.span, format!("there is no column `{c}` in `{sheet}`"), help);
+                return;
+            }
+        }
+        let row = match &target {
+            NoteTarget::Row(_, r) | NoteTarget::Cell(_, _, r) => Some(*r),
+            _ => None,
+        };
+        // Only a sheet whose rows are in the file has a count to check.
+        let plain = self.sheets[t].source.is_none()
+            && !self.sheets[t].rowless
+            && self.ast.is_some_and(|a| {
+                a.sheets
+                    .get(self.sheets[t].decl)
+                    .is_some_and(|d| d.source.is_none() && d.formula.is_none())
+            });
+        if let (Some(r), true) = (row, plain) {
+            let n = self.sheets[t].nrows;
+            if r >= n {
+                self.err_help(
+                    note.span,
+                    format!("`{sheet}` has no row {r}"),
+                    format!("its rows are 0 to {}", n.saturating_sub(1)),
+                );
+            }
+        }
     }
 
     /// Check a `plot`: its controls, and the sheet its `data` gives.

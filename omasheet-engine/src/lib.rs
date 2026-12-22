@@ -255,6 +255,11 @@ fn render_file(program: &Program, engine: &Engine) -> String {
         blocks.push(consts);
     }
     for (t, sheet) in program.sheets.iter().enumerate() {
+        // A sheet of notes alone has nothing to show but its name.
+        if sheet.cols.is_empty() {
+            blocks.push(format!("sheet {}\n", sheet.name));
+            continue;
+        }
         blocks.push(format!(
             "sheet {}\n\n{}",
             sheet.name,

@@ -643,6 +643,7 @@ ApplicationWindow {
             plotInfoText = info;
             try { plotInfo = JSON.parse(info); } catch (e) { }
         }
+        plotZoomLevel = Math.log2(file.plotZoomOf(names[plotIndex]));
         // Put away, the last drawing is kept, to be there until the next one.
         if (!showPlot)
             return;
@@ -669,6 +670,8 @@ ApplicationWindow {
         plotDrawError = plotSvg.indexOf("<svg") !== 0 ? plotSvg : "";
     }
     property string plotDrawError: ""
+    // The zoom of the plot on view as a power of two, for its slider.
+    property real plotZoomLevel: 0
     property string plotNote: ""
     // Set a control of the plot the pane is on; false, and why, if refused.
     function setPlot(key, value) {
@@ -1516,7 +1519,8 @@ ApplicationWindow {
 
     // What a long text does at the edge of its column: spill over the empty
     // cells to its right (nothing said), `clip` or `wrap`, the format of a
-    // text column. Per column only.
+    // text column. Per column only. A column with no type is offered it too,
+    // and is made a `String` where it is set.
     function isText(col) {
         return !!col && (col.type === "String" || col.type === "Email" || col.type === "Url");
     }
@@ -1527,14 +1531,20 @@ ApplicationWindow {
         if (!canStyle || selKind === "row" || !sheet.columns)
             return false;
         for (var c = selLeft; c <= selRight; c++)
-            if (!isText(sheet.columns[c]))
+            if (!isText(sheet.columns[c]) && sheet.columns[c].declared)
                 return false;
         return true;
     }
     readonly property string selFlow: selTextCols ? flowOf(sheet.columns[selLeft]) : ""
     function setFlow(flow) {
         if (selTextCols) {
+            // A column with no type yet is declared `String` first.
+            var undo = file.undoMark();
+            for (var c = selLeft; c <= selRight; c++)
+                if (!sheet.columns[c].declared)
+                    file.setColumnTypes(tab, c, 1, "String");
             var why = file.setColumnFormat(tab, selLeft, selRight - selLeft + 1, flow);
+            file.joinSince(undo);
             if (why) {
                 styleWarning = why;
                 styleWarningTimer.restart();
@@ -5619,8 +5629,8 @@ ApplicationWindow {
                             return;
                         event.accepted = true;
                     }
-                    StyleButton { label: "\u21B6"; enabled: file.canUndo; onPressed: file.undo() }
-                    StyleButton { label: "\u21B7"; enabled: file.canRedo; onPressed: file.redo() }
+                    StyleButton { label: "\u21B6"; tip: "Undo"; enabled: file.canUndo; onPressed: file.undo() }
+                    StyleButton { label: "\u21B7"; tip: "Redo"; enabled: file.canRedo; onPressed: file.redo() }
                     Item { width: Math.round(win.fontSize * 0.6); height: 1 }
                     // On Omarchy: a color picked from the screen, and the
                     // theme in use loaded as a sheet or made anew from one.
@@ -5721,19 +5731,22 @@ ApplicationWindow {
                         // The bar's row leaves it where it stood there, which
                         // in the box would be a gap before it and its end cut off.
                         onParentChanged: if (parent === styleHolder) { x = 0; y = 0 }
-                        StyleButton { label: "B"; bold: true; marking: true; active: (win.selStyle & 1) !== 0; onPressed: win.setStyle("bold", 0) }
-                        StyleButton { label: "I"; italic: true; marking: true; active: (win.selStyle & 2) !== 0; onPressed: win.setStyle("italic", 0) }
+                        StyleButton { label: "B"; tip: "Bold"; bold: true; marking: true; active: (win.selStyle & 1) !== 0; onPressed: win.setStyle("bold", 0) }
+                        StyleButton { label: "I"; tip: "Italic"; italic: true; marking: true; active: (win.selStyle & 2) !== 0; onPressed: win.setStyle("italic", 0) }
                         StyleButton {
                             id: levelButton
+                            tip: "Head"
                             label: (((win.selStyle >> 2) & 7) > 0 ? "H" + ((win.selStyle >> 2) & 7) : "H") + " \u25BE"
                             wide: true
                             marking: true
                             active: ((win.selStyle >> 2) & 7) > 0
                             onPressed: levelMenu.popup(levelButton, 0, levelButton.height)
                         }
-                        StyleButton { label: "\u03A3"; marking: true; active: (win.selStyle & 32) !== 0; onPressed: win.setStyle("summary", 0) }
+                        StyleButton { label: "\u03A3"; tip: "Sum"; marking: true; active: (win.selStyle & 32) !== 0; onPressed: win.setStyle("summary", 0) }
                         StyleButton {
                             id: alignButton
+                            tip: "Align"
+                            icon: true
                             label: (win.selAlign === "l" ? "\u2190" : win.selAlign === "c" ? "\u2194"
                                 : win.selAlign === "r" ? "\u2192" : "\u2261") + " \u25BE"
                             wide: true
@@ -5742,14 +5755,17 @@ ApplicationWindow {
                         }
                         StyleButton {
                             id: widthButton
+                            tip: "Width"
+                            icon: true
                             label: "\u21D4 \u25BE"
                             wide: true
                             active: win.selWidth > 0
                             onPressed: widthMenu.popup(widthButton, 0, widthButton.height)
                         }
-                        Item { width: Math.round(win.fontSize * 0.6); height: 1 }
                         StyleButton {
                             id: flowButton
+                            tip: "Wrap"
+                            icon: true
                             label: (win.selFlow === "clip" ? "\u21E5" : win.selFlow === "wrap" ? "\u21B5" : "\u21E2") + " \u25BE"
                             wide: true
                             enabled: win.selTextCols
@@ -5757,15 +5773,17 @@ ApplicationWindow {
                             onPressed: flowMenu.popup(flowButton, 0, flowButton.height)
                         }
                         Item { width: Math.round(win.fontSize * 0.6); height: 1 }
-                        StyleButton { label: "\u2744"; active: win.frozen; onPressed: win.toggleFreeze() }
+                        StyleButton { label: "\u2744"; tip: "Freeze"; icon: true; active: win.frozen; onPressed: win.toggleFreeze() }
                         StyleButton {
                             id: viewButton
+                            tip: "Hide"
+                            icon: true
                             label: "\u2298 \u25BE"
                             wide: true
                             active: win.hiddenByReader > 0
                             onPressed: viewMenu.popup(viewButton, 0, viewButton.height)
                         }
-                        StyleButton { label: "\u2715"; onPressed: clearStylesDialog.open() }
+                        StyleButton { label: "\u2715"; tip: "Clear"; icon: true; onPressed: clearStylesDialog.open() }
                     }
                     Menu {
                         topPadding: 2
@@ -5825,10 +5843,10 @@ ApplicationWindow {
                         id: alignMenu
                         width: Math.round(win.fontSize * 3.5)
                         onClosed: grid.forceActiveFocus()
-                        StyleEntry { text: "\u2261"; current: win.selAlign === ""; onTriggered: win.setStyle("align", "") }
-                        StyleEntry { text: "\u2190"; current: win.selAlign === "l"; onTriggered: win.setStyle("align", "l") }
-                        StyleEntry { text: "\u2194"; current: win.selAlign === "c"; onTriggered: win.setStyle("align", "c") }
-                        StyleEntry { text: "\u2192"; current: win.selAlign === "r"; onTriggered: win.setStyle("align", "r") }
+                        StyleEntry { glyph: true; text: "\u2261"; current: win.selAlign === ""; onTriggered: win.setStyle("align", "") }
+                        StyleEntry { glyph: true; text: "\u2190"; current: win.selAlign === "l"; onTriggered: win.setStyle("align", "l") }
+                        StyleEntry { glyph: true; text: "\u2194"; current: win.selAlign === "c"; onTriggered: win.setStyle("align", "c") }
+                        StyleEntry { glyph: true; text: "\u2192"; current: win.selAlign === "r"; onTriggered: win.setStyle("align", "r") }
                     }
                     Menu {
                         topPadding: 2
@@ -8231,6 +8249,56 @@ ApplicationWindow {
             PlotShot { id: plotShotA; onStatusChanged: plotView.arrive() }
             PlotShot { id: plotShotB; onStatusChanged: plotView.arrive() }
 
+            // Zoom and pan controls for a contour plot, over its top right
+            // corner; the wheel, a drag and a double click do the same.
+            Rectangle {
+                id: viewControls
+                z: 3
+                visible: plotMarks.contour
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.topMargin: 4
+                anchors.rightMargin: 16
+                width: controlColumn.width + 8
+                height: controlColumn.height + 8
+                radius: 4
+                color: win.panelColor
+                opacity: 0.92
+                function redraw() {
+                    if (!viewTimer.running)
+                        viewTimer.start();
+                }
+                Column {
+                    id: controlColumn
+                    x: 4
+                    y: 4
+                    spacing: 2
+                    Row {
+                        spacing: 4
+                        Slider {
+                            id: zoomSlider
+                            width: Math.round(win.fontSize * 9)
+                            height: Math.round(win.fontSize * 1.6)
+                            from: 0
+                            to: 12
+                            stepSize: 0.05
+                            value: win.plotZoomLevel
+                            onMoved: {
+                                var name = win.plotNames[win.plotIndex];
+                                file.plotZoomMiddle(name, Math.pow(2, value) / file.plotZoomOf(name));
+                                viewControls.redraw();
+                            }
+                        }
+                        StyleButton {
+                            label: "Fit"
+                            tip: "Whole plot"
+                            wide: true
+                            onPressed: { file.plotResetView(win.plotNames[win.plotIndex]); win.drawPlot(); }
+                        }
+                    }
+                }
+            }
+
             // A click on a mark lights up the row it stands for. On a contour
             // plot the wheel zooms about the pointer, a drag moves it, and a
             // double click shows it whole again.
@@ -9927,6 +9995,10 @@ ApplicationWindow {
         property bool focused: false
         // A word or a label with an arrow, wider than a single character.
         property bool wide: false
+        // A symbol and not a letter: drawn larger, to be read at a glance.
+        property bool icon: false
+        // A very short name, shown when the pointer rests on it.
+        property string tip: ""
         readonly property bool usable: enabled && (!marking || win.canMark)
         signal pressed()
         width: wide ? labelText.implicitWidth + 14 : Math.round(win.fontSize * 1.9)
@@ -9943,10 +10015,13 @@ ApplicationWindow {
             text: styleButton.label
             color: win.textColor
             font.family: win.font.family
-            font.pixelSize: win.smallSize
+            font.pixelSize: styleButton.icon ? Math.round(win.fontSize * 1.5) : win.smallSize
             font.bold: styleButton.bold
             font.italic: styleButton.italic
         }
+        ToolTip.visible: hover.containsMouse && styleButton.tip.length > 0
+        ToolTip.text: styleButton.tip
+        ToolTip.delay: 500
         MouseArea {
             id: hover
             anchors.fill: parent
@@ -9992,13 +10067,15 @@ ApplicationWindow {
     component StyleEntry: MenuItem {
         // The setting in force, marked when the list is opened.
         property bool current: false
+        // A symbol and not a word: drawn larger.
+        property bool glyph: false
         font.bold: current
         Material.foreground: current ? win.accentColor : win.textColor
         // An entry that does not apply takes no room, and the arrow keys
         // pass it by: so each is also disabled while it is hidden.
         height: visible ? implicitHeight : 0
         activeFocusOnTab: visible
-        implicitHeight: Math.round(win.fontSize * 1.3)
+        implicitHeight: Math.round(win.fontSize * (glyph ? 1.9 : 1.3))
         topPadding: 0
         bottomPadding: 0
         leftPadding: 8
@@ -10006,7 +10083,7 @@ ApplicationWindow {
         spacing: 0
         font.family: win.font.family
         font.features: win.font.features
-        font.pixelSize: win.smallSize
+        font.pixelSize: glyph ? Math.round(win.fontSize * 1.5) : win.smallSize
     }
     component MenuRule: MenuSeparator {
         height: visible ? implicitHeight : 0

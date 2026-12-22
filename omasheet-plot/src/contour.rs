@@ -86,6 +86,41 @@ fn coast(frame: [f64; 4], at: impl Fn(f64, f64) -> (f64, f64)) -> String {
     d
 }
 
+/// The part of a polygon inside `frame` (left, top, right, bottom): the
+/// parts that are not are cut here, since not every viewer clips.
+fn cut(poly: &[(f64, f64)], [left, top, right, bottom]: [f64; 4]) -> Vec<(f64, f64)> {
+    let mut out = poly.to_vec();
+    for edge in 0..4 {
+        let input = std::mem::take(&mut out);
+        let inside = |p: (f64, f64)| match edge {
+            0 => p.0 >= left,
+            1 => p.0 <= right,
+            2 => p.1 >= top,
+            _ => p.1 <= bottom,
+        };
+        let meet = |a: (f64, f64), b: (f64, f64)| match edge {
+            0 | 1 => {
+                let x = if edge == 0 { left } else { right };
+                (x, a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0))
+            }
+            _ => {
+                let y = if edge == 2 { top } else { bottom };
+                (a.0 + (b.0 - a.0) * (y - a.1) / (b.1 - a.1), y)
+            }
+        };
+        for (i, &a) in input.iter().enumerate() {
+            let b = input[(i + 1) % input.len()];
+            if inside(a) {
+                out.push(a);
+            }
+            if inside(a) != inside(b) {
+                out.push(meet(a, b));
+            }
+        }
+    }
+    out
+}
+
 /// The part of the segment from `a` to `b` inside `frame`, if any.
 fn within(
     [left, top, right, bottom]: [f64; 4],
@@ -304,10 +339,7 @@ pub(super) fn draw(
 
     // What is drawn from here to the scale lies in the frame, and is cut at
     // its edge where it is zoomed in.
-    let _ = writeln!(
-        text,
-        "<clipPath id=\"frame\"><rect x=\"{left}\" y=\"{top}\" width=\"{aw:.1}\" height=\"{ah:.1}\"/></clipPath>\n<g clip-path=\"url(#frame)\">"
-    );
+    let frame = [left, top, left + aw, top + ah];
 
     // The levels, on round numbers, and the bands between them.
     let (mut levels, step) = nice_ticks(lo, hi, spec.levels.unwrap_or(8));
@@ -332,9 +364,14 @@ pub(super) fn draw(
             if part.len() < 3 {
                 continue;
             }
+            let part: Vec<(f64, f64)> = part.iter().map(|p| (px(p.x), py(p.y))).collect();
+            let part = cut(&part, frame);
+            if part.len() < 3 {
+                continue;
+            }
             for (i, p) in part.iter().enumerate() {
                 let c = if i == 0 { 'M' } else { 'L' };
-                let _ = write!(d, "{c}{:.1} {:.1}", px(p.x), py(p.y));
+                let _ = write!(d, "{c}{:.1} {:.1}", p.0, p.1);
             }
             d.push('Z');
         }
@@ -359,7 +396,11 @@ pub(super) fn draw(
                 .map(|(a, b)| cross(a, b, level))
                 .collect();
             let [a, b] = ends[..] else { continue };
-            let (ax, ay, bx, by) = (px(a.x), py(a.y), px(b.x), py(b.y));
+            let Some(((ax, ay), (bx, by))) =
+                within(frame, (px(a.x), py(a.y)), (px(b.x), py(b.y)))
+            else {
+                continue;
+            };
             let _ = write!(d, "M{ax:.1} {ay:.1}L{bx:.1} {by:.1}");
             let length = (bx - ax).hypot(by - ay);
             if length > longest.0 {
@@ -438,8 +479,6 @@ pub(super) fn draw(
             series: 0,
         });
     }
-
-    text.push_str("</g>\n");
 
     // The scale of the shades, the lowest at the bottom.
     let (sx, sh) = (w - right + 14.0, ah.min(180.0));

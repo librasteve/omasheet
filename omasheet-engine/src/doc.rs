@@ -19,7 +19,7 @@ use crate::value::{Value, arith, delocalised, format_exact, format_styled};
 use omasheet_omx::ast::{BinOp, Expr, ExprKind, Lit, UnOp};
 use omasheet_omx::colfmt::{DurationStyle, Format, closing};
 use omasheet_omx::date::{self, Style};
-use omasheet_omx::file::{
+use omasheet_omx::file::{NoteTarget, 
     FileAst, PLOT_KEYS, PLOT_KINDS, PlotDecl, SchemaLine, SheetDecl, ident_len, parse_file,
     split_cells,
 };
@@ -1453,6 +1453,54 @@ fn put(edits: &mut Vec<Edit>, text: &str, span: Span, new: String) {
     if text.get(s..e).is_some_and(|old| old != new) {
         edits.push((s, e, new));
     }
+}
+
+/// `text` with each note's target put through `map`: `Some` of another
+/// target rewrites the note's opening line, `None` takes the note out.
+fn retarget_notes(text: &str, map: &dyn Fn(&NoteTarget) -> Option<NoteTarget>) -> String {
+    let ast = parse_file(text, 0, &mut Vec::new());
+    let mut out = text.to_string();
+    for note in ast.notes.iter().rev() {
+        let Some(old) = NoteTarget::parse(&note.target) else {
+            continue;
+        };
+        let new = map(&old);
+        if new.as_ref() == Some(&old) {
+            continue;
+        }
+        let first = out[..note.span.start as usize]
+            .rfind('\n')
+            .map_or(0, |k| k + 1);
+        match new {
+            Some(new) => {
+                let eol = out[first..].find('\n').map_or(out.len(), |k| first + k);
+                let line = &out[first..eol];
+                let Some(open) = line.find('[') else { continue };
+                let mut depth = 0;
+                let close = line[open..].char_indices().find_map(|(i, c)| {
+                    match c {
+                        '[' => depth += 1,
+                        ']' => depth -= 1,
+                        _ => {}
+                    }
+                    (depth == 0).then_some(open + i)
+                });
+                if let Some(close) = close {
+                    out.replace_range(first + open + 1..first + close, &new.text());
+                }
+            }
+            None => {
+                let end = note.span.end as usize;
+                let mut end = out[end..].find('\n').map_or(out.len(), |k| end + k + 1);
+                // A blank line that followed it goes too.
+                if out[end..].starts_with('\n') {
+                    end += 1;
+                }
+                out.replace_range(first..end, "");
+            }
+        }
+    }
+    out
 }
 
 /// `text` with `edits` made, and the sheets they fall in lined up again.
@@ -3643,6 +3691,17 @@ impl Document {
     }
 
     /// Replace the text as one undoable step. Returns whether it changed.
+    /// `commit`, with the notes' targets put through `map` first, so that a
+    /// note keeps pointing at what it was about.
+    fn commit_following(
+        &mut self,
+        text: String,
+        map: &dyn Fn(&NoteTarget) -> Option<NoteTarget>,
+    ) -> bool {
+        let text = retarget_notes(&text, map);
+        self.commit(text)
+    }
+
     fn commit(&mut self, text: String) -> bool {
         if text == self.text {
             return false;
@@ -4864,12 +4923,24 @@ impl Document {
 
     /// Insert `count` empty rows before row `at`.
     pub fn insert_rows(&mut self, sheet: usize, at: usize, count: usize) -> bool {
-        self.edit_grid(sheet, |grid| {
+        let name = self.snapshot.sheets.get(sheet).map(|t| t.name.clone());
+        let text = self.grid_edited(&self.text, sheet, |grid| {
             let at = at.min(grid.rows.len());
             for _ in 0..count {
                 let blank = grid.blank_row();
                 grid.rows.insert(at, (None, blank));
             }
+        });
+        let Some(text) = text else { return false };
+        let name = name.unwrap_or_default();
+        self.commit_following(text, &|t| {
+            Some(match t {
+                NoteTarget::Row(s, r) if *s == name && *r >= at => NoteTarget::Row(s.clone(), r + count),
+                NoteTarget::Cell(s, c, r) if *s == name && *r >= at => {
+                    NoteTarget::Cell(s.clone(), c.clone(), r + count)
+                }
+                other => other.clone(),
+            })
         })
     }
 
@@ -4893,11 +4964,27 @@ impl Document {
             })
             .collect();
         let followed = self.followed_to(sheet, true, &place, n - count);
+        let name = self.snapshot.sheets.get(sheet).map(|t| t.name.clone());
         let text = self.grid_edited(&followed, sheet, |grid| {
             grid.rows.drain(first..end.min(grid.rows.len()));
         });
+        let name = name.unwrap_or_default();
+        let moved = |s: &String, r: usize| -> Option<usize> {
+            match (*s == name, r) {
+                (false, r) => Some(r),
+                (true, r) if r < first => Some(r),
+                (true, r) if r < end => None,
+                (true, r) => Some(r - count),
+            }
+        };
         match text {
-            Some(text) => self.commit(text),
+            Some(text) => self.commit_following(text, &|t| match t {
+                NoteTarget::Row(s, r) => moved(s, *r).map(|r| NoteTarget::Row(s.clone(), r)),
+                NoteTarget::Cell(s, c, r) => {
+                    moved(s, *r).map(|r| NoteTarget::Cell(s.clone(), c.clone(), r))
+                }
+                other => Some(other.clone()),
+            }),
             None => false,
         }
     }
@@ -4982,7 +5069,15 @@ impl Document {
             };
             text
         };
-        self.commit(text);
+        let sheet_name = snap.name.clone();
+        self.commit_following(text, &|t| match t {
+            NoteTarget::Column(s, c) | NoteTarget::Cell(s, c, _)
+                if *s == sheet_name && names.contains(c) =>
+            {
+                None
+            }
+            other => Some(other.clone()),
+        });
         Ok(())
     }
 
@@ -5190,7 +5285,16 @@ impl Document {
                 text = grid.write(decl, &text);
             }
         }
-        self.commit(text);
+        let sheet_name = self.snapshot.sheets[sheet].name.clone();
+        self.commit_following(text, &|t| match t {
+            NoteTarget::Column(s, c) if *s == sheet_name && *c == old => {
+                Some(NoteTarget::Column(s.clone(), new.clone()))
+            }
+            NoteTarget::Cell(s, c, r) if *s == sheet_name && *c == old => {
+                Some(NoteTarget::Cell(s.clone(), new.clone(), *r))
+            }
+            other => Some(other.clone()),
+        });
         Ok(())
     }
 
@@ -6384,14 +6488,8 @@ impl Document {
         let ast = self.ast();
         let text = match self.sheet_decl(&ast, at) {
             Some(decl) => {
-                let mut start = self.line_start(decl.span.start as usize);
-                while start > 0 {
-                    let above = self.line_start(start - 1);
-                    if !self.text[above..start].starts_with("//") {
-                        break;
-                    }
-                    start = above;
-                }
+                let start = self.line_start(decl.span.start as usize);
+                let start = self.over_sheet(&self.text, start, &decl.name);
                 format!("{}{block}\n{}", &self.text[..start], &self.text[start..])
             }
             None => {
@@ -6761,7 +6859,16 @@ impl Document {
                 text = Grid::of(decl).write(decl, &text);
             }
         }
-        self.commit(text);
+        self.commit_following(text, &|t| {
+            let to = |s: &String| if *s == old { new.clone() } else { s.clone() };
+            Some(match t {
+                NoteTarget::File => NoteTarget::File,
+                NoteTarget::Sheet(s) => NoteTarget::Sheet(to(s)),
+                NoteTarget::Column(s, c) => NoteTarget::Column(to(s), c.clone()),
+                NoteTarget::Row(s, r) => NoteTarget::Row(to(s), *r),
+                NoteTarget::Cell(s, c, r) => NoteTarget::Cell(to(s), c.clone(), *r),
+            })
+        });
         Ok(())
     }
 
@@ -6773,6 +6880,7 @@ impl Document {
         let Some(decl) = self.sheet_decl(&ast, sheet) else {
             return Err("there is no such sheet".into());
         };
+        let gone = decl.name.clone();
         let (start, mut end) = self.sheet_lines(decl);
         // The blank lines under it go with it.
         while let Some(rest) = self.text[end..].split_inclusive('\n').next() {
@@ -6788,7 +6896,11 @@ impl Document {
                 text.push('\n');
             }
         }
-        self.commit(text);
+        // Its notes go with it.
+        self.commit_following(text, &|t| match t.sheet() {
+            Some(s) if s == gone => None,
+            _ => Some(t.clone()),
+        });
         Ok(())
     }
 
@@ -6810,6 +6922,54 @@ impl Document {
         (start, end)
     }
 
+    /// Where what is written over the sheet `name` starts, from `start`, the
+    /// start of its line: the `//` comment lines and the notes about it
+    /// above it, with the blank lines between them. Blank lines above all
+    /// of it stay where they are.
+    fn over_sheet(&self, text: &str, mut start: usize, name: &str) -> usize {
+        let mut found = start;
+        let mut probe = start;
+        loop {
+            // Skip the blank lines directly above.
+            while probe > 0 {
+                let above = text[..probe - 1].rfind('\n').map_or(0, |k| k + 1);
+                if !text[above..probe].trim().is_empty() {
+                    break;
+                }
+                probe = above;
+            }
+            if probe == 0 {
+                break;
+            }
+            let above = text[..probe - 1].rfind('\n').map_or(0, |k| k + 1);
+            let line = text[above..probe].trim();
+            if line.starts_with("//") {
+                probe = above;
+                found = above;
+                start = above;
+                continue;
+            }
+            // A note: a one-liner, or the end of a block.
+            let note = parse_file(text, 0, &mut Vec::new())
+                .notes
+                .into_iter()
+                .find(|n| n.span.end as usize <= probe && n.span.end as usize > above);
+            match note {
+                Some(n) if NoteTarget::parse(&n.target).is_some_and(|t| t.sheet() == Some(name)) => {
+                    let first = text[..n.span.start as usize]
+                        .rfind('\n')
+                        .map_or(0, |k| k + 1);
+                    probe = first;
+                    found = first;
+                    start = first;
+                }
+                _ => break,
+            }
+        }
+        let _ = start;
+        found
+    }
+
     /// Move sheet `from` to be sheet `to`, with the comment written over it.
     pub fn move_sheet(&mut self, from: usize, to: usize) -> Result<(), String> {
         let ast = self.ast();
@@ -6819,14 +6979,8 @@ impl Document {
         if from == to {
             return Ok(());
         }
-        let (mut start, mut end) = self.sheet_lines(decl);
-        while start > 0 {
-            let above = self.line_start(start - 1);
-            if !self.text[above..start].starts_with("//") {
-                break;
-            }
-            start = above;
-        }
+        let (start, mut end) = self.sheet_lines(decl);
+        let start = self.over_sheet(&self.text, start, &decl.name);
         let block = self.text[start..end].trim_end().to_string() + "\n";
         // The blank lines under it go with it.
         while let Some(rest) = self.text[end..].split_inclusive('\n').next() {
@@ -6839,16 +6993,10 @@ impl Document {
         let ast = parse_file(&rest, 0, &mut Vec::new());
         let text = match ast.sheets.get(to) {
             Some(next) => {
-                let mut at = rest[..next.span.start as usize]
+                let at = rest[..next.span.start as usize]
                     .rfind('\n')
                     .map_or(0, |k| k + 1);
-                while at > 0 {
-                    let above = rest[..at - 1].rfind('\n').map_or(0, |k| k + 1);
-                    if !rest[above..at].starts_with("//") {
-                        break;
-                    }
-                    at = above;
-                }
+                let at = self.over_sheet(&rest, at, &next.name);
                 format!("{}{block}\n{}", &rest[..at], &rest[at..])
                     .trim_end()
                     .to_string()

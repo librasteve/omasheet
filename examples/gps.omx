@@ -1,5 +1,5 @@
 // Heights of some hills and towns of Scotland, in metres.
-sheet Survey
+sheet Survey[general]
 
 Where : GPS_PointXYZ
 Height : Length[m; .0f]
@@ -145,12 +145,12 @@ data: Cities
 y: Lat
 
 // Contour lines of their heights.
-plot Heights
+plot Highlands
 type: contour
 data: Survey
-x: Where
+x: Place
 y: Height
-title: Heights of Scotland, m
+title: Highlands of Scotland, m
 height: 640
 width: 560
 map: outline mono muted
