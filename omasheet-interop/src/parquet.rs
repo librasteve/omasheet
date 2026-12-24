@@ -74,11 +74,14 @@ const MICROS: i64 = 1_000_000;
 /// Nanoseconds in a second, the unit a time of day is written in.
 const NANOS: i64 = 1_000_000_000;
 
-/// The exact number a value holds, if it is one.
+/// The exact number a value holds, if it is one. A decimal of more places
+/// than a `Decimal` keeps is read as a `Fraction`, and is the decimal it was
+/// written as; a fraction that no decimal ends is not.
 fn exact(v: &Value) -> Option<Dec> {
     match v {
         Value::Int(n, _) => Some(Dec::from_i64(*n)),
         Value::Decimal(d) | Value::Percent(d) => Some(*d),
+        Value::Fraction(r) => r.to_dec_exact(),
         _ => None,
     }
 }
@@ -170,7 +173,12 @@ fn frame(
                 let v: Vec<Option<i128>> = cells
                     .iter()
                     .map(|v| {
-                        let d = exact(v)?;
+                        let Some(d) = exact(v) else {
+                            if matches!(v, Value::Fraction(_)) {
+                                losses.add(WIDE, file.column(t, c));
+                            }
+                            return None;
+                        };
                         match d.rescale(scale) {
                             // A value rounded away to nothing was too small
                             // for the column, as one that will not rescale
