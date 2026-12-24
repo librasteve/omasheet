@@ -1,7 +1,6 @@
-=note[Survey]
-Heights of some hills and towns of Scotland, in metres.
-=end note
-sheet Survey[general]
+=note[Survey] Heights of some hills and towns of Scotland, in metres.
+
+=sheet Survey[general]
 
 Where : GPS_PointXYZ
 Height : Length[m; .0f]
@@ -39,19 +38,11 @@ Height : Length[m; .0f]
 
 Height := Where.alt()
 
-=note[Cities]
-A GPS point is a value of its own: a longitude and a latitude in decimal
-degrees, within 180 and 90, each a Float, in the order GeoParquet has them.
-It is written `-0.1278,51.5074` in a cell, and `<-0.1278,51.5074>` in a
-formula. It has no arithmetic and no order, but `lon` and `lat` give its
-parts, `GPS(lon, lat)` makes one, and `distance` and `bearing` give the way from one point to
-another: the great-circle length (haversine, on a sphere of radius
-6371.0088 km, so a few tenths of a percent from the distance over the
-ellipsoid), and the initial direction in degrees from north. The `Map`
-column is a template string, `{}` writing a value into the text, and it
-is Markdown, so each link opens that place on OpenStreetMap.
-=end note
-sheet Cities
+=end sheet
+
+=note[Cities] A GPS point is a value of its own: a longitude and a latitude in decimal degrees, within 180 and 90, each a Float, in the order GeoParquet has them. It is written `-0.1278,51.5074` in a cell, and `<-0.1278,51.5074>` in a formula. It has no arithmetic and no order, but `lon` and `lat` give its parts, `GPS(lon, lat)` makes one, and `distance` and `bearing` give the way from one point to another: the great-circle length (haversine, on a sphere of radius 6371.0088 km, so a few tenths of a percent from the distance over the ellipsoid), and the initial direction in degrees from north. The `Map` column is a template string, `{}` writing a value into the text, and it is Markdown, so each link opens that place on OpenStreetMap.
+
+=sheet Cities
 
 Where       : GPS
 Distance    : Length[km; .0f]
@@ -77,13 +68,11 @@ Map      := `[map](https://www.openstreetmap.org/
     &mlon={Where.lon().value()}
     #map=10/{Where.lat().value()}/{Where.lon().value()})`
 
-=note[Made]
-A point made from its parts, and one read from text. `lon` and `lat` give
-angles in degrees, and a bare number in an `Angle` column is degrees. A
-point out of range, or that does not read, is an error, so `'0,91'.GPS()`
-is refused.
-=end note
-sheet Made
+=end sheet
+
+=note[Made] A point made from its parts, and one read from text. `lon` and `lat` give angles in degrees, and a bare number in an `Angle` column is degrees. A point out of range, or that does not read, is an error, so `'0,91'.GPS()` is refused.
+
+=sheet Made
 
 Lon     : Angle
 Lat     : Angle
@@ -100,7 +89,9 @@ Back    := Point.lon() == Lon and Point.lat() == Lat
 Nearest := Point.distance(Cities[Where; 0])
 Far     := Point.distance(Cities[Where; 4])
 
-sheet Summary
+=end sheet
+
+=sheet Summary
 
 | Label          | Value                                               |
 | -------------- | --------------------------------------------------- |
@@ -108,14 +99,11 @@ sheet Summary
 | Within 1000 km | = Cities[; Distance < 1000km].City.count()          |
 | Mean bearing   | = Cities.Bearing.mean().value().round(0).fmt('.0f') |
 
-=note[Summits]
-A point may have an altitude in metres, `GPS_PointXYZ`, and a measure,
-`GPS_PointXYZM`: the three point geometries of GeoArrow and GeoPolars. A
-column holds one of them, `p.alt()` and `p.measure()` give the parts, and
-`p.split()` and `join('GPS_PointXYZ', lon, lat, alt)` take a point apart and
-put it together again. A time of observation is a column of its own.
-=end note
-sheet Summits
+=end sheet
+
+=note[Summits] A point may have an altitude in metres, `GPS_PointXYZ`, and a measure, `GPS_PointXYZM`: the three point geometries of GeoArrow and GeoPolars. A column holds one of them, `p.alt()` and `p.measure()` give the parts, and `p.split()` and `join('GPS_PointXYZ', lon, lat, alt)` take a point apart and put it together again. A time of observation is a column of its own.
+
+=sheet Summits
 
 Where  : GPS_PointXYZ
 Height : Length[m; .0f]
@@ -129,13 +117,11 @@ Height : Length[m; .0f]
 Height := Where.alt()
 Back   := join('GPS_PointXYZ', Where.split()[0], Where.split()[1], Where.split()[2]) == Where
 
-=note[WorldCities]
-The world's cities from Natural Earth (public domain), as GeoParquet points
-in GeoArrow's native encoding, from the geoarrow-data project. A point
-column of the file is read as a `GPS`, and the distance to London is the
-haversine over the Earth.
-=end note
-view WorldCities := dataframe['natural-earth_cities_native.parquet']
+=end sheet
+
+=note[WorldCities] The world's cities from Natural Earth (public domain), as GeoParquet points in GeoArrow's native encoding, from the geoarrow-data project. A point column of the file is read as a `GPS`, and the distance to London is the haversine over the Earth.
+
+=view WorldCities := dataframe['natural-earth_cities_native.parquet']
 
 name     : String
 geometry : GPS[dms]
@@ -143,19 +129,28 @@ Km       : Length[v_km; .0f]
 
 Km := geometry.distance(<-0.1278,51.5074>).to('km')
 
-sheet World
+=end view
+
+=sheet World
 
 Count    := WorldCities.name.count()
 Furthest := WorldCities[name; Km == WorldCities.Km.max()]
 Nearest  := WorldCities[name; Km == WorldCities.Km.min()]
 
-plot Latitude
+=end sheet
+
+=plot Latitude
+
 type: bar
 data: Cities
 y: Lat
 
-// Contour lines of their heights.
-plot Highlands
+=end plot
+
+=note Contour lines of their heights.
+
+=plot Highlands
+
 type: contour
 data: Survey
 x: Place
@@ -164,3 +159,5 @@ title: Highlands of Scotland, m
 height: 640
 width: 560
 map: outline mono muted
+
+=end plot

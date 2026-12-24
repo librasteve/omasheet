@@ -25,31 +25,33 @@ Ties in `sort` keep the order they came in, and an empty cell sorts first ascend
 
 ## A sheet from a query
 
-`group_by`, `apply` and `join` make rows of their own, so each is the whole of a sheet's formula, and a sheet is made of one with `sheet Name := …`. What comes after it is written over that sheet by name:
+`group_by`, `apply` and `join` make rows of their own, so each is the whole of a sheet's formula, and a sheet is made of one with `=sheet Name := …`. What comes after it is written over that sheet by name:
 
 ```omx
-sheet ByClass := Passengers |> group_by(Pclass) |> agg(Aboard := Name.len(), Lived := Survived.sum(), MeanFare := Fare.mean())
+=sheet ByClass := Passengers |> group_by(Pclass) |> agg(Aboard := Name.len(), Lived := Survived.sum(), MeanFare := Fare.mean())
 
-sheet Dearest := Passengers |> sort(Fare, desc) |> select(Name, Fare) |> head(3)
+=sheet Dearest := Passengers |> sort(Fare, desc) |> select(Name, Fare) |> head(3)
 ```
 
 Over the Titanic table in `examples/titanic.parquet` that prints:
 
 ```text
-sheet ByClass
+=sheet ByClass
 
 Pclass | Aboard | Lived | MeanFare
 -------|--------|-------|---------------------
      1 |    216 |   136 |  8.415468749999992e1
      2 |    184 |    87 |  2.066218315217391e1
      3 |    487 |   119 | 1.3707707392197129e1
+
+=end sheet
 ```
 
 In `agg` a column's name is that column over the group, so it needs an aggregate: `Fare.mean()`, not `Fare`. An aggregate of one column is named for it, `Revenue_sum`, formatted with `fmt` or not (a column formula ending in `fmt` with a number format keeps the number and shows it that way, rather than giving text); `Name := …` names one, and an aggregate of anything else must be named. A stage that makes its own rows cannot be followed by another in the same formula, and the error says to name the sheet:
 
 ```text
 error: `agg` makes a sheet of its own, so it ends a sheet's formula
-  = help: write it as `sheet ByRegion := Sales |> group_by(Region) |> agg(Revenue.sum())`, and use the sheet by its name from there
+  = help: write it as `=sheet ByRegion := Sales |> group_by(Region) |> agg(Revenue.sum())`, and use the sheet by its name from there
 ```
 
 ## Functions per group

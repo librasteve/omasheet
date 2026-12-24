@@ -1,54 +1,45 @@
-// Building a custom PC: which graphics card and processor give the most for
-// the money? US prices in dollars, as found on 27 November 2026.
-//
-// GPU scores: Tom's Hardware native raster, Ultra, as a share of the RTX 5090
-// (via techfuelhq.com/articles/gpu-hierarchy-2026, checked 18 Nov 2026).
-// GPU prices: lowest in-stock US listing, Tom's price index of 25 Nov 2026
-// (via shanethegamer.com/research/gpu-price). The RX 9070 GRE has no US list
-// price. Board and processor power are the makers' rated figures.
-// CPU gaming: Tom's Hardware 1080p index, 9850X3D = 100%
-// (via techfuelhq.com/articles/cpu-hierarchy-2026).
-// CPU multi-core: Cinebench 2026 (topcpu.net). CPU prices: Newegg, 17 Nov 2026.
-// Prices move daily: check them before buying.
+=note
 
-// Assumptions and choices, used by the sheets below.
+Building a custom PC: which graphics card and processor give the most for the money? US prices in dollars, as found on 27 November 2026.
 
-// The RTX 5090's average frame rate, which the GPU scores are shares of.
+GPU scores: Tom's Hardware native raster, Ultra, as a share of the RTX 5090 (via techfuelhq.com/articles/gpu-hierarchy-2026, checked 18 Nov 2026). GPU prices: lowest in-stock US listing, Tom's price index of 25 Nov 2026 (via shanethegamer.com/research/gpu-price). The RX 9070 GRE has no US list price. Board and processor power are the makers' rated figures. CPU gaming: Tom's Hardware 1080p index, 9850X3D = 100% (via techfuelhq.com/articles/cpu-hierarchy-2026). CPU multi-core: Cinebench 2026 (topcpu.net). CPU prices: Newegg, 17 Nov 2026. Prices move daily: check them before buying.
+
+Assumptions and choices, used by the sheets below.
+
+=end note
+
+=note The RTX 5090's average frame rate, which the GPU scores are shares of.
+
 const Top1080 = 203.8Hz
 
 const Top1440 = 167.3Hz
 
 const Top4K = 110.8Hz
 
-// The slowest 1440p frame rate worth buying.
+=note The slowest 1440p frame rate worth buying.
+
 const TargetFps = 90Hz
 
-// The pixels in one frame at each resolution.
+=note The pixels in one frame at each resolution.
+
 const Res1440 = 2560 * 1440px
 
 const Res4K = 3840 * 2160px
 
-// The whole PC around the RX 9070 XT, the best value card that reaches the
-// target, and the Ryzen 7 7800X3D. US prices before tax, as found on
-// 27 November 2026, some of them Black Friday offers; a mouse is not
-// included. The processor and card are priced as above.
-// Board: tech-cortex.com. Cooler: microcenter.com. Power supply and case:
-// specpicks.com. RAM: bottleneckpc.com (16GiB), digitalcitizen.life (32GiB
-// and 64GiB). SSD: pcgamer.com and techradar.com (1TB), maxmybuild.com
-// (2TB), storagediskprices.com, September (4TB). Displays: amazon.com
-// listings via techspot.com, displayninja.com and pcguide.com. Links are
-// in the Sources sheet.
+=note The whole PC around the RX 9070 XT, the best value card that reaches the target, and the Ryzen 7 7800X3D. US prices before tax, as found on 27 November 2026, some of them Black Friday offers; a mouse is not included. The processor and card are priced as above. Board: tech-cortex.com. Cooler: microcenter.com. Power supply and case: specpicks.com. RAM: bottleneckpc.com (16GiB), digitalcitizen.life (32GiB and 64GiB). SSD: pcgamer.com and techradar.com (1TB), maxmybuild.com (2TB), storagediskprices.com, September (4TB). Displays: amazon.com listings via techspot.com, displayninja.com and pcguide.com. Links are in the Sources sheet.
+
 const Processor = 'Ryzen 7 7800X3D'
 
 const GraphicsCard = 'RX 9070 XT'
 
 const KeyboardChoice = 'Keychron Q1 HE'
 
-// The working hours the week's tokens are spread over.
+=note The working hours the week's tokens are spread over.
+
 const WorkWeek = 40h
 
-// The saving: part of the week's work moves from a paid API to a local model.
-// Local models are weaker than the paid ones, so the share is a judgement.
+=note The saving: part of the week's work moves from a paid API to a local model. Local models are weaker than the paid ones, so the share is a judgement.
+
 const LocalModel = 'gpt-oss-20b, long context'
 
 const ApiModel = 'Claude Opus 5.5'
@@ -57,14 +48,16 @@ const LocalShare = 40%
 
 const WorkWeeks = 46
 
-// The machine's draw while a model is running, and the price of power.
+=note The machine's draw while a model is running, and the price of power.
+
 const LoadPower = 500W
 
 const PowerPrice = 0.1427USD.kWh^-1
 
 const Inflation = 3.7%
 
-// What the investment is: the recommended build.
+=note What the investment is: the recommended build.
+
 const Investment = Builds[Total; 1]
 
 fn ApiSaving(model, share) = Models[; Model == model].Weekly.sum() * share
@@ -85,7 +78,8 @@ fn Step3(r, s, paid) = Step(Step(Step(r, s, paid), s, paid), s, paid)
 
 fn Irr(s, paid) = Step3(Step3(Step3(Step3(s / paid - 0.5, s, paid), s, paid), s, paid), s, paid)
 
-// The day the machine is bought.
+=note The day the machine is bought.
+
 const Bought = 2026-11-27
 
 fn YearsToRepay(model, share) = (Investment / YearSaving(model, share)).Float()
@@ -94,14 +88,9 @@ fn YearsToRepay(model, share) = (Investment / YearSaving(model, share)).Float()
 fn Left(model, share) = 1 - YearsToRepay(model, share) * Inflation.Float()
 fn DiscountedYears(model, share) = if Left(model, share) > 0 then 0 - ln(Left(model, share)) / ln(1 + Inflation.Float()) else 'Inf'.Float()
 
-// ---- 1. Demand: what a week of work needs ----
+=note[Workload] **1. Demand: what a week of work needs.** One developer's coding-agent tokens in a week. An assumption, not a measurement: mostly cached input, as in published agent sessions, and sized to cost about what is reported for Claude Code, $13 an active day.
 
-=note[Workload]
-One developer's coding-agent tokens in a week. An assumption, not a
-measurement: mostly cached input, as in published agent sessions, and sized
-to cost about what is reported for Claude Code, $13 an active day.
-=end note
-sheet Workload
+=sheet Workload
 
 Fresh  : Tokens[Mtok]
 Cached : Tokens[Mtok]
@@ -117,10 +106,11 @@ Total  : Tokens[Mtok]
 
 Total := Fresh + Cached + Output
 
-=note[Throughput]
-The rate the week's work needs, on average.
-=end note
-sheet Throughput
+=end sheet
+
+=note[Throughput] The rate the week's work needs, on average.
+
+=sheet Throughput
 
 Tokens : Tokens[Mtok]
 Rate   : TokenRate[tok.s^-1; .1f]
@@ -133,14 +123,11 @@ Rate   : TokenRate[tok.s^-1; .1f]
 
 Rate := (Tokens / WorkWeek).to('tok.s^-1')
 
-// ---- 2. Options considered: paid and local models, then parts ----
+=end sheet
 
-=note[Models]
-API prices for each million tokens. Where a cached price was not found it
-is assumed to be a tenth of the input price. Cache write charges are left
-out.
-=end note
-sheet Models
+=note[Models] **2. Options considered: paid and local models, then parts.** API prices for each million tokens. Where a cached price was not found it is assumed to be a tenth of the input price. Cache write charges are left out.
+
+=sheet Models
 
 Input      : Quantity[USD.Mtok^-1; .2f]
 CachedRead : Quantity[USD.Mtok^-1; .3f]
@@ -158,12 +145,11 @@ Weekly     : Currency[$USD]
 
 Weekly := Input * Workload.Fresh.sum() + CachedRead * Workload.Cached.sum() + Output * Workload.Output.sum()
 
-=note[Local]
-Open models run on Omarchy with Ollama or LM Studio, with community speeds
-measured on an RX 9070 XT using ROCm. Larger ones spill out of the card's
-16GiB. Cached input is taken to cost no time, which flatters them.
-=end note
-sheet Local
+=end sheet
+
+=note[Local] Open models run on Omarchy with Ollama or LM Studio, with community speeds measured on an RX 9070 XT using ROCm. Larger ones spill out of the card's 16GiB. Cached input is taken to cost no time, which flatters them.
+
+=sheet Local
 
 PromptRate : TokenRate[tok.s^-1; .0f]
 OutputRate : TokenRate[tok.s^-1; .0f]
@@ -178,12 +164,16 @@ WeekTime   : Time[h; .1f]
 | Qwen3.8 27B                | Q3_K_XL    | 1329.4     | 30.64      | *        |
 | Qwen3-Coder-Next           | UD-Q4_K_M  | 722.4      | 25.0       | *        |
 
-// The time to do the whole week's work on this model.
+=note[Local.WeekTime] The time to do the whole week's work on this model.
+
 WeekTime := Workload.Fresh.sum() / PromptRate + Workload.Output.sum() / OutputRate
 
-sheet Gpu
+=end sheet
 
-// Memory is counted in binary units: a "16GB" card holds 16GiB.
+=sheet Gpu
+
+=note[Gpu.Vram] Memory is counted in binary units: a "16GB" card holds 16GiB.
+
 Vram       : Data[GiB]
 Power      : Power[W]
 Msrp       : Currency[$USD; .0f]
@@ -222,18 +212,28 @@ PerJoule   : Quantity[Mpx.J^-1; .2f]
 Fps1080 := Raster1080 * Top1080
 Fps1440 := Raster1440 * Top1440
 Fps4K   := Raster4K * Top4K
-// Frames a second for each $100 spent.
+
+=note[Gpu.Value1440] Frames a second for each $100 spent.
+
 Value1440 := Fps1440 * ($100 / Price)
 Value4K   := Fps4K * ($100 / Price)
-// How far the street price is above the list price.
+
+=note[Gpu.Markup] How far the street price is above the list price.
+
 Markup     := (Price / Msrp - 1).Percent()
-// Pixels drawn a second.
+
+=note[Gpu.Pixels1440] Pixels drawn a second.
+
 Pixels1440 := Fps1440 * Res1440
 Pixels4K   := Fps4K * Res4K
-// Pixels at 1440p for each joule of board power.
+
+=note[Gpu.PerJoule] Pixels at 1440p for each joule of board power.
+
 PerJoule   := Pixels1440 / Power
 
-sheet Cpu
+=end sheet
+
+=sheet Cpu
 
 Power      : Power[W]
 Price      : Currency[$USD]
@@ -254,17 +254,21 @@ MultiValue : Decimal[.1f]
 | Core Ultra 5 225       | LGA1851 | 10    | 10      | 65    | 178.55 | 62.5%  | 4149      | *         | *          |
 | Core i5-14400          | LGA1700 | 10    | 16      | 65    | 208.41 | 58.0%  | 3860      | *         | *          |
 
-// Gaming index points (9850X3D = 100) for each $100.
+=note[Cpu.GameValue] Gaming index points (9850X3D = 100) for each $100.
+
 GameValue  := (Gaming * 100 * ($100 / Price)).Decimal()
-// Cinebench points for each $100.
+
+=note[Cpu.MultiValue] Cinebench points for each $100.
+
 MultiValue := (MultiCore * ($100 / Price)).Decimal()
 
-=note[Shortlist]
-The cards that reach the target, best value first.
-=end note
-sheet Shortlist := Gpu |> filter(Fps1440 >= TargetFps) |> sort(Value1440, desc) |> select(Card, Vram, Price, Fps1440, Value1440)
+=end sheet
 
-sheet Ram
+=note[Shortlist] The cards that reach the target, best value first.
+
+=sheet Shortlist := Gpu |> filter(Fps1440 >= TargetFps) |> sort(Value1440, desc) |> select(Card, Vram, Price, Fps1440, Value1440)
+
+=sheet Ram
 
 Size  : Data[GiB]
 Price : Currency[$USD]
@@ -275,7 +279,9 @@ Price : Currency[$USD]
 | Standard | DDR5-6000, 2x16GiB     | 32   | 439    |
 | Large    | DDR5-6000, 2x32GiB     | 64   | 949    |
 
-sheet Disk
+=end sheet
+
+=sheet Disk
 
 Size  : Data[TB]
 Price : Currency[$USD]
@@ -289,7 +295,9 @@ PerTB : Quantity[USD.TB^-1; .0f]
 
 PerTB := Price / Size
 
-sheet Display
+=end sheet
+
+=sheet Display
 
 Diagonal : Length[in]
 Refresh  : Frequency[Hz]
@@ -302,10 +310,13 @@ Fps      : Frequency[Hz; .0f]
 | OLED    | Acer Predator X27U W1 QD-OLED | 27       | QHD        | 240     | 269.99 | *   |
 | OLED4K  | ASUS ROG PG32UCDP OLED        | 32       | UHD        | 240     | 799    | *   |
 
-// The card's frame rate at the display's resolution: QHD is 1440p, UHD 4K.
+=note[Display.Fps] The card's frame rate at the display's resolution: QHD is 1440p, UHD 4K.
+
 Fps := if Resolution == 'UHD' then Gpu[; Card == GraphicsCard].Fps4K else Gpu[; Card == GraphicsCard].Fps1440
 
-sheet Keyboards
+=end sheet
+
+=sheet Keyboards
 
 Price : Currency[$USD]
 
@@ -318,10 +329,11 @@ Price : Currency[$USD]
 | NuPhy Air75 V3 | 75%    | Low profile                | 139.95 |
 | Lofree Flow100 | 96%    | Low profile                | 169    |
 
-=note[Builds]
-Change an option here to price another build.
-=end note
-sheet Builds
+=end sheet
+
+=note[Builds] Change an option here to price another build.
+
+=sheet Builds
 
 Tower      : Currency[$USD]
 ScreenCost : Currency[$USD]
@@ -337,11 +349,11 @@ Tower      := Machine.Price.sum() + Ram[; Option == Memory].Price + Disk[; Optio
 ScreenCost := Display[; Option == Screen].Price
 Total      := Tower + ScreenCost
 
-=note[Picks]
----- 3. Recommendation: the picks, the machine and what it returns ----
-=end note
+=end sheet
 
-sheet Picks
+=note[Picks] ---- 3. Recommendation: the picks, the machine and what it returns ----
+
+=sheet Picks
 
 | Question                          | Answer                                                      |
 | --------------------------------- | ----------------------------------------------------------- |
@@ -351,7 +363,9 @@ sheet Picks
 | Most gaming CPU per dollar        | = Cpu[; GameValue == Cpu.GameValue.max()].Chip              |
 | Most multi-core CPU per dollar    | = Cpu[; MultiValue == Cpu.MultiValue.max()].Chip            |
 
-sheet Machine
+=end sheet
+
+=sheet Machine
 
 Price : Currency[$USD]
 
@@ -366,7 +380,9 @@ Price : Currency[$USD]
 | Keyboard         | = KeyboardChoice                   | = Keyboards[; Keyboard == KeyboardChoice].Price |
 | Operating system | Omarchy (free, Arch-based)         | 0                                               |
 
-sheet Savings
+=end sheet
+
+=sheet Savings
 
 ApiPerWeek   : Currency[$USD]
 SavedPerWeek : Currency[$USD]
@@ -382,12 +398,11 @@ PowerPerWeek := PowerCost(LocalShare)
 SavedPerYear := YearSaving(ApiModel, LocalShare)
 MachineCost  := Investment
 
-=note[Breakeven]
-Time to break even: how long the savings take to repay the machine, from
-the day it is bought. Discounted counts later savings at their value after
-inflation.
-=end note
-sheet Breakeven
+=end sheet
+
+=note[Breakeven] Time to break even: how long the savings take to repay the machine, from the day it is bought. Discounted counts later savings at their value after inflation.
+
+=sheet Breakeven
 
 Months     : Decimal[.1f]
 Date       : Date
@@ -408,10 +423,11 @@ Months     := (YearsToRepay(PaidModel, Share) * 12).Decimal()
 Date       := Bought + (YearsToRepay(PaidModel, Share) * 365.25).round().Integer()
 Discounted := (DiscountedYears(PaidModel, Share) * 12).Decimal()
 
-=note[Cashflow]
-The recommended case month by month: savings so far, less the machine.
-=end note
-sheet Cashflow
+=end sheet
+
+=note[Cashflow] The recommended case month by month: savings so far, less the machine.
+
+=sheet Cashflow
 
 Net : Currency[$USD; .0f]
 
@@ -470,10 +486,11 @@ Net : Currency[$USD; .0f]
 Month := 0, 1 ... 48
 Net   := YearSaving(ApiModel, LocalShare) * Month / 12 - Investment
 
-=note[Returns]
-Three years, savings at the end of each, and nothing for the machine after.
-=end note
-sheet Returns
+=end sheet
+
+=note[Returns] Three years, savings at the end of each, and nothing for the machine after.
+
+=sheet Returns
 
 Share      : Percent[.0f]
 YearSaved  : Currency[$USD]
@@ -499,11 +516,11 @@ ROI        := (YearSaved * 3 / Investment - 1).Percent()
 IRR        := Irr(YearSaved.value().Float(), Investment.value().Float()).Percent()
 RealReturn := ((1 + IRR) / (1 + Inflation) - 1).Percent()
 
-=note[Sources]
----- Sources ----
-=end note
+=end sheet
 
-sheet Sources
+=note[Sources] ---- Sources ----
+
+=sheet Sources
 
 Link : Url
 
@@ -539,12 +556,11 @@ Link : Url
 | Electricity price                      | https://electricityrateperkwh.com/commercial-rates/                                                                       |
 | Inflation                              | https://www.bls.gov/news.release/cpi.htm                                                                                  |
 
-=note[Prompts]
-The prompts that would rebuild this workbook and its report, in order, for
-another purchase: change the words in [brackets]. They assume the omasheet
-skill.
-=end note
-sheet Prompts
+=end sheet
+
+=note[Prompts] The prompts that would rebuild this workbook and its report, in order, for another purchase: change the words in [brackets]. They assume the omasheet skill.
+
+=sheet Prompts
 
 Prompt : String[wrap]
 
@@ -561,7 +577,10 @@ Prompt : String[wrap]
 | 9    | Sources        | "Add a sources sheet with a link for every researched figure. Only list links you actually found, and say which figures were not checked at source."                                                                                                                                                                                                     |
 | 10   | Report         | "Write a Markdown report as a short proposal from a developer to their line manager for Accounts approval, in the order demand, options, recommendation. Add a made-up company letterhead, show the share moved local and its effect, avoid formulas and sales language, state the assumptions and leave signature lines. Render it to HTML."            |
 
-plot CpuGaming
+=end sheet
+
+=plot CpuGaming
+
 type: hbar
 data: Cpu |> sort(Gaming, desc) |> select(Chip, Gaming)
 title: CPU gaming performance at 1080p (9850X3D = 100%)
@@ -569,7 +588,10 @@ labels: y
 width: 960
 height: 420
 
-plot CpuMultiCore
+=end plot
+
+=plot CpuMultiCore
+
 type: hbar
 data: Cpu |> sort(MultiCore, desc) |> select(Chip, MultiCore)
 title: Cinebench 2026 multi-core score
@@ -577,7 +599,10 @@ labels: y
 width: 960
 height: 420
 
-plot CpuGameValue
+=end plot
+
+=plot CpuGameValue
+
 type: hbar
 data: Cpu |> sort(GameValue, desc) |> select(Chip, GameValue)
 title: CPU gaming index points for each $100
@@ -585,7 +610,10 @@ labels: y
 width: 960
 height: 420
 
-plot CpuMultiValue
+=end plot
+
+=plot CpuMultiValue
+
 type: hbar
 data: Cpu |> sort(MultiValue, desc) |> select(Chip, MultiValue)
 title: Cinebench 2026 multi-core points for each $100
@@ -593,7 +621,10 @@ labels: y
 width: 960
 height: 420
 
-plot GpuRaster
+=end plot
+
+=plot GpuRaster
+
 type: hbar
 data: Gpu |> sort(Raster1440, desc) |> select(Card, Raster1080, Raster1440, Raster4K)
 title: GPU raster performance (RTX 5090 = 100%)
@@ -601,7 +632,10 @@ labels: y
 width: 960
 height: 760
 
-plot GpuValue1440
+=end plot
+
+=plot GpuValue1440
+
 type: hbar
 data: Gpu |> sort(Value1440, desc) |> select(Card, Value1440)
 title: 1440p frames per second for each $100
@@ -610,7 +644,10 @@ units: y
 width: 960
 height: 520
 
-plot GpuValue4K
+=end plot
+
+=plot GpuValue4K
+
 type: hbar
 data: Gpu |> sort(Value4K, desc) |> select(Card, Value4K)
 title: 4K frames per second for each $100
@@ -619,7 +656,10 @@ units: y
 width: 960
 height: 520
 
-plot GpuMarkup
+=end plot
+
+=plot GpuMarkup
+
 type: hbar
 data: Gpu |> select(Card, Msrp, Price)
 title: List price against street price
@@ -628,7 +668,10 @@ units: y
 width: 960
 height: 680
 
-plot GpuEfficiency
+=end plot
+
+=plot GpuEfficiency
+
 type: hbar
 data: Gpu |> sort(PerJoule, desc) |> select(Card, PerJoule)
 title: 1440p pixels for each joule
@@ -637,7 +680,10 @@ units: y
 width: 960
 height: 520
 
-plot GpuPrice
+=end plot
+
+=plot GpuPrice
+
 type: scatter
 data: Gpu |> select(Price, Fps1440)
 title: 1440p frame rate against street price
@@ -647,7 +693,10 @@ origin: both
 width: 960
 fit: straight
 
-plot CpuPrice
+=end plot
+
+=plot CpuPrice
+
 type: scatter
 data: Cpu |> select(Price, Gaming)
 title: Gaming index against price
@@ -656,7 +705,10 @@ ticks: both
 width: 960
 fit: straight
 
-plot BuildCost
+=end plot
+
+=plot BuildCost
+
 type: hstacked
 data: Builds |> select(Build, Tower, ScreenCost)
 title: Cost of each build
@@ -665,7 +717,10 @@ units: y
 width: 960
 height: 360
 
-plot ApiCost
+=end plot
+
+=plot ApiCost
+
 type: hbar
 data: Models |> sort(Weekly, desc) |> select(Model, Weekly)
 title: API cost of one developer's week
@@ -674,7 +729,10 @@ units: y
 width: 960
 height: 360
 
-plot LocalTime
+=end plot
+
+=plot LocalTime
+
 type: hbar
 data: Local |> sort(WeekTime) |> select(Model, WeekTime)
 title: Hours to run the week's work locally
@@ -683,7 +741,10 @@ units: y
 width: 960
 height: 360
 
-plot PaybackYears
+=end plot
+
+=plot PaybackYears
+
 type: hbar
 data: Returns |> select(Share, Payback)
 title: Years to pay back (first four Opus 5.5, then Sonnet 5.5)
@@ -692,7 +753,10 @@ units: y
 width: 960
 height: 420
 
-plot BreakEven
+=end plot
+
+=plot BreakEven
+
 type: line
 data: Cashflow
 x: Month
@@ -704,3 +768,5 @@ origin: y
 fit: polyline
 width: 960
 height: 360
+
+=end plot

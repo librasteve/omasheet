@@ -1,4 +1,4 @@
-sheet CoreTypes
+=sheet CoreTypes
 
 _1s   : Integer
 _1_0s : Decimal
@@ -24,7 +24,9 @@ _3plus4is : Complex
 | "=1/0"            |                          |                | =1/0           | =1/0           |                          |                | =1/0           | =(1/0).Complex() |
 | "=0/0"            |                          |                | =0/0           | =0/0           |                          |                | =0/0           | =(0/0).Complex() |
 
-sheet DecimalSubtypes
+=end sheet
+
+=sheet DecimalSubtypes
 
 _0dot1s   : Decimal
 _1slash10s : Fraction
@@ -44,7 +46,9 @@ _10percents : Percent
 | "=x*[0.1,<1/10>,10%]" | =[*; 0]*0.1    | =[*; 0] * <1/10> | =[*; 0]*10%    | =[*; 0]*1      | =[*; 0]*1      | =([*; 0]*1).Percent()    |
 | "=x/[0.1,<1/10>,10%]" | =[*; 0]/0.1    | =[*; 0] / <1/10> | =[*; 0]/10%    | =[*; 0]/1      | =[*; 0]/1      | =([*; 0]/1).Percent()    |
 
-sheet IntegerSubtypes
+=end sheet
+
+=sheet IntegerSubtypes
 
 _0b1111 : Binary
 _0o17 : Octal
@@ -68,7 +72,9 @@ _0xfs : Hex
 | "=x*[15,0b1111,0o17,0xf]"         | =[*; 0]*15               | =([*; 0]*0b1111).Binary()       | =([*; 0]*0o17).Octal()         | =([*; 0]*0xf).Hex()          | =[*; 0]*15                       | =([*; 0]*0b1111).Binary()       | =([*; 0]*0o17).Octal()         | =([*; 0]*0xf).Hex()          |
 | "=x/[15,0b1111,0o17,0xf].floor()" | =([*; 0]/15).floor()     | =([*; 0]/0b1111).floor().Binary() | =([*; 0]/0o17).floor().Octal() | =([*; 0]/0xf).floor().Hex()| =([*; 0]/15).floor().Integer()   | =([*; 0]/0b1111).floor().Binary() | =([*; 0]/0o17).floor().Octal() | =([*; 0]/0xf).floor().Hex()|
 
-sheet StringSubtypes
+=end sheet
+
+=sheet StringSubtypes
 
 just_text_s : String
 an_email_s  : Email
@@ -79,7 +85,9 @@ a_uuid_s    : Uuid
 | --------- | ------------- | ---------------- | ------------------------------------ | ----------- | ------------- | ---------------- | ------------------------------------ |
 | just text | just@text.com | https://text.com | 7f3a9c21-8d64-4b2e-a715-6c0f92e83d41 | just text   | just@text.com | https://text.com | 7f3a9c21-8d64-4b2e-a715-6c0f92e83d41 |
 
-sheet Joins
+=end sheet
+
+=sheet Joins
 
 AsFloat   : Float
 AsInteger : Integer
@@ -90,3 +98,5 @@ AsInteger : Integer
 | "1.5"  | 1.5   | 1.5e0   | 2         |
 | "1e0"  | 1e0   | 1e0     | 1         |
 | "3+0i" | 3+0i  |         | 3         |
+
+=end sheet

@@ -28,7 +28,7 @@ fn a_table_is_copied_into_the_document_and_edited() {
     let csv = dir.join("t.csv");
     std::fs::write(&csv, "id,qty,unit price\n1,2,1.50\n2,3,2.25\n").unwrap();
     let text = format!(
-        "view T := dataframe[{}]\n\nsheet Notes\n\nA\n1\n",
+        "=view T := dataframe[{}]\n\n=sheet Notes\n\nA\n1\n\n=end sheet\n",
         omasheet_engine::omx::lexer::quoted(&csv.to_string_lossy())
     );
     let mut doc = Document::from_text(&text);
@@ -43,7 +43,7 @@ fn a_table_is_copied_into_the_document_and_edited() {
     let bytes = std::fs::read(&csv).unwrap();
     let source = omasheet_interop::csv::import("t", &bytes).unwrap().source;
     let (_, rest) = source.split_once('\n').unwrap();
-    doc.copy_table_into_document(0, &format!("sheet T\n{rest}"))
+    doc.copy_table_into_document(0, &format!("=sheet T\n\n{rest}"))
         .unwrap();
 
     let snap = doc.snapshot();
@@ -73,14 +73,14 @@ fn a_table_with_a_formula_column_is_not_copied() {
     let csv = dir.join("u.csv");
     std::fs::write(&csv, "a,b\n1,2\n3,4\n").unwrap();
     let text = format!(
-        "view U := dataframe[{}]\n\na : Integer\nb : Integer\n\nSum := a + b\n",
+        "=view U := dataframe[{}]\n\na : Integer\nb : Integer\n\nSum := a + b\n\n=end view\n",
         omasheet_engine::omx::lexer::quoted(&csv.to_string_lossy())
     );
     let mut doc = Document::from_text(&text);
     omasheet_engine::table::convert(&csv).unwrap();
     assert!(doc.converted(&csv));
     let before = doc.text().to_string();
-    let why = doc.copy_table_into_document(0, "sheet U\n\n| a |\n| - |\n| 1 |\n");
+    let why = doc.copy_table_into_document(0, "=sheet U\n\n| a |\n| - |\n| 1 |\n\n=end sheet\n");
     assert!(why.unwrap_err().contains("formula columns"));
     assert_eq!(doc.text(), before);
 }

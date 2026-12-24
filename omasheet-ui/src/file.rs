@@ -722,6 +722,12 @@ pub mod qobject {
         /// Keep where the plot settings stand.
         #[qinvokable]
         fn save_plot_settings_below(self: &File, below: bool);
+        /// Where the notes stand: `left`, `top` or `bottom`.
+        #[qinvokable]
+        fn saved_notes_place(self: &File) -> QString;
+        /// Keep where the notes stand.
+        #[qinvokable]
+        fn save_notes_place(self: &File, place: &QString);
         /// The file last opened or saved, if it is still there; empty if not.
         #[qinvokable]
         fn last_file(self: &File) -> QString;
@@ -2450,6 +2456,19 @@ impl qobject::File {
         );
     }
 
+    fn saved_notes_place(&self) -> QString {
+        let text = crate::theme::read_config("notes-place");
+        match text.trim() {
+            "top" => QString::from("top"),
+            "bottom" => QString::from("bottom"),
+            _ => QString::from("left"),
+        }
+    }
+
+    fn save_notes_place(&self, place: &QString) {
+        crate::theme::write_config("notes-place", &place.to_string());
+    }
+
     fn last_file(&self) -> QString {
         let text = crate::theme::read_config("last-file");
         let path = text.trim();
@@ -2944,14 +2963,14 @@ fn table_as_sheet(doc: &Document, sheet: usize, name: &str) -> Result<String, St
         _ => omasheet_interop::csv::import(&stem, &bytes),
     }?;
     let source = imported.source;
-    if source.matches("\nsheet ").count() > 0 || !source.starts_with("sheet ") {
+    if source.matches("\n=sheet ").count() > 0 || !source.starts_with("=sheet ") {
         return Err(format!(
             "`{name}` is a file of several sheets: import it to edit it"
         ));
     }
     // The table's name, so that what refers to it still does.
     let (_, rest) = source.split_once('\n').unwrap_or((&source, ""));
-    Ok(format!("sheet {name}\n{rest}"))
+    Ok(format!("=sheet {name}\n\n{rest}"))
 }
 
 /// The units of `Set unit…`, a line each: group, symbol, hint. The groups and

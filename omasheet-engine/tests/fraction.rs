@@ -27,7 +27,7 @@ fn calc(expr: &str) -> String {
 
 /// A googol in a column that declares nothing, and what is made of it.
 const GOOGOL: &str = "\
-sheet G
+=sheet G
 
 | Power | Big | Tiny | Product |
 | ----- | --- | ---- | ------- |
@@ -36,7 +36,7 @@ sheet G
 Big     := 10 ** Power
 Tiny    := <1> / Big
 Product := Big * Tiny
-";
+\n=end sheet\n";
 
 #[test]
 fn a_googol_is_a_fraction_held_to_every_digit() {
@@ -67,13 +67,13 @@ fn nothing_is_rounded_where_a_decimal_would_be() {
 
 #[test]
 fn a_decimal_of_more_than_eighteen_places_is_a_fraction() {
-    let text = "sheet T\n\nA | B\n0.1234567890123456789012 | *\n\nB := A * 10 ** 22\n";
+    let text = "=sheet T\n\nA | B\n0.1234567890123456789012 | *\n\nB := A * 10 ** 22\n\n=end sheet\n";
     assert_eq!(ask(text, "T.B[0]"), "1234567890123456789012");
 }
 
 #[test]
 fn a_column_that_declares_a_decimal_refuses_it() {
-    let text = "sheet G\n\nBig : Decimal\n\n| Power | Big |\n| ----- | --- |\n| 100   | *   |\n\nBig := 10 ** Power\n";
+    let text = "=sheet G\n\nBig : Decimal\n\n| Power | Big |\n| ----- | --- |\n| 100   | *   |\n\nBig := 10 ** Power\n\n=end sheet\n";
     let out = view_with("t.omx", text, exact());
     assert!(!out.ok(), "a Decimal cannot hold a googol");
     let said = out.errors.join("\n");

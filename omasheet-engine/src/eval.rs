@@ -6841,7 +6841,7 @@ mod filter_lowering {
     /// Each filter is answered by one pass, and as a row at a time answers.
     #[test]
     fn a_lowered_filter_agrees_with_the_engine() {
-        let text = "fn Big(x) = x > 2\nfn Twice(x) = Big(x * 2)\n\nsheet T\n\nD : Decimal\nF : Float\n\n| N | D | F | S | When | T | P |\n| --- | --- | --- | --- | --- | --- | --- |\n| 1 | 1.50 | 2.5e0 | 2.5 | 2025-01-05 | a.b | 0.25 |\n| -3 | -2.5 | -0.5e0 | 7 | 2024-02-01 | abc | -0.5 |\n|  |  |  |  |  |  |  |\n| 4 | 0.125 | 9.0e0 | 41 | 2031-12-31 | x.y.z | 0.9 |\n";
+        let text = "fn Big(x) = x > 2\nfn Twice(x) = Big(x * 2)\n\n=sheet T\n\nD : Decimal\nF : Float\n\n| N | D | F | S | When | T | P |\n| --- | --- | --- | --- | --- | --- | --- |\n| 1 | 1.50 | 2.5e0 | 2.5 | 2025-01-05 | a.b | 0.25 |\n| -3 | -2.5 | -0.5e0 | 7 | 2024-02-01 | abc | -0.5 |\n|  |  |  |  |  |  |  |\n| 4 | 0.125 | 9.0e0 | 41 | 2031-12-31 | x.y.z | 0.9 |\n\n=end sheet\n";
         let (program, diags) = omasheet_omx::check::compile(text, 0);
         assert!(diags.is_empty(), "{}", diags[0].message);
         let engine = Engine::new(&program);
@@ -6920,7 +6920,7 @@ mod filter_lowering {
     /// A date-time and a time are written the same by both paths.
     #[test]
     fn a_lowered_time_is_written_as_the_engine_writes_it() {
-        let text = "sheet T\n\n| Dt | Tm |\n| --- | --- |\n| 2025-01-05T09:30 | 09:30 |\n| 2025-01-05T09:30:15 | 09:30:15 |\n| 2025-01-05T09:30:15.5 | 09:30:15.5 |\n| 2025-01-05T00:00 | 00:00 |\n";
+        let text = "=sheet T\n\n| Dt | Tm |\n| --- | --- |\n| 2025-01-05T09:30 | 09:30 |\n| 2025-01-05T09:30:15 | 09:30:15 |\n| 2025-01-05T09:30:15.5 | 09:30:15.5 |\n| 2025-01-05T00:00 | 00:00 |\n\n=end sheet\n";
         let (program, diags) = omasheet_omx::check::compile(text, 0);
         assert!(diags.is_empty(), "{}", diags[0].message);
         let engine = Engine::new(&program);

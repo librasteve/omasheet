@@ -1,7 +1,7 @@
 const Corner = 1
 const LastApr = 39
 
-sheet Data
+=sheet Data
 
 A  | B    | C
 ---|------|-----
@@ -38,7 +38,9 @@ A  | B    | C
 31 | 3100 | 3131
 32 | 3200 | 3232
 
-sheet InSheet
+=end sheet
+
+=sheet InSheet
 
 A  | B    | C    | D | E            | F   | G   | H   | I   | J
 ---|------|------|---|--------------|-----|-----|-----|-----|----
@@ -84,7 +86,9 @@ A  | B    | C    | D | E            | F   | G   | H   | I   | J
    |      |      |   |              |     |     |     |     |
    |      |      |   |              |     |     |     |     |
 
-sheet Data2Sheet
+=end sheet
+
+=sheet Data2Sheet
 
 A                               | B   | C    | D    | E   | F
 --------------------------------|-----|------|------|-----|----
@@ -126,7 +130,9 @@ T |> filter(A % 2 == 0))[A; -8] |  18 |      |      |     |
 to nail a filter result         |     |      |      |     |
                                 |     |      |      |     |
 
-sheet Titanic
+=end sheet
+
+=sheet Titanic
 
 Survived | Pclass | Name                                                                              | Sex    | Age    | SiblingsSpousesAboard | ParentsChildrenAboard | Fare
 ---------|--------|-----------------------------------------------------------------------------------|--------|--------|-----------------------|-----------------------|-----------
@@ -1018,7 +1024,9 @@ Survived | Pclass | Name                                                        
        1 |      1 | Mr. Karl Howell Behr                                                              | male   |  2.6e1 |                     0 |                     0 |        3e1
        0 |      3 | Mr. Patrick Dooley                                                                | male   |  3.2e1 |                     0 |                     0 |     7.75e0
 
-sheet M_N
+=end sheet
+
+=sheet M_N
 
 A | B   | C   | D     | E        | F    | G   | H   | I | J    | K        | L     | A_001 | B_001 | C_001 | P | Q | R | S | T | U | V | W
 --|-----|-----|-------|----------|------|-----|-----|---|------|----------|-------|-------|-------|-------|---|---|---|---|---|---|---|--
@@ -1068,7 +1076,9 @@ A | B   | C   | D     | E        | F    | G   | H   | I | J    | K        | L   
   |     |     |       |          |      |     |     |   |      |          |       |       |       |       |   |   |   |   |   |   |   |
   |     |     |       |          |      |     |     |   |      |          |       |       |       |       |   |   |   |   |   |   |   |
 
-sheet Grid
+=end sheet
+
+=sheet Grid
 
 Item | Jan | Feb | Mar | Apr | Total | Prev | Mix | Run | Scaled
 -----|-----|-----|-----|-----|-------|------|-----|-----|-------
@@ -1093,7 +1103,9 @@ r17  |  18 | 180 | 117 |  35 |   350 |  336 | 145 | 171 |    180
 r18  |  19 | 190 | 118 |  37 |   364 |  350 | 350 | 190 |    190
 r19  |  20 | 200 | 119 |  39 |   378 |  364 |   0 | 210 |    200
 
-sheet Checks
+=end sheet
+
+=sheet Checks
 
 Kind  | Reads                    | Expect | Actual | OK
 ------|--------------------------|--------|--------|-----
@@ -1128,7 +1140,9 @@ range | Feb, rows 5 to 9         |    400 |    400 | true
 order | Run of r19               |    210 |    210 | true
 order | Run, at its largest      |    210 |    210 | true
 
-sheet Verdict
+=end sheet
+
+=sheet Verdict
 
 Kind  | Count | Failed
 ------|-------|-------
@@ -1136,3 +1150,5 @@ cell  |    16 |      0
 own   |     8 |      0
 range |     4 |      0
 order |     2 |      0
+
+=end sheet

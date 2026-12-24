@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn escapes_and_structure() {
         let doc =
-            Document::from_text("sheet T\n\nA | B | C\n\"say \\\"hi\\\"\" | 2 | *\n\nC := B * 2\n");
+            Document::from_text("=sheet T\n\nA | B | C\n\"say \\\"hi\\\"\" | 2 | *\n\nC := B * 2\n\n=end sheet\n");
         let json = super::snapshot(doc.snapshot());
         // A sheet says what its rows come from before its columns: the
         // expression of one calculated from an expression, or a table's
@@ -352,7 +352,7 @@ mod tests {
     #[test]
     fn a_calculated_sheet_says_what_it_is_calculated_from() {
         let doc =
-            Document::from_text("sheet T\n\nA | B\n1 | 2\n3 | 4\n\nsheet Top := T |> head(1)\n");
+            Document::from_text("=sheet T\n\nA | B\n1 | 2\n3 | 4\n\n=end sheet\n\n=sheet Top := T |> head(1)\n");
         let json = super::snapshot(doc.snapshot());
         // The tab marks it and the bar says it, both from this one field.
         assert!(
@@ -408,7 +408,7 @@ mod big_table_tests {
         }
         std::fs::write(&csv, text).unwrap();
         let source = format!(
-            "view T := dataframe[{}]\n",
+            "=view T := dataframe[{}]\n",
             omasheet_engine::omx::lexer::quoted(&csv.to_string_lossy())
         );
         let mut doc = Document::on_screen(&source, Style::ISO, Names::default());

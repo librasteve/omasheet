@@ -40,6 +40,8 @@ pub struct Program {
     pub col_refs: Vec<(Span, usize, usize)>,
     /// The plots the file declares.
     pub plots: Vec<Plot>,
+    /// What is amiss but does not stop the file from being calculated.
+    pub warnings: Vec<Diagnostic>,
 }
 
 /// A checked `plot`: what to draw, and the expression that gives the sheet
@@ -563,16 +565,40 @@ pub fn compile(text: &str, src: u32) -> (Program, Vec<Diagnostic>) {
         }
     }
     if let Some(ast) = ck.ast {
+        // A note belongs to what it names, so two may not name the same
+        // thing; the bare `=note`, about no one thing, may be as many as wanted.
+        let mut named: Vec<String> = Vec::new();
         for note in &ast.notes {
             ck.check_note(note);
+            let key: String = note.target.split_whitespace().collect();
+            if key.is_empty() {
+                continue;
+            }
+            if named.contains(&key) {
+                ck.err_help(
+                    note.span,
+                    format!("there is already a note about `{}`", note.target.trim()),
+                    "a sheet, column, row or cell has one note: join the two",
+                );
+            } else {
+                named.push(key);
+            }
         }
         let mut found = mem::take(&mut ck.cur);
         ck.done.append(&mut found);
+    }
+    let mut warnings = Vec::new();
+    if let Some(ast) = ck.ast {
+        for note in &ast.notes {
+            ck.check_links(note);
+        }
+        warnings = mem::take(&mut ck.cur);
     }
     let order = ck.order();
     diags.append(&mut ck.done);
     diags.sort_by_key(|d| (d.span.start, d.span.end));
     let mut program = ck.finish(order);
+    program.warnings = warnings;
     resolve_rows(&mut program);
     (program, diags)
 }
@@ -1683,16 +1709,43 @@ impl<'a> Checker<'a> {
             );
             return;
         };
+        self.check_place(note.span, &target);
+    }
+
+    /// Warn of each link in a note that goes nowhere.
+    fn check_links(&mut self, note: &crate::file::NoteDecl) {
+        use crate::file::NoteTarget;
+        let Some(body) = self.text.get(note.span.start as usize..note.span.end as usize) else {
+            return;
+        };
+        for link in crate::file::note_links(body) {
+            let at = |k: usize| note.span.start as usize + k;
+            let span = Span::new(note.span.src, at(link.whole.start), at(link.whole.end));
+            let written = &body[link.target.clone()];
+            match NoteTarget::parse(written) {
+                Some(target) if target.sheet().is_some() => self.check_place(span, &target),
+                _ => self.err_help(
+                    span,
+                    format!("`#{written}` is not a place to link to"),
+                    "write #Sheet, #Sheet.Column, #Sheet[;3] or #Sheet[Column;3]",
+                ),
+            }
+        }
+    }
+
+    /// Report a target that names a sheet, column or row the file lacks.
+    fn check_place(&mut self, span: Span, target: &crate::file::NoteTarget) {
+        use crate::file::NoteTarget;
         let Some(sheet) = target.sheet() else { return };
         let Some(t) = self.sheets.iter().position(|t| t.name == sheet) else {
             let help = match closest(sheet, self.sheets.iter().map(|t| t.name.as_str())) {
                 Some(near) => format!("did you mean `{near}`?"),
                 None => "a note names a sheet or a view of the file".to_string(),
             };
-            self.err_help(note.span, format!("there is no sheet `{sheet}`"), help);
+            self.err_help(span, format!("there is no sheet `{sheet}`"), help);
             return;
         };
-        let column = match &target {
+        let column = match target {
             NoteTarget::Column(_, c) | NoteTarget::Cell(_, c, _) => Some(c),
             _ => None,
         };
@@ -1703,11 +1756,11 @@ impl<'a> Checker<'a> {
                     Some(near) => format!("did you mean `{near}`?"),
                     None => format!("`{sheet}` has no column `{c}`"),
                 };
-                self.err_help(note.span, format!("there is no column `{c}` in `{sheet}`"), help);
+                self.err_help(span, format!("there is no column `{c}` in `{sheet}`"), help);
                 return;
             }
         }
-        let row = match &target {
+        let row = match target {
             NoteTarget::Row(_, r) | NoteTarget::Cell(_, _, r) => Some(*r),
             _ => None,
         };
@@ -1723,7 +1776,7 @@ impl<'a> Checker<'a> {
             let n = self.sheets[t].nrows;
             if r >= n {
                 self.err_help(
-                    note.span,
+                    span,
                     format!("`{sheet}` has no row {r}"),
                     format!("its rows are 0 to {}", n.saturating_sub(1)),
                 );
@@ -2467,7 +2520,7 @@ impl<'a> Checker<'a> {
     /// and what it is joined to is kept for the engine (D85).
     fn lower_join(&mut self, t: usize, args: &[Expr], span: Span) -> (Node, Ty) {
         let args = &self.spliced(args, 2)[..];
-        let usage = "sheet Both := Sales |> join(Targets, Month, left)";
+        let usage = "=sheet Both := Sales |> join(Targets, Month, left)";
         let fail = |ck: &mut Checker, at: Span, why: &str| {
             ck.err_help(at, why.to_string(), format!("usage: `{usage}`"));
             (Node::error(span), Ty::Any)
@@ -6384,9 +6437,9 @@ impl<'a> Checker<'a> {
             // they are the whole of a sheet's formula and are read there.
             "group_by" | "rollup" | "agg" | "apply" | "join" => {
                 let example = match name {
-                    "join" => "sheet Both := Sales |> join(Targets, Month)",
-                    "apply" => "sheet ByRegion := Sales |> group_by(Region) |> apply(Worth)",
-                    _ => "sheet ByRegion := Sales |> group_by(Region) |> agg(Revenue.sum())",
+                    "join" => "=sheet Both := Sales |> join(Targets, Month)",
+                    "apply" => "=sheet ByRegion := Sales |> group_by(Region) |> apply(Worth)",
+                    _ => "=sheet ByRegion := Sales |> group_by(Region) |> agg(Revenue.sum())",
                 };
                 self.err_help(
                     span,
@@ -7676,6 +7729,7 @@ impl<'a> Checker<'a> {
             funcs: mem::take(&mut self.funcs),
             order,
             col_refs: mem::take(&mut self.col_refs),
+            warnings: Vec::new(),
             plots: mem::take(&mut self.plots),
         }
     }
@@ -7766,11 +7820,11 @@ mod tests {
         let header = names.iter().map(|n| format!(" {n} |")).collect::<String>();
         let cells = names.iter().map(|_| " * |").collect::<String>();
         let text = format!(
-            "sheet Sales\n\n\
+            "=sheet Sales\n\n\
              | Month | Revenue | Cost |{header}\n\
              | Jan   | 100     | 60   |{cells}\n\
              | Feb   | 120     | 70   |{cells}\n\n\
-             {formulas}\n"
+             {formulas}\n\n=end sheet\n"
         );
         let (program, diags) = compile(&text, 0);
         assert!(diags.is_empty(), "{text}\n{diags:?}");
@@ -7808,7 +7862,7 @@ mod tests {
     /// A sheet whose column `B` holds a seed in its first row and a cell
     /// that reads a row of `B` by number.
     fn seeded(cell: &str) -> Vec<Diagnostic> {
-        let text = format!("sheet T\n\n| A | B |\n| - | - |\n| 1 | 100 |\n| 2 | {cell} |\n");
+        let text = format!("=sheet T\n\n| A | B |\n| - | - |\n| 1 | 100 |\n| 2 | {cell} |\n\n=end sheet\n");
         compile(&text, 0).1
     }
 

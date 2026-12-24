@@ -9,7 +9,7 @@ An `.omx` file is plain text. Make `benchmark.omx`:
 ```omx
 const Target = 50
 
-sheet Benchmark
+=sheet Benchmark
 
 | Run             | FileSize | Rows     | Cold | Warm | Change | Beats_50ms |
 | --------------- | -------- | -------- | ---- | ---- | ------ | ---------- |
@@ -20,12 +20,14 @@ sheet Benchmark
 
 Change := (Warm/Cold-1).Percent()
 Beats_50ms := Cold <= Target
+
+=end sheet
 ```
 
 Three things are going on:
 
 - `const Target = 50` is a constant, a name for a value, usable anywhere in the file.
-- `sheet Benchmark` starts a sheet, and the table under it holds its data. A cell with a `*` has no value written in it: the column's formula gives it one.
+- `=sheet Benchmark` starts a sheet, and the table under it holds its data. A cell with a `*` has no value written in it: the column's formula gives it one.
 - `Change := …` and `Beats_50ms := …` are formulas. A formula is written once, for the whole column, and applies down every row. The empty `Cold` cell for the workbook is a missing value, and it stays missing in the columns that read it.
 
 ## Check it
@@ -43,7 +45,7 @@ omasheet print benchmark.omx
 ```
 
 ```text
-sheet Benchmark
+=sheet Benchmark
 
 Run             | FileSize | Rows     | Cold | Warm | Change  | Beats_50ms
 ----------------|----------|----------|------|------|---------|-----------
@@ -51,6 +53,8 @@ CSV, large      |     1060 | 20800000 |   57 |   27 | -52.63% | false
 XLSX, large     |       42 |  1048575 |      |   23 |         |
 Parquet, medium |      236 | 20800000 | 12.8 | 10.8 | -15.62% | true
 Parquet, large  |      610 | 23900000 | 45.6 |   37 | -18.86% | true
+
+=end sheet
 ```
 
 The `*` cells are filled in. `Change` is a `Percent` because the formula says `.Percent()`, and the workbook row has no `Change` and no `Beats_50ms`, since there is no `Cold` figure to work from.

@@ -276,7 +276,7 @@ fn type_names_the_type_of_a_value() {
 
 #[test]
 fn a_leading_dot_names_a_column_of_this_sheet() {
-    let file = "sheet T\n\nA : Integer\nB : Decimal\n\n| A | B |\n| - | - |\n| 1 | * |\n| 3 | * |\n\nB := (A + .A.sum()).Decimal()\n";
+    let file = "=sheet T\n\nA : Integer\nB : Decimal\n\n| A | B |\n| - | - |\n| 1 | * |\n| 3 | * |\n\nB := (A + .A.sum()).Decimal()\n\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
 }
@@ -322,7 +322,7 @@ fn math_that_needs_a_number_refuses_a_unit() {
 // ---- columns -----------------------------------------------------------------
 
 const PANTRY: &str = "\
-sheet Pantry
+=sheet Pantry
 
 Item   : String
 Weight : Mass
@@ -333,7 +333,7 @@ Weight : Mass
 | sugar | 300g    |
 | salt  | 5       |
 | yeast | 7.5(2)g |
-";
+\n=end sheet\n";
 
 /// An expression against the pantry, in full.
 fn pantry(expr: &str) -> String {
@@ -366,7 +366,7 @@ fn a_cell_is_held_in_the_columns_unit() {
 
 #[test]
 fn a_cell_of_another_dimension_is_an_error() {
-    let e = errors("sheet S\n\nWeight : Mass\n\n| Weight |\n| --- |\n| 3m |\n");
+    let e = errors("=sheet S\n\nWeight : Mass\n\n| Weight |\n| --- |\n| 3m |\n\n=end sheet\n");
     assert!(
         e.iter()
             .any(|m| m.contains("not a `Mass`") && m.contains("Length")),
@@ -375,7 +375,7 @@ fn a_cell_of_another_dimension_is_an_error() {
     // So is a formula that gives one, once it is worked out.
     let out = view(
         "test.omx",
-        "sheet S\n\nWeight : Mass\n\n| Weight |\n| --- |\n| = 3m |\n",
+        "=sheet S\n\nWeight : Mass\n\n| Weight |\n| --- |\n| = 3m |\n\n=end sheet\n",
     );
     assert!(!out.ok());
     let e = out.errors.join("\n");
@@ -383,7 +383,7 @@ fn a_cell_of_another_dimension_is_an_error() {
     // A number from a formula is read in the column's unit, as a cell is.
     let out = view(
         "test.omx",
-        "sheet S\n\nWeight : Mass\n\n| Weight |\n| --- |\n| = 2 + 3 |\n",
+        "=sheet S\n\nWeight : Mass\n\n| Weight |\n| --- |\n| = 2 + 3 |\n\n=end sheet\n",
     );
     assert!(out.ok(), "{:?}", out.errors);
     assert!(out.output.contains("Weight [kg]"), "{}", out.output);
@@ -431,7 +431,7 @@ fn fails_in(file: &str, expr: &str) -> String {
 #[test]
 fn a_computed_column_of_a_named_type_is_held_in_its_unit() {
     let file = "\
-sheet Boxes
+=sheet Boxes
 
 Width  : Length
 Height : Length
@@ -443,7 +443,7 @@ Area   : Area
 | 2m    | 150cm  | *    |
 
 Area := Width * Height
-";
+\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(out.output.contains("Area [m²]"), "{}", out.output);
@@ -454,7 +454,7 @@ Area := Width * Height
 #[test]
 fn a_quantity_column_holds_what_it_is_given() {
     let file = "\
-sheet S
+=sheet S
 
 Reading : Quantity
 
@@ -463,7 +463,7 @@ Reading : Quantity
 | 5kg     |
 | 300cm   |
 | 9.81m.s^-2 |
-";
+\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     for shown in ["5e0kg", "3e2cm", "9.81e0m.s^-2"] {
@@ -474,13 +474,13 @@ Reading : Quantity
 #[test]
 fn a_column_without_a_type_keeps_its_units() {
     let file = "\
-sheet S
+=sheet S
 
 | Reading |
 | ------- |
 | 5kg     |
 | 300g    |
-";
+\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(out.output.contains("3e2g"), "{}", out.output);
@@ -491,12 +491,12 @@ fn the_names_of_the_types() {
     for name in [
         "Quantity", "Length", "Mass", "Force", "Energy", "Torque", "Pressure",
     ] {
-        let file = format!("sheet S\n\nX : {name}\n\n| X |\n| --- |\n| |\n");
+        let file = format!("=sheet S\n\nX : {name}\n\n| X |\n| --- |\n| |\n\n=end sheet\n");
         assert!(errors(&file).is_empty(), "{name}: {:?}", errors(&file));
     }
     // A number with no dimension is a number, and a typo is not a type.
     for name in ["Dimensionless", "Mess", "quantity"] {
-        let file = format!("sheet S\n\nX : {name}\n\n| X |\n| --- |\n| 1 |\n");
+        let file = format!("=sheet S\n\nX : {name}\n\n| X |\n| --- |\n| 1 |\n\n=end sheet\n");
         assert!(
             errors(&file).iter().any(|e| e.contains("unknown type")),
             "{name}: {:?}",
@@ -510,7 +510,7 @@ fn the_names_of_the_types() {
 #[test]
 fn a_column_is_shown_in_the_unit_of_its_format() {
     let file = "\
-sheet S
+=sheet S
 
 Grams  : Mass[g]
 Metres : Length[cm]
@@ -520,7 +520,7 @@ Metres : Length[cm]
 | 5kg   | 2m      |
 | 300g  | 150     |
 | 5     | 3.5(2)m |
-";
+\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     // Converted on entry, and a bare number is read in the column's unit.
@@ -539,26 +539,26 @@ Metres : Length[cm]
 
 #[test]
 fn the_unit_of_a_format_is_of_the_columns_dimension() {
-    let e = errors("sheet S\n\nA : Mass[m]\n\n| A |\n| --- |\n| 1 |\n");
+    let e = errors("=sheet S\n\nA : Mass[m]\n\n| A |\n| --- |\n| 1 |\n\n=end sheet\n");
     assert!(
         e.iter().any(|m| m.contains("must be a unit of Mass")),
         "{e:?}"
     );
-    let e = errors("sheet S\n\nA : Mass[foo]\n\n| A |\n| --- |\n| 1 |\n");
+    let e = errors("=sheet S\n\nA : Mass[foo]\n\n| A |\n| --- |\n| 1 |\n\n=end sheet\n");
     assert!(e.iter().any(|m| m.contains("`foo` is not a unit")), "{e:?}");
-    let e = errors("sheet S\n\nA : Mass[]\n\n| A |\n| --- |\n| 1 |\n");
+    let e = errors("=sheet S\n\nA : Mass[]\n\n| A |\n| --- |\n| 1 |\n\n=end sheet\n");
     assert!(e.iter().any(|m| m.contains("needs a unit")), "{e:?}");
-    let e = errors("sheet S\n\nA : Mass[g;x]\n\n| A |\n| --- |\n| 1 |\n");
+    let e = errors("=sheet S\n\nA : Mass[g;x]\n\n| A |\n| --- |\n| 1 |\n\n=end sheet\n");
     assert!(e.iter().any(|m| m.contains("'f'")), "{e:?}");
     // A unit of a `Quantity` column may be any.
-    let e = errors("sheet S\n\nA : Quantity[g]\n\n| A |\n| --- |\n| 1 |\n");
+    let e = errors("=sheet S\n\nA : Quantity[g]\n\n| A |\n| --- |\n| 1 |\n\n=end sheet\n");
     assert!(e.is_empty(), "{e:?}");
 }
 
 #[test]
 fn a_number_format_follows_the_unit() {
     let file = "\
-sheet S
+=sheet S
 
 Weight : Mass[g; .1f]
 
@@ -566,7 +566,7 @@ Weight : Mass[g; .1f]
 | ------ |
 | 5kg    |
 | 7.5(2)g |
-";
+\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(out.output.contains("Weight [g]"), "{}", out.output);
@@ -584,14 +584,14 @@ Weight : Mass[g; .1f]
 #[test]
 fn a_display_unit_applies_to_a_formula_too() {
     let file = "\
-sheet S
+=sheet S
 
 Weight : Mass[g]
 
 | Weight   |
 | -------- |
 | = 2kg + 500g |
-";
+\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(out.output.contains("Weight [g]"), "{}", out.output);
@@ -634,7 +634,7 @@ fn a_byte_or_a_bit_does_not_clash_with_a_base_prefix() {
 
 #[test]
 fn a_column_of_data_is_held_in_its_unit() {
-    let src = "sheet D\n\nSize : Data[GiB]\n\n| Size |\n| ---- |\n| 2TiB |\n| 512MiB |\n| 4 |\n";
+    let src = "=sheet D\n\nSize : Data[GiB]\n\n| Size |\n| ---- |\n| 2TiB |\n| 512MiB |\n| 4 |\n\n=end sheet\n";
     let out = view("test.omx", src);
     assert!(out.ok(), "{:?}", out.errors);
     for shown in ["Size [GiB]", "2.048e3", "5e-1"] {
@@ -690,7 +690,7 @@ fn a_duration_and_a_time_are_cast_one_to_the_other() {
 
 #[test]
 fn a_time_may_have_an_uncertainty_and_a_duration_may_not() {
-    let file = "sheet S\n\nT : Time[s; ±.1f]\nU : Time[s; ±.1f]\n\n| T | U |\n| - | - |\n| 10.5(3)s | * |\n| 1min | * |\n\nU := T + 10s\n";
+    let file = "=sheet S\n\nT : Time[s; ±.1f]\nU : Time[s; ±.1f]\n\n| T | U |\n| - | - |\n| 10.5(3)s | * |\n| 1min | * |\n\nU := T + 10s\n\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(
@@ -706,7 +706,7 @@ fn a_time_may_have_an_uncertainty_and_a_duration_may_not() {
 
 #[test]
 fn a_bare_number_in_a_time_column_is_in_its_unit() {
-    let file = "sheet S\n\nM : Time[min]\nH : Time[h]\nU : Time[min; ±.1f]\n\n| M | H | U |\n| - | - | - |\n| 90 | 1.5 | 2(1) |\n";
+    let file = "=sheet S\n\nM : Time[min]\nH : Time[h]\nU : Time[min; ±.1f]\n\n| M | H | U |\n| - | - | - |\n| 90 | 1.5 | 2(1) |\n\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     // `1.5` hours is 90 minutes, and `2(1)` is 2 minutes, plus or minus 1.
@@ -719,7 +719,7 @@ fn a_bare_number_in_a_time_column_is_in_its_unit() {
 
 #[test]
 fn a_time_column_shows_its_unit_in_the_head_and_a_duration_column_its_form() {
-    let file = "sheet S\n\nA : Time\nB : Time[h; .2f]\nC : Time[%H:%M:%S]\nD : Duration[iso]\nE : Time[min; v.1f]\n\n| A | B | C | D | E |\n| - | - | - | - | - |\n| 5400s | 5400s | +128:04:15 | -PT30M | 139s |\n";
+    let file = "=sheet S\n\nA : Time\nB : Time[h; .2f]\nC : Time[%H:%M:%S]\nD : Duration[iso]\nE : Time[min; v.1f]\n\n| A | B | C | D | E |\n| - | - | - | - | - |\n| 5400s | 5400s | +128:04:15 | -PT30M | 139s |\n\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     let o = &out.output;
@@ -771,7 +771,7 @@ fn an_angle_is_shown_as_degrees_minutes_seconds() {
 
 #[test]
 fn a_column_of_angles_keeps_its_unit() {
-    let file = "sheet Sights\n\nBearing : Angle[°]\nRadians : Angle\n\n| Bearing | Radians |\n| ------- | ------- |\n| 90° | * |\n| 45°30′ | * |\n| 0.5rad | * |\n\nRadians := Bearing.to('rad')\n";
+    let file = "=sheet Sights\n\nBearing : Angle[°]\nRadians : Angle\n\n| Bearing | Radians |\n| ------- | ------- |\n| 90° | * |\n| 45°30′ | * |\n| 0.5rad | * |\n\nRadians := Bearing.to('rad')\n\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(out.output.contains("Bearing [°]"), "{}", out.output);
@@ -897,8 +897,8 @@ fn units_of_time_are_units() {
 fn a_result_is_the_inferred_type_and_a_column_may_declare_another() {
     // Force times Length is Energy, which a Torque column or a Quantity
     // column takes as well; the unit is the operands', or the column's.
-    let file = "sheet W\n\nF : Force[N]\nD : Length[m]\nT : Torque[N.m]\nE : Energy[kWh]\n\n\
-                | F | D | T | E |\n| - | - | - | - |\n| 10N | 3m | * | * |\n\nT := F * D\nE := F * D\n";
+    let file = "=sheet W\n\nF : Force[N]\nD : Length[m]\nT : Torque[N.m]\nE : Energy[kWh]\n\n\
+                | F | D | T | E |\n| - | - | - | - |\n| 10N | 3m | * | * |\n\nT := F * D\nE := F * D\n\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(out.output.contains("3e1"), "{}", out.output);
@@ -933,8 +933,8 @@ fn a_quantity_takes_a_power_to_four_and_a_root_to_four() {
     assert!(fails("32m^5 ** (1/5)").contains("whole power or a root"));
     // A column of a kind takes the typed result, and the checker refuses
     // a root of a kind that has none before any value is known.
-    let file = "sheet G\n\nA : Area[m^2]\nL : Length[m]\nV : Volume[m^3]\nR : Length[m]\nS : Area[m^2]\n\n\
-                | A | L | V | R | S |\n| - | - | - | - | - |\n| 9m^2 | 4m | 8m^3 | * | * |\n\nR := A ** (1/2)\nS := L ** 2\n";
+    let file = "=sheet G\n\nA : Area[m^2]\nL : Length[m]\nV : Volume[m^3]\nR : Length[m]\nS : Area[m^2]\n\n\
+                | A | L | V | R | S |\n| - | - | - | - | - |\n| 9m^2 | 4m | 8m^3 | * | * |\n\nR := A ** (1/2)\nS := L ** 2\n\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(
@@ -944,7 +944,7 @@ fn a_quantity_takes_a_power_to_four_and_a_root_to_four() {
     );
     let bad = view(
         "test.omx",
-        "sheet G\n\nL : Length[m]\nR : Length[m]\n\n| L | R |\n| - | - |\n| 4m | * |\n\nR := L ** (1/2)\n",
+        "=sheet G\n\nL : Length[m]\nR : Length[m]\n\n| L | R |\n| - | - |\n| 4m | * |\n\nR := L ** (1/2)\n\n=end sheet\n",
     );
     assert!(
         bad.errors.join("\n").contains("no root of 2"),
@@ -964,7 +964,7 @@ fn a_duration_compares_with_a_duration_and_a_time_with_a_time() {
     assert!(fails("PT90M > 1h").contains("cannot compare"));
     assert!(fails("PT90M > 5kg").contains("cannot compare"));
     // As a column test, which is what a filter is.
-    let file = "sheet L\n\nTook : Time[h; .2f]\nSlow : Boolean\n\n| Took | Slow |\n| - | - |\n| 30min | * |\n| 90min | * |\n| 2h | * |\n\nSlow := Took > 1h\n";
+    let file = "=sheet L\n\nTook : Time[h; .2f]\nSlow : Boolean\n\n| Took | Slow |\n| - | - |\n| 30min | * |\n| 90min | * |\n| 2h | * |\n\nSlow := Took > 1h\n\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert_eq!(out.output.matches("true").count(), 2, "{}", out.output);
@@ -981,7 +981,7 @@ fn durations_total_and_run() {
     );
     assert_eq!(shown("[PT1H, PT30M].sum()"), "PT1H30M");
     // A running total of a column in another unit shows in the column's.
-    let file = "sheet L\n\nTook : Time[min]\nSoFar : Time[min]\n\n| Took | SoFar |\n| - | - |\n| 30min | * |\n| 45min | * |\n\nSoFar := Took.cum_sum()\n";
+    let file = "=sheet L\n\nTook : Time[min]\nSoFar : Time[min]\n\n| Took | SoFar |\n| - | - |\n| 30min | * |\n| 45min | * |\n\nSoFar := Took.cum_sum()\n\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(

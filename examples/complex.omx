@@ -1,31 +1,16 @@
 =note[Parts]
-Complex numbers: a real and an imaginary part, each a Float. `3+4i` is the
-sum of `3` and `4i`, and a Complex is above Float in the type lattice, so a
-real number beside one makes the result a Complex.
 
-A Complex has no order, so there is no `<`, `max` or sort; `=` and `!=` take
-both parts, exactly. To get a real number out, use `re` or `abs`, or `.Float`
-where the imaginary part is exactly zero; `=~=` is the comparison that
-allows for the noise of a calculation.
-In a Parquet file a Complex column is a struct of two doubles, `re` and `im`.
+Complex numbers: a real and an imaginary part, each a Float. `3+4i` is the sum of `3` and `4i`, and a Complex is above Float in the type lattice, so a real number beside one makes the result a Complex.
 
-The maths functions are here too. A real argument past the edge of a
-function's real domain gives the principal complex value, not NaN, and the
-edge itself stays real; a column that holds one is Complex, where a column
-declared Float would reject the cell, and `sqrt(-4).Float()` is an error.
-`round floor ceil radians degrees` do not take a complex number.
+A Complex has no order, so there is no `<`, `max` or sort; `=` and `!=` take both parts, exactly. To get a real number out, use `re` or `abs`, or `.Float` where the imaginary part is exactly zero; `=~=` is the comparison that allows for the noise of a calculation. In a Parquet file a Complex column is a struct of two doubles, `re` and `im`.
 
-Each function is set beside its inverse, and the inverse of the result is
-set beside the argument, so a round trip reads across a row. A Match is
-true where every trip comes back to within 1e-12: a function and its
-inverse meet only on the principal branch, so the arguments are chosen
-inside it.
-The trips are rounded to 12 places before they are shown, because the last
-digit of a trip is the maths library's to say: it differs between machines,
-and the display marks a number whose noise it rounds away.
+The maths functions are here too. A real argument past the edge of a function's real domain gives the principal complex value, not NaN, and the edge itself stays real; a column that holds one is Complex, where a column declared Float would reject the cell, and `sqrt(-4).Float()` is an error. `round floor ceil radians degrees` do not take a complex number.
+
+Each function is set beside its inverse, and the inverse of the result is set beside the argument, so a round trip reads across a row. A Match is true where every trip comes back to within 1e-12: a function and its inverse meet only on the principal branch, so the arguments are chosen inside it. The trips are rounded to 12 places before they are shown, because the last digit of a trip is the maths library's to say: it differs between machines, and the display marks a number whose noise it rounds away.
+
 =end note
 
-sheet Parts
+=sheet Parts
 
 Z     : Complex
 Angle : [general]
@@ -49,11 +34,11 @@ Root  := sqrt(Z)
 Exp   := exp(Z)
 Ln    := ln(Z)
 
-=note[Arithmetic]
-The four operations, and a power: a whole exponent is repeated
-multiplication, as in Raku, and any other is exp(w ln z).
-=end note
-sheet Arithmetic[general]
+=end sheet
+
+=note[Arithmetic] The four operations, and a power: a whole exponent is repeated multiplication, as in Raku, and any other is exp(w ln z).
+
+=sheet Arithmetic[general]
 
 A          : Complex
 B          : Complex
@@ -72,11 +57,11 @@ Squared    := A ** 2
 Doubled       := A * 2
 Same       := A == A
 
-=note[Reals]
-A real number in a Complex column is written with a zero imaginary part,
-and only such a Complex converts to a real number.
-=end note
-sheet Reals
+=end sheet
+
+=note[Reals] A real number in a Complex column is written with a zero imaginary part, and only such a Complex converts to a real number.
+
+=sheet Reals
 
 Z : Complex[general]
 
@@ -90,7 +75,9 @@ IsReal    := im(Z) == 0
 AsFloat   := Z.Float()
 AsInteger := re(Z).Integer()
 
-sheet Beyond[general]
+=end sheet
+
+=sheet Beyond[general]
 
 | X    | Sqrt | Ln | Log10 | Arcsin | Arccos | Arccosh | Arctanh | Power |
 | ---- | ---- | -- | ----- | ------ | ------ | ------- | ------- | ----- |
@@ -110,11 +97,11 @@ Arccosh := arccosh(X)
 Arctanh := arctanh(X)
 Power   := X ** 0.5
 
-=note[LogExp]
-exp and ln, and a root and its square. The imaginary part of the argument
-is within (-pi, pi], which is where ln undoes exp.
-=end note
-sheet LogExp
+=end sheet
+
+=note[LogExp] exp and ln, and a root and its square. The imaginary part of the argument is within (-pi, pi], which is where ln undoes exp.
+
+=sheet LogExp
 
 Z    : Complex
 Exp  : [general]
@@ -136,11 +123,11 @@ Root    := sqrt(Z)
 Squared := round(re(Root ** 2), 12) + round(im(Root ** 2), 12) * 1i
 Match   := abs(LnExp - Z) < 1e-12 and abs(ExpLn - Z) < 1e-12 and abs(Squared - Z) < 1e-12
 
-=note[Trig]
-sin, cos and tan against arcsin, arccos and arctan. The real part of the
-argument is within (0, pi/2), where all three come back.
-=end note
-sheet Trig
+=end sheet
+
+=note[Trig] sin, cos and tan against arcsin, arccos and arctan. The real part of the argument is within (0, pi/2), where all three come back.
+
+=sheet Trig
 
 Z      : Complex
 ArcTan : [general]
@@ -164,11 +151,11 @@ Tan    := tan(Z)
 ArcTan := round(re(arctan(Tan)), 12) + round(im(arctan(Tan)), 12) * 1i
 Match  := abs(ArcSin - Z) < 1e-12 and abs(ArcCos - Z) < 1e-12 and abs(ArcTan - Z) < 1e-12
 
-=note[Hyper]
-sinh, cosh and tanh against arcsinh, arccosh and arctanh. The real part is
-positive and the imaginary part within [0, pi/2), where all three come back.
-=end note
-sheet Hyper
+=end sheet
+
+=note[Hyper] sinh, cosh and tanh against arcsinh, arccosh and arctanh. The real part is positive and the imaginary part within [0, pi/2), where all three come back.
+
+=sheet Hyper
 
 Z       : Complex
 ArcSinh : [general]
@@ -190,3 +177,5 @@ ArcCosh := round(re(arccosh(Cosh)), 12) + round(im(arccosh(Cosh)), 12) * 1i
 Tanh    := tanh(Z)
 ArcTanh := round(re(arctanh(Tanh)), 12) + round(im(arctanh(Tanh)), 12) * 1i
 Match   := abs(ArcSinh - Z) < 1e-12 and abs(ArcCosh - Z) < 1e-12 and abs(ArcTanh - Z) < 1e-12
+
+=end sheet

@@ -52,7 +52,7 @@ fn declared_as_first_read(
             )
         })
         .collect();
-    let mut doc = omasheet_engine::Document::from_text(&format!("{view}\n{lines}"));
+    let mut doc = omasheet_engine::Document::from_text(&format!("{view}\n{lines}=end view\n"));
     doc.set_base(dir);
     assert!(
         doc.snapshot().problems.is_empty(),
@@ -132,7 +132,7 @@ fn agree_but(label: &str, dir: &Path, inline: &str, view: &str) -> Vec<String> {
             .map(|((name, _), ty)| format!("{name} : {ty}"))
             .collect::<Vec<_>>()
             .join("\n")
-    );
+    ) + "=end view\n";
     let read = declared_as_first_read(view, &table, dir.to_str().expect("a path"));
     let (inline_rows, table_rows) = (shown_rows(&imp, at), shown_rows(&read, 0));
     assert_eq!(inline_rows, table_rows, "{label}: cells");
@@ -261,7 +261,7 @@ fn awkward_csvs_inline_and_as_tables_agree() {
             &file,
             &dir,
             &inline,
-            &format!("view T := dataframe['{file}']\n"),
+            &format!("=view T := dataframe['{file}']\n"),
         );
         only_literals(&file, &differing);
     }
@@ -327,7 +327,7 @@ fn a_tall_csv_inline_and_as_a_table_agree_on_every_aggregate() {
         "tall.csv",
         &dir,
         &inline,
-        "view T := dataframe['tall.csv']\n",
+        "=view T := dataframe['tall.csv']\n",
     );
     assert!(differing.is_empty(), "{differing:?}");
 }
@@ -355,7 +355,7 @@ fn json_inline_and_as_a_table_agree() {
         "rows.json",
         &dir,
         &inline,
-        "view T := dataframe['rows.json']\n",
+        "=view T := dataframe['rows.json']\n",
     );
     assert!(differing.is_empty(), "{differing:?}");
 }
@@ -405,7 +405,7 @@ fn a_workbook_sheet_inline_and_as_a_table_agree() {
         "book.xlsx#Sales",
         &dir,
         &imported.source,
-        "view T := dataframe['book.xlsx#Sales']\n",
+        "=view T := dataframe['book.xlsx#Sales']\n",
     );
     assert!(differing.is_empty(), "{differing:?}");
 }
@@ -423,7 +423,7 @@ fn hex_text_in_a_json_file_is_text_as_it_is_in_an_import() {
         "codes.json",
         &dir,
         &inline,
-        "view T := dataframe['codes.json']\n",
+        "=view T := dataframe['codes.json']\n",
     );
     assert!(differing.is_empty(), "{differing:?}");
 }
@@ -451,7 +451,7 @@ fn a_row_past_the_head_that_breaks_a_literal_column_turns_the_column_to_text() {
     // Every value is there as it was written, in a column of text: an import
     // keeps the column's literals as the values they are, and a table, which
     // has the column as text, shows what was written.
-    let mut tab = omasheet_engine::Document::from_text("view T := dataframe['late.csv']\n");
+    let mut tab = omasheet_engine::Document::from_text("=view T := dataframe['late.csv']\n");
     tab.set_base(&dir);
     assert!(tab.snapshot().problems.is_empty());
     let types: Vec<String> = tab.snapshot().sheets[0]
@@ -483,7 +483,7 @@ fn what_a_table_and_an_import_still_read_differently() {
     let inline = csv::import("known", text.as_bytes()).unwrap().source;
     let mut imp = Document::from_text(&inline);
     imp.set_base(&dir);
-    let mut tab = Document::from_text("view T := dataframe['known.csv']\n");
+    let mut tab = Document::from_text("=view T := dataframe['known.csv']\n");
     tab.set_base(&dir);
     let types = |d: &Document| -> Vec<String> {
         d.snapshot().sheets[0]

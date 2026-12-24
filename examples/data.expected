@@ -1,4 +1,4 @@
-sheet Literals
+=sheet Literals
 
 Name     | Value
 ---------|-----------
@@ -11,7 +11,9 @@ speed    | 100Mib⋅s⁻¹
 scale    | 1024
 mebi     | 1572864
 
-sheet Arithmetic
+=end sheet
+
+=sheet Arithmetic
 
 Name        | Value
 ------------|--------
@@ -25,7 +27,9 @@ time to get | 20.48s
 ordered     | true
 equal       | true
 
-sheet Disks
+=end sheet
+
+=sheet Disks
 
 Disk   | Size    | Free
 -------|---------|--------
@@ -33,17 +37,23 @@ system | 512GiB  | 120GiB
 data   | 2048GiB | 1536GiB
 backup | 4000GiB | 3500GiB
 
-sheet Totals
+=end sheet
+
+=sheet Totals
 
 Name | Value
 -----|--------
 size | 6560GiB
 free | 5156GiB
 
-sheet Prefixed
+=end sheet
+
+=sheet Prefixed
 
 Size [*B]
 ---------
 1.5KiB
 5B
 3GiB
+
+=end sheet

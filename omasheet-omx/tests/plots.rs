@@ -5,12 +5,12 @@
 use omasheet_omx::compile;
 
 const SALES: &str = "\
-sheet Sales
+=sheet Sales
 
 Month | Revenue | Cost
 Jan   | 100     | 60
 Feb   | 120     | 70
-";
+\n=end sheet\n";
 
 fn plots(text: &str) -> omasheet_omx::check::Program {
     let (program, diags) = compile(text, 0);
@@ -36,7 +36,7 @@ fn errors(text: &str) -> Vec<String> {
 #[test]
 fn a_plot_after_a_sheet_is_not_part_of_it() {
     let program = plots(&format!(
-        "{SALES}\nplot Rev\ntype: line\ndata: Sales\nx: Month\ny: Revenue, Cost\ntitle: Money\nwidth: 500\nk: 2\n"
+        "{SALES}\n\n=plot Rev\n\ntype: line\ndata: Sales\nx: Month\ny: Revenue, Cost\ntitle: Money\nwidth: 500\nk: 2\n\n=end plot\n"
     ));
     assert_eq!(program.sheets.len(), 1);
     assert_eq!(program.sheets[0].cols.len(), 3);
@@ -52,7 +52,7 @@ fn a_plot_after_a_sheet_is_not_part_of_it() {
 #[test]
 fn a_plot_may_come_before_its_sheet() {
     let program = plots(&format!(
-        "plot Rev\ntype: pie\ndata: Sales |> filter(Revenue > 100)\n\n{SALES}"
+        "=plot Rev\n\ntype: pie\ndata: Sales |> filter(Revenue > 100)\n\n=end plot\n\n{SALES}"
     ));
     assert_eq!(program.plots.len(), 1);
     assert_eq!(program.sheets[0].nrows, 2);
@@ -61,18 +61,18 @@ fn a_plot_may_come_before_its_sheet() {
 #[test]
 fn a_comment_may_stand_in_a_plot() {
     plots(&format!(
-        "{SALES}\nplot Rev\n// the lot\ntype: bar\ndata: Sales\n"
+        "{SALES}\n\n=plot Rev\n\n// the lot\ntype: bar\ndata: Sales\n\n=end plot\n"
     ));
 }
 
 #[test]
 fn a_mistake_is_reported_at_its_line() {
-    let e = errors(&format!("{SALES}\nplot Rev\ntype: radar\ndata: Sales\n"));
+    let e = errors(&format!("{SALES}\n\n=plot Rev\n\ntype: radar\ndata: Sales\n\n=end plot\n"));
     assert_eq!(e.len(), 1, "{e:?}");
     assert!(e[0].starts_with("`radar` is not a kind of plot | the types are line, bar, pie, candle, scatter, area, stacked, step, histogram, box, heatmap, waterfall, bubble, donut, hbar, hstacked, contour | radar"), "{e:?}");
 
     let e = errors(&format!(
-        "{SALES}\nplot Rev\ntype: line\ndata: Sales\nglow: red\n"
+        "{SALES}\n\n=plot Rev\n\ntype: line\ndata: Sales\nglow: red\n\n=end plot\n"
     ));
     assert!(
         e[0].contains("`glow` is not a control") && e[0].ends_with("| glow"),
@@ -80,7 +80,7 @@ fn a_mistake_is_reported_at_its_line() {
     );
 
     let e = errors(&format!(
-        "{SALES}\nplot Rev\ntype: line\ndata: Sales\ny: Cost, Profit\n"
+        "{SALES}\n\n=plot Rev\n\ntype: line\ndata: Sales\ny: Cost, Profit\n\n=end plot\n"
     ));
     assert!(
         e[0].starts_with(
@@ -90,25 +90,25 @@ fn a_mistake_is_reported_at_its_line() {
     );
 
     let e = errors(&format!(
-        "{SALES}\nplot Rev\ntype: line\ndata: Sales.Revenue.sum()\n"
+        "{SALES}\n\n=plot Rev\n\ntype: line\ndata: Sales.Revenue.sum()\n\n=end plot\n"
     ));
     assert!(e[0].contains("a plot needs a sheet"), "{e:?}");
 
-    let e = errors(&format!("{SALES}\nplot Rev\ntype: line\n"));
+    let e = errors(&format!("{SALES}\n\n=plot Rev\n\ntype: line\n\n=end plot\n"));
     assert!(e[0].contains("needs a `data:`"), "{e:?}");
 
-    let e = errors(&format!("{SALES}\nplot Rev\ndata: Sales\n"));
+    let e = errors(&format!("{SALES}\n\n=plot Rev\n\ndata: Sales\n\n=end plot\n"));
     assert!(e[0].contains("needs a `type:`"), "{e:?}");
 
-    let e = errors(&format!("{SALES}\nplot Rev\ntype: line\ndata: Nope\n"));
+    let e = errors(&format!("{SALES}\n\n=plot Rev\n\ntype: line\ndata: Nope\n\n=end plot\n"));
     assert!(e[0].contains("Nope"), "{e:?}");
 
     let e = errors(&format!(
-        "{SALES}\nplot Rev\ntype: line\ndata: Sales\nwidth: 12\n"
+        "{SALES}\n\n=plot Rev\n\ntype: line\ndata: Sales\nwidth: 12\n\n=end plot\n"
     ));
     assert!(e[0].contains("100 to 4000"), "{e:?}");
 
-    let e = errors(&format!("{SALES}\nplot Rev\ntype line\ndata: Sales\n"));
+    let e = errors(&format!("{SALES}\n\n=plot Rev\n\ntype line\ndata: Sales\n\n=end plot\n"));
     assert!(
         e.iter().any(|m| m.contains("expected `key: value`")),
         "{e:?}"
@@ -118,9 +118,9 @@ fn a_mistake_is_reported_at_its_line() {
 #[test]
 fn a_plot_name_is_not_a_sheet_a_constant_or_another_plot() {
     for text in [
-        format!("{SALES}\nplot Sales\ntype: line\ndata: Sales\n"),
-        format!("const Rev = 1\n\n{SALES}\nplot Rev\ntype: line\ndata: Sales\n"),
-        format!("{SALES}\nplot A\ntype: line\ndata: Sales\n\nplot A\ntype: bar\ndata: Sales\n"),
+        format!("{SALES}\n\n=plot Sales\n\ntype: line\ndata: Sales\n\n=end plot\n"),
+        format!("const Rev = 1\n\n{SALES}\n\n=plot Rev\n\ntype: line\ndata: Sales\n\n=end plot\n"),
+        format!("{SALES}\n\n=plot A\n\ntype: line\ndata: Sales\n\n=end plot\n\n=plot A\n\ntype: bar\ndata: Sales\n\n=end plot\n"),
     ] {
         let e = errors(&text);
         assert!(e.iter().any(|m| m.contains("is already used")), "{e:?}");

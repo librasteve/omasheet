@@ -79,11 +79,11 @@ const OPS: [&str; 15] = [
 /// A one-column sheet over the rows given: `A` and `B` of the two types,
 /// and `C` the operator between them.
 fn sheet(ta: &str, tb: &str, op: &str, rows: &[(String, String)]) -> String {
-    let mut text = format!("sheet K\n\nA : {ta}\nB : {tb}\n\n| A | B | C |\n");
+    let mut text = format!("=sheet K\n\nA : {ta}\nB : {tb}\n\n| A | B | C |\n");
     for (a, b) in rows {
         text.push_str(&format!("| {a} | {b} | * |\n"));
     }
-    text.push_str(&format!("\nC := A {op} B\n"));
+    text.push_str(&format!("\nC := A {op} B\n\n=end sheet\n"));
     text
 }
 

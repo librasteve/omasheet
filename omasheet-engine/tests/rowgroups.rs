@@ -23,11 +23,11 @@ const ROWS: usize = PER_GROUP * GROUPS;
 /// A table over the fixture. Two columns, so that reading one and reading
 /// both are different numbers as well.
 const TABLE: &str = "\
-view Numbers := dataframe['rowgroups.parquet']
+=view Numbers := dataframe['rowgroups.parquet']
 
 Group : Int
 Value : Int
-";
+\n=end view\n";
 
 fn scratch(name: &str) -> std::path::PathBuf {
     let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(

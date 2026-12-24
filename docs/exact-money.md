@@ -9,7 +9,7 @@ An amount of money is a `Decimal`, so `$0.1 + $0.2 == $0.3` is true, and a colum
 ```omx
 const TaxRate = 20%
 
-sheet Sales
+=sheet Sales
 
 Revenue : Currency[$USD; .2f]
 Tax     : Currency[$USD; .2f]
@@ -20,6 +20,8 @@ Tax     : Currency[$USD; .2f]
 | Feb   | 12000   | *   |
 
 Tax := Revenue * TaxRate
+
+=end sheet
 ```
 
 `Currency[$USD; .2f]` says the column holds US dollars, shows two places, and puts the dollar sign in front. A bare number written in the column is read as dollars. [The file format](format.md#types) has the rest of the format letters.

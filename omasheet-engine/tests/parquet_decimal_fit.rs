@@ -28,7 +28,7 @@ fn write(dir: &std::path::Path, scale: usize, digits: &[i128]) {
 }
 
 fn kinds(dir: &std::path::Path) -> Vec<String> {
-    let text = "view T := dataframe['d.parquet']\n";
+    let text = "=view T := dataframe['d.parquet']\n";
     let mut doc = Document::on_screen(text, Style::ISO, Names::default());
     doc.set_base(dir.to_str().unwrap());
     let snap = doc.snapshot();
@@ -52,7 +52,7 @@ fn a_decimal_with_more_places_than_it_holds_is_text_and_one_that_fits_is_not() {
     write(&dir, 30, &[1_500_000_000_000_000_000_000_000_000_000, 1]);
     assert_eq!(kinds(&dir), ["String", "Decimal"]);
     let mut doc = Document::on_screen(
-        "view T := dataframe['d.parquet']\n",
+        "=view T := dataframe['d.parquet']\n",
         Style::ISO,
         Names::default(),
     );

@@ -1,31 +1,21 @@
-// The numbers, Boolean and the kinds of text: what each type holds and how
-// it is shown.
-//
-// Integer, Fraction, Decimal and Percent are exact, a Float is floating
-// point, a Scientific is a Float with an uncertainty, and a Complex is a pair
-// of Floats. Decimal, Fraction and Percent hold
-// the same numbers and show them in different ways: as a decimal, as a
-// fraction, and as so many in a hundred.
-//
-// A number is shown in at most 23 characters: plain from 1e-15 to 1e15, and
-// in e notation otherwise, with digits that do not fit cut and marked with
-// …. A Decimal that does not end is cut and marked too, and a Fraction is a
-// fraction where there is one of a small enough denominator. A quotient
-// of Ints is a Fraction, and a number worked out from Decimals is a Decimal. A
-// Percent is rounded to two digits, and a Float is never rounded.
-//
-// A quotient of whole numbers is a Fraction, exact with nothing in it
-// rounded: 1/3 * 3 is 1, and 2/7 + 3/7 == 5/7. A Decimal keeps the places its
-// column says, ten by default, and a quotient of Decimals is rounded to them:
-// 1.0/3 * 3 is 0.999999999999999999.
-// `omasheet --exact examples/types.omx` shows them in full.
+=note
+
+The numbers, Boolean and the kinds of text: what each type holds and how it is shown.
+
+Integer, Fraction, Decimal and Percent are exact, a Float is floating point, a Scientific is a Float with an uncertainty, and a Complex is a pair of Floats. Decimal, Fraction and Percent hold the same numbers and show them in different ways: as a decimal, as a fraction, and as so many in a hundred.
+
+A number is shown in at most 23 characters: plain from 1e-15 to 1e15, and in e notation otherwise, with digits that do not fit cut and marked with …. A Decimal that does not end is cut and marked too, and a Fraction is a fraction where there is one of a small enough denominator. A quotient of Ints is a Fraction, and a number worked out from Decimals is a Decimal. A Percent is rounded to two digits, and a Float is never rounded.
+
+A quotient of whole numbers is a Fraction, exact with nothing in it rounded: 1/3 * 3 is 1, and 2/7 + 3/7 == 5/7. A Decimal keeps the places its column says, ten by default, and a quotient of Decimals is rounded to them: 1.0/3 * 3 is 0.999999999999999999. `omasheet --exact examples/types.omx` shows them in full.
+
+=end note
 
 const Half = 50%
 const Third = 1/3
 const Root2 = sqrt(2)
 const Turn = 1i
 
-sheet Numbers
+=sheet Numbers
 
 Name    : String
 Count   : Integer
@@ -44,11 +34,11 @@ Checked : Boolean
 | huge  | 9_000_000_000_000_000_000 | 3/1             | 1000.0      | 50%   | 6.02e23   | 1e20+0i      | false   |
 | tiny  | 1                         | 1/1_000_000_007 | 0.000000001 | 0.01% | 6.626e-34 | 1e-20+2e-20i | true    |
 
-=note[Arithmetic]
-What is done with the numbers above. A column with no type takes the type
-of its formula.
-=end note
-sheet Arithmetic
+=end sheet
+
+=note[Arithmetic] What is done with the numbers above. A column with no type takes the type of its formula.
+
+=sheet Arithmetic
 
 Split : [general]
 Scaled : [general]
@@ -65,47 +55,43 @@ Turned : [general]
 | huge  | *      | *       | *     | *     | *     | *      | *    | *      | *    | *        | *    | *      | *      |
 | tiny  | *      | *       | *     | *     | *     | *      | *    | *      | *    | *        | *    | *      | *      |
 
-// Exact stays exact as far as it fits: an Integer reaches 64 bits and a
-// Decimal thirty-eight digits, and past that it is reported rather than
-// wrapped. A division of whole numbers is a Fraction, exact whatever the
-// size: 1 / 9e18 is not rounded to nothing.
+=note[Arithmetic.Square] Exact stays exact as far as it fits: an Integer reaches 64 bits and a Decimal thirty-eight digits, and past that it is reported rather than wrapped. A division of whole numbers is a Fraction, exact whatever the size: 1 / 9e18 is not rounded to nothing.
+
 Square  := Numbers[Count; *] ** 2
 Inverse := 1 / Numbers[Count; *]
 Whole   := Inverse * Numbers[Count; *]
 
-// Sums, products and divisions of Decimals are Decimal, though a division
-// need not end.
+=note[Arithmetic.Taxed] Sums, products and divisions of Decimals are Decimal, though a division need not end.
+
 Taxed   := Numbers[Price; *] * 1.2
 Split   := Numbers[Price; *] / 3
 
-// Two Percents give a Percent. A Percent with any other number gives a
-// Decimal, so a price times a rate is a price.
+=note[Arithmetic.Raised] Two Percents give a Percent. A Percent with any other number gives a Decimal, so a price times a rate is a price.
+
 Raised  := Numbers[Rate; *] + 5%
 Part    := Numbers[Price; *] * Numbers[Rate; *]
 
-// One Float makes the result a Float.
+=note[Arithmetic.Scaled] One Float makes the result a Float.
+
 Scaled  := Numbers[Share; *] * Numbers[Reading; *]
 Root    := sqrt(Numbers[Reading; *].abs())
 
-// A Scientific is a Float with an uncertainty, written `value ± sigma`; it is
-// above Float, and a Complex is above it.
+=note[Arithmetic.Measured] A Scientific is a Float with an uncertainty, written `value ± sigma`; it is above Float, and a Complex is above it.
+
 Measured := Numbers[Price; *] ± 0.1
 
-// A Complex shows each part as a Float, and is above Float: a real number
-// beside one makes the result a Complex.
+=note[Arithmetic.Size] A Complex shows each part as a Float, and is above Float: a real number beside one makes the result a Complex.
+
 Size    := abs(Numbers[Wave; *])
 Turned  := Numbers[Wave; *] * Turn
 
 Likely  := Numbers[Checked; *] and Numbers[Share; *] < Half
 
-=note[Limits]
-No exact number is a division by zero, so that is a Float: Inf, -Inf, or NaN
-for zero over zero. So is a function outside its domain. Each is written
-in a cell as it is shown, and the text of one is in quotes. A NaN is
-ordered greatest and equal to itself, as a dataframe orders it, so Same is
-true of one.
-=end note
-sheet Limits
+=end sheet
+
+=note[Limits] No exact number is a division by zero, so that is a Float: Inf, -Inf, or NaN for zero over zero. So is a function outside its domain. Each is written in a cell as it is shown, and the text of one is in quotes. A NaN is ordered greatest and equal to itself, as a dataframe orders it, so Same is true of one.
+
+=sheet Limits
 
 Root : [general]
 Log : [general]
@@ -121,10 +107,11 @@ Root := sqrt(Top)
 Log  := ln(Top)
 Same := Limit == Limit
 
-=note[Coerced]
-The name of a type converts to it: `x.Integer()`, `x.Integer()` or `Integer(x)`.
-=end note
-sheet Coerced
+=end sheet
+
+=note[Coerced] The name of a type converts to it: `x.Integer()`, `x.Integer()` or `Integer(x)`.
+
+=sheet Coerced
 
 Value : Decimal
 
@@ -140,7 +127,8 @@ Value : Decimal
 AsInt     := Value.Integer()
 Rounded   := round(Value)
 
-// A Float always has a Decimal: the one it is shown as.
+=note[Coerced.AsDecimal] A Float always has a Decimal: the one it is shown as.
+
 AsDecimal := Value.Float().Decimal()
 AsPercent := Value.Percent()
 AsNum     := Value.Float()
@@ -148,14 +136,11 @@ AsComplex := Value.Complex()
 AsBool    := Value.Boolean()
 AsText    := Value.String()
 
-=note[Joined]
-`±` joins two columns into one measurement, a value and its uncertainty: a
-Scientific from two plain numbers, and a quantity from two quantities,
-which keeps its unit. Each side is a column of the row, so a table of
-readings and their errors becomes a column of measurements, and the
-arithmetic after it carries the error through.
-=end note
-sheet Joined
+=end sheet
+
+=note[Joined] `±` joins two columns into one measurement, a value and its uncertainty: a Scientific from two plain numbers, and a quantity from two quantities, which keeps its unit. Each side is a column of the row, so a table of readings and their errors becomes a column of measurements, and the arithmetic after it carries the error through.
+
+=sheet Joined
 
 Weight : Mass[g]
 Tolerance : Mass[g]
@@ -169,19 +154,11 @@ Measure := Value ± Sigma
 Weighed := Weight ± Tolerance
 Doubled := Weighed * 2
 
-=note[Thirds]
-A Fraction column shows what it holds as a fraction. Two fractions give a
-fraction, and so does a fraction with a whole number, so Yield * 2 is
-4 2/3; a fraction with a Decimal or a Percent gives a Decimal, so
-Yield * 0.5 would be 1.167· and not 1 1/6.
-A Decimal keeps 18 places and a Fraction keeps everything. A column shows
-the places its format says, `Decimal[.2f]` for money, and holds them all: the
-format changes only what is shown. A product or a quotient is rounded once,
-a tie to the even digit, to the 18 places.
-A quotient of whole numbers is the exact rational, a Fraction: `1/3 * 3` is 1,
-where `1.0/3 * 3` is 0.9999999999 in decimals.
-=end note
-sheet Thirds
+=end sheet
+
+=note[Thirds] A Fraction column shows what it holds as a fraction. Two fractions give a fraction, and so does a fraction with a whole number, so Yield * 2 is 4 2/3; a fraction with a Decimal or a Percent gives a Decimal, so Yield * 0.5 would be 1.167· and not 1 1/6. A Decimal keeps 18 places and a Fraction keeps everything. A column shows the places its format says, `Decimal[.2f]` for money, and holds them all: the format changes only what is shown. A product or a quotient is rounded once, a tie to the even digit, to the 18 places. A quotient of whole numbers is the exact rational, a Fraction: `1/3 * 3` is 1, where `1.0/3 * 3` is 0.9999999999 in decimals.
+
+=sheet Thirds
 
 | N | Decimal | Fraction | Back | Exact |
 | - | ------- | -------- | ---- | ----- |
@@ -194,13 +171,11 @@ Fraction := 1 / N
 Back     := Decimal * N
 Exact    := Fraction * N
 
-=note[Googol]
-A power of whole numbers is an exact Fraction, so 10**100 is not an error and
-10**-100 is 1/10**100, whole where it is whole. `general` shows a number plain
-from 1e-13 up to, not including, 1e13, so the rows 12, 13 and 14 are where it
-turns to e notation.
-=end note
-sheet Googol
+=end sheet
+
+=note[Googol] A power of whole numbers is an exact Fraction, so 10**100 is not an error and 10**-100 is 1/10**100, whole where it is whole. `general` shows a number plain from 1e-13 up to, not including, 1e13, so the rows 12, 13 and 14 are where it turns to e notation.
+
+=sheet Googol
 
 Big : [general]
 Tiny : [general]
@@ -222,14 +197,11 @@ PlusOne := Big+1
 MinusOne := PlusOne-1
 Same := Big==MinusOne
 
-=note[Text]
-String is read the way a cell is.
-A web address, an email address and a UUID are text read as something
-narrower: the cell keeps the text that was written, and the column says
-what it was read as. A column declared as one takes only text that reads
-as one, so a cell that is not an address says so where it is.
-=end note
-sheet Text
+=end sheet
+
+=note[Text] String is read the way a cell is. A web address, an email address and a UUID are text read as something narrower: the cell keeps the text that was written, and the column says what it was read as. A column declared as one takes only text that reads as one, so a cell that is not an address says so where it is.
+
+=sheet Text
 
 Site    : Url
 Contact : Email
@@ -240,33 +212,19 @@ Ref     : Uuid
 | https://example.com    | name@example.com      | 7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f | sales@example.com | *       | *      |
 | mailto:help@example.uk | a.b+tag@example.co.uk | 00000000-0000-0000-0000-000000000000 | ops@example.co.uk | *       | *      |
 
-// Text that came in from a file is read as one of them by the type's name,
-// which is how a column of it is checked a row at a time.
+=note[Text.Checked] Text that came in from a file is read as one of them by the type's name, which is how a column of it is checked a row at a time.
+
 Checked := Written.Email()
 
-// Any of them is text, and goes where text is asked for.
+=note[Text.AsText] Any of them is text, and goes where text is asked for.
+
 AsText  := Contact.String()
 
-=note[Lattice]
-What a sum, product or quotient is follows from its two sides. Integer,
-Fraction, Decimal and Float are each wider than the one before: the wider,
-the less exact. A Percent is a Decimal shown another way, so two of one
-give that one, and a Percent with a Fraction or any other number gives a
-Decimal. A power with a whole
-exponent is exact; with any other it is a Float, as a root is. In a
-formula `1/10` is a quotient of whole numbers, a Fraction; `1.0/10` is a
-Decimal. A fraction may also be written in angle brackets, `<1/10>` or
-`<2 3/4>`, as it is in a cell. Put a space before one
-after a `+`, since `+<` is a shift.
-The join of each pair of types, shown by what a sum of them looks like.
-Integer, Fraction, Decimal and Float: a Float is shown in fewer digits than
-the Decimal beside it, and a Decimal is exact only to its places, where a
-Fraction beside a whole number or another Fraction is exact. Hex, Octal and
-Binary join to an Integer unless both are the same; a Percent is a Decimal.
-Above Decimal the order is a line: Float, Scientific, Complex. The higher
-one wins, and a Scientific beside a Complex loses its uncertainty.
-=end note
-sheet Lattice
+=end sheet
+
+=note[Lattice] What a sum, product or quotient is follows from its two sides. Integer, Fraction, Decimal and Float are each wider than the one before: the wider, the less exact. A Percent is a Decimal shown another way, so two of one give that one, and a Percent with a Fraction or any other number gives a Decimal. A power with a whole exponent is exact; with any other it is a Float, as a root is. In a formula `1/10` is a quotient of whole numbers, a Fraction; `1.0/10` is a Decimal. A fraction may also be written in angle brackets, `<1/10>` or `<2 3/4>`, as it is in a cell. Put a space before one after a `+`, since `+<` is a shift. The join of each pair of types, shown by what a sum of them looks like. Integer, Fraction, Decimal and Float: a Float is shown in fewer digits than the Decimal beside it, and a Decimal is exact only to its places, where a Fraction beside a whole number or another Fraction is exact. Hex, Octal and Binary join to an Integer unless both are the same; a Percent is a Decimal. Above Decimal the order is a line: Float, Scientific, Complex. The higher one wins, and a Scientific beside a Complex loses its uncertainty.
+
+=sheet Lattice
 
 | Left       | Right      | Sum                                     |
 | ---------- | ---------- | --------------------------------------- |
@@ -290,14 +248,11 @@ sheet Lattice
 | Float      | Complex    | =(1e0 + 3i).String()                    |
 | Integer    | Complex    | =(1 + 3i).String()                      |
 
-=note[Undeclared]
-A column with no type line takes its type from the cells it holds, as the
-join of them, and a cell is shown as it was written: 1, 1.1, 1/2, 23% and
-1e5 and text may stand together, and none changes the others. The cells
-never set the type; the heading shows what they come to. The first column
-is a Float one, the second an Integer one, whatever bases are in it.
-=end note
-sheet Undeclared
+=end sheet
+
+=note[Undeclared] A column with no type line takes its type from the cells it holds, as the join of them, and a cell is shown as it was written: 1, 1.1, 1/2, 23% and 1e5 and text may stand together, and none changes the others. The cells never set the type; the heading shows what they come to. The first column is a Float one, the second an Integer one, whatever bases are in it.
+
+=sheet Undeclared
 
 | Written | Bases |
 | ------- | ----- |
@@ -307,12 +262,11 @@ sheet Undeclared
 | 23%     | 7     |
 | 1e5     | 0x10  |
 
-=note[Declared]
-A declared column is different: it holds only literals of its type, and a
-value of another type is an error. A formula converts one, as `x.Binary()`
-or `x.Percent()`.
-=end note
-sheet Declared
+=end sheet
+
+=note[Declared] A declared column is different: it holds only literals of its type, and a value of another type is an error. A formula converts one, as `x.Binary()` or `x.Percent()`.
+
+=sheet Declared
 
 Bin  : Binary
 Frac : Fraction
@@ -324,7 +278,9 @@ Dec  : Decimal
 | 0b1111     | 1/2  | 50% | 0.5  |
 | 0b11111111 | 1/4  | 25% | 0.25 |
 
-sheet CutPoints
+=end sheet
+
+=sheet CutPoints
 
 General      : [general]
 IntegerDecl  : Integer
@@ -373,3 +329,5 @@ FloatDecl    : Float
 | Googol      | "=100**100"             | =100**100             | =100**100             |                     |                     | =100**100                      | =(100**100).Fraction()         |                         |                        | =100**100                | =(100**100).Float()      |
 | Noise       | "=sin(pi)"              | =sin(pi)              | =sin(pi)              |                     |                     |                                |                                |                         |                        | =sin(pi)                 | =sin(pi)                 |
 | Infinity    | "=1/0"                  | =1/0                  | =1/0                  |                     |                     |                                |                                |                         |                        | =1/0                     | =1/0                     |
+
+=end sheet

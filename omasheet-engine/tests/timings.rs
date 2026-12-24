@@ -81,12 +81,12 @@ fn budget(rows: usize) -> String {
     let mut text = String::with_capacity(rows * 64);
     text.push_str(
         "const TaxRate = 20%\n\n\
-         sheet Sales\n\n\
+         =sheet Sales\n\n\
          Closed : Datetime\n\
          Margin : Percent\n\
          Growth : Percent\n\n\
          | Month | Closed | Revenue | Cost | Profit | Tax | Margin | Growth |\n\
-         | ----- | ------ | ------- | ---- | ------ | --- | ------ | ------ |\n",
+         | ----- | ------ | ------- | ---- | ------ | --- | ------ | ------ |\n\n=end sheet\n",
     );
     for r in 0..rows {
         // A month that cycles, a date-time that moves, and revenue and cost
@@ -122,7 +122,7 @@ fn budget(rows: usize) -> String {
 /// takes; two are over a selection, which it does not, so the condition is
 /// one Polars pass (task 6.1) and the sum of what it picked is the engine's.
 const SUMMARY: &str = "\n\
-     sheet Summary\n\n\
+     =sheet Summary\n\n\
      | Item     | Value                                  |\n\
      | -------- | -------------------------------------- |\n\
      | Revenue  | = Sales.Revenue.sum()                  |\n\
@@ -130,7 +130,7 @@ const SUMMARY: &str = "\n\
      | Margin   | = Sales.Margin.mean()                  |\n\
      | Closed   | = Sales.Closed.max()                   |\n\
      | Big sum  | = Sales[; Profit > 10000].Revenue.sum() |\n\
-     | Big rows | = Sales[; Profit > 10000].Revenue.len() |\n";
+     | Big rows | = Sales[; Profit > 10000].Revenue.len() |\n\n=end sheet\n";
 
 /// How many lowerable columns the wide sheet is measured at.
 const COLS: [usize; 3] = [5, 20, 50];
@@ -145,7 +145,7 @@ const COLS: [usize; 3] = [5, 20, 50];
 /// column of it is one the dataframe holds.
 fn wide(cols: usize, rows: usize) -> String {
     let names: Vec<String> = (0..cols).map(|c| format!("C{c}")).collect();
-    let mut text = String::from("sheet Wide\n\n| Revenue | Cost |");
+    let mut text = String::from("=sheet Wide\n\n| Revenue | Cost |");
     for name in &names {
         text.push_str(&format!(" {name} |"));
     }
@@ -165,6 +165,7 @@ fn wide(cols: usize, rows: usize) -> String {
     for name in &names {
         text.push_str(&format!("{name} := Revenue - Cost\n"));
     }
+    text.push_str("=end sheet\n");
     text
 }
 
@@ -486,7 +487,7 @@ fn column_table(dir: &std::path::Path, rows: usize) {
 /// fresh engine: the file's column is read inside it either way, so what
 /// the two lowerings differ by is what the answer was made from.
 fn column_cost(dir: &std::path::Path, expr: &str, lowering: Lowering) -> (Duration, usize, String) {
-    let text = "view T := dataframe['column.parquet']\n\nWhole : Integer\nReal  : Float\n";
+    let text = "=view T := dataframe['column.parquet']\n\nWhole : Integer\nReal  : Float\n\n=end view\n";
     let (mut program, mut diags) = compile(text, 0);
     assert!(diags.is_empty(), "{diags:?}");
     let tables = table::read(&mut program, dir, &mut diags);
@@ -580,7 +581,7 @@ fn a_filter_on_a_big_table() {
     for file in files.iter().filter(|f| std::path::Path::new(f).exists()) {
         let started = Instant::now();
         let doc = Document::from_text(&format!(
-            "view T := dataframe[{}]\n",
+            "=view T := dataframe[{}]\n",
             omasheet_engine::omx::lexer::quoted(file)
         ));
         let sheet = &doc.snapshot().sheets[0];
@@ -658,7 +659,7 @@ fn a_big_csv_through_its_copy() {
     // SAFETY: the one test of this binary that sets it, before any reads.
     unsafe { std::env::set_var("OMASHEET_CACHE", &cache) };
     let text = format!(
-        "view T := dataframe[{}]\n",
+        "=view T := dataframe[{}]\n",
         omasheet_engine::omx::lexer::quoted(&csv.to_string_lossy())
     );
     let names = omasheet_engine::datefmt::Names::default();
@@ -720,7 +721,7 @@ fn prime_code() {
     }
     std::fs::write(&file, text).unwrap();
     let view = format!(
-        "view T := dataframe[{}]\n",
+        "=view T := dataframe[{}]\n",
         omasheet_engine::omx::lexer::quoted(&file.to_string_lossy())
     );
     table::sample(&file).unwrap();
@@ -837,7 +838,7 @@ fn the_targets_on_a_synthetic_csv() {
             continue;
         }
         let text = format!(
-            "view T := dataframe[{}]\n",
+            "=view T := dataframe[{}]\n",
             omasheet_engine::omx::lexer::quoted(&csv.to_string_lossy())
         );
         for state in ["warm", "cold", "cold+code"] {
@@ -988,7 +989,7 @@ fn a_parquet_table_against_the_targets() {
     for file in files.iter().filter(|f| std::path::Path::new(f).exists()) {
         println!("\n{file}");
         let text = format!(
-            "view T := dataframe[{}]\n",
+            "=view T := dataframe[{}]\n",
             omasheet_engine::omx::lexer::quoted(file)
         );
         for cache in ["warm", "cold"] {
@@ -1117,7 +1118,7 @@ fn an_edit_over_a_big_table_reads_no_column_again() {
             continue;
         }
         let text = format!(
-            "view T := dataframe[{}]\n\nPULocationID : Integer\nDOLocationID : Integer\n",
+            "=view T := dataframe[{}]\n\nPULocationID : Integer\nDOLocationID : Integer\n\n=end view\n",
             omasheet_engine::omx::lexer::quoted(&path)
         );
         for kept in [false, true] {
@@ -1211,8 +1212,8 @@ fn a_paged_table_rebuild_against_the_inline_one() {
             .finish(&mut frame)
             .expect("a written Parquet");
         let text = format!(
-            "view Sales := dataframe[{}]\n\nMonth : String\nRevenue : Integer\nCost : Integer\n\n\
-             Profit := Revenue - Cost\nTax    := Profit * 20%\nMargin := Profit / Revenue\n",
+            "=view Sales := dataframe[{}]\n\nMonth : String\nRevenue : Integer\nCost : Integer\n\n\
+             Profit := Revenue - Cost\nTax    := Profit * 20%\nMargin := Profit / Revenue\n\n=end view\n",
             omasheet_engine::omx::lexer::quoted(&path.to_string_lossy())
         );
         let best = |f: &dyn Fn() -> Duration| (0..RUNS).map(|_| f()).min().unwrap_or_default();
@@ -1334,9 +1335,9 @@ fn decimal_cost(
 ) -> (Duration, usize, String) {
     // The computed columns are what lowering reaches: the work is `run`, and
     // the expression then reads the column back.
-    let text = "view T := dataframe['decimals.parquet']\n\n\
+    let text = "=view T := dataframe['decimals.parquet']\n\n\
                 Amount : Decimal\nRate : Decimal\n\n\
-                Plus := Amount + Rate\nTimes := Amount * Rate\nOver := Amount / Rate\n";
+                Plus := Amount + Rate\nTimes := Amount * Rate\nOver := Amount / Rate\n\n=end view\n";
     let (mut program, mut diags) = compile(text, 0);
     assert!(diags.is_empty(), "{diags:?}");
     let tables = table::read(&mut program, dir, &mut diags);

@@ -1,4 +1,4 @@
-sheet Literals
+=sheet Literals
 
 Name         | Value
 -------------|---------------
@@ -14,7 +14,9 @@ milli        | 0.005
 micro        | 1e1μF
 time         | 4.2e1s
 
-sheet Arithmetic
+=end sheet
+
+=sheet Arithmetic
 
 Name          | Value
 --------------|-------------
@@ -36,7 +38,9 @@ uncertain sum | 7.00(50)e0m
 plus-minus    | 5.00(10)e0kg
 kilo of a sum | 2000
 
-sheet Pantry
+=end sheet
+
+=sheet Pantry
 
 Item  | Amount [kg]
 ------|------------
@@ -45,7 +49,9 @@ sugar | 3e-1
 salt  | 5e0
 yeast | 7.50(20)e-3
 
-sheet Display
+=end sheet
+
+=sheet Display
 
 Item  | Kilos [kg] | Grams [g] | Rows  | Metres [m]
 ------|------------|-----------|-------|-----------
@@ -53,7 +59,9 @@ flour | 5e0        | 5e3       | 5000g | 2e0
 sugar | 3e-1       | 3e2       | 300g  | 1.5e2
 salt  | 5e0        | 5e0       | 5g    | 3.50(20)e0
 
-sheet Constants
+=end sheet
+
+=sheet Constants
 
 Name           | Value
 ---------------|------------------
@@ -62,7 +70,9 @@ reduced Planck | 1.05457182e-34J⋅s
 Faraday        | 96485.3321C
 whole          | 5kg
 
-sheet Totals
+=end sheet
+
+=sheet Totals
 
 Name     | Value
 ---------|-----------------
@@ -72,14 +82,18 @@ largest  | 5e0kg
 smallest | 7.50(20)e-3kg
 in grams | 1.030750(20)e4g
 
-sheet Boxes
+=end sheet
+
+=sheet Boxes
 
 Box   | Width [m] | Height [m] | Area [m²] | Perimeter [m]
 ------|-----------|------------|-----------|--------------
 small | 2e-1      | 3e-1       | 6e-2      | 1e0
 big   | 2e0       | 1.5e0      | 3e0       | 7e0
 
-sheet Drives
+=end sheet
+
+=sheet Drives
 
 Drive | Capacity [GiB] | Platter [cm²] | Density [Tib⋅m⁻²]
 ------|----------------|---------------|------------------
@@ -87,7 +101,9 @@ old   | 5e2            | 1e2           | 3.90625e2
 new   | 4.096e3        | 1e2           | 3.2e3
 tiny  | 1.25e-1        | 5e0           | 1.953125e0
 
-sheet Data
+=end sheet
+
+=sheet Data
 
 File   | Size [MiB] | Rate [Mib⋅s⁻¹] | Seconds
 -------|------------|----------------|----------
@@ -97,7 +113,9 @@ backup | 8.192e3    | 1.024e3        | 6.4e1s
 log    | 6.25e-1    | 8e0            | 6.25e-1s
 dump   | 1e0        | 1e2            | 8e-2s
 
-sheet Metric
+=end sheet
+
+=sheet Metric
 
 Item    | Amount        | Same
 --------|---------------|-------------------------
@@ -125,7 +143,9 @@ current | 1.5e1sverdrup | 1.5e1hm^3.s^-1
 sound   | 8.5e1dB       | 8.5e0Bel
 gain    | 2e0Bel        | 2e1dB
 
-sheet Times
+=end sheet
+
+=sheet Times
 
 Task   | Spent  | Hours | HMS       | Iso     | Seconds | Days     | Share | Pace
 -------|--------|-------|-----------|---------|---------|----------|-------|---------
@@ -135,7 +155,9 @@ test   | 90min  | 1.5h  | +01:30:00 | PT1H30M | 5400s   | 0.0625d  |   20% | 8km
 review | 45min  | 0.75h | +00:45:00 | PT45M   | 2700s   | 0.0312d· |   10% | 16km⋅h⁻¹
 ship   | 144min | 2.4h  | +02:24:00 | PT2H24M | 8640s   | 0.1d     |   32% | 5km⋅h⁻¹
 
-sheet Spans
+=end sheet
+
+=sheet Spans
 
 Written | Hours [h]
 --------|----------
@@ -143,7 +165,9 @@ PT1H30M | 1.50
 PT2H15M | 2.25
 P1D     | 24.00
 
-sheet Stopwatch
+=end sheet
+
+=sheet Stopwatch
 
 Lap    | Split [s]  | Total [s]   | Double [s]
 -------|------------|-------------|-----------
@@ -151,7 +175,9 @@ first  | 10.5 ± 0.3 | 20.5 ± 0.3  | 21.0(6)
 second | 90.0 ± 2.0 | 100.0 ± 2.0 | 180.0(40)
 third  | 60.0 ± 0.0 | 70.0 ± 0.0  | 120.0
 
-sheet Flight
+=end sheet
+
+=sheet Flight
 
 A       | B                | C         | D        | E                | F                | G                       | H                          | I                  | J
 --------|------------------|-----------|----------|------------------|------------------|-------------------------|----------------------------|--------------------|------
@@ -159,7 +185,9 @@ LHR-SFO | 2025-03-10T11:05 | +11:10:00 | 8.61e3km | 2025-03-10T10:25 | 2025-03-1
 MUC-SFO | 2025-03-10T12:30 | +11:35:00 | 9.12e3km | 2025-03-10T11:50 | 2025-03-11T00:15 | 10/03/2025 17:15 -07:00 | 2.18705035971223e2m.s^-1   | 0.6376240115779096 | 11.58
 SFO-LHR | 2025-03-10T21:30 | +10:20:00 | 8.61e3km | 2025-03-10T20:50 | 2025-03-11T08:00 | 11/03/2025 01:00 -07:00 | 2.314516129032258e2m.s^-1  | 0.6747860434496379 | 10.33
 
-sheet Formats
+=end sheet
+
+=sheet Formats
 
 Item         | A         | A_001 | B      | C         | D            | E               | F                  | G                     | H    | H_001 | I      | J         | K            | L               | M                  | N
 -------------|-----------|-------|--------|-----------|--------------|-----------------|--------------------|-----------------------|------|-------|--------|-----------|--------------|-----------------|--------------------|----------------------
@@ -173,7 +201,9 @@ Verticals... |           | 1e0s  |        |           |              |          
              |           | 1e0ps |        |           |              |                 |                    |                       |      | 1e0pm |        |           |              |                 |                    |
              |           | 1e0fs |        |           |              |                 |                    |                       |      | 1e0fm |        |           |              |                 |                    |
 
-sheet Prefixed
+=end sheet
+
+=sheet Prefixed
 
 Distance [*m] | Weight [*g]
 --------------|------------
@@ -182,7 +212,9 @@ Distance [*m] | Weight [*g]
 3m            | 2g
 127mm         | 0g
 
-sheet Scales
+=end sheet
+
+=sheet Scales
 
 Sample | Lead    | Limit | Over
 -------|---------|-------|------
@@ -190,10 +222,14 @@ A      |  5.0ppm | 10ppm | false
 B      | 12.5ppm | 10ppm | true
 C      |  0.5ppm | 10ppm | false
 
-sheet Levels
+=end sheet
+
+=sheet Levels
 
 Stage     | In  | Out  | Gain [dB] | Back
 ----------|-----|------|-----------|------
 filter    | 1.0 |  0.5 | -3.01     |  0.50
 amplifier | 1.0 | 40.0 | 16.02     | 40.00
 cable     | 1.0 |  0.8 | -0.97     |  0.80
+
+=end sheet

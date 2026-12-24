@@ -75,9 +75,9 @@ fn shown(dir: &std::path::Path, text: &str, expr: &str, lowering: Lowering) -> S
 fn a_view_reads_a_column_of_quantities_in_its_kind_and_unit() {
     let dir = scratch("quantity-view");
     file(&dir);
-    let bare = "view Q := dataframe['q.parquet']\n";
+    let bare = "=view Q := dataframe['q.parquet']\n";
     let declared =
-        "view Q := dataframe['q.parquet']\n\nWeight : Mass[g]\nLen : Length\nAny : Quantity\n";
+        "=view Q := dataframe['q.parquet']\n\nWeight : Mass[g]\nLen : Length\nAny : Quantity\n\n=end view\n";
     for lowering in [Lowering::Never, Lowering::Always] {
         for text in [bare, declared] {
             let s = |expr: &str| shown(&dir, text, expr, lowering);
@@ -98,9 +98,9 @@ fn a_view_reads_a_column_of_quantities_in_its_kind_and_unit() {
 fn a_formula_over_a_files_quantity_column_is_lowered() {
     let dir = scratch("quantity-lowered");
     file(&dir);
-    let text = "view Q := dataframe['q.parquet']\n\nWeight : Mass[g]\nLen : Length\nAny : Quantity\n\
+    let text = "=view Q := dataframe['q.parquet']\n\nWeight : Mass[g]\nLen : Length\nAny : Quantity\n\
                 Doubled : Mass[g]\nLong : Length\nTotal : Mass[g]\n\n\
-                Doubled := Weight * 2\nLong := Len + Len\nTotal := Weight + Weight / 4\n";
+                Doubled := Weight * 2\nLong := Len + Len\nTotal := Weight + Weight / 4\n\n=end view\n";
     let run = |lowering: Lowering| {
         let (mut program, mut diags) = compile(text, 0);
         let tables = table::read(&mut program, &dir, &mut diags);

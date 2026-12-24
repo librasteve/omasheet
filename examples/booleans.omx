@@ -1,14 +1,8 @@
-// Boolean formats: a `Boolean` column reads `true` and `false`, and also `1`
-// and `0`, `x` and `o`, `X` and `O`. Its format, in brackets, says how it is
-// shown: `10`, `xo` or `XO`, the symbol for true and then for false. The value
-// is unchanged; only how it is shown. An empty cell is neither.
+=note Boolean formats: a `Boolean` column reads `true` and `false`, and also `1` and `0`, `x` and `o`, `X` and `O`. Its format, in brackets, says how it is shown: `10`, `xo` or `XO`, the symbol for true and then for false. The value is unchanged; only how it is shown. An empty cell is neither.
 
-=note[Truth]
-The truth table of two inputs, with the gates `and`, `or`, `xor`, `nand` and
-`nor` written between the inputs. `Sum` and `Mul` are the arithmetic on 0 and 1 that they come from:
-AND is the product being 1 and XOR is the sum being 1.
-=end note
-sheet Truth
+=note[Truth] The truth table of two inputs, with the gates `and`, `or`, `xor`, `nand` and `nor` written between the inputs. `Sum` and `Mul` are the arithmetic on 0 and 1 that they come from: AND is the product being 1 and XOR is the sum being 1.
+
+=sheet Truth
 
 A    : Boolean[10]
 B    : Boolean[10]
@@ -35,12 +29,11 @@ Nor  := A nor B
 Sum  := A.Integer() + B.Integer()
 Mul  := A.Integer() * B.Integer()
 
-=note[Board]
-Noughts and crosses: `X` is true, `O` is false and an empty square is
-neither, so a line of three is won by X when all three are true and by O
-when none is.
-=end note
-sheet Board
+=end sheet
+
+=note[Board] Noughts and crosses: `X` is true, `O` is false and an empty square is neither, so a line of three is won by X when all three are true and by O when none is.
+
+=sheet Board
 
 A : Boolean[XO]
 B : Boolean[XO]
@@ -52,7 +45,9 @@ C : Boolean[XO]
 | 2   | O | X | O |
 | 3   | O | X | X |
 
-sheet Lines
+=end sheet
+
+=sheet Lines
 
 Line : String
 X    : Boolean[10]
@@ -69,16 +64,19 @@ O    : Boolean[10]
 | Diagonal | = (Board[A; 0] and Board[B; 1] and Board[C; 2]) // false | = (not Board[A; 0] and not Board[B; 1] and not Board[C; 2]) // false |
 | Reverse  | = (Board[C; 0] and Board[B; 1] and Board[A; 2]) // false | = (not Board[C; 0] and not Board[B; 1] and not Board[A; 2]) // false |
 
-sheet Result
+=end sheet
+
+=sheet Result
 
 | Winner                                                                                    |
 | ----------------------------------------------------------------------------------------- |
 | = if Lines.X.Integer().sum() > 0 then 'X' else if Lines.O.Integer().sum() > 0 then 'O' else 'no one yet' |
 
-=note[Checklist]
-Any two characters will do, and the column reads them back.
-=end note
-sheet Checklist
+=end sheet
+
+=note[Checklist] Any two characters will do, and the column reads them back.
+
+=sheet Checklist
 
 Done : Boolean[✓✗]
 
@@ -87,3 +85,5 @@ Done : Boolean[✓✗]
 | Write | 1    |
 | Test  | 1    |
 | Ship  | 0    |
+
+=end sheet

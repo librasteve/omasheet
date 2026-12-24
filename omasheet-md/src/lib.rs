@@ -233,7 +233,7 @@ fn take_zone(text: &mut String) -> Option<(String, usize)> {
     let mut at = 0;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim();
-        if trimmed.starts_with("sheet ") {
+        if trimmed.starts_with("=sheet") || trimmed.starts_with("=view") || trimmed.starts_with("=plot") {
             return None;
         }
         if let Some(name) = trimmed.strip_prefix("zone ").map(str::trim)
@@ -404,17 +404,18 @@ fn aggregate_of(node: &Node) -> Option<(usize, usize)> {
 /// above it, and the notes about its columns, rows and cells as a list
 /// under it.
 fn with_notes(notes: &[omasheet_engine::omx::file::NoteDecl], name: &str, table: String) -> String {
-    use omasheet_engine::omx::file::NoteTarget;
+    use omasheet_engine::omx::file::{NoteTarget, plain_links};
     let mut above = String::new();
     let mut under = String::new();
     for note in notes {
         match NoteTarget::parse(&note.target) {
             Some(NoteTarget::Sheet(s)) if s == name => {
-                above.push_str(note.text.trim());
+                above.push_str(plain_links(note.text.trim()).as_str());
                 above.push_str("\n\n");
             }
             Some(t) if t.sheet() == Some(name) => {
-                let mut lines = note.text.trim().lines();
+                let text = plain_links(note.text.trim());
+                let mut lines = text.lines();
                 under.push_str(&format!("- `{}`: {}\n", t.text(), lines.next().unwrap_or("")));
                 for line in lines {
                     under.push_str(&format!("  {line}\n"));

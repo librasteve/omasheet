@@ -1,19 +1,14 @@
 =note[Data]
+
 Cut, copy and paste, and the references they rewrite.
 
-  Data, InSheet, Data2Sheet, M_N  a bench for cut, copy and paste by
-      hand: what each paste gives, within a sheet, to another sheet and
-      onto blocks of other shapes, as the notes in them say
-  Titanic  a view of a Parquet file, to paste from and into
-  Grid, Checks, Verdict  reference rewriting: a formula keeps reading
-      what it read when rows and columns are moved and cells are cut and
-      pasted, and Verdict counts the checks that no longer hold
+Data, InSheet, Data2Sheet, M_N  a bench for cut, copy and paste by hand: what each paste gives, within a sheet, to another sheet and onto blocks of other shapes, as the notes in them say Titanic  a view of a Parquet file, to paste from and into Grid, Checks, Verdict  reference rewriting: a formula keeps reading what it read when rows and columns are moved and cells are cut and pasted, and Verdict counts the checks that no longer hold
 
-The second part, from `const Corner` on, stands alone, and a test reads it
-so.
+The second part, from `const Corner` on, stands alone, and a test reads it so.
+
 =end note
 
-sheet Data
+=sheet Data
 
 | A           | B                | C                  |
 | ----------- | ---------------- | ------------------ |
@@ -50,7 +45,9 @@ sheet Data
 | =[*; *-1]+1 | =[*; 0]*[*-1; *] | =[*-2; *]+[*-1; *] |
 | =[*; *-1]+1 | =[B; 0]*[*-1; *] | =[*-2; *]+[*-1; *] |
 
-sheet InSheet
+=end sheet
+
+=sheet InSheet
 
 | A           | B                | C                  | D   | E            | F                  | G                   | H                   | I                   | J                   |
 | ----------- | ---------------- | ------------------ | --- | ------------ | ------------------ | ------------------- | ------------------- | ------------------- | ------------------- |
@@ -96,7 +93,9 @@ sheet InSheet
 |             |                  |                    |     |              |                    |                     |                     |                     |                     |
 |             |                  |                    |     |              |                    |                     |                     |                     |                     |
 
-sheet Data2Sheet
+=end sheet
+
+=sheet Data2Sheet
 
 | A                                 | B                                | C                   | D                   | E                   | F                   |
 | --------------------------------- | -------------------------------- | ------------------- | ------------------- | ------------------- | ------------------- |
@@ -138,7 +137,9 @@ sheet Data2Sheet
 | to nail a filter result           |                                  |                     |                     |                     |                     |
 |                                   |                                  |                     |                     |                     |                     |
 
-view Titanic := dataframe['titanic.parquet']
+=end sheet
+
+=view Titanic := dataframe['titanic.parquet']
 
 Survived : Integer
 Pclass : Integer
@@ -149,7 +150,9 @@ SiblingsSpousesAboard : Integer from 'Siblings/Spouses Aboard'
 ParentsChildrenAboard : Integer from 'Parents/Children Aboard'
 Fare : Float
 
-sheet M_N
+=end view
+
+=sheet M_N
 
 | A   | B   | C   | D     | E        | F    | G   | H   | I   | J    | K        | L     | A_001 | B_001 | C_001 | P   | Q   | R   | S   | T   | U   | V   | W   |
 | --- | --- | --- | ----- | -------- | ---- | --- | --- | --- | ---- | -------- | ----- | ----- | ----- | ----- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -199,28 +202,25 @@ sheet M_N
 |     |     |     |       |          |      |     |     |     |      |          |       |       |       |       |     |     |     |     |     |     |     |     |
 |     |     |     |       |          |      |     |     |     |      |          |       |       |       |       |     |     |     |     |     |     |     |     |
 
-// Moving, cutting and pasting: every way a formula can point at a row or a
-// column, in a sheet big enough to move things around in.
-//
-// `Checks` reads results out of `Grid` and compares each with the value it had
-// when this file was written. Move rows and columns, cut and paste cells: a
-// reference is rewritten so that it still reads what it read, and `Verdict`
-// says how many checks of each kind no longer hold.
-//
-//   cell   reads fixed cells, by offset, number or name: holds through any
-//          move, cut or paste
-//   own    reads its own row or column with a plain `*` or a bare name: holds
-//          through any move, and changes only if that formula is itself cut
-//          and pasted onto another row
-//   range  a range follows its two ends: changes when a row is moved into or
-//          out of it
-//   order  a formula column that reads the row before: recalculated for the
-//          new order of rows
+=end sheet
+
+=note Moving, cutting and pasting: every way a formula can point at a row or a column, in a sheet big enough to move things around in.
+
+=note
+
+`Checks` reads results out of `Grid` and compares each with the value it had when this file was written. Move rows and columns, cut and paste cells: a reference is rewritten so that it still reads what it read, and `Verdict` says how many checks of each kind no longer hold.
+
+- **cell**: reads fixed cells, by offset, number or name: holds through any move, cut or paste
+- **own**: reads its own row or column with a plain `*` or a bare name: holds through any move, and changes only if that formula is itself cut and pasted onto another row
+- **range**: a range follows its two ends: changes when a row is moved into or out of it
+- **order**: a formula column that reads the row before: recalculated for the new order of rows
+
+=end note
 
 const Corner  = Grid[1; 0]
 const LastApr = Grid[Apr; -1]
 
-sheet Grid
+=sheet Grid
 
 | Item | Jan | Feb | Mar | Apr | Total                                       | Prev                | Mix                                         | Run | Scaled |
 | ---- | --- | --- | --- | --- | ------------------------------------------- | ------------------- | ------------------------------------------- | --- | ------ |
@@ -248,7 +248,9 @@ sheet Grid
 Run    := Jan + ([Run; *-1] // 0)
 Scaled := [1; *] * Grid[2; 0]
 
-sheet Checks
+=end sheet
+
+=sheet Checks
 
 | Kind  | Reads                      | Expect | Actual                 | OK  |
 | ----- | -------------------------- | ------ | ---------------------- | --- |
@@ -285,7 +287,9 @@ sheet Checks
 
 OK := Expect == Actual
 
-sheet Verdict
+=end sheet
+
+=sheet Verdict
 
 | Kind  | Count | Failed |
 | ----- | ----- | ------ |
@@ -296,3 +300,5 @@ sheet Verdict
 
 Count  := Checks[; Kind == Verdict[Kind; *]].len()
 Failed := Checks[; Kind == Verdict[Kind; *] and not OK].len()
+
+=end sheet

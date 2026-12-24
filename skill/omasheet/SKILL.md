@@ -52,13 +52,14 @@ newer than this page: read them when something here does not work.
 ## A whole file
 
 ```omx
-// Orders for a small shop.
+=note Orders for a small shop.
+
 const VatRate = 20%
 
 // The price with VAT added.
 fn WithVat(x) = x * (1 + VatRate)
 
-sheet Orders
+=sheet Orders
 
 Placed : Date
 
@@ -72,39 +73,54 @@ Net     := Qty * Price
 Gross   := WithVat(Net)
 Running := [Net; 0..*].sum()
 
-sheet Summary
+=end sheet
+
+=sheet Summary
 
 | Label    | Value                                    |
 | -------- | ---------------------------------------- |
 | Total    | = Orders.Gross.sum()                     |
 | Dearest  | = Orders[; Net == Orders.Net.max()].Item |
 | Big ones | = Orders[; Qty > 2].Item.count()         |
+
+=end sheet
 ```
 
 ## The format
 
-- `// comment` on a line of its own. The comment above an `fn` is its
-  description.
+- `// comment` on a line of its own is for the description of an `fn`: the
+  comment above one is what the function directory shows. Anything else is
+  described by a note.
 - `=note[Target]` … `=end note` is a note, Markdown text on lines of its own:
   `=note[Orders]` a sheet or view, `=note[Orders.Qty]` a column,
   `=note[Orders[;3]]` a row, `=note[Orders[Qty;3]]` a cell, a bare `=note` the
   file. A one-liner has its text on the same line and no end:
   `=note[Orders.Qty] Units sold`. A note belongs to what it names, so blank
-  lines may sit between it and its sheet. `omasheet print --notes` shows them.
-  Describe a sheet or view with a note; `//` is for one-line comments and for
-  the description of an `fn` or `const`.
+  lines may sit between it and its sheet. A target has one note: a second
+  with the same brackets is an error (bare `=note`s may be any number).
+  `omasheet print --notes` shows them. In a note, `[text](#Orders[Qty;3])` links to a place in the file, the target written as between a note's brackets (`#Orders`, `#Orders.Qty`, `#Orders[;3]`), with no spaces.
+  Describe a sheet, view or column with a note (a `const` or `plot` with a bare `=note`), and write a
+  paragraph on one line: do not break a note's lines to a width. A note may
+  stand among a sheet's `:=` lines, above the column it is about.
 - `const Name = expression` and `fn Name(a, b) = expression`, anywhere. A
   function sees its parameters, constants and sheets, not the row it was
   called from: pass the row's values in.
 - `zone Europe/London` before the first sheet, if date-times need a zone.
-- `sheet Name`, a blank line, optional `Column : Type` lines, then the sheet
-  as a Markdown table: the header row, a `| --- |` line, and the data rows,
+- `=sheet Name`, a blank line, optional `Column : Type` lines, then the sheet
+  as a Markdown table, and a line `=end sheet` after it (`=sheet[Name]` is the
+  same as `=sheet Name`). Put a blank line over and under every line that
+  starts with `=` (a `//` comment directly over one stays with it), so that
+  Markdown renders the file. A sheet, a view or a plot is written between its
+  `=` line and its `=end` line, or, if it is only a head, on one line
+  with no end: `=sheet Top := Sales |> head(3)`. The old `sheet Name` is an
+  error. The table: the header row, a `| --- |` line, and the data rows,
   each line between outer pipes, `| Jan | 100 |`. Line the pipes up; it is
   what makes the file readable and the diffs small. An empty cell is just
   spaces between pipes, `|     |`, a sheet of one column too.
 - Older files leave out the outer pipes and the `---` line, `Jan | 100`; they
   still read. There a `|` at the start or end of a row is an empty cell.
-- `view Name := dataframe['data/sales.parquet']` in place of `sheet Name`: a
+- `=view Name := dataframe['data/sales.parquet']` in place of `=sheet Name`, a
+  line alone, or with its `Column : Type` lines under it and `=end view`: a
   sheet whose rows are in one Parquet file beside the `.omx`. A `.csv` works
   too (`dataframe['data/sales.csv']`), read through a cached Parquet copy;
   its types are inferred from the first 10,000 rows: a column of plain
@@ -127,7 +143,7 @@ sheet Summary
   `Name := expression` after the rows. Leaving it out of the header, or
   putting anything but `*` in its cells, is an error.
 - `xx N` after a row's last pipe is that row N times: `| * | * | xx 12` is twelve rows of `*`. Write a long run of `*` rows this way. A row with `xx` cannot hold a formula cell.
-- A sheet of `:=` lines alone, with no table under `sheet Name`, holds no
+- A sheet of `:=` lines alone, with no table under `=sheet Name`, holds no
   rows: its columns are those lines and there is no header row or `*` to
   write. It is as long as the sheets its formulas pick a row of with `*`,
   `Fare := Passengers[Fare; *]`, so write one for a derived sheet over a
@@ -215,7 +231,7 @@ it readable, give the column a format, which changes the display alone:
 `Decimal[.2f]`, or `general`, which rounds to three places, uses e notation for
 very large and small numbers and marks what it cuts with `·`. It is written
 `Price : Decimal[general]`, `Load : Mass[g; general]`, or `Total : [general]`
-for an untyped column, which takes no other format; `·` is its short form, `Decimal[·]`. A whole sheet takes it once, `sheet Sales[general]`: every column that takes it and has no format of its own is shown by it, so do not write it on each column. Use `round(x, n)` only when
+for an untyped column, which takes no other format; `·` is its short form, `Decimal[·]`. A whole sheet takes it once, `=sheet Sales[general]`: every column that takes it and has no format of its own is shown by it, so do not write it on each column. Use `round(x, n)` only when
 the user wants the value itself rounded. `omasheet eval --exact` gives a shown
 value in full.
 
@@ -238,15 +254,15 @@ value in full.
   several, pipe through `select`:
   `Sales |> filter(Profit > 0) |> select(Month, Profit)`.
 - Sheet stages: `filter`, `select`, `head(n)`, `tail(n)`, `sort(Col)` and
-  `sort(Col, desc)`. `sheet Name := …` makes a read-only sheet of one:
-  `sheet Top := Sales |> sort(Revenue, desc) |> head(3)`.
+  `sort(Col, desc)`. `=sheet Name := …` makes a read-only sheet of one:
+  `=sheet Top := Sales |> sort(Revenue, desc) |> head(3)`.
 - `group_by` and `agg`, and `join`, make rows of their own, so each is the
-  whole of a `sheet Name :=` formula; stages after it go over that sheet by
-  name. `sheet ByRegion := Sales |> group_by(Region) |> agg(Revenue.sum(),
+  whole of a `=sheet Name :=` formula; stages after it go over that sheet by
+  name. `=sheet ByRegion := Sales |> group_by(Region) |> agg(Revenue.sum(),
   Orders := Item.len())` has the columns `Region`, `Revenue_sum` and
   `Orders`; inside `agg` a column is the group's rows, so it needs an
   aggregate (`Revenue.sum()`, not `Revenue`), and anything but an aggregate
-  of one column (which may be formatted with `.fmt`) needs a name with `:=`. `sheet Both := Sales |>
+  of one column (which may be formatted with `.fmt`) needs a name with `:=`. `=sheet Both := Sales |>
   join(Targets, Month, left)` pairs rows whose keys are equal, a row for
   every match; `left` keeps a row with no match, an empty key matches
   nothing, and a name in both sheets takes `_right` on the second.
@@ -256,7 +272,7 @@ value in full.
   sort(Units, desc) |> head(2) |> select(Rep, Units)`) makes a row for each
   row it gives, after the key columns. Give the function one argument, and
   `select` away a column a key also names. `apply(Total := Fn)` names the
-  column. It ends a `sheet Name :=` formula like `agg`.
+  column. It ends a `=sheet Name :=` formula like `agg`.
 - Ranges: `0..2` includes both ends, `0..^2` leaves out the last, `^2` is
   the first two.
 - `a xx n` repeats a value, vector or range into one flat vector, `'Q' xx 3` or `[1, 2] xx 3`, working `a` out afresh each time (`(1..6).roll() xx 4` is four rolls); `a ++ b` joins two. `xx` binds looser than `+`, `++` looser than `xx`: `1 + 1 xx 3` is `[2, 2, 2]`. In a cell, aggregate it. A computed column whose formula gives a whole vector or range and reads no row of its own fills the column from the top, worked out once: `Flag := 'Q' xx 6`, `N := 1..12`, `Copy := Sales.Revenue`; shorter leaves the rest empty, longer is an error.
@@ -318,16 +334,19 @@ Row and column numbers are not rewritten when you edit the text yourself: after 
 
 ## Plots
 
-`plot Name` declares a plot of a sheet, anywhere in the file, with its controls as `key: value` lines up to the next blank line. The app shows it in its plot pane and a report draws it as an SVG; `omasheet print` does not list plots, so `omasheet lint` is how to check one.
+`=plot Name` declares a plot of a sheet, anywhere in the file, with its controls as `key: value` lines, up to a line `=end plot`. The app shows it in its plot pane and a report draws it as an SVG; `omasheet print` does not list plots, so `omasheet lint` is how to check one.
 
 ```omx
 // Revenue and cost by month.
-plot Trend
+=plot Trend
+
 type: line
 data: Sales |> select(Month, Revenue, Cost)
 title: Revenue and cost by month
 units: y
 ticks: both
+
+=end plot
 ```
 
 | Control | Meaning |
@@ -352,7 +371,7 @@ ticks: both
 | `legend` | `true` or `false`; shown where there are several `y` columns if left out |
 
 - A plot's name is its own: not a sheet's, a constant's or another plot's. It may come before or after the sheet it reads.
-- `data` gives a sheet, so a `group_by` or `join` cannot be in it: make that a `sheet Name := …` and plot it by name.
+- `data` gives a sheet, so a `group_by` or `join` cannot be in it: make that a `=sheet Name := …` and plot it by name.
 - `y` columns hold numbers, percentages, quantities (plotted in the column's unit) or durations (in seconds); text or dates in `y` is an error. Text and dates in `x` are labels, in row order. A complex number is plotted by its parts: compute `re(Z)` and `im(Z)` as columns.
 - Where every `x` is a number, a line, step or area is drawn at them on a numeric axis; scatter and bubble need numbers in `x`.
 - What each kind takes: **pie**, **donut** and **waterfall** one `y` column (pie and donut not negative); **bubble** two, height then size; **candle** one `Scientific` column (value ± kσ) or four (open, high, low, close); **histogram** and **box** any number of `y` columns, binned or boxed alike; **heatmap** a row for each row (named by `x`) and a column for each `y`; **contour** a `GPS` column as `x` and one `y` column of values, or none for the altitude of `GPS_PointXYZ` points; **hbar** and **hstacked** want about 22 pixels of `height` for each row. In **stacked** and **hstacked** leave a total column out of `y`, or it is counted twice.

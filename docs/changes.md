@@ -20,6 +20,11 @@ The releases page on GitHub has the installers: <https://github.com/librasteve/o
 
 A file written for an older version may need the changes below. `omasheet lint file.omx` reports what no longer reads, with the line and usually a `help:` line that says what to write.
 
+### In the next release
+
+- **A sheet, a view and a plot are written with a leading `=`.** `sheet Orders` becomes `=sheet Orders` (or `=sheet[Orders]`), and its lines are closed with `=end sheet`; a plot is `=plot Name` and `=end plot`, a view with lines under it `=view Name := dataframe['x.parquet']` and `=end view`. One that is only a head is a line alone and has no end: `=sheet Top := Sales |> head(3)`, `=view Passengers := dataframe['titanic.parquet']`. The old `sheet Name`, `view Name` and `plot Name` lines are no longer read: `omasheet lint` reports them as not a line of the file and lists what is. A plot no longer ends at a blank line, so a blank line may stand inside it.
+- **A sheet, column, row or cell has one note.** Two `=note[Target]` with the same target are an error; bare `=note` lines may be any number.
+
 ### In 0.1.15
 
 - **A `GPS` point is longitude then latitude**: `51.5074,-0.1278` becomes `-0.1278,51.5074`, and `GPS(lat, lon)` becomes `GPS(lon, lat)`. An old cell with both numbers within 90 is still read, as a different place, so check every point.

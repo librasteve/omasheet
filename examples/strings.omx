@@ -1,12 +1,8 @@
-// A template string is written in backticks, and `{}` puts the value of an
-// expression into the text: `` `hi I am {Name}` ``. A text goes in as it is
-// and any other value as `String()` writes it, exact and the same wherever it
-// is read, so a format is asked for with `fmt`. `\{` and `\}` are braces that
-// are only text, and `\`` a backtick. An empty value is no text. A template
-// is the function `concat`, which takes its parts as arguments.
+=note A template string is written in backticks, and `{}` puts the value of an expression into the text: `` `hi I am {Name}` ``. A text goes in as it is and any other value as `String()` writes it, exact and the same wherever it is read, so a format is asked for with `fmt`. `\{` and `\}` are braces that are only text, and `\`` a backtick. An empty value is no text. A template is the function `concat`, which takes its parts as arguments.
+
 fn Answer() = 6 * 7
 
-sheet Greetings
+=sheet Greetings
 
 | Name  | Price | Qty | Hello | Line | Total |
 | ----- | ----- | --- | ----- | ---- | ----- |
@@ -18,11 +14,11 @@ Hello := `hi I am {Name}, and the answer is {Answer()}`
 Line  := `{Qty} x {Name} at {Price.fmt('.2f')} each`
 Total := `{Name}: {Price * Qty} (braces \{like this\})`
 
-=note[Lists]
-A template may hold another, and `concat` is the same thing written as a
-function call.
-=end note
-sheet Lists
+=end sheet
+
+=note[Lists] A template may hold another, and `concat` is the same thing written as a function call.
+
+=sheet Lists
 
 | Item | Row |
 | ---- | --- |
@@ -31,9 +27,13 @@ sheet Lists
 
 Row := `{Item}!`
 
-sheet Summary
+=end sheet
+
+=sheet Summary
 
 | Label | Value                                              |
 | ----- | -------------------------------------------------- |
 | All   | = `{Greetings.Name.count()} names, first {Greetings.Name[0]}` |
 | Join  | = `[{`{1 + 1}`}] {concat('a', 1, 'b')}`            |
+
+=end sheet

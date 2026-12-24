@@ -38,8 +38,9 @@ The keys below work on the cell cursor and the selection. Ctrl+/ shows this list
 | F2 | Edit |
 | F3 | View source |
 | F4 | Column sort, filter & settings |
+| F5 | Fix / Clear type |
 | F6 | Style bar |
-| F7 | Plots, plot settings, away |
+| F7 | Plot pane |
 | F11 | Fullscreen |
 <!-- keys:end -->
 

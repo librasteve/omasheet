@@ -120,6 +120,8 @@ pub const ROW_THRESHOLD: usize = 1024;
 pub struct Outcome {
     pub output: String,
     pub errors: Vec<String>,
+    /// Rendered warnings, which do not make the command fail.
+    pub warnings: Vec<String>,
 }
 
 impl Outcome {
@@ -194,6 +196,8 @@ pub fn lint(name: &str, text: &str) -> Outcome {
     diags.extend(eval::unknown_zone(&program));
     let mut out = Outcome::default();
     out.report(&sources, &diags);
+    out.warnings
+        .extend(program.warnings.iter().map(|d| sources.render_warning(d)));
     out
 }
 
@@ -257,11 +261,11 @@ fn render_file(program: &Program, engine: &Engine) -> String {
     for (t, sheet) in program.sheets.iter().enumerate() {
         // A sheet of notes alone has nothing to show but its name.
         if sheet.cols.is_empty() {
-            blocks.push(format!("sheet {}\n", sheet.name));
+            blocks.push(format!("=sheet {}\n\n=end sheet\n", sheet.name));
             continue;
         }
         blocks.push(format!(
-            "sheet {}\n\n{}",
+            "=sheet {}\n\n{}\n=end sheet\n",
             sheet.name,
             engine.render_sheet(t)
         ));

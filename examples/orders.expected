@@ -2,7 +2,7 @@ const VatRate = 20%
 const Everything = 219.47USD
 const Large = 45.00USD
 
-sheet Customers
+=sheet Customers
 
 ID | Name      | Region
 ---|-----------|-------
@@ -10,7 +10,9 @@ ID | Name      | Region
  2 | Grace Inc | US
  3 | Linus Oy  | FI
 
-sheet Orders
+=end sheet
+
+=sheet Orders
 
 Placed           | CustomerID | Qty | Price   | Paid  | Shipped | Customer  | Region | Total   | Gross   | Discount | Rush  | ToDate  | Done  | Open  | Closed
 -----------------|------------|-----|---------|-------|---------|-----------|--------|---------|---------|----------|-------|---------|-------|-------|-------
@@ -19,10 +21,14 @@ Placed           | CustomerID | Qty | Price   | Paid  | Shipped | Customer  | Re
 2025-03-04T11:05 |          9 |   1 | $100.00 | true  |         | Unknown   | ?      | $100.00 | $120.00 | $0.00    | false | $100.00 |       |       | false
 2025-03-05T08:30 |          2 |   2 | $7.25   |       |         | Grace Inc | US     | $14.50  | $17.40  | $0.00    | false | $74.47  |       |       | false
 
-sheet ByRegion
+=end sheet
+
+=sheet ByRegion
 
 Region | Count | Sales
 -------|-------|-------
 UK     |     1 | $45.00
 US     |     2 | $74.47
 FI     |     0 | $0.00
+
+=end sheet

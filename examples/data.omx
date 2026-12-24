@@ -1,11 +1,6 @@
-=note[Literals]
-Data units. The bit `b` and the byte `B` (eight bits) take the SI prefixes,
-where `kB` is 1000 B, and the binary ones, where `KiB` is 1024 B. A rate
-needs no unit of its own: `MiB.s^-1`, `kb.s^-1`. A binary prefix and a `.` on
-its own is a scale, as `k.` is: `1Ki.` is 1024.
-=end note
+=note[Literals] Data units. The bit `b` and the byte `B` (eight bits) take the SI prefixes, where `kB` is 1000 B, and the binary ones, where `KiB` is 1024 B. A rate needs no unit of its own: `MiB.s^-1`, `kb.s^-1`. A binary prefix and a `.` on its own is a scale, as `k.` is: `1Ki.` is 1024.
 
-sheet Literals[general]
+=sheet Literals[general]
 
 | Name     | Value       |
 | -------- | ----------- |
@@ -18,7 +13,9 @@ sheet Literals[general]
 | scale    | 1Ki.        |
 | mebi     | 1.5Mi.      |
 
-sheet Arithmetic[general]
+=end sheet
+
+=sheet Arithmetic[general]
 
 | Name        | Value                  |
 | ----------- | ---------------------- |
@@ -32,12 +29,11 @@ sheet Arithmetic[general]
 | ordered     | = 1kB < 1KiB           |
 | equal       | = 8b == 1B             |
 
-=note[Disks]
-A column of data. `Data` is held in bytes unless it says another, as
-`Data[GiB]`, in which a cell written in any unit is shown, and a bare
-number is read.
-=end note
-sheet Disks
+=end sheet
+
+=note[Disks] A column of data. `Data` is held in bytes unless it says another, as `Data[GiB]`, in which a cell written in any unit is shown, and a bare number is read.
+
+=sheet Disks
 
 Disk : String
 Size : Data[vGiB; .0f]
@@ -49,7 +45,9 @@ Free : Data[vGiB; .0f]
 | data   | 2TiB   | 1.5TiB |
 | backup | 4000   | 3500   |
 
-sheet Totals
+=end sheet
+
+=sheet Totals
 
 Value : Data[vGiB; .0f]
 
@@ -58,11 +56,11 @@ Value : Data[vGiB; .0f]
 | size  | = Disks.Size.sum()    |
 | free  | = Disks.Free.sum()    |
 
-=note[Prefixed]
-A `*` before a byte or a bit, `Data[*B]`, shows each value in the binary
-prefix that suits it, a power of 1024: `1.5KiB`, `3GiB`.
-=end note
-sheet Prefixed
+=end sheet
+
+=note[Prefixed] A `*` before a byte or a bit, `Data[*B]`, shows each value in the binary prefix that suits it, a power of 1024: `1.5KiB`, `3GiB`.
+
+=sheet Prefixed
 
 Size : Data[*B]
 
@@ -71,3 +69,5 @@ Size : Data[*B]
 | 1536B |
 | 5B    |
 | 3GiB  |
+
+=end sheet

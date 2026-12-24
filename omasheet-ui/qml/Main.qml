@@ -728,7 +728,12 @@ ApplicationWindow {
     property var noteMap: ({})
     // Beside the grid, at the far left, or below it: the mirror of the
     // plots' settings, which stand beside the plot or under it.
-    property bool notesBelow: false
+    // Kept from one run to the next, for every file and sheet alike: "left",
+    // "top" or "bottom".
+    property string notesPlace: file.savedNotesPlace()
+    onNotesPlaceChanged: file.saveNotesPlace(notesPlace)
+    readonly property bool notesBelow: notesPlace === "bottom"
+    readonly property bool notesAbove: notesPlace === "top"
     // The size as dragged, 0 until it is.
     property real notesPref: 0
     property real notesTall: 0
@@ -738,6 +743,8 @@ ApplicationWindow {
     readonly property int notesRight: width - (showPlot ? plotTotalWidth : showPreview ? previewWidth : 0)
     // What the notes take off the foot, for the plots beside them to take back.
     readonly property int notesInset: showNotes && !showSource && notesBelow ? notesHeight : 0
+    // And what they take off the head, when they stand above the grid.
+    readonly property int notesTopInset: showNotes && !showSource && notesAbove ? notesHeight : 0
     // What a target says as `{kind, sheet, col, row}`, or null.
     function parseNote(target) {
         var m;
@@ -925,6 +932,14 @@ ApplicationWindow {
 
     // Open a link from a cell: one with no scheme is a file beside the file.
     function openLink(link) {
+        // `#Sheet[Column;3]` is a place in this file.
+        if (link.startsWith("#")) {
+            var target = link.slice(1);
+            try { target = decodeURIComponent(target); } catch (e) {}
+            // Later: the note the link is in may go with its sheet.
+            Qt.callLater(goToTarget, target);
+            return;
+        }
         if (!/^[a-z][a-z0-9+.-]*:/i.test(link) && file.filePath.length > 0)
             link = "file://" + file.filePath.replace(/[^\/]*$/, "") + link;
         // A web page is shown beside the sheet; anything else is the system's.
@@ -934,6 +949,46 @@ ApplicationWindow {
             return;
         }
         Qt.openUrlExternally(link);
+    }
+
+    // Show the sheet of a target written as a note's is, with the sheet,
+    // column, row or cell it names selected.
+    function goToTarget(target) {
+        var t = parseNote(target);
+        var index = -1;
+        for (var i = 0; t && i < tabs.length; i++)
+            if (!tabs[i].isConsts && tabs[i].name === t.sheet)
+                index = i;
+        var col = -1;
+        if (index >= 0 && t.col.length > 0)
+            col = tabs[index].columns.findIndex(function(c) { return c.name === t.col; });
+        if (index < 0 || (t.col.length > 0 && col < 0) || t.row >= tabs[index].nrows) {
+            notice = "there is no " + target + " in this file";
+            return;
+        }
+        notePin.close();
+        viewSource(false);
+        if (index !== tab)
+            switchTab(index);
+        if (t.row >= 0 && isHidden(t.row)) {
+            notice = target + " is filtered out";
+            return;
+        }
+        if (col >= 0 && hiddenCols[col]) {
+            notice = target + " is in a hidden column";
+            return;
+        }
+        // After the place the tab was left at is put back.
+        Qt.callLater(function() {
+            if (t.kind === "sheet")
+                selectAll();
+            else if (t.kind === "column")
+                selectLine(false, col, false);
+            else if (t.kind === "row")
+                selectLine(true, t.row, false);
+            else
+                selectCell(t.row, col, false);
+        });
     }
 
     // The width a cell asks for: a cell holding newlines shows one line at a
@@ -1620,7 +1675,7 @@ ApplicationWindow {
         if (!canStyle || selKind === "row" || !sheet.columns)
             return false;
         for (var c = selLeft; c <= selRight; c++)
-            if (!isText(sheet.columns[c]) && sheet.columns[c].declared)
+            if (!sheet.columns[c] || (!isText(sheet.columns[c]) && sheet.columns[c].declared))
                 return false;
         return true;
     }
@@ -2993,7 +3048,8 @@ ApplicationWindow {
                 color: card.noteText.length > 0 ? win.textColor : win.mutedColor
                 font.family: win.font.family
                 font.pixelSize: win.fontSize
-                onLinkActivated: function(link) { Qt.openUrlExternally(link); }
+                onLinkActivated: function(link) { win.openLink(link); }
+                HoverHandler { cursorShape: preview.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler {
                     acceptedButtons: Qt.LeftButton
                     onDoubleTapped: {
@@ -5541,6 +5597,16 @@ ApplicationWindow {
     Shortcut { sequence: "F1"; onActivated: functionsDialog.open() }
     Shortcut { sequence: "F2"; enabled: !win.showSource; onActivated: win.editInBox() }
     Shortcut { sequence: "F3"; onActivated: win.viewSource(!win.showSource) }
+    // F5 is the column menu's Fix type, or Clear type where every column picked is declared.
+    Shortcut {
+        sequence: "F5"
+        enabled: !win.editing && win.selKind === "column" && !win.sheet.isConsts && !win.disjoint
+            && win.sheet.columns.length > 0
+        onActivated: {
+            var fixed = win.selCols().every(function(c) { return win.sheet.columns[c] && win.sheet.columns[c].declared; });
+            if (fixed) win.setColumnTypes(""); else win.setColumnsGeneral();
+        }
+    }
     Shortcut { sequence: "F7"; onActivated: win.stepPlotAreas() }
     // F6 moves the keyboard to the style bar and back: arrows choose, Enter acts, Esc leaves.
     Shortcut {
@@ -5585,6 +5651,8 @@ ApplicationWindow {
                 anchors.leftMargin: 12
                 anchors.rightMargin: 12
                 spacing: 10
+
+FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; active: win.showNotes; lit: win.noteList.length > 0; tip: "Show the notes of the file and the sheet"; onClicked: win.showNotes = !win.showNotes }
 
                 // The file, always: a tiling desktop shows no title bar.
                 // Selectable, as the reference beside it is, to be copied.
@@ -6216,8 +6284,9 @@ ApplicationWindow {
             // The plot pane or the preview takes the right of it.
             Layout.rightMargin: win.showPlot ? win.plotTotalWidth : win.showPreview ? win.previewWidth : 0
             // The notes take the left of it, or the top.
-            Layout.leftMargin: win.showNotes && !win.showSource && !win.notesBelow ? win.notesWidth : 0
+            Layout.leftMargin: win.showNotes && !win.showSource && !win.notesBelow && !win.notesAbove ? win.notesWidth : 0
             Layout.bottomMargin: win.notesInset
+            Layout.topMargin: win.notesTopInset
             focus: true
 
             Keys.onPressed: function(event) {
@@ -7698,7 +7767,8 @@ ApplicationWindow {
                     // `win.snap` is read so that an edit rewrites the text.
                     text: win.showSource && win.snap ? file.sourceText() : ""
                     selectByMouse: true
-                    wrapMode: TextEdit.NoWrap
+                    // A long line, a note above all, wraps to the window.
+                    wrapMode: TextEdit.Wrap
                     textFormat: TextEdit.PlainText
                     color: win.textColor
                     font: win.font
@@ -7711,6 +7781,22 @@ ApplicationWindow {
                         id: sourceGutter
                         readonly property real lineHeight: sourceText.lineCount > 0
                             ? (sourceText.contentHeight / sourceText.lineCount) : 0
+                        // A number for each line of the file, and a blank for each
+                        // row a long one wraps on to, so that they stay level.
+                        readonly property string numberText: {
+                            var t = sourceText.text, w = sourceText.width, h = sourceText.contentHeight;
+                            var lines = t.split("\n"), out = [], pos = 0, lh = lineHeight;
+                            for (var i = 0; i < lines.length; i++) {
+                                var end = pos + lines[i].length;
+                                var rows = 1;
+                                if (lh > 0 && lines[i].length > 0)
+                                    rows = Math.max(1, Math.round((sourceText.positionToRectangle(end).y - sourceText.positionToRectangle(pos).y) / lh) + 1);
+                                out.push(i + 1);
+                                for (var k = 1; k < rows; k++) out.push("");
+                                pos = end + 1;
+                            }
+                            return out.join("\n");
+                        }
                         x: sourceFlick.contentX
                         width: numbers.implicitWidth + 20
                         height: Math.max(sourceText.height, sourceFlick.height)
@@ -7725,12 +7811,7 @@ ApplicationWindow {
                             font: win.font
                             lineHeightMode: Text.FixedHeight
                             lineHeight: sourceGutter.lineHeight
-                            text: {
-                                var out = [];
-                                for (var i = 1; i <= Math.max(1, sourceText.lineCount); i++)
-                                    out.push(i);
-                                return out.join("\n");
-                            }
+                            text: sourceGutter.numberText
                         }
                         Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: win.lineColor }
                     }
@@ -8072,7 +8153,6 @@ ApplicationWindow {
                 // Lit while the file defines functions of its own, as `plot` is while it has plots.
                 FooterButton { id: fnButton; label: "fn()"; quiet: true; lit: file.revision >= 0 && file.hasCustomFunctions(); tip: "The functions, and the ones this file defines (F1)"; onClicked: functionsDialog.open() }
                 FooterButton { id: plotButton; label: "plot"; bars: true; quiet: true; active: win.showPlot; lit: win.plotNames.length > 0; tip: "Show the plots of the file (F7)"; onClicked: win.showPlot = !win.showPlot }
-                FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; active: win.showNotes; lit: win.noteList.length > 0; tip: "Show the notes of the file and the sheet"; onClicked: win.showNotes = !win.showNotes }
                 FooterButton { id: sourceButton; label: "</>"; quiet: true; active: win.showSource; onClicked: win.viewSource(!win.showSource) }
                 FooterButton { id: helpButton; label: "?"; quiet: true; onClicked: helpDialog.open() }
             }
@@ -8285,9 +8365,9 @@ ApplicationWindow {
         parent: root
         visible: win.showPreview && !win.showSource
         x: root.width - win.previewWidth
-        y: grid.y
+        y: grid.y - win.notesTopInset
         width: win.previewWidth
-        height: grid.height
+        height: grid.height + win.notesTopInset
         color: win.pageColor
         clip: true
 
@@ -8376,30 +8456,29 @@ ApplicationWindow {
         parent: root
         visible: win.showNotes && !win.showSource
         x: 0
-        y: win.notesBelow ? grid.y + grid.height : grid.y
-        width: win.notesBelow ? win.notesRight : win.notesWidth
-        height: win.notesBelow ? win.notesHeight : grid.height
+        y: win.notesBelow ? grid.y + grid.height : win.notesAbove ? grid.y - win.notesHeight : grid.y
+        width: win.notesBelow || win.notesAbove ? win.notesRight : win.notesWidth
+        height: win.notesBelow || win.notesAbove ? win.notesHeight : grid.height
         color: win.pageColor
         clip: true
 
-        // Where it stands: beside the grid or above it, the one in use lit.
+        // Where it stands, at the top left: left of the grid, above it or
+        // below it, the one in use lit.
         Row {
-            id: notesPlace
-            anchors.right: parent.right
-            anchors.rightMargin: 10
-            y: win.notesBelow ? 10 : 4
+            id: notesPlaceRow
+            x: 8
+            y: 4
             Repeater {
-                model: [false, true]
+                model: ["left", "top", "bottom"]
                 FooterButton {
                     id: notesPlaceButton
-                    required property bool modelData
-                    active: win.notesBelow === modelData
-                    tip: modelData ? "Notes below the grid" : "Notes beside the grid"
-                    onClicked: win.notesBelow = modelData
+                    required property string modelData
+                    active: win.notesPlace === modelData
+                    tip: "Notes " + (modelData === "left" ? "beside" : modelData === "top" ? "above" : "below") + " the grid"
+                    onClicked: win.notesPlace = modelData
                     PlaceGlyph {
                         anchors.centerIn: parent
-                        below: notesPlaceButton.modelData
-                        mirror: true
+                        place: notesPlaceButton.modelData
                         ink: notesPlaceButton.active ? win.accentColor : win.mutedColor
                     }
                 }
@@ -8407,9 +8486,9 @@ ApplicationWindow {
         }
         Flickable {
             anchors.fill: parent
-            anchors.topMargin: notesPlace.y + notesPlace.height + 4
+            anchors.topMargin: notesPlaceRow.y + notesPlaceRow.height + 4
             anchors.leftMargin: 8
-            anchors.rightMargin: win.notesBelow ? 8 : 11
+            anchors.rightMargin: win.notesBelow || win.notesAbove ? 8 : 11
             anchors.bottomMargin: 8
             contentWidth: width
             contentHeight: notesColumn.implicitHeight
@@ -8434,24 +8513,32 @@ ApplicationWindow {
         // The slider: take hold of the edge to change the width, or, below the
         // grid, the height. The pane clips, so the line and the grip are inside it.
         PaneEdge {
-            lineAt: win.notesBelow ? 0 : 6
-            flat: win.notesBelow
-            x: win.notesBelow ? 0 : parent.width - 9
-            y: 0
+            lineAt: win.notesBelow ? 0 : win.notesAbove ? 6 : 6
+            flat: win.notesBelow || win.notesAbove
+            x: win.notesBelow || win.notesAbove ? 0 : parent.width - 9
+            y: win.notesAbove ? parent.height - 9 : 0
             property real startAt: 0
             property real startSize: 0
             onPressed: function(mouse) {
                 var at = mapToItem(root, mouse.x, mouse.y);
-                startAt = win.notesBelow ? at.y : at.x;
-                startSize = win.notesBelow ? win.notesHeight : win.notesWidth;
+                startAt = win.notesBelow || win.notesAbove ? at.y : at.x;
+                startSize = win.notesBelow || win.notesAbove ? win.notesHeight : win.notesWidth;
             }
             onPositionChanged: function(mouse) {
                 if (!pressed) return;
                 var at = mapToItem(root, mouse.x, mouse.y);
-                if (win.notesBelow)
-                    win.notesTall = startSize - (at.y - startAt);
-                else
-                    win.notesPref = startSize + at.x - startAt;
+                var size = win.notesBelow ? startSize - (at.y - startAt)
+                    : win.notesAbove ? startSize + at.y - startAt : startSize + at.x - startAt;
+                // Pushed right in, it closes, and opens at its usual size.
+                if (size < win.fontSize * 5) {
+                    win.showNotes = false;
+                    win.notesPref = 0;
+                    win.notesTall = 0;
+                } else if (win.notesBelow || win.notesAbove) {
+                    win.notesTall = size;
+                } else {
+                    win.notesPref = size;
+                }
             }
         }
     }
@@ -8463,9 +8550,9 @@ ApplicationWindow {
         parent: root
         visible: win.showPlot && !win.showSource
         x: root.width - win.plotTotalWidth
-        y: grid.y
+        y: grid.y - win.notesTopInset
         width: win.plotPaneWidth
-        height: grid.height + win.notesInset - win.plotSettingsHeight
+        height: grid.height + win.notesInset + win.notesTopInset - win.plotSettingsHeight
         color: win.pageColor
         clip: true
         onWidthChanged: plotTimer.restart()
@@ -8876,7 +8963,7 @@ ApplicationWindow {
         x: root.width - width
         y: grid.y + grid.height + win.notesInset - height
         width: win.plotSettingsBelow ? win.plotTotalWidth : win.plotSettingsWidth
-        height: win.plotSettingsBelow ? win.plotSettingsHeight : grid.height + win.notesInset
+        height: win.plotSettingsBelow ? win.plotSettingsHeight : grid.height + win.notesInset + win.notesTopInset
         color: win.pageColor
 
         // The edge: take hold of it to change the width of the settings, or,
@@ -8924,6 +9011,31 @@ ApplicationWindow {
             font.family: win.font.family
             font.pixelSize: win.smallSize
             text: "Settings appear here for the plot you choose."
+        }
+
+        // Where the settings stand, shown whether or not there is a plot: kept for the
+        // session, not for a file.
+        Row {
+            id: placeButtons
+            x: parent.width - width - 14
+            y: win.plotSettingsBelow ? 20 : 14
+            z: 3
+            Repeater {
+                model: [false, true]
+                FooterButton {
+                    id: placeButton
+                    required property bool modelData
+                    property bool navStop: true
+                    active: win.plotSettingsBelow === modelData
+                    tip: modelData ? "Settings under the plot" : "Settings beside the plot"
+                    onClicked: win.plotSettingsBelow = modelData
+                    PlaceGlyph {
+                        anchors.centerIn: parent
+                        below: placeButton.modelData
+                        ink: placeButton.active ? win.accentColor : win.mutedColor
+                    }
+                }
+            }
         }
 
         Flickable {
@@ -8974,28 +9086,6 @@ ApplicationWindow {
                             text: {
                                 var at = win.plotAllNames.indexOf(win.plotNames[win.plotIndex]);
                                 return at >= 0 && win.plotParents[at] ? "reads " + win.plotParents[at] : "";
-                            }
-                        }
-                    }
-                    // Where the settings stand: beside the plot, or under it. Both
-                    // are shown, the one in use lit.
-                    Row {
-                        id: placeButtons
-                        anchors.right: parent.right
-                        Repeater {
-                            model: [false, true]
-                            FooterButton {
-                                id: placeButton
-                                required property bool modelData
-                                property bool navStop: true
-                                active: win.plotSettingsBelow === modelData
-                                tip: modelData ? "Settings under the plot" : "Settings beside the plot"
-                                onClicked: win.plotSettingsBelow = modelData
-                                PlaceGlyph {
-                                    anchors.centerIn: parent
-                                    below: placeButton.modelData
-                                    ink: placeButton.active ? win.accentColor : win.mutedColor
-                                }
                             }
                         }
                     }
@@ -10022,9 +10112,12 @@ ApplicationWindow {
     // A window in small, the part the settings take filled in: its right side,
     // or its foot.
     component PlaceGlyph: Rectangle {
-        property bool below: false
+        property bool below: place === "bottom"
+        // "left", "top" or "bottom", for the notes: the part filled.
+        property string place: ""
         // The filled part at the left, not the right; the foot stays the foot.
-        property bool mirror: false
+        property bool mirror: place === "left"
+        property bool above: place === "top"
         property color ink: win.mutedColor
         width: Math.round(win.fontSize * 1.15)
         height: Math.round(win.fontSize * 0.95)
@@ -10033,10 +10126,10 @@ ApplicationWindow {
         border.width: 1
         border.color: ink
         Rectangle {
-            x: parent.below || parent.mirror ? 2 : parent.width - width - 2
+            x: parent.below || parent.above || parent.mirror ? 2 : parent.width - width - 2
             y: parent.below ? parent.height - height - 2 : 2
-            width: parent.below ? parent.width - 4 : Math.round(parent.width * 0.35)
-            height: parent.below ? Math.round(parent.height * 0.35) : parent.height - 4
+            width: parent.below || parent.above ? parent.width - 4 : Math.round(parent.width * 0.35)
+            height: parent.below || parent.above ? Math.round(parent.height * 0.35) : parent.height - 4
             color: parent.ink
         }
     }

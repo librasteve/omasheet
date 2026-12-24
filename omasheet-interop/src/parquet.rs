@@ -632,7 +632,7 @@ fn skeleton(text: &str, name: &str, file: &crate::File) -> String {
     if !out.is_empty() && !out.ends_with("\n\n") {
         out.push('\n');
     }
-    out.push_str(&format!("sheet {name}\n\n"));
+    out.push_str(&format!("=sheet {name}\n\n"));
     let decl: Option<&SheetDecl> = ast.sheets.iter().find(|d| d.name == name);
     if let Some(decl) = decl
         && !decl.schema.is_empty()
@@ -649,6 +649,7 @@ fn skeleton(text: &str, name: &str, file: &crate::File) -> String {
         out.push('\n');
     }
     let Some(sheet) = file.program.sheets.iter().find(|s| s.name == name) else {
+        out.push_str("\n=end sheet\n");
         return out;
     };
     let names: Vec<&str> = sheet.cols.iter().map(|c| c.name.as_str()).collect();
@@ -664,6 +665,7 @@ fn skeleton(text: &str, name: &str, file: &crate::File) -> String {
             out.push('\n');
         }
     }
+    out.push_str("\n=end sheet\n");
     out
 }
 

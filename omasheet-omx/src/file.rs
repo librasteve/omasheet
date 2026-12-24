@@ -147,6 +147,73 @@ fn note_target(trimmed: &str) -> Option<(&str, &str)> {
     None
 }
 
+/// A link inside the file, `[text](#Target)`, in Markdown.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NoteLink {
+    /// The whole link, from `[` to `)`.
+    pub whole: std::ops::Range<usize>,
+    /// The words of the link.
+    pub label: std::ops::Range<usize>,
+    /// What follows the `#`.
+    pub target: std::ops::Range<usize>,
+}
+
+/// The internal links of `text`, in order. Code, in backticks or fenced,
+/// holds none.
+pub fn note_links(text: &str) -> Vec<NoteLink> {
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    // Where each `[` still open stands.
+    let mut open = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 1,
+            b'`' => {
+                let ticks = bytes[i..].iter().take_while(|b| **b == b'`').count();
+                let fence = &text[i..i + ticks];
+                i += match text[i + ticks..].find(fence) {
+                    Some(k) => ticks + k + ticks,
+                    None => ticks,
+                };
+                continue;
+            }
+            b'[' => open.push(i),
+            b']' => {
+                if let Some(start) = open.pop()
+                    && text[i + 1..].starts_with("(#")
+                {
+                    let from = i + 3;
+                    let end = text[from..].find(|c: char| c == ')' || c.is_whitespace());
+                    if let Some(k) = end
+                        && bytes[from + k] == b')'
+                    {
+                        found.push(NoteLink {
+                            whole: start..from + k + 1,
+                            label: start + 1..i,
+                            target: from..from + k,
+                        });
+                        i = from + k;
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    found
+}
+
+/// `text` with each internal link as its words alone, for where there is
+/// nothing to go to.
+pub fn plain_links(text: &str) -> String {
+    let mut out = text.to_string();
+    for link in note_links(text).into_iter().rev() {
+        out.replace_range(link.whole, &text[link.label]);
+    }
+    out
+}
+
 /// The controls a `plot` takes.
 pub const PLOT_KEYS: &str = "type, data, x, y, y2, color, title, width, height, k, bins, levels, labels, ticks, units, origin, logx, logy, fit, map, shade, legend, palette";
 
@@ -285,6 +352,8 @@ pub struct SheetDecl {
     pub row_styles: Vec<Style>,
     pub row_lines: Vec<Span>,
     pub computed: Vec<ComputedDecl>,
+    /// The `=end sheet` (or `=end view`) line that closes it, where it has one.
+    pub end_line: Option<Span>,
 }
 
 /// What stands between the names of a `from Lon, Lat, Alt` clause where it is
@@ -374,6 +443,70 @@ fn quoted(s: &str) -> Option<(String, usize)> {
 fn after_keyword<'a>(s: &'a str, keyword: &str) -> Option<&'a str> {
     let rest = s.strip_prefix(keyword)?;
     rest.starts_with([' ', '\t']).then(|| rest.trim_start())
+}
+
+/// A header line written `=sheet Name`, `=sheet[Name]`, `=view Name := ...`
+/// or `=plot Name`, as the same line written with the `=` and the brackets
+/// round the name blanked, so that every offset in it stays where it was:
+/// `sheet Name`. And which of the three it is.
+fn new_header(line: &str) -> Option<(String, &'static str)> {
+    let lead = line.len() - line.trim_start().len();
+    let rest = &line[lead..];
+    for kw in ["sheet", "view", "plot"] {
+        let Some(after) = rest.strip_prefix('=').and_then(|r| r.strip_prefix(kw)) else {
+            continue;
+        };
+        if !after.starts_with([' ', '\t', '[']) {
+            continue;
+        }
+        let mut bytes = line.as_bytes().to_vec();
+        bytes[lead] = b' ';
+        if after.starts_with('[') {
+            let open = lead + 1 + kw.len();
+            if let Some(close) = line[open..].find(']').map(|k| open + k) {
+                bytes[open] = b' ';
+                bytes[close] = b' ';
+            }
+        }
+        return Some((String::from_utf8(bytes).unwrap_or_default(), kw));
+    }
+    None
+}
+
+/// `=end sheet`, `=end view` or `=end plot`: which one.
+fn end_header(trimmed: &str) -> Option<&'static str> {
+    let rest = trimmed.strip_prefix("=end")?;
+    if !rest.starts_with([' ', '\t']) {
+        return None;
+    }
+    ["sheet", "view", "plot"]
+        .into_iter()
+        .find(|kw| rest.trim() == *kw)
+}
+
+/// Whether a line is the start of something of the file's own: a header, a
+/// constant, a function or a zone.
+fn starts_item(trimmed: &str) -> bool {
+    new_header(trimmed).is_some()
+        || after_keyword(trimmed, "const").is_some()
+        || after_keyword(trimmed, "fn").is_some()
+        || after_keyword(trimmed, "zone").is_some()
+}
+
+/// Whether the lines from `from` on end with `=end <kw>` before anything
+/// else of the file's own starts: a `=sheet Name := ...` that has lines
+/// under it, and an end.
+fn ends_with(lines: &[Line], from: usize, kw: &str) -> bool {
+    for l in &lines[from.min(lines.len())..] {
+        let t = l.text.trim();
+        if let Some(found) = end_header(t) {
+            return found == kw;
+        }
+        if starts_item(t) {
+            return false;
+        }
+    }
+    false
 }
 
 /// Net count of unclosed `(` and `[` outside strings and comments. Code
@@ -576,6 +709,8 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
 
     let mut ast = FileAst::default();
     let mut sheet: Option<SheetDecl> = None;
+    // The `=sheet` or `=view` that has no `=end` yet, and where it is.
+    let mut open: Option<(&'static str, Span)> = None;
     let mut in_body = false; // the header row has been read
     let mut after_header = false; // the next line may be a separator row
     let mut outer = false; // the sheet's lines start and end with `|`
@@ -652,17 +787,21 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                 i += 1;
                 continue;
             };
-            ast.sheets.extend(sheet.take().map(|mut t| {
-                t.settle_widths();
-                t
-            }));
-            in_body = false;
-            after_header = false;
-            let text = lines[i + 1..close]
-                .iter()
-                .map(|l| l.text.trim_end())
-                .collect::<Vec<_>>()
-                .join("\n");
+            // A note inside a sheet, among its type and formula lines, does
+            // not end it: a comment does not either.
+            // A blank line is left over the text and under it, so that a
+            // Markdown reader sees the markers as lines of their own.
+            let body = &lines[i + 1..close];
+            let first = body.iter().position(|l| !l.text.trim().is_empty());
+            let last = body.iter().rposition(|l| !l.text.trim().is_empty());
+            let text = match (first, last) {
+                (Some(a), Some(b)) => body[a..=b]
+                    .iter()
+                    .map(|l| l.text.trim_end())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                _ => String::new(),
+            };
             ast.notes.push(NoteDecl {
                 target: target.to_string(),
                 text,
@@ -672,11 +811,60 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             continue;
         }
 
+        // =end sheet, =end view: the line that closes what `=sheet` or `=view` opened.
+        if let Some(kw) = end_header(trimmed) {
+            let span = Span::new(src, at, at + trimmed.len());
+            match (open.take(), sheet.take()) {
+                (Some((k, _)), Some(mut t)) if k == kw => {
+                    t.end_line = Some(span);
+                    t.settle_widths();
+                    ast.sheets.push(t);
+                }
+                (_, found) => {
+                    ast.sheets.extend(found.map(|mut t| {
+                        t.settle_widths();
+                        t
+                    }));
+                    diags.push(
+                        Diagnostic::new(span, format!("`=end {kw}` closes nothing"))
+                            .with_help(format!("it ends what `=sheet`, `=view` or `=plot` opened, as `=end {kw}`")),
+                    );
+                }
+            }
+            in_body = false;
+            after_header = false;
+            i += 1;
+            continue;
+        }
+
+        // =sheet, =view and =plot lines are read as `sheet`, `view` and `plot`
+        // lines with the `=` and the brackets blanked. A bare keyword is not
+        // one, and falls through to the "expected" error.
+        let normal;
+        let (trimmed, at, is_new) = match new_header(line.text) {
+            Some((text, _)) => {
+                normal = text;
+                let lead = normal.len() - normal.trim_start().len();
+                (normal.trim(), line.start + lead, true)
+            }
+            None => (trimmed, at, false),
+        };
+        // A header with no end on a line of its own before the next one.
+        let unclosed = |open: &mut Option<(&'static str, Span)>, diags: &mut Vec<Diagnostic>| {
+            if let Some((kw, span)) = open.take() {
+                diags.push(
+                    Diagnostic::new(span, format!("this {kw} is never closed"))
+                        .with_help(format!("end it with a line `=end {kw}`")),
+                );
+            }
+        };
+
         // sheet <Name> := <expr>: its rows are a view of another sheet's.
-        if let Some(rest) = after_keyword(trimmed, "sheet") {
+        if let Some(rest) = after_keyword(trimmed, "sheet").filter(|_| is_new) {
             let n = ident_len(rest);
             let tail = rest[n..].trim_start();
             if n > 0 && tail.starts_with(":=") {
+                unclosed(&mut open, diags);
                 ast.sheets.extend(sheet.take().map(|mut t| {
                     t.settle_widths();
                     t
@@ -700,7 +888,18 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     row_lines: Vec::new(),
                     rows: Vec::new(),
                     computed: Vec::new(),
+                    end_line: None,
                 });
+                // A line alone, or a head with lines under it and an `=end`.
+                if ends_with(&lines, i + 1, "sheet") {
+                    let span = sheet.as_ref().map(|t| t.span).unwrap_or_default();
+                    open = Some(("sheet", span));
+                } else {
+                    ast.sheets.extend(sheet.take().map(|mut t| {
+                        t.settle_widths();
+                        t
+                    }));
+                }
                 in_body = false;
                 after_header = false;
                 i += 1;
@@ -709,7 +908,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
         }
 
         // sheet <Name>, or sheet <Name>[general]
-        if let Some(rest) = after_keyword(trimmed, "sheet") {
+        if let Some(rest) = after_keyword(trimmed, "sheet").filter(|_| is_new) {
             let n = ident_len(rest);
             let all = rest[n..]
                 .trim()
@@ -717,6 +916,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                 .and_then(|b| b.strip_suffix(']'))
                 .filter(|b| crate::colfmt::is_general(b));
             if n > 0 && (rest[n..].trim().is_empty() || all.is_some()) {
+                unclosed(&mut open, diags);
                 ast.sheets.extend(sheet.take().map(|mut t| {
                     t.settle_widths();
                     t
@@ -741,7 +941,9 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     row_lines: Vec::new(),
                     rows: Vec::new(),
                     computed: Vec::new(),
+                    end_line: None,
                 });
+                open = sheet.as_ref().map(|t| ("sheet", t.span));
                 in_body = false;
                 after_header = false;
                 i += 1;
@@ -750,10 +952,11 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
         }
 
         // view <Name> := <expr>
-        if let Some(rest) = after_keyword(trimmed, "view") {
+        if let Some(rest) = after_keyword(trimmed, "view").filter(|_| is_new) {
             let n = ident_len(rest);
             let tail = rest[n..].trim_start();
             if n > 0 && tail.starts_with(":=") {
+                unclosed(&mut open, diags);
                 ast.sheets.extend(sheet.take().map(|mut t| {
                     t.settle_widths();
                     t
@@ -777,7 +980,18 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     row_lines: Vec::new(),
                     rows: Vec::new(),
                     computed: Vec::new(),
+                    end_line: None,
                 });
+                // A line alone, or a head with lines under it and an `=end`.
+                if ends_with(&lines, i + 1, "view") {
+                    let span = sheet.as_ref().map(|t| t.span).unwrap_or_default();
+                    open = Some(("view", span));
+                } else {
+                    ast.sheets.extend(sheet.take().map(|mut t| {
+                        t.settle_widths();
+                        t
+                    }));
+                }
                 in_body = false;
                 after_header = false;
                 i += 1;
@@ -816,9 +1030,10 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
         // plot <Name>, and its `key: value` lines to the next blank line. The
         // lines are taken here: left to a sheet, `x: Month` would read as
         // the type of a column `x`.
-        if let Some(rest) = after_keyword(trimmed, "plot") {
+        if let Some(rest) = after_keyword(trimmed, "plot").filter(|_| is_new) {
             let n = ident_len(rest);
             if n > 0 && rest[n..].trim().is_empty() {
+                unclosed(&mut open, diags);
                 ast.sheets.extend(sheet.take().map(|mut t| {
                     t.settle_widths();
                     t
@@ -832,11 +1047,18 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     controls: Vec::new(),
                     end: 0,
                 };
-                while i + 1 < lines.len() && !lines[i + 1].text.trim().is_empty() {
+                let mut closed = false;
+                while i + 1 < lines.len()
+                    && !starts_item(lines[i + 1].text.trim())
+                {
                     i += 1;
                     let line = &lines[i];
                     let body = line.text.trim();
-                    if body.starts_with("//") {
+                    if end_header(body) == Some("plot") {
+                        closed = true;
+                        break;
+                    }
+                    if body.starts_with("//") || body.is_empty() {
                         continue;
                     }
                     let lead = line.text.len() - line.text.trim_start().len();
@@ -873,7 +1095,13 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                         expr,
                     });
                 }
-                plot.end = lines[i].start + lines[i].text.len();
+                if !closed {
+                    diags.push(
+                        Diagnostic::new(plot.span, "this plot is never closed")
+                            .with_help("end it with a line `=end plot`"),
+                    );
+                }
+                plot.end = lines[i].start + lines[i].text.trim_end().len();
                 ast.plots.push(plot);
                 i += 1;
                 continue;
@@ -960,11 +1188,11 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             diags.push(
                 Diagnostic::new(
                     Span::new(src, at, at + trimmed.len()),
-                    "expected `sheet <Name>`, `view <Name> := dataframe['<path>']`, \
-                     `const <Name> = <expression>`, \
+                    "expected `=sheet <Name>`, `=view <Name> := dataframe['<path>']`, \
+                     `=plot <Name>`, `const <Name> = <expression>`, \
                      `fn <Name>(<parameters>) = <expression>` or `zone <Area/City>`",
                 )
-                .with_help("rows of data belong under a `sheet` line"),
+                .with_help("rows of data belong between a `=sheet` line and its `=end sheet`"),
             );
             i += 1;
             continue;
@@ -1293,6 +1521,12 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
         }
         i += 1;
     }
+    if let Some((kw, span)) = open.take() {
+        diags.push(
+            Diagnostic::new(span, format!("this {kw} is never closed"))
+                .with_help(format!("end it with a line `=end {kw}`")),
+        );
+    }
     ast.sheets.extend(sheet.take().map(|mut t| {
         t.settle_widths();
         t
@@ -1359,7 +1593,7 @@ mod tests {
     #[test]
     fn parses_a_sheet() {
         let mut diags = Vec::new();
-        let src = "const Rate = 20%\n\nsheet Sales\n\nRevenue : Decimal\n\nMonth | Revenue | Tax\n------|---------|----\nJan | 100 | *\nFeb | 120 | *\n\nTax := Revenue * Rate\n";
+        let src = "const Rate = 20%\n\n=sheet Sales\n\nRevenue : Decimal\n\nMonth | Revenue | Tax\n------|---------|----\nJan | 100 | *\nFeb | 120 | *\n\nTax := Revenue * Rate\n\n=end sheet\n";
         let ast = parse_file(src, 0, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         assert_eq!(ast.consts.len(), 1);
@@ -1371,7 +1605,7 @@ mod tests {
     #[test]
     fn parses_a_sheet_between_outer_pipes() {
         let mut diags = Vec::new();
-        let src = "sheet T\n\n| A | B |\n| --- | --- |\n| 1 | \"x | y\" |\n| 2 |  |\n\nsheet One\n\n| Name |\n| Ana |\n|  |\n";
+        let src = "=sheet T\n\n| A | B |\n| --- | --- |\n| 1 | \"x | y\" |\n| 2 |  |\n\n=end sheet\n\n=sheet One\n\n| Name |\n| Ana |\n|  |\n\n=end sheet\n";
         let ast = parse_file(src, 0, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         let texts = |t: &SheetDecl| -> Vec<Vec<String>> {
@@ -1389,7 +1623,7 @@ mod tests {
         assert_eq!(&src[span.start as usize..span.end as usize], "\"x | y\"");
         assert_eq!(texts(&ast.sheets[1]), [["Ana"], [""]]);
         // Without outer pipes, a `|` at the start of a row is an empty cell.
-        let ast = parse_file("sheet T\n\nA | B\n| 2\n", 0, &mut diags);
+        let ast = parse_file("=sheet T\n\nA | B\n| 2\n\n=end sheet\n", 0, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         assert_eq!(texts(&ast.sheets[0]), [["", "2"]]);
     }
@@ -1397,7 +1631,7 @@ mod tests {
     #[test]
     fn parses_a_number_format() {
         let mut diags = Vec::new();
-        let src = "view T := dataframe['x.parquet']\n\nPrice : Decimal['.2f]\nCount : Integer[#x] from 'Count of'\nAge : Float\n";
+        let src = "=view T := dataframe['x.parquet']\n\nPrice : Decimal['.2f]\nCount : Integer[#x] from 'Count of'\nAge : Float\n\n=end view\n";
         let ast = parse_file(src, 0, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         let schema = &ast.sheets[0].schema;
@@ -1418,7 +1652,7 @@ mod tests {
     fn reports_a_format_that_does_not_read() {
         let errors = |line: &str| {
             let mut diags = Vec::new();
-            let src = format!("sheet T\n\n{line}\n\nA\n1\n");
+            let src = format!("=sheet T\n\n{line}\n\nA\n1\n\n=end sheet\n");
             parse_file(&src, 0, &mut diags);
             diags
                 .iter()
@@ -1459,7 +1693,7 @@ mod tests {
     #[test]
     fn parses_a_date_format() {
         let mut diags = Vec::new();
-        let src = "sheet T\n\nDue : Date[%d %b %Y]\nAt : Datetime[%]%H%] %z]\nT : Clock[%I:%M %p]\n\nDue\n2025-01-31\n";
+        let src = "=sheet T\n\nDue : Date[%d %b %Y]\nAt : Datetime[%]%H%] %z]\nT : Clock[%I:%M %p]\n\nDue\n2025-01-31\n\n=end sheet\n";
         let ast = parse_file(src, 0, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         let schema = &ast.sheets[0].schema;
@@ -1474,7 +1708,7 @@ mod tests {
     #[test]
     fn parses_a_from_clause() {
         let mut diags = Vec::new();
-        let src = "view T := dataframe['x.parquet']\n\nSiblings : Int from 'Siblings/Spouses Aboard'\nAge : Float\n";
+        let src = "=view T := dataframe['x.parquet']\n\nSiblings : Int from 'Siblings/Spouses Aboard'\nAge : Float\n\n=end view\n";
         let ast = parse_file(src, 0, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         let schema = &ast.sheets[0].schema;
@@ -1492,7 +1726,7 @@ mod tests {
         // A `from` with no name in quotes says so, and the type still reads.
         let mut diags = Vec::new();
         let ast = parse_file(
-            "view T := dataframe['x']\n\nA : Int from B\n",
+            "=view T := dataframe['x']\n\nA : Int from B\n\n=end view\n",
             0,
             &mut diags,
         );
@@ -1529,7 +1763,7 @@ mod tests {
     #[test]
     fn ragged_row_is_an_error() {
         let mut diags = Vec::new();
-        parse_file("sheet T\n\nA | B\n1 | 2 | 3\n", 0, &mut diags);
+        parse_file("=sheet T\n\nA | B\n1 | 2 | 3\n\n=end sheet\n", 0, &mut diags);
         assert_eq!(diags.len(), 1);
         assert!(diags[0].message.contains("sheet `T`"));
     }
@@ -1537,7 +1771,7 @@ mod tests {
     #[test]
     fn a_row_repeated_with_xx() {
         let mut diags = Vec::new();
-        let src = "sheet T\n\n| A | B |\n| - | - |\n| 1 | * | xx 3\n| 2 | * |\n\nB := A\n";
+        let src = "=sheet T\n\n| A | B |\n| - | - |\n| 1 | * | xx 3\n| 2 | * |\n\nB := A\n\n=end sheet\n";
         let ast = parse_file(src, 0, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         let t = &ast.sheets[0];
@@ -1559,7 +1793,7 @@ mod tests {
         ] {
             let mut diags = Vec::new();
             parse_file(
-                &format!("sheet T\n\n| A | B |\n| - | - |\n{row}\n\nB := 1\n"),
+                &format!("=sheet T\n\n| A | B |\n| - | - |\n{row}\n\nB := 1\n\n=end sheet\n"),
                 0,
                 &mut diags,
             );
@@ -1567,7 +1801,7 @@ mod tests {
             assert!(diags[0].message.contains(says), "{}", diags[0].message);
         }
         // `xx` as a cell's own text, between pipes, is text.
-        let ast = parse_file("sheet T\n\n| A |\n| - |\n| xx 3 |\n", 0, &mut diags);
+        let ast = parse_file("=sheet T\n\n| A |\n| - |\n| xx 3 |\n\n=end sheet\n", 0, &mut diags);
         assert_eq!(ast.sheets[0].rows.len(), 1);
         assert_eq!(ast.sheets[0].rows[0][0].text, "xx 3");
     }

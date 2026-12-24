@@ -1,22 +1,14 @@
 =note[Literals]
-Numbers with SI units. A unit is written right after the number, in SI,
-with no space: `5kg`, `300cm`, `20°C`. A unit of more than one term is
-joined with `.` and takes `^` and a whole exponent, `kg.m^2.s^-2`, and
-there is no `/`. It is shown as the SI recommends, `kg⋅m²⋅s⁻²`, and that
-form is read too; a `^` in a column's format, `Speed[^m.s^-1]`, keeps
-the form written here. The number is any number a Scientific is, so
-`10.5(3)e-3kg` has its uncertainty, and it propagates through arithmetic
-as it does for a Scientific.
 
-A sum and a comparison convert the right side to the unit of the left; a
-product and a quotient combine the units; a result with no dimension is a
-plain number. Two quantities of different dimensions are an error.
+Numbers with SI units. A unit is written right after the number, in SI, with no space: `5kg`, `300cm`, `20°C`. A unit of more than one term is joined with `.` and takes `^` and a whole exponent, `kg.m^2.s^-2`, and there is no `/`. It is shown as the SI recommends, `kg⋅m²⋅s⁻²`, and that form is read too; a `^` in a column's format, `Speed[^m.s^-1]`, keeps the form written here. The number is any number a Scientific is, so `10.5(3)e-3kg` has its uncertainty, and it propagates through arithmetic as it does for a Scientific.
 
-A prefix and a `.` on their own is a scale: `1k.` is 1000, `5m.` is 0.005,
-and the number it makes is exact. `m` alone is the metre and `m.` is milli.
+A sum and a comparison convert the right side to the unit of the left; a product and a quotient combine the units; a result with no dimension is a plain number. Two quantities of different dimensions are an error.
+
+A prefix and a `.` on their own is a scale: `1k.` is 1000, `5m.` is 0.005, and the number it makes is exact. `m` alone is the metre and `m.` is milli.
+
 =end note
 
-sheet Literals
+=sheet Literals
 
 | Name         | Value        |
 | ------------ | ------------ |
@@ -32,7 +24,9 @@ sheet Literals
 | micro        | 10uF         |
 | time         | 42s          |
 
-sheet Arithmetic
+=end sheet
+
+=sheet Arithmetic
 
 | Name          | Value                     |
 | ------------- | ------------------------- |
@@ -54,14 +48,11 @@ sheet Arithmetic
 | plus-minus    | = 5kg ± 100g              |
 | kilo of a sum | = 1.5k. + 500             |
 
-=note[Pantry]
-A column can be of a quantity type, here `Mass`: a `Quantity` of that
-dimension. A cell in another unit of it is converted to the column's unit, a
-bare number is read in that unit, and a cell of another dimension is an
-error. A column with no declared type, or `Quantity`, holds whatever it is
-given.
-=end note
-sheet Pantry
+=end sheet
+
+=note[Pantry] A column can be of a quantity type, here `Mass`: a `Quantity` of that dimension. A cell in another unit of it is converted to the column's unit, a bare number is read in that unit, and a cell of another dimension is an error. A column with no declared type, or `Quantity`, holds whatever it is given.
+
+=sheet Pantry
 
 Item : String
 Amount : Mass
@@ -73,14 +64,11 @@ Amount : Mass
 | salt  | 5       |
 | yeast | 7.5(2)g |
 
-=note[Display]
-The unit in brackets after the type is the unit the column is shown and held
-in, whichever the cells were written in: a bare number is read in it. After
-a `;` a number format as a Scientific takes may follow, `Mass[mg; .1f]`.
-The unit is said once, in the column's head, and its cells are numbers; a
-`v` before the conversion puts it down in each row, `Mass[vg]`.
-=end note
-sheet Display
+=end sheet
+
+=note[Display] The unit in brackets after the type is the unit the column is shown and held in, whichever the cells were written in: a bare number is read in it. After a `;` a number format as a Scientific takes may follow, `Mass[mg; .1f]`. The unit is said once, in the column's head, and its cells are numbers; a `v` before the conversion puts it down in each row, `Mass[vg]`.
+
+=sheet Display
 
 Item   : String
 Kilos  : Mass
@@ -94,12 +82,11 @@ Metres : Length
 | sugar | 300g  | 300g  | 300g | 150     |
 | salt  | 5     | 5     | 5    | 3.5(2)m |
 
-=note[Constants]
-With no unit before the `;`, each value is shown in its own unit. The
-conversion `s` lets the uncertainty lead: a value that has one is shown by
-it, and an exact value, which has none, in nine significant digits.
-=end note
-sheet Constants
+=end sheet
+
+=note[Constants] With no unit before the `;`, each value is shown in its own unit. The conversion `s` lets the uncertainty lead: a value that has one is shown by it, and an exact value, which has none, in nine significant digits.
+
+=sheet Constants
 
 Value : Quantity[; .9g]
 
@@ -110,7 +97,9 @@ Value : Quantity[; .9g]
 | Faraday             | 96485.33212331C    |
 | whole               | 5kg                |
 
-sheet Totals
+=end sheet
+
+=sheet Totals
 
 | Name     | Value                         |
 | -------- | ----------------------------- |
@@ -120,12 +109,11 @@ sheet Totals
 | smallest | = Pantry.Amount.min()         |
 | in grams | = Pantry.Amount.sum().to('g') |
 
-=note[Boxes]
-A computed column of quantities may be declared too: it is held in the unit
-of its type, so the product of two lengths is an area in square metres
-whatever units the lengths were written in.
-=end note
-sheet Boxes
+=end sheet
+
+=note[Boxes] A computed column of quantities may be declared too: it is held in the unit of its type, so the product of two lengths is an area in square metres whatever units the lengths were written in.
+
+=sheet Boxes
 
 Width     : Length
 Height    : Length
@@ -140,12 +128,11 @@ Perimeter : Length
 Area      := Width * Height
 Perimeter := 2 * (Width + Height)
 
-=note[Drives]
-Data over an area, as a disk drive's: `DataDensity` holds `b.m^-2`, here
-shown in `Tib.m^-2`. A drive's capacity over its platter area gives it, and
-data units take the binary and SI prefixes alike (see `data.omx`).
-=end note
-sheet Drives
+=end sheet
+
+=note[Drives] Data over an area, as a disk drive's: `DataDensity` holds `b.m^-2`, here shown in `Tib.m^-2`. A drive's capacity over its platter area gives it, and data units take the binary and SI prefixes alike (see `data.omx`).
+
+=sheet Drives
 
 Drive    : String
 Capacity : Data[GiB]
@@ -160,14 +147,11 @@ Density  : DataDensity[Tib.m^-2]
 
 Density := Capacity / Platter
 
-=note[Data]
-Data: data in bytes and bits, with the binary prefixes (`KiB` is 1024 B)
-and the SI ones (`kB` is 1000 B). A column of `Data` shows its cells in
-the unit it names, `Data[MiB]`, whichever they were written in, and a
-`DataRate[Mib.s^-1]` column holds mebibits a second. Dividing a size in
-mebibits by such a rate leaves seconds.
-=end note
-sheet Data
+=end sheet
+
+=note[Data] Data: data in bytes and bits, with the binary prefixes (`KiB` is 1024 B) and the SI ones (`kB` is 1000 B). A column of `Data` shows its cells in the unit it names, `Data[MiB]`, whichever they were written in, and a `DataRate[Mib.s^-1]` column holds mebibits a second. Dividing a size in mebibits by such a rate leaves seconds.
+
+=sheet Data
 
 File     : String
 Size     : Data[MiB]
@@ -184,21 +168,11 @@ Seconds  : Quantity
 
 Seconds := Size.to('Mib') / Rate
 
-=note[Metric]
-Metric units outside the SI, which the SI accepts or science relies on:
-the litre (`l` or `L`), tonne `t` with `kt` and `Mt`, carat `ct`, hectare
-`ha` and `are`, `barn`, `bar`, `atm` and `torr`, electronvolt `eV`,
-calorie `cal` (4.184 J), watt-hour `Wh`, the metric horsepower `mhp`, dalton
-`Da`, the astronomical `au`, `ly`, `ld` and `pc`, `Å`, the nautical mile
-`nmi` and knot `kn`, the year `yr`, `gon` and `rev`, and `rem`, `Ci`, `R`,
-`Jy`, `tog`, `sverdrup`, and the bel `Bel` and decibel `dB`, a level, which
-adds and converts but is made from a ratio with `100.dB()` (see `Levels`). They are exact multiples of SI units and most
-take the prefixes (`ml`, `kWh`, `keV`, `kcal`, `kpc`, `mCi`), except `t`,
-`ha` and the like. `u` is read as the prefix micro and shown as `μ`.
-Imperial and US units (`ft`, `lb`, `gal`, `psi`, `°F`) are units too, and no cgs ones. Each row is a
-quantity and the same amount in another unit.
-=end note
-sheet Metric
+=end sheet
+
+=note[Metric] Metric units outside the SI, which the SI accepts or science relies on: the litre (`l` or `L`), tonne `t` with `kt` and `Mt`, carat `ct`, hectare `ha` and `are`, `barn`, `bar`, `atm` and `torr`, electronvolt `eV`, calorie `cal` (4.184 J), watt-hour `Wh`, the metric horsepower `mhp`, dalton `Da`, the astronomical `au`, `ly`, `ld` and `pc`, `Å`, the nautical mile `nmi` and knot `kn`, the year `yr`, `gon` and `rev`, and `rem`, `Ci`, `R`, `Jy`, `tog`, `sverdrup`, and the bel `Bel` and decibel `dB`, a level, which adds and converts but is made from a ratio with `100.dB()` (see `Levels`). They are exact multiples of SI units and most take the prefixes (`ml`, `kWh`, `keV`, `kcal`, `kpc`, `mCi`), except `t`, `ha` and the like. `u` is read as the prefix micro and shown as `μ`. Imperial and US units (`ft`, `lb`, `gal`, `psi`, `°F`) are units too, and no cgs ones. Each row is a quantity and the same amount in another unit.
+
+=sheet Metric
 
 Item   : String
 Amount : Quantity
@@ -230,16 +204,11 @@ Same   : Quantity
 | sound    | 85dB       | = (85dB).to('Bel')             |
 | gain     | 2Bel       | = (2Bel).to('dB')              |
 
-=note[Times]
-Time is a kind of quantity too, `Time`, held in seconds, `s`, with the
-units `min`, `h`, `d` and `wk`, and every prefix: `1ns` is a `Time`. A
-distance over a time is a speed, and a speed times a time a distance. A
-time may be written as a signed clock, `+01:30`, and shown as one by
-`%H:%M:%S` (an unsigned `01:30` is a `Clock`). A `Duration` is the exact
-span between two moments, written `PT1H30M` and held to the microsecond:
-`.Duration()` makes one of a `Time`, and `.Time()` a `Time` of one.
-=end note
-sheet Times[general]
+=end sheet
+
+=note[Times] Time is a kind of quantity too, `Time`, held in seconds, `s`, with the units `min`, `h`, `d` and `wk`, and every prefix: `1ns` is a `Time`. A distance over a time is a speed, and a speed times a time a distance. A time may be written as a signed clock, `+01:30`, and shown as one by `%H:%M:%S` (an unsigned `01:30` is a `Clock`). A `Duration` is the exact span between two moments, written `PT1H30M` and held to the microsecond: `.Duration()` makes one of a `Time`, and `.Time()` a `Time` of one.
+
+=sheet Times[general]
 
 Task    : String
 Spent   : Time[min]
@@ -267,10 +236,11 @@ Seconds := Spent
 Share   := (Spent / Times.Spent.sum()).Percent()
 Pace    := 12km / Spent
 
-=note[Spans]
-A span written as a `Duration` is a quantity of time after `.Time()`.
-=end note
-sheet Spans
+=end sheet
+
+=note[Spans] A span written as a `Duration` is a quantity of time after `.Time()`.
+
+=sheet Spans
 
 Written : Duration
 Hours   : Time[h; .2f]
@@ -283,12 +253,11 @@ Hours   : Time[h; .2f]
 
 Hours := Written.Time()
 
-=note[Stopwatch]
-A time may have an uncertainty, `10.5(3)s`, as any quantity does, and it
-passes through a sum or a product as an uncertain value does. A `Duration`
-is exact, so it cannot have one, and `.Duration()` of one is an error.
-=end note
-sheet Stopwatch
+=end sheet
+
+=note[Stopwatch] A time may have an uncertainty, `10.5(3)s`, as any quantity does, and it passes through a sum or a product as an uncertain value does. A `Duration` is exact, so it cannot have one, and `.Duration()` of one is an error.
+
+=sheet Stopwatch
 
 Lap    : String
 Split  : Time[s; ±.1f]
@@ -304,7 +273,9 @@ Double : Time[s; .1f]
 Total  := Split + 10s
 Double := Split * 2
 
-sheet Flight
+=end sheet
+
+=sheet Flight
 
 | A       | B                | C         | D      | E                | F                | G                       | H                        | I                  | J     |
 | ------- | ---------------- | --------- | ------ | ---------------- | ---------------- | ----------------------- | ------------------------ | ------------------ | ----- |
@@ -312,13 +283,11 @@ sheet Flight
 | MUC-SFO | 2025-03-10T12:30 | +11:35:00 | 9120km | 2025-03-10T11:50 | 2025-03-11T00:15 | 10/03/2025 17:15 -07:00 | 218.705035971223m.s^-1   | 0.6376240115779096 | 11.58 |
 | SFO-LHR | 2025-03-10T21:30 | +10:20:00 | 8610km | 2025-03-10T20:50 | 2025-03-11T08:00 | 11/03/2025 01:00 -07:00 | 231.4516129032258m.s^-1  | 0.6747860434496379 | 10.33 |
 
-=note[Formats]
-The intent of this sheet is as an illustration of the General format - use 
-Set/Clear format general to get a feel for how that format can improve ease 
-of reading, but hide small details.
-=end note
+=end sheet
 
-sheet Formats
+=note[Formats] The intent of this sheet is as an illustration of the General format - use Set/Clear format general to get a feel for how that format can improve ease of reading, but hide small details.
+
+=sheet Formats
 
 | Item         | A         | A_001 | B                | C                | D                | E                | F                | G                | H   | H_001 | I                | J                | K                | L                | M                | N                |
 | ------------ | --------- | ----- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- | --- | ----- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- |
@@ -332,13 +301,11 @@ sheet Formats
 |              |           | 1ps   |                  |                  |                  |                  |                  |                  |     | 1pm   |                  |                  |                  |                  |                  |                  |
 |              |           | 1fs   |                  |                  |                  |                  |                  |                  |     | 1fm   |                  |                  |                  |                  |                  |                  |
 
-=note[Prefixed]
-A `*` before a metric unit, `Length[*m]`, shows each value with the prefix
-that suits it, a power of a thousand, in each row: `1.5km`, `2mm`. The
-column's values are the same as with `Length[m]`; only the display differs.
-=end note
+=end sheet
 
-sheet Prefixed
+=note[Prefixed] A `*` before a metric unit, `Length[*m]`, shows each value with the prefix that suits it, a power of a thousand, in each row: `1.5km`, `2mm`. The column's values are the same as with `Length[m]`; only the display differs.
+
+=sheet Prefixed
 
 Distance : Length[*m]
 Weight   : Mass[*g]
@@ -350,16 +317,11 @@ Weight   : Mass[*g]
 | 3m       | 2g       |
 | 5in      | 0kg      |
 
-=note[Scales]
-A unit of more than one term is shown as the SI recommends, `m⋅s⁻¹`, in
-the head and in each row; a `^` after the `;` shows it as written, `m.s^-1`.
-A few words are scales too, and need no dot, as none is a unit: `5ppm` is
-the number 0.000005, exact and with no dimension, so a sum or a product of
-them is a plain number. They are listed in siquant's `scales.yaml`. A
-column shows them by a scale in its format, after a `;`: `Decimal[.1f; ppm]`
-shows 0.000005 as `5.0ppm`. It is only how the number is shown.
-=end note
-sheet Scales
+=end sheet
+
+=note[Scales] A unit of more than one term is shown as the SI recommends, `m⋅s⁻¹`, in the head and in each row; a `^` after the `;` shows it as written, `m.s^-1`. A few words are scales too, and need no dot, as none is a unit: `5ppm` is the number 0.000005, exact and with no dimension, so a sum or a product of them is a plain number. They are listed in siquant's `scales.yaml`. A column shows them by a scale in its format, after a `;`: `Decimal[.1f; ppm]` shows 0.000005 as `5.0ppm`. It is only how the number is shown.
+
+=sheet Scales
 
 Lead  : Decimal[.1f; ppm]
 Limit : Decimal[.0f; ppm]
@@ -372,14 +334,11 @@ Limit : Decimal[.0f; ppm]
 
 Over := Lead > Limit
 
-=note[Levels]
-A level is the logarithm of a ratio: the bel `Bel` and its tenth, the
-decibel `dB`. It is a dimension of its own, so levels add and subtract but
-are never a plain number. `x.dB()` makes one from a ratio of powers, 10 log10,
-or with `'amplitude'` of amplitudes, 20 log10, and `L.ratio()` goes back. `B`
-is the byte, so the bel is spelled out.
-=end note
-sheet Levels
+=end sheet
+
+=note[Levels] A level is the logarithm of a ratio: the bel `Bel` and its tenth, the decibel `dB`. It is a dimension of its own, so levels add and subtract but are never a plain number. `x.dB()` makes one from a ratio of powers, 10 log10, or with `'amplitude'` of amplitudes, 20 log10, and `L.ratio()` goes back. `B` is the byte, so the bel is spelled out.
+
+=sheet Levels
 
 Gain : Level[dB; .2f]
 Back : Float[.2f]
@@ -392,3 +351,5 @@ Back : Float[.2f]
 
 Gain := (Out / In).dB()
 Back := Gain.ratio()
+
+=end sheet

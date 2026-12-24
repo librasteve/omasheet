@@ -3,7 +3,7 @@
 Here are the fruit sales for {{ today() }}.
 
 ```omx
-sheet Fruit
+=sheet Fruit
 
 Price : Currency[USD; $.2f]
 
@@ -13,6 +13,8 @@ Price : Currency[USD; $.2f]
 | Pear   | 0.75  | 3   | *     |
 
 Total := Price * Qty
+
+=end sheet
 ```
 
 Altogether that comes to {{ Fruit.Total.sum() }} of sales, across {{ Fruit.Item.count() }} kinds of fruit.

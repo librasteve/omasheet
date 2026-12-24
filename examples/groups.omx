@@ -1,11 +1,6 @@
-=note[Sales]
-Calling a function on each group: `group_by(keys) |> apply(Fn)` calls Fn
-once on the rows of each group and makes a row for each group (a value)
-or for each row it gives back (a sheet), after the key columns. The prices
-are `Currency`, in dollars, so what the takings come to is money too.
-=end note
+=note[Sales] Calling a function on each group: `group_by(keys) |> apply(Fn)` calls Fn once on the rows of each group and makes a row for each group (a value) or for each row it gives back (a sheet), after the key columns. The prices are `Currency`, in dollars, so what the takings come to is money too.
 
-sheet Sales
+=sheet Sales
 
 Price : Currency[$USD; .2f]
 
@@ -21,6 +16,8 @@ Price : Currency[$USD; .2f]
 | East   | Ken     | 22    | 8.25  |
 | East   | Dennis  | 22    | 8     |
 
+=end sheet
+
 // A value: a row for each group, one column named for the function.
 fn Takings(rows) = (rows.Units * rows.Price).sum()
 
@@ -33,10 +30,9 @@ fn BestTwo(rows) = rows |> sort(Units, desc) |> head(2) |> select(Rep, Units)
 // A rank within each group: every row comes back, best first.
 fn Ranked(rows) = rows |> sort(Units, desc) |> select(Rep, Units)
 
-=note[Targets]
-Another sheet's rows: each group's own lines of a lookup sheet.
-=end note
-sheet Targets
+=note[Targets] Another sheet's rows: each group's own lines of a lookup sheet.
+
+=sheet Targets
 
 | Region | Target |
 | ------ | ------ |
@@ -44,19 +40,24 @@ sheet Targets
 | North  | 500    |
 | South  | 400    |
 
+=end sheet
+
 fn TargetsOf(rows) = Targets[; Region == rows[Region; 0]] |> select(Target)
 
-sheet Takings := Sales |> group_by(Region) |> apply(Takings)
-=note[Wide]
-`Name := Fn` names the column it makes.
-=end note
-sheet Wide    := Sales |> group_by(Region) |> apply(Range := Spread)
-sheet Top     := Sales |> group_by(Region) |> apply(BestTwo)
-sheet Ranks   := Sales |> group_by(Region) |> apply(Ranked)
-sheet Aims    := Sales |> group_by(Region) |> apply(TargetsOf)
+=sheet Takings := Sales |> group_by(Region) |> apply(Takings)
 
-=note[Leader]
-What `apply` makes is a sheet like any other: the best group, the best rep.
-=end note
-sheet Leader  := Takings |> sort(Takings, desc) |> head(1)
-sheet Star    := Top |> sort(Units, desc) |> head(1)
+=note[Wide] `Name := Fn` names the column it makes.
+
+=sheet Wide    := Sales |> group_by(Region) |> apply(Range := Spread)
+
+=sheet Top     := Sales |> group_by(Region) |> apply(BestTwo)
+
+=sheet Ranks   := Sales |> group_by(Region) |> apply(Ranked)
+
+=sheet Aims    := Sales |> group_by(Region) |> apply(TargetsOf)
+
+=note[Leader] What `apply` makes is a sheet like any other: the best group, the best rep.
+
+=sheet Leader  := Takings |> sort(Takings, desc) |> head(1)
+
+=sheet Star    := Top |> sort(Units, desc) |> head(1)

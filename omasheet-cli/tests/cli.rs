@@ -176,7 +176,7 @@ fn lint_reports_a_located_type_error() {
     let path = std::env::temp_dir().join(format!("omasheet-lint-{}.omx", std::process::id()));
     std::fs::write(
         &path,
-        "sheet Sales\n\nMonth | Revenue | Bad\nJan | 100 | *\n\nBad := Revenue + Month\n",
+        "=sheet Sales\n\nMonth | Revenue | Bad\nJan | 100 | *\n\nBad := Revenue + Month\n\n=end sheet\n",
     )
     .unwrap();
     let out = omasheet(&["lint", path.to_str().unwrap()]);
@@ -313,12 +313,12 @@ fn export_writes_beside_the_file_and_leaves_it_alone() {
     let out = omasheet(&["import", &path(&dir, "budget.json")]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(
-        stdout(&out).starts_with("sheet Sales\n\nClosed  : Datetime\nRevenue : Integer[general]\n"),
+        stdout(&out).starts_with("=sheet Sales\n\nClosed  : Datetime\nRevenue : Integer[general]\n"),
         "{}",
         stdout(&out)
     );
     assert!(
-        stdout(&out).contains("\nsheet Summary\n"),
+        stdout(&out).contains("\n=sheet Summary\n"),
         "{}",
         stdout(&out)
     );
@@ -345,7 +345,7 @@ fn export_needs_a_format_and_a_file_that_compiles() {
 
     let dir = scratch("export-bad");
     let file = path(&dir, "bad.omx");
-    std::fs::write(&file, "sheet T\n\nA\n= Nope\n").unwrap();
+    std::fs::write(&file, "=sheet T\n\nA\n= Nope\n\n=end sheet\n").unwrap();
     let out = omasheet(&["export", &file, "--xlsx"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(
@@ -379,7 +379,7 @@ fn import_reads_what_export_wrote() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(
         stdout(&out),
-        "sheet sales\n\nUnitPrice : Decimal[general]\n\n| Month | UnitPrice |\n| ----- | --------- |\n| Jan   | 19.99     |\n"
+        "=sheet sales\n\nUnitPrice : Decimal[general]\n\n| Month | UnitPrice |\n| ----- | --------- |\n| Jan   | 19.99     |\n\n=end sheet\n"
     );
     assert_eq!(stderr(&out), "note: `Unit Price` was renamed `UnitPrice`\n");
 }
@@ -411,7 +411,7 @@ fn import_of_a_big_json_prints_a_table_for_each_sheet_and_they_read_through_copi
     assert_eq!(
         lines,
         format!(
-            "view Rows := dataframe['{0}#Rows']\nview OtherSheet := dataframe['{0}#Other sheet']\n",
+            "=view Rows := dataframe['{0}#Rows']\n\n=view OtherSheet := dataframe['{0}#Other sheet']\n\n",
             full.display()
         )
     );
@@ -456,7 +456,7 @@ fn import_of_a_big_json_prints_a_table_for_each_sheet_and_they_read_through_copi
     let full = std::fs::canonicalize(&list).unwrap();
     assert_eq!(
         stdout(&out),
-        format!("view list := dataframe['{}']\n", full.display())
+        format!("=view list := dataframe['{}']\n\n", full.display())
     );
 
     // A small JSON file is imported as text, as before.
@@ -510,7 +510,7 @@ fn import_of_a_big_workbook_of_values_prints_a_table_for_each_sheet() {
     let full = std::fs::canonicalize(&values).unwrap();
     assert_eq!(
         stdout(&out),
-        format!("view Data := dataframe['{}#Data']\n", full.display())
+        format!("=view Data := dataframe['{}#Data']\n\n", full.display())
     );
     assert!(
         stderr(&out).contains("too big to import"),
@@ -541,7 +541,7 @@ fn a_csv_view_keeps_every_digit_of_a_long_decimal() {
     let csv = path(&dir, "t.csv");
     std::fs::write(&csv, "A,B\n19.99,1.5\n0.12345678901234567890123,2.5\n").unwrap();
     let file = path(&dir, "v.omx");
-    std::fs::write(&file, format!("view T := dataframe['{csv}']\n")).unwrap();
+    std::fs::write(&file, format!("=view T := dataframe['{csv}']\n")).unwrap();
     let run = |expr: &str| {
         let out = Command::new(program())
             .args(["eval", "--file", &file, expr])
@@ -578,7 +578,7 @@ fn import_of_a_big_csv_prints_the_table_that_reads_it_instead() {
     let full = std::fs::canonicalize(&big).unwrap();
     assert_eq!(
         line,
-        format!("view big := dataframe['{}']\n", full.display())
+        format!("=view big := dataframe['{}']\n\n", full.display())
     );
     assert!(
         stderr(&out).contains("too big to import"),
@@ -603,7 +603,7 @@ fn import_of_a_big_csv_prints_the_table_that_reads_it_instead() {
     std::fs::write(&small, "N,Name\n1,one\n").unwrap();
     let out = omasheet(&["import", &small]);
     assert!(out.status.success(), "{}", stderr(&out));
-    assert!(stdout(&out).contains("sheet small"), "{}", stdout(&out));
+    assert!(stdout(&out).contains("=sheet small"), "{}", stdout(&out));
 }
 
 #[test]
@@ -665,7 +665,7 @@ fn export_writes_the_rows_a_table_reads() {
     let dir = scratch("export_table");
     std::fs::write(
         path(&dir, "rows.omx"),
-        "sheet Sales\n\nMonth | Revenue | Cost\nJan | 10000 | 6000\nFeb | 12000 | 7000\n",
+        "=sheet Sales\n\nMonth | Revenue | Cost\nJan | 10000 | 6000\nFeb | 12000 | 7000\n\n=end sheet\n",
     )
     .unwrap();
     let out = omasheet(&[
@@ -678,9 +678,9 @@ fn export_writes_the_rows_a_table_reads() {
     assert!(out.status.success(), "{}", stderr(&out));
     std::fs::write(
         path(&dir, "table.omx"),
-        "view Sales := dataframe['sales.parquet']\n\n\
+        "=view Sales := dataframe['sales.parquet']\n\n\
          Month   : String\nRevenue : Integer\nCost    : Integer\n\n\
-         Profit := Revenue - Cost\n",
+         Profit := Revenue - Cost\n\n=end view\n",
     )
     .unwrap();
     let csv = path(&dir, "out.csv");
@@ -699,7 +699,7 @@ fn render_shows_the_rows_a_table_reads() {
     // A sheet of rows, written out as the Parquet a table reads.
     std::fs::write(
         path(&dir, "rows.omx"),
-        "sheet Sales\n\nMonth | Revenue | Cost\nJan | 10000 | 6000\nFeb | 12000 | 7000\n",
+        "=sheet Sales\n\nMonth | Revenue | Cost\nJan | 10000 | 6000\nFeb | 12000 | 7000\n\n=end sheet\n",
     )
     .unwrap();
     let out = omasheet(&[
@@ -714,9 +714,9 @@ fn render_shows_the_rows_a_table_reads() {
     // A table over it, with a formula, and a document that asks for both.
     std::fs::write(
         path(&dir, "table.omx"),
-        "view Sales := dataframe['sales.parquet']\n\n\
+        "=view Sales := dataframe['sales.parquet']\n\n\
          Month   : String\nRevenue : Integer\nCost    : Integer\n\n\
-         Profit := Revenue - Cost\n",
+         Profit := Revenue - Cost\n\n=end view\n",
     )
     .unwrap();
     std::fs::write(

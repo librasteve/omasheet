@@ -11,7 +11,7 @@ zone Europe/London
 const TaxRate = 20%
 fn WithTax(x) = x * (1 + TaxRate)
 
-sheet Sales
+=sheet Sales
 
 // Optional: the type of a column.
 Revenue : Decimal
@@ -26,12 +26,15 @@ Revenue : Decimal
 // it goes, and its cells are *.
 Profit := Revenue - Cost
 Gross  := WithTax(Revenue)
+
+=end sheet
 ```
 
 ## Sheets
 
-- `sheet Name`, then a header row and data rows, written as a Markdown
-  table: each line between outer pipes, `| a | b |`, cells separated by `|`,
+- `=sheet Name`, then a header row and data rows, written as a Markdown
+  table, and a line `=end sheet` under it. `=sheet[Name]` is the same as `=sheet Name`, and the bare `sheet Name` of older files is an error. Every line that starts with `=` has a blank line over it and under it (a `//` comment directly over it stays with it), so that a Markdown reader shows the file as the text and tables it is, and the app writes it that way. A sheet, a view or a plot is written between its `=` line and its `=end` line; one that is only a head, `=sheet Top := Sales |> head(3)` or `=view Passengers := dataframe['titanic.parquet']`, is a line alone and has no end.
+  The table has each line between outer pipes, `| a | b |`, cells separated by `|`,
   and a `| --- | --- |` line under the header row. A sheet is then a table
   wherever the file is shown as Markdown, a sheet of one column too.
 - The outer pipes and the `---` line may be left out, as in older files:
@@ -51,7 +54,7 @@ Gross  := WithTax(Revenue)
   passes over it rather than counting it as zero.
 
 ```omx
-sheet Sales
+=sheet Sales
 
 | Month | Revenue | Profit | Cost | Tax |
 | ----- | ------- | ------ | ---- | --- |
@@ -60,6 +63,8 @@ sheet Sales
 
 Profit := Revenue - Cost
 Tax    := Profit * 20%
+
+=end sheet
 ```
 
 `Profit` is the third column and `Tax` the fifth. A formula with no column
@@ -67,7 +72,7 @@ of its name in the header row is an error, and so is anything but `*` in a
 cell of a computed column.
 
 ```omx
-sheet Loan
+=sheet Loan
 
 | Month | Opening | Interest | Payment | Closing |
 | ----- | ------- | -------- | ------- | ------- |
@@ -78,6 +83,8 @@ Opening  := [Closing; *-1] // 10000
 Interest := Opening * 0.5%
 Payment  := 300
 Closing  := Opening + Interest - Payment
+
+=end sheet
 ```
 
 `xx 12` makes the sheet twelve rows long, one for each month.
@@ -111,7 +118,7 @@ A sheet is styled in Markdown, written once for a whole column or row.
   level is bold there, as a table has no headings.
 
 ```omx
-sheet Orders
+=sheet Orders
 
 | **Item**     | _Qty_ | ## Price | Net |
 | :----------- | :---: | -------: | --- |
@@ -119,6 +126,8 @@ sheet Orders
 | ## **Total** | 11    | 20.75    | *   |
 
 Net := Qty * Price
+
+=end sheet
 ```
 
 ### Blocks
@@ -126,7 +135,7 @@ Net := Qty * Price
 A heading level also declares a block, the same for rows and columns. A row whose leftmost cell has a level starts a block that runs down to just before the next row with the same level or a higher one (a smaller number), and a header cell with a level starts a block of columns the same way to the right. Lines under it with a deeper level are blocks inside it. A heading with nothing under it is only a heading.
 
 ```omx
-sheet Sales
+=sheet Sales
 
 | Region     | ## Y2025 | ### Q1 | ### Q2 | ## Y2026 |
 | :--------- | -------: | -----: | -----: | -------: |
@@ -134,6 +143,8 @@ sheet Sales
 | ### UK     | 10       | 4      | 6      | 15       |
 | ### France | 20       | 6      | 14     | 25       |
 | ## APAC    | 5        | 2      | 3      | 8        |
+
+=end sheet
 ```
 
 - In the app a block shows a caret on its head, which folds the lines under it away. A row's caret stands in the row numbers and points down when the block is open and right when it is closed; a column's stands in its header and points right when open and down when closed. Both are stepped in by how many blocks they are inside, and Alt-click folds a block and the blocks inside it. The corner has a line of numbered buttons for the columns and another for the rows, each showing that dimension down to a depth on its own; 0 closes every block, 1 opens the top level, and the last number opens every block.
@@ -150,7 +161,7 @@ sheet Sales
 A total goes at the foot of its block, in a summary row: a row whose leftmost cell starts with `^ `. A header cell that starts with `^ ` is a summary column, at the right end of its block. A summary line belongs to the block it is inside, so one block may be closed by several: a sum, a mean, a maximum.
 
 ```omx
-sheet Costs
+=sheet Costs
 
 | Place            | Net                   |
 | ---------------- | --------------------- |
@@ -164,6 +175,8 @@ sheet Costs
 | Paris            | 7                     |
 | ^ ### France sum | = [Net; block].sum()  |
 | ^ ## EMEA sum    | = [Net; block].sum()  |
+
+=end sheet
 ```
 
 - A summary line is never a head and never ends a block, whatever level it has. Without a level it belongs to the innermost block around it. With one, `^ ## EMEA sum`, it belongs to the nearest block headed by that level, which is how `EMEA sum` closes EMEA and not France, where both end together. The level also sets the line larger, as a heading does. The marker comes first and combines with the others: `^ ## **Total**`.
@@ -175,13 +188,15 @@ sheet Costs
 A sheet may read its rows from a Parquet or CSV file instead of holding them:
 
 ```omx
-view Sales := dataframe['data/sales.parquet']
+=view Sales := dataframe['data/sales.parquet']
 
 Month   : String
 Revenue : Integer
 Cost    : Integer
 
 Profit := Revenue - Cost
+
+=end view
 ```
 
 `view` takes the place of `sheet` and closes the sheet before it. The
@@ -235,14 +250,17 @@ itself.
 
 ## Sheets calculated from an expression
 
-`sheet Name := expression` makes a sheet of another sheet and the stages
+`=sheet Name := expression` makes a sheet of another sheet and the stages
 over it ([Sheets from sheets](expressions.md#sheets-from-sheets)):
 
 ```omx
-sheet Dearest  := Passengers |> sort(Fare, desc) |> select(Name, Fare) |> head(5)
-sheet ByClass  := Passengers |> group_by(Pclass) |> agg(Fare.mean(), Aboard := Name.len())
-sheet Against  := Sales |> join(Goals, Month, left)
-sheet Takings  := Sales |> group_by(Region) |> apply(Takings)
+=sheet Dearest  := Passengers |> sort(Fare, desc) |> select(Name, Fare) |> head(5)
+
+=sheet ByClass  := Passengers |> group_by(Pclass) |> agg(Fare.mean(), Aboard := Name.len())
+
+=sheet Against  := Sales |> join(Goals, Month, left)
+
+=sheet Takings  := Sales |> group_by(Region) |> apply(Takings)
 ```
 
 It has no rows in the text and no header row: its columns and its rows are
@@ -269,12 +287,14 @@ A sheet written as `:=` lines with no table of its own has no cells to
 write:
 
 ```omx
-sheet PerHead
+=sheet PerHead
 
 Class       := Passengers[Pclass; *]
 Fare        := Passengers[Fare; *].Decimal().round(2)
 GroupSize   := Passengers[Family; *] + 1
 FarePerHead := (Fare / GroupSize).round(2)
+
+=end sheet
 ```
 
 Its columns are those lines, in the order they are written, and there is no
@@ -288,11 +308,13 @@ An aggregate reads a whole column rather than a row, so a sheet of
 aggregates is one row long:
 
 ```omx
-sheet Summary
+=sheet Summary
 
 Aboard   := Passengers.Survived.count()
 Lived    := Passengers.Survived.sum()
 MeanFare := Passengers.Fare.mean().round(2)
+
+=end sheet
 ```
 
 Otherwise the sheet is a sheet: its columns are selected and indexed as any
@@ -446,7 +468,7 @@ Total : [general]
 
 It may be written short as `·`, the mark it puts after what it cuts: `Decimal[·]`, `Mass[g; ·]`, `[·]`. A column's head in the app shows it that way, `Decimal[·]`, where another format shows only as `[]`. Setting it in the app writes `general`.
 
-A whole sheet may say it once, `sheet Sales[general]`: every column of it that takes `general` and has no format of its own is shown by it, a quantity's unit kept, `Mass[g]` as `Mass[g; general]` would be. A column with a format of its own keeps it. The sheet menu's **Set format general** and **Clear format general** write and take away the `[general]`, and the **New sheet** box has a `Format[general]` box that writes it. A sheet of formulas or a dataframe takes no `[general]`.
+A whole sheet may say it once, `=sheet Sales[general]`: every column of it that takes `general` and has no format of its own is shown by it, a quantity's unit kept, `Mass[g]` as `Mass[g; general]` would be. A column with a format of its own keeps it. The sheet menu's **Set format general** and **Clear format general** write and take away the `[general]`, and the **New sheet** box has a `Format[general]` box that writes it. A sheet of formulas or a dataframe takes no `[general]`.
 
 ### Column formats
 
@@ -563,30 +585,39 @@ A note is text that belongs to the file, a sheet, a column, a row or a cell. It 
 
 ```omx
 =note[Orders]
+
 Orders for a **small** shop.
+
 =end note
 
-sheet Orders
+=sheet Orders
+
+=end sheet
 ```
 
-- The brackets say what the note is about: `=note[Orders]` a sheet or a view, `=note[Orders.Qty]` a column, `=note[Orders[;3]]` a row, `=note[Orders[Qty;3]]` a cell. A bare `=note` belongs to the file.
-- A note with its text on the same line is a one-liner and takes no `=end note`: `=note Here is a note`, or `=note[Orders.Qty] Units sold`.
+- The brackets say what the note is about: `=note[Orders]` a sheet or a view, `=note[Orders.Qty]` a column, `=note[Orders[;3]]` a row, `=note[Orders[Qty;3]]` a cell. A bare `=note` belongs to the file, and as many may be written as wanted.
+- A sheet, column, row or cell has one note. Two notes with the same brackets (spaces in them do not matter) are an error, `there is already a note about ...`: join them into one. The bare `=note` has no brackets and is not counted.
+- A note with its text on the same line is a one-liner and takes no `=end note`: `=note Here is a note`, or `=note[Orders.Qty] Units sold`. Write a paragraph on one line and let the editor wrap it: a note's lines are not broken to a width, and a blank line starts a new paragraph.
 - A note is tied to what it names, not to the line after it: blank lines may separate it from its sheet, and it goes where its sheet goes.
-- A sheet may hold notes alone, with no table.
-- The description of a sheet or a view is a note, `=note[Name]`, written over it; `//` is for one-line comments and for what describes an `fn` or a `const`.
+- A sheet may hold notes alone, with no table. A note may stand among a sheet's type lines and `:=` lines, above the column it is about.
+- The description of a sheet, a view or a column is a note, written over it. What describes a `const` or a `plot` is a bare `=note`.
 - A report shows a sheet's note above its table and the others under it; an `.xlsx` export writes them as cell notes (a sheet's on the first header cell, a row's on its first cell); CSV, JSON and Parquet hold values only, and say that notes were left out.
+- A link `[text](#Target)` in a note goes to a place in the file, written as between the brackets of `=note[...]`: `#Orders`, `#Orders.Qty`, `#Orders[;3]`, `#Orders[Qty;3]`, with no spaces. In the app it shows the sheet and selects the target; a link in a cell does the same. A note's links follow renamed sheets and columns and inserted or deleted rows. `omasheet lint` warns of one to nothing in the file, and a report or an `.xlsx` export writes its text alone.
 - A note does not calculate. `omasheet print --notes` prints them after the sheets.
-- `//` stays for a one-line comment and for the description of a `fn` or `const`.
+- `//` is kept for the description of an `fn`, the comment the function directory shows.
 
 ## Plots
 
-`plot Name` declares a plot of a sheet, with its controls as `key: value` lines up to the next blank line. A line that starts `//` is a comment.
+`=plot Name` declares a plot of a sheet, with its controls as `key: value` lines, and a line `=end plot` under them. A line that starts `//` is a comment.
 
 ```omx
-plot Trend
+=plot Trend
+
 type: line
 data: Readings |> select(Time, Value, Limit)
 title: Value and limit
+
+=end plot
 ```
 
 | Control | Meaning |
@@ -610,7 +641,7 @@ title: Value and limit
 | `legend` | `true` or `false` shows or hides the legend. Left out, there is one where there are several columns of values |
 
 - A plot has a name of its own: not that of a sheet, a constant or another plot. It may come before or after the sheet it reads.
-- `data` gives a sheet: a sheet by name, or one piped through stages. A grouping or a join is the whole of a `sheet Name :=` formula, so plot that sheet by name.
+- `data` gives a sheet: a sheet by name, or one piped through stages. A grouping or a join is the whole of a `=sheet Name :=` formula, so plot that sheet by name.
 - A **line** has a line for each `y` column and a key if there is more than one; an empty cell breaks the line. A **bar** plot groups the columns' bars. A **pie** takes one `y` column of values that are not negative, and shows each slice's share.
 - An **hbar** is a bar plot on its side, as a ranking is drawn: the labels down the left, in the order of the rows from the top, and the bars from zero to the right, so long names are read in full. `labels: y` writes each value at the end of its bar. Make it tall enough for its rows, about 22 pixels each. `x` and `y` mean what they do for a bar, and so do `labels`, `units` and `ticks`.
 - A **candle** is for uncertainty. One `Scientific` column, `10.5(3)`, is drawn as a body of the value ± `k`σ and a wick of ± 2`k`σ, with a white tick at the value. Four columns are read as open, high, low and close.

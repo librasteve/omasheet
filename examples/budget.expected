@@ -1,6 +1,6 @@
 const TaxRate = 20%
 
-sheet Sales
+=sheet Sales
 
 Month | Closed           | Revenue   | Cost     | Profit   | Tax      | Margin               | Growth
 ------|------------------|-----------|----------|----------|----------|----------------------|-------
@@ -8,7 +8,9 @@ Jan   | 2025-02-03T17:30 | $10000.00 | $6000.00 | $4000.00 | $800.00  |         
 Feb   | 2025-03-04T12:00 | $12000.00 | $7000.00 | $5000.00 | $1000.00 | 41.6666666666666667% |    20%
 Mar   | 2025-04-02T09:45 | $13200.00 | $7500.00 | $5700.00 | $1140.00 | 43.1818181818181818% |    10%
 
-sheet Summary
+=end sheet
+
+=sheet Summary
 
 Item           | Value
 ---------------|---------------------
@@ -18,7 +20,9 @@ Best month     | Mar
 Average margin | 41.6161616161616162%
 Books closed   | 2025-04-02T09:45
 
-sheet Goals
+=end sheet
+
+=sheet Goals
 
 Month | Target    | Owner
 ------|-----------|------
@@ -27,7 +31,9 @@ Feb   | $11000.00 | Bob
 Feb   | $12500.00 | Cy
 Apr   | $14000.00 | Ann
 
-sheet Against
+=end sheet
+
+=sheet Against
 
 Month | Revenue   | Profit   | Target    | Owner
 ------|-----------|----------|-----------|------
@@ -36,7 +42,9 @@ Feb   | $12000.00 | $5000.00 | $11000.00 | Bob
 Feb   | $12000.00 | $5000.00 | $12500.00 | Cy
 Mar   | $13200.00 | $5700.00 |           |
 
-sheet Ledger
+=end sheet
+
+=sheet Ledger
 
 When       | Account | Memo                                            | Amount    | Rate  | Running  | Balance  | Average | Largest  | Change    | Place | Rolling  | Filled
 -----------|---------|-------------------------------------------------|-----------|-------|----------|----------|---------|----------|-----------|-------|----------|-------
@@ -46,3 +54,5 @@ When       | Account | Memo                                            | Amount 
 2025-01-05 | Current | Salary, _less tax_                              | £2500.00  |  0.2% | £3300.00 | £3000.00 | £825.00 | £2500.00 | £2000.00  |     1 | £1500.00 |   0.2%
 2025-01-04 | Savings | Withdrawal, ref `W-4471`                        | -£40.00   |       | £3260.00 | £260.00  | £652.00 | £500.00  | -£240.00  |     3 | £80.00   |   1.5%
 2025-01-06 | Current | Rent, as the [lease](https://example.com/lease) | -£1200.00 | 0.15% | £2060.00 | £1800.00 | £343.33 | £2500.00 | -£3700.00 |     3 | £650.00  |  0.15%
+
+=end sheet

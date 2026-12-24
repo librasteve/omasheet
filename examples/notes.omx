@@ -1,0 +1,60 @@
+=note Notes: a block between `=note` and `=end note`, or a one-liner. Start at [the orders](#Orders) or [the stock](#Stock).
+
+=note[Orders]
+
+Orders for a **small** shop.
+
+- a note is Markdown
+- it belongs to what it names, wherever it is written
+- a link can go to [a sheet](#Stock), [a column](#Orders.Qty), [a row](#Orders[;2]) or [a cell](#Orders[Price;1])
+- external [links](https://omasheet.org) too
+
+=end note
+
+=note[Orders.Qty] Units sold, taken from [what is left](#Stock.Left)
+
+=note[Orders[Price;1]] A *special* price
+
+=sheet Orders
+
+| Item   | Qty | Price | Net |
+| ------ | --- | ----- | --- |
+| Tea    | 3   | 4.50  | *   |
+| Coffee | 2   | 7.25  | *   |
+| Mugs   | 6   | 9     | *   |
+
+Net := Qty * Price
+
+=end sheet
+
+=note[Stock]
+
+What is **left** on the shelves.
+
+- counted on Monday
+- sold on Tuesday
+
+See also [the tea order](#Orders[Item;0]).
+
+=end note
+
+=note[Stock.Left] Units in the shop
+
+=note[Stock[Item;1]] Count again: the box was open, though [only 2 were sold](#Orders[Qty;1])
+
+=sheet Stock
+
+| Item   | Left |
+| ------ | ---- |
+| Tea    | 12   |
+| Coffee | 4    |
+| Mugs   | 30   |
+
+=end sheet
+
+=plot Plot1
+
+type: bar
+data: Stock
+
+=end plot

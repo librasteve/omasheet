@@ -1,16 +1,14 @@
-// Opening a big file: how long until the first screen of rows, for a CSV, two
-// workbooks and Parquet files of two sizes. Release build, measured
-// 2026-11-07. Warm is as the file was left, Cold is with the disk cache
-// purged first (not taken for the workbooks).
-//
-// A CSV or a workbook is read once into a Parquet copy, kept for the next
-// open: Copy is that one-off cost, warm. A Parquet file is never copied.
-// Size is the file in MB. Change is the cold time against the CSV's, and
-// Valid is whether it keeps to the target for the first screen.
+=note
+
+Opening a big file: how long until the first screen of rows, for a CSV, two workbooks and Parquet files of two sizes. Release build, measured 2026-11-07. Warm is as the file was left, Cold is with the disk cache purged first (not taken for the workbooks).
+
+A CSV or a workbook is read once into a Parquet copy, kept for the next open: Copy is that one-off cost, warm. A Parquet file is never copied. Size is the file in MB. Change is the cold time against the CSV's, and Valid is whether it keeps to the target for the first screen.
+
+=end note
 
 const Target = 50ms
 
-sheet Benchmark
+=sheet Benchmark
 
 Run    : String
 FileSize : Data[v_MiB; '.0f]
@@ -29,3 +27,5 @@ Beats_50ms  : Boolean[✓✗]
 
 Change := (Warm/Cold-1).Percent()
 Beats_50ms := Cold <= Target
+
+=end sheet

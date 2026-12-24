@@ -6,7 +6,7 @@ Paragraph with **bold** and _italic_ styles.
 
 And a table:
 
-sheet Sheet1
+=sheet Sheet1
 
 | Name | Age |
 |------|-----|
@@ -16,3 +16,5 @@ sheet Sheet1
 And a [link](https://omasheet.org)
 
 ---
+
+=end sheet

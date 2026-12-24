@@ -6,7 +6,7 @@
 
 #### Scenario: A new plot
 - **WHEN** `+ Plot` is chosen with the name `Share`, the kind `pie` and the data `Sales`
-- **THEN** the file ends with `plot Share`, `type: pie` and `data: Sales`, the pane shows it, and one undo takes it out
+- **THEN** the file ends with `=plot Share`, `type: pie` and `data: Sales`, the pane shows it, and one undo takes it out
 
 ### Requirement: Changing a plot
 

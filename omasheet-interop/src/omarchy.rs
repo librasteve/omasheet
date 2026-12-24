@@ -201,7 +201,7 @@ pub fn sheet(name: &str, theme: &str, toml: &str) -> Result<String, String> {
     let mut out = format!(
         "// The colors of the Omarchy theme `{theme}`, from its colors.toml.\n\
          // Change a Tint, then apply the sheet as a new theme.\n\
-         sheet {name}\n\nTint   : Color\nSwatch : Color[fill]\n\n"
+         =sheet {name}\n\nTint   : Color\nSwatch : Color[fill]\n\n"
     );
     let line =
         |a: &str, b: &str, c: &str, d: &str| format!("| {a:wr$} | {b:wg$} | {c:wt$} | {d:ws$} |\n");
@@ -215,7 +215,7 @@ pub fn sheet(name: &str, theme: &str, toml: &str) -> Result<String, String> {
     for (role, g, tint) in &rows {
         out.push_str(&line(role, g, tint, "*"));
     }
-    out.push_str("\nSwatch := Tint\n");
+    out.push_str("\nSwatch := Tint\n\n=end sheet\n");
     Ok(out)
 }
 
@@ -481,7 +481,7 @@ mod tests {
 
     #[test]
     fn a_formula_color_and_an_unknown_role() {
-        let text = "sheet T\n\nTint : Color\n\n| Role  | Tint    |\n| ----- | ------- |\n| red   | <red>   |\n| plum  | #8e4585 |\n| green | = <lime>.mix(<black>, 0.5) |\n";
+        let text = "=sheet T\n\nTint : Color\n\n| Role  | Tint    |\n| ----- | ------- |\n| red   | <red>   |\n| plum  | #8e4585 |\n| green | = <lime>.mix(<black>, 0.5) |\n\n=end sheet\n";
         match colors_of("t.omx", text, "T") {
             Ok((colors, notices)) => {
                 assert_eq!(colors[0], ("red".to_string(), "#ff0000".to_string()));

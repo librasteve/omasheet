@@ -1,10 +1,6 @@
-=note[Drinks]
-Styled sheets: alignment from the rule line, bold, italic and headings
-from the header row and the leftmost cells. The Sales sheet below shows
-blocks: totals at three levels in both directions.
-=end note
+=note[Drinks] Styled sheets: alignment from the rule line, bold, italic and headings from the header row and the leftmost cells. The Sales sheet below shows blocks: totals at three levels in both directions.
 
-sheet Drinks
+=sheet Drinks
 
 Price : Decimal
 
@@ -17,16 +13,11 @@ Price : Decimal
 
 Net := Qty * Price
 
-=note[Sales]
-Totals at three levels in both directions. A heading level declares a
-block, and `^` marks the rows and columns that sum a block up: they stand
-at its foot, and stay in view when the block is folded. A `^ ###` sums
-up the `###` block it ends, and a plain `^` the block nearest to it.
-`block` is the rows under the head, so every summary row is the same
-formula. Fold the blocks in the app to read the sheet down to any level.
-=end note
+=end sheet
 
-sheet Sales
+=note[Sales] Totals at three levels in both directions. A heading level declares a block, and `^` marks the rows and columns that sum a block up: they stand at its foot, and stay in view when the block is folded. A `^ ###` sums up the `###` block it ends, and a plain `^` the block nearest to it. `block` is the rows under the head, so every summary row is the same formula. Fold the blocks in the app to read the sheet down to any level.
+
+=sheet Sales
 
 | Place              | # FY | ## H1 | ### Q1 | Q1_Web                  | Q1_Shop                  | ^ ### Q1_Sum                             | ### Q2 | Q2_Web                  | Q2_Shop                  | ^ ### Q2_Sum                             | ^ ## H1_Sum                             | ## H2 | ### Q3 | Q3_Web                  | Q3_Shop                  | ^ ### Q3_Sum                             | ### Q4 | Q4_Web                  | Q4_Shop                  | ^ ### Q4_Sum                             | ^ ## H2_Sum                             | ^ # FY_Sum                              |
 | :----------------- | ---: | ----: | -----: | ----------------------: | -----------------------: | ---------------------------------------: | -----: | ----------------------: | -----------------------: | ---------------------------------------: | --------------------------------------: | ----: | -----: | ----------------------: | -----------------------: | ---------------------------------------: | -----: | ----------------------: | -----------------------: | ---------------------------------------: | --------------------------------------: | --------------------------------------: |
@@ -53,7 +44,9 @@ sheet Sales
 | ^ ## APAC total    |      |       |        | = [Q1_Web; block].sum() | = [Q1_Shop; block].sum() | = [Q1_Sum; block].sum()                  |        | = [Q2_Web; block].sum() | = [Q2_Shop; block].sum() | = [Q2_Sum; block].sum()                  | = [H1_Sum; block].sum()                 |       |        | = [Q3_Web; block].sum() | = [Q3_Shop; block].sum() | = [Q3_Sum; block].sum()                  |        | = [Q4_Web; block].sum() | = [Q4_Shop; block].sum() | = [Q4_Sum; block].sum()                  | = [H2_Sum; block].sum()                 | = [FY_Sum; block].sum()                 |
 | ^ # World total    |      |       |        | = [Q1_Web; block].sum() | = [Q1_Shop; block].sum() | = [Q1_Sum; block].sum()                  |        | = [Q2_Web; block].sum() | = [Q2_Shop; block].sum() | = [Q2_Sum; block].sum()                  | = [H1_Sum; block].sum()                 |       |        | = [Q3_Web; block].sum() | = [Q3_Shop; block].sum() | = [Q3_Sum; block].sum()                  |        | = [Q4_Web; block].sum() | = [Q4_Shop; block].sum() | = [Q4_Sum; block].sum()                  | = [H2_Sum; block].sum()                 | = [FY_Sum; block].sum()                 |
 
-sheet Check
+=end sheet
+
+=sheet Check
 
 | Label         | Value                                       |
 | ------------- | ------------------------------------------- |
@@ -61,13 +54,11 @@ sheet Check
 | Regions added | = Sales[FY_Sum; 10] + Sales[FY_Sum; 20] |
 | Halves added  | = Sales[H1_Sum; 21] + Sales[H2_Sum; 21] |
 
-=note[Costs]
-A subtotal, a local total and a regional total are summary rows, `^`,
-under what they sum, and several may close one block: a sum, a mean and
-a maximum. `block` is the rows under a head, up to the end of its block,
-with no heading of their own, so no row is counted twice.
-=end note
-sheet Costs
+=end sheet
+
+=note[Costs] A subtotal, a local total and a regional total are summary rows, `^`, under what they sum, and several may close one block: a sum, a mean and a maximum. `block` is the rows under a head, up to the end of its block, with no heading of their own, so no row is counted twice.
+
+=sheet Costs
 
 | Place            | Net                    |
 | ---------------- | ---------------------- |
@@ -89,14 +80,11 @@ sheet Costs
 | ^ ## APAC sum    | = [Net; block].sum()   |
 | ^ # World sum    | = [Net; block].sum()   |
 
-=note[Revenue]
-`rollup` is `group_by` laid out as blocks, for a query to give its
-result the shape written by hand above: a head row for each group of the
-outer keys, the groups inside it, and a summary row of the same
-aggregates at its foot. It is read-only, and folds in the app like the
-sheets above, the head of a closed block showing its summary.
-=end note
-sheet Revenue
+=end sheet
+
+=note[Revenue] `rollup` is `group_by` laid out as blocks, for a query to give its result the shape written by hand above: a head row for each group of the outer keys, the groups inside it, and a summary row of the same aggregates at its foot. It is read-only, and folds in the app like the sheets above, the head of a closed block showing its summary.
+
+=sheet Revenue
 
 | Region | Country | City     | Sales | Orders |
 | ------ | ------- | -------- | ----- | ------ |
@@ -109,16 +97,13 @@ sheet Revenue
 | APAC   | India   | Delhi    | 77    | 9      |
 | APAC   | India   | Mumbai   | 83    | 10     |
 
-sheet ByPlace := Revenue |> rollup(Region, Country, City) |> agg(Sales.sum(), Orders.sum())
+=end sheet
 
-=note[Texty]
-Long text at the edge of a column. Each column is 14 characters wide, the
-length of its `---`. Nothing said, a text spills over the empty cells to
-its right; `String[clip]` cuts it off at the column's edge and
-`String[wrap]` carries it on to more lines. The style bar's ⇢ menu sets
-them, for text columns only.
-=end note
-sheet Texty
+=sheet ByPlace := Revenue |> rollup(Region, Country, City) |> agg(Sales.sum(), Orders.sum())
+
+=note[Texty] Long text at the edge of a column. Each column is 14 characters wide, the length of its `---`. Nothing said, a text spills over the empty cells to its right; `String[clip]` cuts it off at the column's edge and `String[wrap]` carries it on to more lines. The style bar's ⇢ menu sets them, for text columns only.
+
+=sheet Texty
 
 Clip : String[clip]
 Wrap : String[wrap]
@@ -129,3 +114,5 @@ Wrap : String[wrap]
 | A long note, cut short by the next cell | "Clipped at the column's edge, \n    never shown whole" | Wrapped on to more lines inside the column | all three                   |
 | Short                                   | Short                                                   | Short                                      | fits                        |
 | "Some text\nwith a newline"             | "Some text\nwith a newline"                             | "Some text\nwith a newline"                | "some text\nwith a newline" |
+
+=end sheet

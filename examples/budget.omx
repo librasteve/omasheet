@@ -1,19 +1,20 @@
-// A small business's books: a budget by month, its goals, and a bank ledger.
-//
-//   Sales     computed columns, a constant, a one-off formula cell, Currency
-//   Summary   formula cells over another sheet: totals, a lookup, a mean
-//   Goals     a plain table, the other side of a join
-//   Against   a sheet made by a formula: `join`
-//   Ledger    reading the row before, a range to this row, and window
-//             functions with an order key
+=note
+
+A small business's books: a budget by month, its goals, and a bank ledger.
+
+- **Sales**: computed columns, a constant, a one-off formula cell, Currency
+- **Summary**: formula cells over another sheet: totals, a lookup, a mean
+- **Goals**: a plain table, the other side of a join
+- **Against**: a sheet made by a formula: `join`
+- **Ledger**: reading the row before, a range to this row, and window functions with an order key
+
+=end note
 
 const TaxRate = 20%
 
-=note[Sales]
-Money as `Currency[$USD; .2f]`: held in dollars, shown by its sign to two
-places; a cell in another currency would be converted to it.
-=end note
-sheet Sales
+=note[Sales] Money as `Currency[$USD; .2f]`: held in dollars, shown by its sign to two places; a cell in another currency would be converted to it.
+
+=sheet Sales
 
 Closed  : Datetime
 Revenue : Currency[$USD; .2f]
@@ -29,16 +30,25 @@ Growth  : Percent
 | Feb   | 2025-03-04T12:00 | 12000                       | 7000 | *      | *   | *      | *      |
 | Mar   | 2025-04-02T09:45 | = Sales[Revenue; *-1] * 1.1 | 7500 | *      | *   | *      | *      |
 
-// A computed column: one formula for every row.
+=note[Sales.Profit] A computed column: one formula for every row.
+
 Profit := Revenue - Cost
-// A constant, read by name.
+
+=note[Sales.Tax] A constant, read by name.
+
 Tax    := Profit * TaxRate
-// A share shown as a percentage: convert it, do not multiply by 100.
+
+=note[Sales.Margin] A share shown as a percentage: convert it, do not multiply by 100.
+
 Margin := (Profit / Revenue).Percent()
-// The row before: Jan has none, so its growth is empty.
+
+=note[Sales.Growth] The row before: Jan has none, so its growth is empty.
+
 Growth := (Revenue / Sales[Revenue; *-1] - 1).Percent()
 
-sheet Summary
+=end sheet
+
+=sheet Summary
 
 | Item           | Value                                                   |
 | -------------- | ------------------------------------------------------- |
@@ -48,11 +58,11 @@ sheet Summary
 | Average margin | = Sales.Margin.mean()                                   |
 | Books closed   | = Sales.Closed.max()                                    |
 
-=note[Goals]
-What each month was meant to bring in. Feb was set twice, Apr has no
-sales yet, and Mar has no goal.
-=end note
-sheet Goals
+=end sheet
+
+=note[Goals] What each month was meant to bring in. Feb was set twice, Apr has no sales yet, and Mar has no goal.
+
+=sheet Goals
 
 Target : Currency[$USD; .2f]
 
@@ -63,26 +73,23 @@ Target : Currency[$USD; .2f]
 | Feb   | 12500  | Cy    |
 | Apr   | 14000  | Ann   |
 
-=note[Against]
-Each month's sales beside its goals: `join` pairs the rows whose keys are
-equal, a row for every pair, so Feb is there twice. `left` keeps Mar, which
-has no goal; Apr, with no sales, does not appear.
-=end note
-sheet Against := Sales |> select(Month, Revenue, Profit) |> join(Goals, Month, left)
+=end sheet
+
+=note[Against] Each month's sales beside its goals: `join` pairs the rows whose keys are equal, a row for every pair, so Feb is there twice. `left` keeps Mar, which has no goal; Apr, with no sales, does not appear.
+
+=sheet Against := Sales |> select(Month, Revenue, Profit) |> join(Goals, Month, left)
 
 =note[Ledger]
-A bank ledger in pounds, for two accounts. A bare number is read in the
-column's currency, and `£0` is the nought a first row starts from.
 
-The rows are NOT in date order, which is the usual way for a running total
-to go wrong without a word. A window function given an order key goes down
-the column by that key and puts each answer back on its own row; `by
-Account` runs a separate window for each account.
+A bank ledger in pounds, for two accounts. A bare number is read in the column's currency, and `£0` is the nought a first row starts from.
 
-A memo is text written bare, so it may hold Markdown: bold, a link, italic
-and code. In quotes it would be as it is.
+The rows are NOT in date order, which is the usual way for a running total to go wrong without a word. A window function given an order key goes down the column by that key and puts each answer back on its own row; `by Account` runs a separate window for each account.
+
+A memo is text written bare, so it may hold Markdown: bold, a link, italic and code. In quotes it would be as it is.
+
 =end note
-sheet Ledger
+
+=sheet Ledger
 
 When    : Date
 Amount  : Currency[$GBP; .2f]
@@ -103,21 +110,36 @@ Rolling : Currency[$GBP; .2f]
 | 2025-01-04 | Savings | Withdrawal, ref `W-4471`                        | -40    |       | *       | *       | *       | *       | *      | *     | *       | *      |
 | 2025-01-06 | Current | Rent, as the [lease](https://example.com/lease) | -1200  | 0.15% | *       | *       | *       | *       | *      | *     | *       | *      |
 
-// The row before, read by the column itself: a running total as the rows
-// lie in the file, which is wrong for a ledger out of order.
+=note[Ledger.Running] The row before, read by the column itself: a running total as the rows lie in the file, which is wrong for a ledger out of order.
+
 Running := ([Running; *-1] // £0) + Amount
-// The running total in date order, for each account.
+
+=note[Ledger.Balance] The running total in date order, for each account.
+
 Balance := Amount.cum_sum(When by Account)
-// A range from the first row to this one.
+
+=note[Ledger.Average] A range from the first row to this one.
+
 Average := [Amount; 0..*].mean()
-// The largest amount so far, in date order, over both accounts.
+
+=note[Ledger.Largest] The largest amount so far, in date order, over both accounts.
+
 Largest := Amount.cum_max(When)
-// The change from the account's last row; `pct_change` gives it as a share
-// of a plain number.
+
+=note[Ledger.Change] The change from the account's last row; `pct_change` gives it as a share of a plain number.
+
 Change  := Amount.diff(1, When by Account)
-// The rank of the amount among the account's, largest first.
+
+=note[Ledger.Place] The rank of the amount among the account's, largest first.
+
 Place   := Amount.rank(min, desc by Account)
-// The mean of the account's last two amounts.
+
+=note[Ledger.Rolling] The mean of the account's last two amounts.
+
 Rolling := Amount.rolling_mean(2, When by Account)
-// An empty rate takes the last one before it, by date.
+
+=note[Ledger.Filled] An empty rate takes the last one before it, by date.
+
 Filled  := Rate.forward_fill(When)
+
+=end sheet

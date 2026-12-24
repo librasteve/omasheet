@@ -5,16 +5,16 @@
 use omasheet_engine::Document;
 
 const FILE: &str = "\
-sheet Sales
+=sheet Sales
 
 Month | Revenue | Cost
 Jan   | 100     | 60
 Feb   | 120     | 70
-
-plot Trend
-type: line
+\n=end sheet\n
+=plot Trend
+\ntype: line
 data: Sales
-";
+\n=end plot\n";
 
 fn doc() -> Document {
     Document::from_text(FILE)
@@ -45,7 +45,7 @@ fn a_plot_is_added_at_the_end_and_undone_in_one_step() {
     doc.add_plot("Share", "pie", "Sales").unwrap();
     assert!(
         doc.text()
-            .ends_with("\n\nplot Share\ntype: pie\ndata: Sales\ny: Revenue\n"),
+            .ends_with("\n\n=plot Share\n\ntype: pie\ndata: Sales\ny: Revenue\n\n=end plot\n"),
         "{}",
         doc.text()
     );
@@ -103,13 +103,13 @@ fn a_control_is_set_added_and_taken_out() {
         .unwrap();
     assert!(
         doc.text()
-            .ends_with("plot Trend\ntype: bar\ndata: Sales\ny: Revenue, Cost\ntitle: Money\n"),
+            .ends_with("=plot Trend\n\ntype: bar\ndata: Sales\ny: Revenue, Cost\ntitle: Money\n\n=end plot\n"),
         "{}",
         doc.text()
     );
     doc.set_plot_control("Trend", "y", None).unwrap();
     assert!(!doc.text().contains("y: Revenue"), "{}", doc.text());
-    assert!(doc.text().ends_with("data: Sales\ntitle: Money\n"));
+    assert!(doc.text().ends_with("data: Sales\ntitle: Money\n\n=end plot\n"));
     // One step each.
     assert!(doc.undo());
     assert!(doc.text().contains("y: Revenue, Cost"));
@@ -144,7 +144,7 @@ fn a_plot_is_renamed_and_deleted() {
     assert!(doc.plots().is_empty());
     assert_eq!(
         doc.text(),
-        "sheet Sales\n\nMonth | Revenue | Cost\nJan   | 100     | 60\nFeb   | 120     | 70\n"
+        "=sheet Sales\n\nMonth | Revenue | Cost\nJan   | 100     | 60\nFeb   | 120     | 70\n\n=end sheet\n"
     );
     assert!(doc.undo());
     assert_eq!(doc.plots(), ["Money"]);
@@ -153,7 +153,7 @@ fn a_plot_is_renamed_and_deleted() {
 #[test]
 fn renaming_a_sheet_renames_it_in_the_plots_that_read_it() {
     let mut doc = Document::from_text(&format!(
-        "{FILE}\nplot Spread\ntype: bar\ndata: Sales |> select(Month, Cost)\n"
+        "{FILE}\n\n=plot Spread\n\ntype: bar\ndata: Sales |> select(Month, Cost)\n\n=end plot\n"
     ));
     doc.rename_sheet(0, "Takings").unwrap();
     assert!(doc.text().contains("data: Takings\n"), "{}", doc.text());
@@ -168,10 +168,10 @@ fn renaming_a_sheet_renames_it_in_the_plots_that_read_it() {
 #[test]
 fn a_plot_between_sheets_is_deleted_with_its_comment() {
     let mut doc = Document::from_text(
-        "sheet A\n\nX\n1\n\n// the lot\nplot P\ntype: line\ndata: A\n\nsheet B\n\nY\n2\n",
+        "=sheet A\n\nX\n1\n\n=end sheet\n\n// the lot\n=plot P\n\ntype: line\ndata: A\n\n=end plot\n\n=sheet B\n\nY\n2\n\n=end sheet\n",
     );
     doc.delete_plot("P").unwrap();
-    assert_eq!(doc.text(), "sheet A\n\nX\n1\n\nsheet B\n\nY\n2\n");
+    assert_eq!(doc.text(), "=sheet A\n\nX\n1\n\n=end sheet\n\n=sheet B\n\nY\n2\n\n=end sheet\n");
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn every_kind_of_plot_draws_from_the_example() {
         assert!(svg.starts_with("<svg") && !svg.contains("\n\n"), "{name}");
     }
     // A scatter needs numbers along `x`.
-    let mut doc = Document::from_text("sheet S\n\nMonth | V\nJan | 1\nFeb | 2\n");
+    let mut doc = Document::from_text("=sheet S\n\nMonth | V\nJan | 1\nFeb | 2\n\n=end sheet\n");
     doc.add_plot("P", "scatter", "S").unwrap();
     assert!(
         doc.plot_svg("P", (400, 300))
@@ -203,7 +203,7 @@ fn every_kind_of_plot_draws_from_the_example() {
 #[test]
 fn a_plot_has_the_sheet_its_data_reads_as_its_parent() {
     let mut doc = Document::from_text(
-        "sheet A\n\nM | V\na | 1\n\nsheet B\n\nM | V\nb | 2\n\nplot P\ntype: line\ndata: A |> select(M, V)\n",
+        "=sheet A\n\nM | V\na | 1\n\n=end sheet\n\n=sheet B\n\nM | V\nb | 2\n\n=end sheet\n\n=plot P\n\ntype: line\ndata: A |> select(M, V)\n\n=end plot\n",
     );
     doc.add_plot("Q", "bar", "B").unwrap();
     assert_eq!(doc.plot_parents(), ["A", "B"]);
@@ -271,7 +271,7 @@ fn the_columns_a_plot_shows_are_those_its_kind_draws() {
 #[test]
 fn y2_draws_its_columns_against_an_axis_on_the_right() {
     let mut doc = Document::from_text(
-        "sheet S\n\nM | A | B | C\nJan | 1 | 100 | 5\nFeb | 2 | 300 | 6\n\nplot P\ntype: line\ndata: S\ny: A\n",
+        "=sheet S\n\nM | A | B | C\nJan | 1 | 100 | 5\nFeb | 2 | 300 | 6\n\n=end sheet\n\n=plot P\n\ntype: line\ndata: S\ny: A\n\n=end plot\n",
     );
     doc.set_plot_control("P", "y2", Some("B")).unwrap();
     // Drawn though `y` does not name it, with its own labels on the right.
@@ -283,14 +283,14 @@ fn y2_draws_its_columns_against_an_axis_on_the_right() {
 #[test]
 fn a_new_plot_has_one_column_of_values() {
     let mut doc =
-        Document::from_text("sheet S\n\nM | A | B | C\nJan | 1 | 2 | 3\nFeb | 2 | 3 | 4\n");
+        Document::from_text("=sheet S\n\nM | A | B | C\nJan | 1 | 2 | 3\nFeb | 2 | 3 | 4\n\n=end sheet\n");
     doc.add_plot("P", "line", "S").unwrap();
     assert_eq!(doc.plot_drawn_columns("P"), ["A", "M"]);
     // One edit, undone at once.
     assert!(doc.undo());
     assert!(doc.plots().is_empty());
     // With one column of numbers, nothing to choose.
-    let mut doc = Document::from_text("sheet S\n\nM | A\nJan | 1\n");
+    let mut doc = Document::from_text("=sheet S\n\nM | A\nJan | 1\n\n=end sheet\n");
     doc.add_plot("P", "line", "S").unwrap();
     assert!(!doc.text().contains("y:"));
 }

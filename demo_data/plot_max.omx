@@ -1,8 +1,6 @@
-=note[Signal]
-1,000 rows, a good size for a plot (it takes up to 9,999): try each kind of plot here.
-=end note
+=note[Signal] 1,000 rows, a good size for a plot (it takes up to 9,999): try each kind of plot here.
 
-sheet Signal
+=sheet Signal
 
 | Step | Wave | Trend | Noise |
 | ---- | ---- | ----- | ----- |
@@ -1011,7 +1009,12 @@ Wave  := sin(Step / 20)
 Trend := Step * 0.002
 Noise := sin(Step * 7) / 4
 
-plot Many
+=end sheet
+
+=plot Many
+
 type: line
 data: Signal |> select(Step, Wave, Trend, Noise)
 title: A thousand points
+
+=end plot

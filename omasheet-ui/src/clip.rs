@@ -976,7 +976,7 @@ impl Clip {
 mod tests {
     use super::*;
 
-    const TEXT: &str = "sheet T\n\nA  | B  | C     | Sum\n1  | 2  | = A+B | *\n10 | 20 |       | *\n   |    |       | *\n\nSum := A + B\n\nsheet U\n\nX | Y\n  |\n  |\n";
+    const TEXT: &str = "=sheet T\n\nA  | B  | C     | Sum\n1  | 2  | = A+B | *\n10 | 20 |       | *\n   |    |       | *\n\nSum := A + B\n\n=end sheet\n\n=sheet U\n\nX | Y\n  |\n  |\n\n=end sheet\n";
 
     fn doc() -> Document {
         Document::from_text(TEXT)
@@ -1043,7 +1043,7 @@ mod tests {
     #[test]
     fn an_uncertain_value_is_copied_in_the_concise_form() {
         let doc = Document::from_text(
-            "sheet T\n\nG                    | H\n6.6743e-11 ± 1.5e-15 | *\n\nH := 6.6743e-11kg ± 1.5e-15kg\n",
+            "=sheet T\n\nG                    | H\n6.6743e-11 ± 1.5e-15 | *\n\nH := 6.6743e-11kg ± 1.5e-15kg\n\n=end sheet\n",
         );
         let values = block_text(&doc, 0, (0, 0), (0, 1), true);
         let (g, h) = values.split_once('\t').unwrap();
@@ -1135,7 +1135,7 @@ mod tests {
 
     #[test]
     fn columns_paste_as_a_block_does() {
-        const COLS: &str = "sheet V\n\nA | B | C | D | E\n1 | 2 | 3 | 4 | 5\n6 | 7 | 8 | 9 | 10\n";
+        const COLS: &str = "=sheet V\n\nA | B | C | D | E\n1 | 2 | 3 | 4 | 5\n6 | 7 | 8 | 9 | 10\n\n=end sheet\n";
         let mut doc = Document::from_text(COLS);
         let mut clip = Clip::default();
         let text = clip.copy(&doc, 0, (0, 0), (1, 1));
@@ -1163,7 +1163,7 @@ mod tests {
     #[test]
     fn formula_cells_are_pasted_onto_formula_columns() {
         let two =
-            "sheet T\n\nA | B | S | P\n1 | 2 | * | *\n3 | 4 | * | *\n\nS := A + B\nP := A * B\n";
+            "=sheet T\n\nA | B | S | P\n1 | 2 | * | *\n3 | 4 | * | *\n\nS := A + B\nP := A * B\n\n=end sheet\n";
         let mut doc = Document::from_text(two);
         let mut clip = Clip::default();
         // A block of one formula column onto another: its formula.
@@ -1197,7 +1197,7 @@ mod tests {
 
     #[test]
     fn a_formula_follows_cells_cut_and_pasted_in_its_sheet() {
-        let mut doc = Document::from_text("sheet T\n\nA | B\n1 | = [A; 0] * 2\n  |\n");
+        let mut doc = Document::from_text("=sheet T\n\nA | B\n1 | = [A; 0] * 2\n  |\n\n=end sheet\n");
         let mut clip = Clip::default();
         let text = clip.cut(&doc, 0, (0, 0), (0, 0));
         assert_eq!(clip.paste(&mut doc, 0, (1, 0), (1, 0), &text), Ok(true));
@@ -1324,7 +1324,7 @@ mod tests {
 
     #[test]
     fn another_program_is_given_the_values_and_this_one_takes_the_formulas() {
-        let mut doc = Document::from_text("sheet T\n\n| A | B |\n| - | - |\n| 1 | = A + 1 |\n");
+        let mut doc = Document::from_text("=sheet T\n\n| A | B |\n| - | - |\n| 1 | = A + 1 |\n\n=end sheet\n");
         let mut clip = Clip::default();
         let written = clip.copy(&doc, 0, (0, 0), (0, 1));
         assert!(written.contains("= A + 1"), "{written}");
@@ -1360,7 +1360,7 @@ mod tests {
     #[test]
     fn a_grouped_number_is_copied_without_its_grouping() {
         let style = omasheet_engine::omx::date::Style::ISO.numbers('.', ',');
-        let src = "sheet T\n\nB : Integer\n\n| A       | B         |\n| ------- | --------- |\n| 1234567 | 1_234_567 |\n";
+        let src = "=sheet T\n\nB : Integer\n\n| A       | B         |\n| ------- | --------- |\n| 1234567 | 1_234_567 |\n\n=end sheet\n";
         let doc = Document::with_style(src, style);
         let mut clip = Clip::default();
         let written = clip.copy(&doc, 0, (0, 0), (0, 1));
@@ -1533,7 +1533,7 @@ mod tests {
         assert_eq!(held(&doc, 0)[0], "1|2|= A+B|");
     }
 
-    const VIEW: &str = "view Passengers := dataframe['titanic.parquet']\n\nName : String\nFare : Float\n\nDouble := Fare * 2\n";
+    const VIEW: &str = "=view Passengers := dataframe['titanic.parquet']\n\nName : String\nFare : Float\n\nDouble := Fare * 2\n\n=end view\n";
 
     fn view() -> Document {
         let mut doc = Document::from_text(VIEW);
@@ -1561,7 +1561,7 @@ mod tests {
     #[test]
     fn a_view_put_in_from_a_file_can_be_copied_and_referred_to() {
         let mut doc =
-            Document::from_text("sheet S\n\n| A | B |\n| - | - |\n|   |   |\n|   |   |\n");
+            Document::from_text("=sheet S\n\n| A | B |\n| - | - |\n|   |   |\n|   |   |\n\n=end sheet\n");
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
         doc.insert_view(
             0,
@@ -1595,8 +1595,8 @@ mod tests {
         let text =
             std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/ccp.omx"))
                 .unwrap();
-        let text = text.split("\nview Titanic").next().unwrap().to_string()
-            + "\nsheet Sheet1\n\n| A | B | C |\n| - | - | - |\n|   |   |   |\n|   |   |   |\n|   |   |   |\n";
+        let text = text.split("\n=view Titanic\n\n=end view").next().unwrap().to_string()
+            + "\n=sheet Sheet1\n\n| A | B | C |\n| - | - | - |\n|   |   |   |\n|   |   |   |\n|   |   |   |\n\n=end sheet\n";
         let mut doc = Document::from_text(&text);
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
         let n = doc.snapshot().sheets.len() - 1;
@@ -1605,7 +1605,7 @@ mod tests {
             let t = clip.copy(&doc, 0, (top, 0), (top + 2, 2));
             eprintln!("copied {top}: {t:?}");
             eprintln!("{:?}", clip.paste(&mut doc, n, (0, 0), (0, 0), &t));
-            let s = &doc.text()[doc.text().find("sheet Sheet1").unwrap()..];
+            let s = &doc.text()[doc.text().find("=sheet Sheet1\n").unwrap()..];
             eprintln!("{s}");
         }
     }
@@ -1665,7 +1665,7 @@ mod tests {
     }
 
     /// A sheet of numbers with formulas that read their neighbours.
-    const GRID: &str = "sheet T\n\nA | B | C | D\n1 | 2 | = A+B | 0\n3 | 4 | = [A; *-1]+B | 0\n5 | 6 | 7 | 8\n7 | 8 | 9 | 9\n9 | 9 | 9 | 9\n9 | 9 | 9 | 9\n";
+    const GRID: &str = "=sheet T\n\nA | B | C | D\n1 | 2 | = A+B | 0\n3 | 4 | = [A; *-1]+B | 0\n5 | 6 | 7 | 8\n7 | 8 | 9 | 9\n9 | 9 | 9 | 9\n9 | 9 | 9 | 9\n\n=end sheet\n";
 
     fn shown(doc: &Document, row: usize, col: usize) -> String {
         doc.snapshot().sheets[0].rows[row][col].display.clone()
@@ -1694,7 +1694,7 @@ mod tests {
 
     #[test]
     fn a_turned_cut_is_followed_by_what_read_it() {
-        let text = "sheet T\n\nA | B | C | D\n1 | 2 | 0 | 0\n3 | 4 | 0 | 0\n0 | 0 | = [A; 0] + [B; 1] | 0\n";
+        let text = "=sheet T\n\nA | B | C | D\n1 | 2 | 0 | 0\n3 | 4 | 0 | 0\n0 | 0 | = [A; 0] + [B; 1] | 0\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         let mut clip = Clip::default();
         assert_eq!(shown(&doc, 2, 2), "5");
@@ -1729,7 +1729,7 @@ mod tests {
         assert_eq!(held(&doc, 0)[0], "1|2||");
     }
 
-    const TWO: &str = "sheet T\n\nA  | B  | C\n1  | 2  | = A+B\n10 | 20 | = [A; *-1] + A\n\nsheet V\n\nP | Q | R | S\n  |   |   |\n  |   |   |\n";
+    const TWO: &str = "=sheet T\n\nA  | B  | C\n1  | 2  | = A+B\n10 | 20 | = [A; *-1] + A\n\n=end sheet\n\n=sheet V\n\nP | Q | R | S\n  |   |   |\n  |   |   |\n\n=end sheet\n";
 
     fn pasted_cells(copy: (Cell, Cell), at: Cell) -> (Vec<String>, Vec<String>) {
         let mut doc = Document::from_text(TWO);
@@ -1774,7 +1774,7 @@ mod tests {
     #[test]
     fn a_range_or_a_column_in_a_pasted_formula_reads_the_place() {
         let text =
-            "sheet T\n\nA  | B\n1  | = A.sum()\n10 | = T.A.sum()\n\nsheet V\n\nP | Q\n  |\n  |\n";
+            "=sheet T\n\nA  | B\n1  | = A.sum()\n10 | = T.A.sum()\n\n=end sheet\n\n=sheet V\n\nP | Q\n  |\n  |\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         let mut clip = Clip::default();
         // A whole column is outside whatever block was copied from it.
@@ -1789,7 +1789,7 @@ mod tests {
 
     #[test]
     fn a_block_turned_onto_another_sheet_reads_the_copy() {
-        let text = "sheet T\n\nA | B | C\n1 | 2 | = A+B\n3 | 4 | = [A; *-1]+B\n5 | 6 | 7\n\nsheet U\n\nA | B | C | D\n0 | 0 | 0 | 0\n0 | 0 | 0 | 0\n0 | 0 | 0 | 0\n0 | 0 | 0 | 0\n";
+        let text = "=sheet T\n\nA | B | C\n1 | 2 | = A+B\n3 | 4 | = [A; *-1]+B\n5 | 6 | 7\n\n=end sheet\n\n=sheet U\n\nA | B | C | D\n0 | 0 | 0 | 0\n0 | 0 | 0 | 0\n0 | 0 | 0 | 0\n0 | 0 | 0 | 0\n\n=end sheet\n";
         for cutting in [false, true] {
             let mut doc = Document::from_text(text);
             let mut clip = Clip::default();
@@ -1813,7 +1813,7 @@ mod tests {
         }
     }
 
-    const WIDE: &str = "sheet T\n\nA | B | C | D | E | F\n1 | 2 | = A+B | 0 | 0 | 0\n3 | 4 | = [0; *]+B | 0 | 0 | 0\n5 | 6 | 7 | 0 | 0 | 0\n0 | 0 | 0 | 0 | 0 | 0\n0 | 0 | 0 | 0 | 0 | 0\n0 | 0 | 0 | 0 | 0 | 0\n0 | 0 | 0 | 0 | 0 | 0\n";
+    const WIDE: &str = "=sheet T\n\nA | B | C | D | E | F\n1 | 2 | = A+B | 0 | 0 | 0\n3 | 4 | = [0; *]+B | 0 | 0 | 0\n5 | 6 | 7 | 0 | 0 | 0\n0 | 0 | 0 | 0 | 0 | 0\n0 | 0 | 0 | 0 | 0 | 0\n0 | 0 | 0 | 0 | 0 | 0\n0 | 0 | 0 | 0 | 0 | 0\n\n=end sheet\n";
 
     #[test]
     fn a_name_in_a_copied_block_is_the_column_it_landed_in() {
@@ -1853,7 +1853,7 @@ mod tests {
 
     #[test]
     fn what_a_block_turned_onto_another_sheet_reads_outside_it_is_fixed() {
-        let text = "sheet T\n\nA | B | C\n1 | 2 | = A+B\n3 | 4 | = [A; *-1]+B\n\nsheet U\n\nA | B | C\n0 | 0 | 0\n0 | 0 | 0\n0 | 0 | 0\n";
+        let text = "=sheet T\n\nA | B | C\n1 | 2 | = A+B\n3 | 4 | = [A; *-1]+B\n\n=end sheet\n\n=sheet U\n\nA | B | C\n0 | 0 | 0\n0 | 0 | 0\n0 | 0 | 0\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         let mut clip = Clip::default();
         let block = clip.copy(&doc, 0, (0, 1), (1, 2));
@@ -1866,7 +1866,7 @@ mod tests {
 
     #[test]
     fn a_fixed_read_in_a_copied_formula_is_left_as_it_is() {
-        let text = "sheet T\n\nA | B | C\n1 | 2 | = T[A; 1] + B\n10 | 20 | 0\n\nsheet V\n\nP | Q | R\n  |   |\n  |   |\n";
+        let text = "=sheet T\n\nA | B | C\n1 | 2 | = T[A; 1] + B\n10 | 20 | 0\n\n=end sheet\n\n=sheet V\n\nP | Q | R\n  |   |\n  |   |\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         let mut clip = Clip::default();
         let block = clip.copy(&doc, 0, (0, 1), (0, 2));
@@ -1878,7 +1878,7 @@ mod tests {
     #[test]
     fn a_clock_time_is_copied_with_its_sign() {
         let doc = Document::from_text(
-            "sheet T\n\n| A | B |\n| - | - |\n| +17:04 | = PT10S + PT17H4M |\n| -00:00:30 | = A + +00:00:10 |\n",
+            "=sheet T\n\n| A | B |\n| - | - |\n| +17:04 | = PT10S + PT17H4M |\n| -00:00:30 | = A + +00:00:10 |\n\n=end sheet\n",
         );
         assert_eq!(
             block_text(&doc, 0, (0, 0), (1, 1), true),
@@ -1886,7 +1886,7 @@ mod tests {
         );
         // Declared, the same.
         let doc = Document::from_text(
-            "sheet T\n\nA : Time[%H:%M]\nB : Time[%H:%M:%S]\n\n| A | B |\n| - | - |\n| 1h | = A / 2 |\n| -30min | = A |\n",
+            "=sheet T\n\nA : Time[%H:%M]\nB : Time[%H:%M:%S]\n\n| A | B |\n| - | - |\n| 1h | = A / 2 |\n| -30min | = A |\n\n=end sheet\n",
         );
         assert_eq!(
             block_text(&doc, 0, (0, 0), (1, 1), true),
@@ -1942,7 +1942,7 @@ mod tests {
 
     #[test]
     fn rows_copied_across_sheets_all_go_in_below_the_bottom_row() {
-        let src = "sheet A\n\nX | Y\n1 | 2\n3 | 4\n5 | 6\n\nsheet B\n\nP | Q\n7 | 8\n";
+        let src = "=sheet A\n\nX | Y\n1 | 2\n3 | 4\n5 | 6\n\n=end sheet\n\n=sheet B\n\nP | Q\n7 | 8\n\n=end sheet\n";
         let mut doc = Document::from_text(src);
         let mut clip = Clip::default();
         // The same on the sheets of a showcase file.

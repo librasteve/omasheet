@@ -673,7 +673,9 @@ pub fn export(
                     }
                 }
                 for ((row, col), texts) in cells {
-                    let note = rust_xlsxwriter::Note::new(texts.join("\n\n"));
+                    let note = rust_xlsxwriter::Note::new(
+                        omasheet_engine::omx::file::plain_links(&texts.join("\n\n")),
+                    );
                     page.insert_note(row, col, &note).map_err(fail)?;
                 }
             }

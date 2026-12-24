@@ -1,4 +1,4 @@
-sheet Literals
+=sheet Literals
 
 Name           | Value
 ---------------|--------------------
@@ -9,7 +9,9 @@ long digits    |           1.5(11)e0
 exact          |              1.05e1
 fine-structure | 7.2973525643(11)e-3
 
-sheet Arithmetic
+=end sheet
+
+=sheet Arithmetic
 
 Name                  | Value
 ----------------------|------------
@@ -24,7 +26,9 @@ independent           |   0.0(14)e0
 larger than the value |  5.0(80)e-1
 coarse                |  1.00(20)e3
 
-sheet Functions
+=end sheet
+
+=sheet Functions
 
 Function          | Value
 ------------------|--------------------
@@ -55,7 +59,9 @@ conj              |          3.00(10)e0
 arg               | 3.141592653589793e0
 exact             | 4.79425538604203e-1
 
-sheet Degraded
+=end sheet
+
+=sheet Degraded
 
 Name             | Value
 -----------------|---------
@@ -63,7 +69,9 @@ beside Complex   | 1e1+3e0i
 Complex of parts | 1e0+2e0i
 made a Complex   | 1e0+0e0i
 
-sheet Lengths
+=end sheet
+
+=sheet Lengths
 
 Length
 -----------
@@ -73,7 +81,9 @@ Length
 1.050(30)e1
         1e1
 
-sheet Formats
+=end sheet
+
+=sheet Formats
 
 Concise      | General     | PlusMinus         | SameExponent | Aligned    | Both           | AllPlusMinus
 -------------|-------------|-------------------|--------------|------------|----------------|--------------------
@@ -83,7 +93,9 @@ Concise      | General     | PlusMinus         | SameExponent | Aligned    | Bot
     7(12)e-4 |    7(12)e-4 |       (7 ± 12)e-4 |   0.7(12)e-3 | 0.0007(12) | 0.700(1200)e-3 |  (0.700 ± 1.200)e-3
      1.55e-2 |      0.0155 |            0.0155 |   15.5(0)e-3 |  0.0155(0) |   15.500(0)e-3 | (15.500 ± 0.000)e-3
 
-sheet Comparison
+=end sheet
+
+=sheet Comparison
 
 Name             | Value
 -----------------|------
@@ -97,7 +109,9 @@ less, clear      | true
 greater, clear   | true
 exact operands   | true
 
-sheet Summary
+=end sheet
+
+=sheet Summary
 
 Name    | Value
 --------|---------------------
@@ -105,3 +119,5 @@ mean    |         1.0700(77)e1
 total   |          5.350(39)e1
 longest |          1.200(10)e1
 spread  | 8.366600265340756e-1
+
+=end sheet

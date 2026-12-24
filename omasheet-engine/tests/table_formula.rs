@@ -17,7 +17,7 @@ fn a_formula_column_in_an_unnamed_table_keeps_the_files_columns() {
     let csv = dir.join("t.csv");
     std::fs::write(&csv, "id,qty,unit price\n1,2,1.50\n2,3,2.25\n").unwrap();
     let text = format!(
-        "view T := dataframe[{}]\n",
+        "=view T := dataframe[{}]\n",
         omasheet_engine::omx::lexer::quoted(&csv.to_string_lossy())
     );
     let mut doc = Document::on_screen(&text, Style::ISO, Names::default());

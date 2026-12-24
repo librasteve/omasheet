@@ -25,11 +25,11 @@ fn run(text: &str, lowering: Lowering) -> (String, Vec<Attempt>) {
 }
 
 fn sheet(rows: &[(&str, &str)], formula: &str) -> String {
-    let mut text = String::from("sheet P\n\nA : Decimal\nB : Decimal\n\n| A | B | R |\n");
+    let mut text = String::from("=sheet P\n\nA : Decimal\nB : Decimal\n\n| A | B | R |\n");
     for (a, b) in rows {
         text.push_str(&format!("| {a} | {b} | * |\n"));
     }
-    text.push_str(&format!("\nR := {formula}\n"));
+    text.push_str(&format!("\nR := {formula}\n\n=end sheet\n"));
     text
 }
 

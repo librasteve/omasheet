@@ -1,13 +1,12 @@
 =note[Oscillator]
-More plots, after the examples of plotly.rs: the kinds that suit
-scientific data, and a few for business. Each is a `plot` declared like a
-sheet, drawn where the app or a report asks for it.
 
-A line, scatter or area plot is drawn at its `x` where those are numbers,
-and a scatter or bubble plot needs them.
+More plots, after the examples of plotly.rs: the kinds that suit scientific data, and a few for business. Each is a `plot` declared like a sheet, drawn where the app or a report asks for it.
+
+A line, scatter or area plot is drawn at its `x` where those are numbers, and a scatter or bubble plot needs them.
+
 =end note
 
-sheet Oscillator[general]
+=sheet Oscillator[general]
 
 Time : Time[s; .1f]
 Amplitude : Length[mm]
@@ -19,15 +18,20 @@ Amplitude : Length[mm]
 Time := 0.0s, 0.5s ... 12.0s
 Amplitude := Length(exp(-Time / 4s) * cos(Time * 2Hz), 'mm')
 
-plot Damped
+=end sheet
+
+=plot Damped
+
 type: line
 fit: bezier
 data: Oscillator
 
-sheet Rates
+=end plot
 
-// A price for each kWh in pence: a bare number is read as pence, and `$p`
-// shows it so in each row, while formulas have it in pounds.
+=sheet Rates
+
+=note[Rates.Cost] A price for each kWh in pence: a bare number is read as pence, and `$p` shows it so in each row, while formulas have it in pounds.
+
 Cost : Quantity[$pGBP.kWh^-1; .1f]
 
 | Supplier | Cost            |
@@ -38,14 +42,19 @@ Cost : Quantity[$pGBP.kWh^-1; .1f]
 | Ovo      | 28.1            |
 | Shell    | 25.9            |
 
-plot UnitRate
+=end sheet
+
+=plot UnitRate
+
 type: bar
 data: Rates
 title: Electricity unit rate
 units: both
 labels: both
 
-sheet Spend
+=end plot
+
+=sheet Spend
 
 Amount : Currency[$GBP]
 
@@ -57,13 +66,19 @@ Amount : Currency[$GBP]
 | Energy    | 130    |
 | Leisure   | 240    |
 
-// Each value as a share of the whole.
-plot Share
+=end sheet
+
+=note Each value as a share of the whole.
+
+=plot Share
+
 type: pie
 data: Spend
 title: Where the month's money goes
 
-sheet Gravity[general]
+=end plot
+
+=sheet Gravity[general]
 
 G : Acceleration
 
@@ -75,14 +90,19 @@ G : Acceleration
 | Boulder    | 9.8010(60) |
 | Tokyo      | 9.7981(27) |
 
-// A value with an uncertainty: a body of one standard deviation and a
-// wick of two.
-plot Labs
+=end sheet
+
+=note A value with an uncertainty: a body of one standard deviation and a wick of two.
+
+=plot Labs
+
 type: candle
 data: Gravity
 title: Local gravity g (m/s²) by lab
 
-sheet Calibration[general]
+=end plot
+
+=sheet Calibration[general]
 
 Current : Current
 Voltage : Potential
@@ -100,17 +120,21 @@ Voltage : Potential
 | 4.5     | 10.16(43) |
 | 5.0     | 11.06(45) |
 
-// Points with an error bar of one standard deviation for each value that
-// has an uncertainty.
-plot Ohm
+=end sheet
+
+=note Points with an error bar of one standard deviation for each value that has an uncertainty.
+
+=plot Ohm
+
 type: scatter
 data: Calibration
 title: Voltage (V) against current (A)
 
-=note[Decay]
-Logarithmic scales.
-=end note
-sheet Decay
+=end plot
+
+=note[Decay] Logarithmic scales.
+
+=sheet Decay
 
 | Minutes | Counts |
 | ------- | ------ |
@@ -122,9 +146,12 @@ sheet Decay
 | 50      | 31     |
 | 60      | 16     |
 
-// One axis: `logy` makes equal steps up the plot equal ratios, so a
-// decay that halves each time is a straight line, and `fit` finds it.
-plot HalfLife
+=end sheet
+
+=note One axis: `logy` makes equal steps up the plot equal ratios, so a decay that halves each time is a straight line, and `fit` finds it.
+
+=plot HalfLife
+
 type: scatter
 data: Decay
 x: Minutes
@@ -134,7 +161,9 @@ logy: true
 fit: true
 ticks: both
 
-sheet Periods
+=end plot
+
+=sheet Periods
 
 | Planet  | AU    | Years |
 | ------- | ----- | ----- |
@@ -145,9 +174,12 @@ sheet Periods
 | Jupiter | 5.203 | 11.86 |
 | Saturn  | 9.537 | 29.46 |
 
-// Both axes: a power law is a straight line on log-log axes, and the
-// slope of the fit is the power, here Kepler's 3/2.
-plot Kepler
+=end sheet
+
+=note Both axes: a power law is a straight line on log-log axes, and the slope of the fit is the power, here Kepler's 3/2.
+
+=plot Kepler
+
 type: scatter
 data: Periods
 x: AU
@@ -159,7 +191,9 @@ fit: true
 labels: y
 ticks: both
 
-sheet Rainfall
+=end plot
+
+=sheet Rainfall
 
 Rain  : Length[mm; .0f]
 Total : Length[mm; .0f]
@@ -181,17 +215,24 @@ Total : Length[mm; .0f]
 
 Total := Rain.cum_sum()
 
-// A line with the area under it filled.
-plot Season
+=end sheet
+
+=note A line with the area under it filled.
+
+=plot Season
+
 type: area
 data: Rainfall
 y: Total
 title: Cumulative rainfall (mm) by month
 units: y
 
-// Two scales: `y2` draws its columns against an axis of their own, on the
-// right, so a month's rain and the year's total are read side by side.
-plot Wet
+=end plot
+
+=note Two scales: `y2` draws its columns against an axis of their own, on the right, so a month's rain and the year's total are read side by side.
+
+=plot Wet
+
 type: line
 fit: polyline
 data: Rainfall
@@ -201,7 +242,9 @@ title: Rain by month, and the year's total (mm)
 units: y
 ticks: y
 
-sheet Energy[general]
+=end plot
+
+=sheet Energy[general]
 
 Year : Integer
 Coal : Energy[TWh]
@@ -219,15 +262,20 @@ Solar : Energy[TWh]
 | 2023 | 17   | 38  | 28   | 16    |
 | 2024 | 13   | 36  | 31   | 21    |
 
-plot Mix
+=end sheet
+
+=plot Mix
+
 type: stacked
 data: Energy
 title: Electricity by source (TWh) by year
 
-sheet Tariff
+=end plot
 
-// A price for each kWh, entered in pence: the unit is in the head, once, and
-// a bare number is pence, kept as a hundredth of a pound.
+=sheet Tariff
+
+=note[Tariff.Hour] A price for each kWh, entered in pence: the unit is in the head, once, and a bare number is pence, kept as a hundredth of a pound.
+
 Hour : Clock
 Rate : Quantity[GBP.kWh^-1; p.0f]
 
@@ -258,14 +306,20 @@ Rate : Quantity[GBP.kWh^-1; p.0f]
 | 22:00 | 16   |
 | 23:00 | 13   |
 
-// The price holds until the next row.
-plot Day
+=end sheet
+
+=note The price holds until the next row.
+
+=plot Day
+
 type: step
 data: Tariff
 title: Electricity price by time of day
 units: y
 
-sheet Readings[general]
+=end plot
+
+=sheet Readings[general]
 
 Before : Mass
 After : Mass
@@ -353,15 +407,21 @@ After : Mass
 | 36.4   | 60.2  |
 | 47.3   | 65.1  |
 
-// The counts of each column in bins that are the same for both.
-plot Distribution
+=end sheet
+
+=note The counts of each column in bins that are the same for both.
+
+=plot Distribution
+
 type: histogram
 data: Readings
 y: Before, After
 bins: 14
 title: Body mass (kg) before and after, counts per bin
 
-sheet Trials
+=end plot
+
+=sheet Trials
 
 Run : Integer
 Control : Time[s; .1f]
@@ -387,15 +447,20 @@ DoseB : Time[s; .1f]
 | 15  | 7.6     | 14.8  | 8.8   |
 | 16  | 9.3     | 13.1  | 10.0  |
 
-// A box for each column; the dots are beyond 1.5 times the range between
-// the quartiles.
-plot Groups
+=end sheet
+
+=note A box for each column; the dots are beyond 1.5 times the range between the quartiles.
+
+=plot Groups
+
 type: box
 data: Trials
 y: Control, DoseA, DoseB
 title: Response time (s) by treatment
 
-sheet Field
+=end plot
+
+=sheet Field
 
 | Row | x0   | x1   | x2   | x3   | x4   | x5   | x6   | x7   | x8   |
 | --- | ---- | ---- | ---- | ---- | ---- | ---- | ---- | ---- | ---- |
@@ -409,14 +474,20 @@ sheet Field
 | y7  | 0.05 | 0.11 | 0.19 | 0.22 | 0.19 | 0.11 | 0.05 | 0.02 | 0.00 |
 | y8  | 0.02 | 0.04 | 0.06 | 0.07 | 0.06 | 0.04 | 0.02 | 0.00 | 0.00 |
 
-// A cell for each value: a row for each row, a column for each column.
-plot Intensity
+=end sheet
+
+=note A cell for each value: a row for each row, a column for each column.
+
+=plot Intensity
+
 type: heatmap
 data: Field
 x: Row
 title: Relative intensity of the field (1 = peak)
 
-sheet Cash
+=end plot
+
+=sheet Cash
 
 Change : Currency[$GBP]
 
@@ -430,13 +501,19 @@ Change : Currency[$GBP]
 | Interest | -12    |
 | Grants   | 38     |
 
-// Each change starts where the last ended, and the total is added.
-plot Bridge
+=end sheet
+
+=note Each change starts where the last ended, and the total is added.
+
+=plot Bridge
+
 type: waterfall
 data: Cash
 title: From opening cash to closing (£)
 
-sheet Planets
+=end plot
+
+=sheet Planets
 
 Distance : Length[au]
 Period : Decimal
@@ -451,15 +528,21 @@ Mass : Decimal
 | Jupiter | 5.20     | 11.86  | 317.8 |
 | Saturn  | 9.58     | 29.46  | 95.2  |
 
-// A point for each row, as large as the second column of values.
-plot Orbits
+=end sheet
+
+=note A point for each row, as large as the second column of values.
+
+=plot Orbits
+
 type: bubble
 data: Planets
 x: Distance
 y: Period, Mass
 title: Period (years) against distance (au), sized by mass (Earth = 1)
 
-sheet Air
+=end plot
+
+=sheet Air
 
 Percent : Percent[.2f]
 
@@ -470,12 +553,17 @@ Percent : Percent[.2f]
 | Argon          | 0.93%   |
 | Carbon dioxide | 0.04%   |
 
-plot Atmosphere
+=end sheet
+
+=plot Atmosphere
+
 type: donut
 data: Air
 title: Dry air by volume (%)
 
-sheet Spiral[general]
+=end plot
+
+=sheet Spiral[general]
 
 | N   | Z   | Re  | Im  |
 | --- | --- | --- | --- |
@@ -507,14 +595,16 @@ sheet Spiral[general]
 
 N := 0 ... 24
 
-// A complex number is plotted by its parts, on the plane: the real part
-// along and the imaginary part up. Each step turns the point by 0.3
-// radian and shrinks its distance from the origin by about a tenth.
+=note[Spiral.Z] A complex number is plotted by its parts, on the plane: the real part along and the imaginary part up. Each step turns the point by 0.3 radian and shrinks its distance from the origin by about a tenth.
+
 Z  := exp((-0.1 + 0.3i) * N)
 Re := re(Z)
 Im := im(Z)
 
-plot Argand
+=end sheet
+
+=plot Argand
+
 type: line
 fit: bezier
 data: Spiral
@@ -524,3 +614,5 @@ title: exp((-0.1 + 0.3i) n) on the complex plane
 origin: both
 ticks: both
 legend: false
+
+=end plot

@@ -468,14 +468,15 @@ Passengers |> filter(Survived == 1) |> sort(Age) |> select(Name, Age) |> head(5)
   order they came in, and an empty cell sorts first ascending and last
   descending
 
-`sheet Name := …` makes a sheet of one (see [the format](format.md)). Two
+`=sheet Name := …` makes a sheet of one (see [the format](format.md)). Two
 more stages make rows of their own rather than keeping some of a sheet's,
 so each is the whole of a sheet's formula, and what comes after it is
 written over that sheet by name:
 
 ```omx
-sheet ByRegion := Sales |> group_by(Region) |> agg(Revenue.sum(), Orders := Item.len())
-sheet Best     := ByRegion |> sort(Revenue_sum, desc) |> head(1)
+=sheet ByRegion := Sales |> group_by(Region) |> agg(Revenue.sum(), Orders := Item.len())
+
+=sheet Best     := ByRegion |> sort(Revenue_sum, desc) |> head(1)
 ```
 
 - `group_by(keys) |> agg(aggregates)`: a row for each value of the key

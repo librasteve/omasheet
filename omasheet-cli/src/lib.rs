@@ -582,6 +582,9 @@ fn print_notes(text: &str) {
 
 fn finish(outcome: Outcome) -> ExitCode {
     print!("{}", outcome.output);
+    for warning in &outcome.warnings {
+        eprint!("{warning}");
+    }
     for (i, error) in outcome.errors.iter().enumerate() {
         if i > 0 {
             eprintln!();
