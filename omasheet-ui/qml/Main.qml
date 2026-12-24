@@ -5069,7 +5069,24 @@ ApplicationWindow {
             saveDialog.open();
             return false;
         }
-        return file.save();
+        if (file.save())
+            return true;
+        // Another program got to the file first: what was to follow the save
+        // waits for the answer.
+        if (file.outside.length > 0)
+            changedDialog.askSaving();
+        else
+            pendingAction = "";
+        return false;
+    }
+
+    // Do what a save was asked for on the way to, if anything, once the file
+    // is written; if it could not be, stay.
+    function afterSave(saved) {
+        var action = pendingAction;
+        pendingAction = "";
+        if (saved && action.length > 0)
+            run(action);
     }
 
     onClosing: function(close) {
@@ -13105,11 +13122,7 @@ ApplicationWindow {
         defaultSuffix: "omx"
         onAccepted: {
             win.applySource();
-            if (file.saveUrl(selectedFile) && win.pendingAction.length > 0) {
-                var action = win.pendingAction;
-                win.pendingAction = "";
-                win.run(action);
-            }
+            win.afterSave(file.saveUrl(selectedFile));
         }
         onRejected: win.pendingAction = ""
     }
@@ -13591,7 +13604,7 @@ ApplicationWindow {
         repeat: true
         running: win.active && file.filePath.length > 0
             && !changedDialog.visible && !unsavedDialog.visible
-        onTriggered: if (file.diskChanged()) changedDialog.open()
+        onTriggered: if (file.diskChanged()) changedDialog.ask()
     }
 
     Dialog {
@@ -13601,29 +13614,50 @@ ApplicationWindow {
         modal: true
         width: 440
         focus: true
-        title: "File changed on disk"
-        function reload() { close(); file.reloadFromDisk(); }
-        function keep() { close(); file.keepCurrent(); }
+        // What a save found, where it was a save that asked; empty where the
+        // timer did.
+        property string found: ""
+        readonly property bool saving: found.length > 0
+        readonly property bool missing: found === "missing"
+        readonly property bool unreadable: found === "unreadable"
+        readonly property bool canReload: !missing && !unreadable
+        title: missing ? "File not found" : unreadable ? "File cannot be read" : "File changed on disk"
+        function ask() { found = ""; open(); }
+        function askSaving() { found = file.outside; open(); }
+        // The file is to be looked at, so a window that was closing stays.
+        function reload() { close(); win.pendingAction = ""; file.reloadFromDisk(); }
+        function keep() {
+            close();
+            if (saving)
+                win.afterSave(file.overwrite());
+            else
+                file.keepCurrent();
+        }
         function saveAs() { close(); file.keepCurrent(); saveDialog.open(); }
-        Shortcut { sequence: "R"; enabled: changedDialog.visible; onActivated: changedDialog.reload() }
+        Shortcut { sequence: "R"; enabled: changedDialog.visible && changedDialog.canReload; onActivated: changedDialog.reload() }
         Shortcut { sequence: "K"; enabled: changedDialog.visible; onActivated: changedDialog.keep() }
-        Shortcut { sequence: "S"; enabled: changedDialog.visible && file.modified; onActivated: changedDialog.saveAs() }
+        Shortcut { sequence: "S"; enabled: changedDialog.visible && saveAsButton.visible; onActivated: changedDialog.saveAs() }
         Label {
             width: parent.width
-            text: file.fileName + " was changed by another program."
-                + (file.modified ? " Reloading drops the changes that are not saved here." : "")
+            text: file.fileName
+                + (changedDialog.missing ? " was moved or deleted."
+                    : changedDialog.unreadable ? " cannot be read to see if it has changed."
+                    : " was changed by another program.")
+                + (changedDialog.saving ? " Nothing has been saved." : "")
+                + (changedDialog.canReload && file.modified ? " Reloading drops the changes that are not saved here." : "")
+                + (changedDialog.saving && !changedDialog.missing ? " Keeping yours writes over the file." : "")
             wrapMode: Text.Wrap
             font.family: win.font.family
             font.features: win.font.features
             font.pixelSize: win.dialogSize
         }
         footer: DialogButtonBox {
-            Button { text: "Reload    R"; onClicked: changedDialog.reload() }
-            Button { text: (file.modified ? "Keep mine" : "Keep current") + "    K"; onClicked: changedDialog.keep() }
-            Button { visible: file.modified; text: "Save as…    S"; onClicked: changedDialog.saveAs() }
+            Button { visible: changedDialog.canReload; text: "Reload    R"; onClicked: changedDialog.reload() }
+            Button { text: (changedDialog.saving || file.modified ? "Keep mine" : "Keep current") + "    K"; onClicked: changedDialog.keep() }
+            Button { id: saveAsButton; visible: changedDialog.saving || file.modified; text: "Save as…    S"; onClicked: changedDialog.saveAs() }
         }
-        // Escape keeps what is here: nothing is lost.
-        onRejected: file.keepCurrent()
+        // Escape keeps what is here, and writes nothing: nothing is lost.
+        onRejected: { win.pendingAction = ""; file.keepCurrent(); }
     }
 
     Dialog {

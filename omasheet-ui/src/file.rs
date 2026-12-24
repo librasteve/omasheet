@@ -52,6 +52,10 @@ pub mod qobject {
         #[qproperty(QString, theme_error)]
         #[qproperty(QString, theme_warning)]
         #[qproperty(QString, export_warning)]
+        /// Why the last save wrote nothing, where the open file is no longer
+        /// as it was opened or last saved: `changed`, `missing` or
+        /// `unreadable`; empty otherwise.
+        #[qproperty(QString, outside)]
         #[qproperty(QString, snapshot_path)]
         /// Whether something is being read in the background, for the
         /// spinner in the status bar.
@@ -162,9 +166,13 @@ pub mod qobject {
         fn open_path(self: Pin<&mut File>, path: &QString) -> bool;
         #[qinvokable]
         fn open_url(self: Pin<&mut File>, url: &QUrl) -> bool;
-        /// Save to the current file. False if there is none yet, or on failure.
+        /// Save to the current file. False if there is none yet, or on failure,
+        /// or if another program has changed the file since: `outside` says so.
         #[qinvokable]
         fn save(self: Pin<&mut File>) -> bool;
+        /// Save to the current file, whatever another program did to it.
+        #[qinvokable]
+        fn overwrite(self: Pin<&mut File>) -> bool;
         /// Whether the file on disk is now other than what was opened or
         /// saved here, and not already kept over by `keep_current`.
         #[qinvokable]
@@ -776,6 +784,8 @@ pub struct FileRust {
     watching: bool,
     /// What an export would lose, asked before it is written.
     export_warning: QString,
+    /// What another program did to the open file, found by a save.
+    outside: QString,
     /// Development aid: where to save a picture of the window, then quit.
     snapshot_path: QString,
     working: bool,
@@ -830,6 +840,7 @@ impl Default for FileRust {
             rates_updating: std::cell::Cell::new(false),
             rates_failed: false,
             export_warning: QString::default(),
+            outside: QString::default(),
             can_undo: false,
             can_redo: false,
             dark_mode: theme.dark,
@@ -1279,9 +1290,20 @@ impl qobject::File {
         self.open_file(PathBuf::from(url.to_local_file_or_default().to_string()))
     }
 
-    fn save_file(mut self: Pin<&mut Self>, path: PathBuf) -> bool {
+    fn save_file(self: Pin<&mut Self>, path: PathBuf) -> bool {
         let text = self.rust().doc.text().to_string();
-        match std::fs::write(&path, &text) {
+        let wrote = std::fs::write(&path, &text);
+        self.wrote(path, text, wrote)
+    }
+
+    /// Take `text` as saved at `path`, or say why it is not.
+    fn wrote(
+        mut self: Pin<&mut Self>,
+        path: PathBuf,
+        text: String,
+        wrote: std::io::Result<()>,
+    ) -> bool {
+        match wrote {
             Ok(()) => {
                 self.as_mut().rust_mut().saved = text;
                 let message = format!("Saved {}", path.display());
@@ -1297,7 +1319,25 @@ impl qobject::File {
         }
     }
 
-    fn save(self: Pin<&mut Self>) -> bool {
+    fn save(mut self: Pin<&mut Self>) -> bool {
+        self.as_mut().set_outside(QString::default());
+        let Some(path) = self.rust().path.clone() else {
+            return false;
+        };
+        let text = self.rust().doc.text().to_string();
+        let known = [self.rust().saved.as_str(), self.rust().seen.as_str()];
+        match save_over(&path, known, &text) {
+            Ok(wrote) => self.wrote(path, text, wrote),
+            Err(outside) => {
+                let status = format!("Not saved: {} {}", file_name(&path), outside.note());
+                self.as_mut().set_status(QString::from(&status));
+                self.set_outside(QString::from(outside.kind()));
+                false
+            }
+        }
+    }
+
+    fn overwrite(self: Pin<&mut Self>) -> bool {
         match self.rust().path.clone() {
             Some(path) => self.save_file(path),
             None => false,
@@ -2853,6 +2893,49 @@ fn file_name(path: &std::path::Path) -> String {
         .unwrap_or_default()
 }
 
+/// What another program did to the open file since it was opened or saved.
+#[derive(Debug, PartialEq)]
+enum Outside {
+    Changed,
+    Missing,
+    /// It is there and cannot be read, so nobody knows.
+    Unreadable,
+}
+
+impl Outside {
+    fn kind(&self) -> &'static str {
+        match self {
+            Outside::Changed => "changed",
+            Outside::Missing => "missing",
+            Outside::Unreadable => "unreadable",
+        }
+    }
+
+    fn note(&self) -> &'static str {
+        match self {
+            Outside::Changed => "was changed by another program",
+            Outside::Missing => "was moved or deleted",
+            Outside::Unreadable => "cannot be read to see if it has changed",
+        }
+    }
+}
+
+/// Write `text` to the open file at `path`, unless it holds something other
+/// than the `known` texts: the one last opened or saved, and the one last
+/// kept over. A file that already holds `text` has nothing to lose.
+fn save_over(
+    path: &std::path::Path,
+    known: [&str; 2],
+    text: &str,
+) -> Result<std::io::Result<()>, Outside> {
+    match std::fs::read_to_string(path) {
+        Ok(now) if now == text || known.contains(&now.as_str()) => Ok(std::fs::write(path, text)),
+        Ok(_) => Err(Outside::Changed),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Outside::Missing),
+        Err(_) => Err(Outside::Unreadable),
+    }
+}
+
 /// `file` as a path from folder `dir`, climbing with `..` where it must.
 fn relative_path(file: &std::path::Path, dir: &std::path::Path) -> PathBuf {
     let file: Vec<_> = file.components().collect();
@@ -3068,5 +3151,70 @@ mod unit_order_tests {
         let hint = |s: &str| radiation.iter().find(|(u, _)| u == s).unwrap().1.clone();
         assert_eq!(hint("Ci"), "Radioactivity (curie)");
         assert_eq!(hint("Gy"), "Dose (gray)");
+    }
+}
+
+#[cfg(test)]
+mod save_tests {
+    use super::{Outside, save_over};
+    use std::path::PathBuf;
+
+    /// A file of this test's own, holding `text`.
+    fn file(name: &str, text: &str) -> PathBuf {
+        let name = format!("omasheet-save-{name}-{}.omx", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_save_leaves_what_another_program_wrote() {
+        let path = file("changed", "x := 2\n");
+        let saved = save_over(&path, ["x := 1\n", ""], "x := 3\n");
+        let on_disk = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(on_disk, "x := 2\n");
+        assert_eq!(saved.unwrap_err(), Outside::Changed);
+    }
+
+    #[test]
+    fn a_save_writes_over_what_it_knows() {
+        let path = file("known", "x := 1\n");
+        // As it was opened.
+        save_over(&path, ["x := 1\n", ""], "x := 3\n")
+            .unwrap()
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "x := 3\n");
+        // Changed by another program, and kept over.
+        std::fs::write(&path, "x := 2\n").unwrap();
+        save_over(&path, ["x := 3\n", "x := 2\n"], "x := 4\n")
+            .unwrap()
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "x := 4\n");
+        // Already what is being saved, by another's hand.
+        save_over(&path, ["x := 1\n", ""], "x := 4\n")
+            .unwrap()
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_save_does_not_bring_back_a_deleted_file() {
+        let path = file("deleted", "x := 1\n");
+        std::fs::remove_file(&path).unwrap();
+        let saved = save_over(&path, ["x := 1\n", ""], "x := 3\n");
+        assert_eq!(saved.unwrap_err(), Outside::Missing);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_save_leaves_a_file_it_cannot_read() {
+        let path = file("unreadable", "");
+        std::fs::write(&path, b"\xff\xfe").unwrap();
+        let saved = save_over(&path, ["x := 1\n", ""], "x := 3\n");
+        let on_disk = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(saved.unwrap_err(), Outside::Unreadable);
+        assert_eq!(on_disk, b"\xff\xfe");
     }
 }
