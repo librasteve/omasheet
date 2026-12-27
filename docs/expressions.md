@@ -702,6 +702,7 @@ A function is always called with brackets, even with no argument: `x.sum()`, `5.
   `is_first_distinct()` and `is_last_distinct()`, of a column or a vector,
   or of this row's cell, `Name.is_duplicated()`, which is answered among the
   column's. An empty cell is a value of its own here
+- Factorial: `n!`, or `factorial(n)`, the product of 1 to a whole number n, with `0!` 1; n is at most 1000. It binds tighter than `-` and `**`, so `-3!` is -6. `!=` is still not-equal, so compare with a space, `n! == 120`
 - Maths: `abs round floor ceil sqrt exp ln log10 log2 sin cos tan arcsinh arccosh arctanh` and more, and the constants `pi tau e phi c gn planck hbar kB NA R qe G me au ly ld`, which a column, constant or sheet of the same name replaces
   `exp`, `ln`, `log10`, `log2` and the trigonometric functions cast their
   argument to a `Float` as `x.Float()` does, so `sin(true)` is `sin(1)`,

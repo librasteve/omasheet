@@ -601,6 +601,14 @@ impl Parser {
                         span,
                     };
                 }
+            } else if self.eat(&Tok::Factorial) {
+                // `n!` is `factorial(n)`.
+                let op = self.prev_span();
+                let span = e.span.to(op);
+                e = Expr {
+                    kind: ExprKind::Call("factorial".to_string(), op, vec![e]),
+                    span,
+                };
             } else {
                 return Ok(e);
             }

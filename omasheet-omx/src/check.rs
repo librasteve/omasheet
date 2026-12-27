@@ -5802,6 +5802,25 @@ impl<'a> Checker<'a> {
                 };
                 (Node::new(Ir::Call(Func::Succ, vec![arg]), span), ty)
             }
+            "factorial" => {
+                if !arity(self, 1, "factorial(n)") {
+                    return fail;
+                }
+                let (arg, aty) = self.lower(&args[0], sc);
+                let ty = match aty {
+                    Ty::Any => Ty::Any,
+                    Ty::Scalar(s) if matches!(s, S::Int | S::Any) => Ty::Scalar(s),
+                    Ty::Vector(s, n) if matches!(s, S::Int | S::Any) => Ty::Vector(s, n),
+                    other => {
+                        self.err(
+                            args[0].span,
+                            format!("`!` takes a whole number, found {}", other.describe()),
+                        );
+                        return fail;
+                    }
+                };
+                (Node::new(Ir::Call(Func::Factorial, vec![arg]), span), ty)
+            }
             "today" | "now" => {
                 if !arity(self, 0, &format!("{name}()")) {
                     return fail;
@@ -6970,6 +6989,8 @@ impl<'a> Checker<'a> {
                     ty,
                 )
             }
+            // A range is indexed as the vector of whole numbers it is.
+            Ty::Range => self.index(b, Ty::Vector(S::Int, None), slots, span, sc),
             Ty::Vector(s, n) => {
                 if slots.len() != 1 {
                     self.err(span, "a vector has one dimension: `[position]`");
