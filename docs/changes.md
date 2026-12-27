@@ -8,6 +8,7 @@ Each release's notes are in `docs/releases/`:
 
 | Notes | Covers |
 |---|---|
+| [0.1.16](releases/0.1.16.md) | notes, `.omx` files as notebooks, the `=sheet` form, opening on a double click, zoom |
 | [0.1.15](releases/0.1.15.md) | GPS points as GeoPolars has them, contour plots over maps, word scales and recut formats |
 | [0.1.14](releases/0.1.14.md) | `Color` and a color picker with Omarchy themes, `Bel` and `dB`, `??`/`!!`, template strings, the `Clock`, `Duration` and `Time` split |
 | [0.1.13](releases/0.1.13.md) | plots with curve fitting, imperial and other non-SI units, durations, the type laws |
@@ -20,7 +21,7 @@ The releases page on GitHub has the installers: <https://github.com/librasteve/o
 
 A file written for an older version may need the changes below. `omasheet lint file.omx` reports what no longer reads, with the line and usually a `help:` line that says what to write.
 
-### In the next release
+### In 0.1.16
 
 - **A sheet, a view and a plot are written with a leading `=`.** `sheet Orders` becomes `=sheet Orders` (or `=sheet[Orders]`), and its lines are closed with `=end sheet`; a plot is `=plot Name` and `=end plot`, a view with lines under it `=view Name := dataframe['x.parquet']` and `=end view`. One that is only a head is a line alone and has no end: `=sheet Top := Sales |> head(3)`, `=view Passengers := dataframe['titanic.parquet']`. The old `sheet Name`, `view Name` and `plot Name` lines are no longer read: `omasheet lint` reports them as not a line of the file and lists what is. A plot no longer ends at a blank line, so a blank line may stand inside it.
 - **A sheet, column, row or cell has one note.** Two `=note[Target]` with the same target are an error; bare `=note` lines may be any number.
