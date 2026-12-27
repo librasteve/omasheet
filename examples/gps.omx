@@ -145,12 +145,12 @@ data: Cities
 y: Lat
 
 // Contour lines of their heights.
-plot Heights
+plot Highlands
 type: contour
 data: Survey
 x: Where
 y: Height
-title: Heights of Scotland, m
+title: Highlands of Scotland, m
 height: 640
 width: 560
 map: outline mono muted
