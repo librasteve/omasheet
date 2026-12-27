@@ -485,9 +485,10 @@ ApplicationWindow {
     function manyLines() {
         return formulaField.source.indexOf("\n") >= 0;
     }
-    // A window tiled to a quarter or a half of the screen: too narrow for
-    // the whole style bar.
-    readonly property bool compactBar: width <= root.Screen.width / 2
+    // Too narrow for the whole style bar.
+    readonly property bool compactBar: width <= 1024
+    // The style bar folded away by hand, in a window wide enough for it.
+    property bool barFolded: false
     onCompactBarChanged: styleMore.close()
     // A column's name has no spaces: one typed or pasted into `field`
     // becomes `_`, the caret staying where it is.
@@ -3803,7 +3804,7 @@ ApplicationWindow {
     // clipboard from any cells copied before.
     // The file name, the reference and the formula box, left to right: one
     // drag selects across all of them.
-    readonly property var barTexts: [barName, barRef, formulaField]
+    readonly property var barTexts: [barRef, formulaField]
     // The drag, from where it was pressed to where the pointer is, in the
     // window. Within one of them it is that one's own selection.
     function pickAcross(origin, from, to) {
@@ -5674,34 +5675,6 @@ ApplicationWindow {
 
 FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; active: win.showNotes; lit: win.noteList.length > 0; tip: "Show the notes of the file and the sheet (F8)"; onClicked: win.showNotes = !win.showNotes }
 
-                // The file, always: a tiling desktop shows no title bar.
-                // Selectable, as the reference beside it is, to be copied.
-                TextEdit {
-                    id: barName
-                    persistentSelection: true
-                    PointHandler {
-                        onPointChanged: if (active) win.pickAcross(barName, point.scenePressPosition, point.scenePosition)
-                    }
-                    text: (file.modified ? "* " : "") + file.fileName
-                    color: win.textColor
-                    font: win.font
-                    readOnly: true
-                    selectByMouse: true
-                    selectionColor: win.accentColor
-                    clip: true
-                    Layout.maximumWidth: 260
-                    Layout.alignment: Qt.AlignVCenter
-                    rightPadding: 6
-                    onActiveFocusChanged: if (!activeFocus) win.dropPick()
-                    Keys.onEscapePressed: grid.forceActiveFocus()
-                    Keys.onPressed: function(event) { win.copyPicked(this, event); }
-                    // Where the file is, said in the footer while the pointer is on it.
-                    HoverHandler {
-                        id: nameHover
-                        onHoveredChanged: win.hover(nameHover, hovered ? file.filePath : "", false)
-                    }
-                }
-
                 TextEdit {
                     id: barRef
                     persistentSelection: true
@@ -5971,9 +5944,9 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
 
                 // The style of the selection: bold, italic, heading level,
                 // alignment. Whole columns and rows take all of them, a block
-                // of cells takes an alignment, which is its columns'. In a
-                // window of half the screen's width or less, all but undo and
-                // redo go in a box under a button of their own.
+                // of cells takes an alignment, which is its columns'. The
+                // \u22EF button folds all but undo, redo and the eyedropper away; in
+                // a narrow window (see compactBar) they are in a box under it.
                 Row {
                     id: styleRow
                     visible: win.canStyle
@@ -5988,7 +5961,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                         var out = [];
                         function add(items) {
                             for (var i = 0; i < items.length; i++)
-                                if (items[i] === styleRest)
+                                if (items[i] === restSlot && restSlot.visible)
                                     add(styleRest.children);
                                 else if (items[i].visible && items[i].usable === true)
                                     out.push(items[i]);
@@ -6112,47 +6085,20 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                         StyleEntry { text: "Load theme"; onTriggered: win.loadOmarchyTheme() }
                         StyleEntry { text: "Apply as theme\u2026"; onTriggered: win.askApplyTheme() }
                     }
-                    StyleButton {
-                        id: styleMoreButton
-                        visible: win.compactBar
-                        label: "\u22EF \u25BE"
-                        wide: true
-                        active: styleMore.visible
-                        onPressed: {
-                            if (styleMore.visible) {
-                                styleMore.close();
-                            } else {
-                                styleMore.open();
-                                // From the keyboard, on to the first in the box.
-                                if (styleRow.at >= 0)
-                                    styleRow.ring(styleRow.at + 1);
-                            }
-                        }
-                        Popup {
-                            id: styleMore
-                            x: styleMoreButton.width - width
-                            y: styleMoreButton.height + 4
-                            padding: 6
-                            // Held inside the window, however narrow.
-                            margins: 4
-                            // The keyboard stays with the bar, which steps
-                            // through what is in here.
-                            focus: false
-                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                            contentItem: Item {
-                                id: styleHolder
-                                implicitWidth: styleRest.implicitWidth
-                                implicitHeight: styleRest.implicitHeight
-                            }
-                        }
+                    // Where the style buttons stand in the bar, so that the
+                    // button after them stays at the right.
+                    Item {
+                        id: restSlot
+                        visible: !win.compactBar && !win.barFolded
+                        width: styleRest.implicitWidth
+                        height: styleRest.implicitHeight
                     }
                     Row {
                         id: styleRest
-                        parent: win.compactBar ? styleHolder : styleRow
+                        parent: win.compactBar ? styleHolder : restSlot
                         spacing: 2
-                        // The bar's row leaves it where it stood there, which
-                        // in the box would be a gap before it and its end cut off.
-                        onParentChanged: if (parent === styleHolder) { x = 0; y = 0 }
+                        // Moved from one to the other, it starts at its corner.
+                        onParentChanged: { x = 0; y = 0 }
                         StyleButton { label: "B"; tip: "Bold"; bold: true; marking: true; active: (win.selStyle & 1) !== 0; onPressed: win.setStyle("bold", 0) }
                         StyleButton { label: "I"; tip: "Italic"; italic: true; marking: true; active: (win.selStyle & 2) !== 0; onPressed: win.setStyle("italic", 0) }
                         StyleButton {
@@ -6206,6 +6152,40 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                             onPressed: viewMenu.popup(viewButton, 0, viewButton.height)
                         }
                         StyleButton { label: "\u2715"; tip: "Clear"; icon: true; onPressed: clearStylesDialog.open() }
+                    }
+                    StyleButton {
+                        id: styleMoreButton
+                        label: "\u22EF"
+                        active: styleMore.visible
+                        onPressed: {
+                            if (!win.compactBar) {
+                                win.barFolded = !win.barFolded;
+                            } else if (styleMore.visible) {
+                                styleMore.close();
+                            } else {
+                                styleMore.open();
+                                // From the keyboard, on to the first in the box.
+                                if (styleRow.at >= 0)
+                                    styleRow.ring(styleRow.at + 1);
+                            }
+                        }
+                        Popup {
+                            id: styleMore
+                            x: styleMoreButton.width - width
+                            y: styleMoreButton.height + 4
+                            padding: 6
+                            // Held inside the window, however narrow.
+                            margins: 4
+                            // The keyboard stays with the bar, which steps
+                            // through what is in here.
+                            focus: false
+                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                            contentItem: Item {
+                                id: styleHolder
+                                implicitWidth: styleRest.implicitWidth
+                                implicitHeight: styleRest.implicitHeight
+                            }
+                        }
                     }
                     Menu {
                         topPadding: 2
@@ -7811,7 +7791,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                     spacing: 10
 
                     Text {
-                        text: "Source: " + file.fileName
+                        text: "Source"
                         color: win.mutedColor
                         font: win.font
                         elide: Text.ElideMiddle
@@ -14816,49 +14796,91 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         modal: true
         width: Math.min(win.width - 80, 760)
         title: "Problems"
-        standardButtons: Dialog.Close
         onClosed: grid.forceActiveFocus()
-        // A click goes to the cell, so Ctrl+C copies every problem.
+        // The text takes the keys: it is all one, to be selected and copied.
         focus: true
+        onOpened: {
+            problemsText.deselect();
+            problemsText.forceActiveFocus();
+        }
+        function allText() {
+            var lines = [];
+            for (var i = 0; i < win.snap.problems.length; i++)
+                lines.push("line " + win.snap.problems[i].line + ": " + win.snap.problems[i].message);
+            return lines.join("\n");
+        }
+        // A problem a cell holds is a link to it.
+        function richText() {
+            return win.snap.problems.map(function(item, i) {
+                var line = ("line " + item.line + ": " + item.message)
+                    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                if (item.sheet >= 0)
+                    line = "<a href=\"" + i + "\" style=\"color:" + win.textColor + "; text-decoration:none\">" + line + "</a>";
+                return "<p style=\"white-space:pre-wrap; margin:0 0 8px 0\">" + line + "</p>";
+            }).join("");
+        }
+        // With nothing selected, Ctrl+C copies every problem.
         Shortcut {
             sequence: "Ctrl+C"
             enabled: problemsDialog.visible
             onActivated: {
-                var lines = [];
-                for (var i = 0; i < win.snap.problems.length; i++)
-                    lines.push("line " + win.snap.problems[i].line + ": " + win.snap.problems[i].message);
-                clipboard.put(lines.join("\n"));
+                if (problemsText.selectedText.length > 0)
+                    problemsText.copy();
+                else
+                    clipboard.put(problemsDialog.allText());
             }
         }
-        contentItem: ListView {
-            implicitHeight: Math.min(contentHeight, 360)
+        contentItem: Flickable {
+            id: problemsView
+            implicitHeight: Math.min(problemsText.implicitHeight, 360)
+            contentHeight: problemsText.implicitHeight
             clip: true
-            spacing: 8
-            model: win.snap.problems.length
-            delegate: Text {
-                required property int index
-                readonly property var item: win.snap.problems[index]
-                // Whether a cell holds it, and so whether it can be gone to.
-                readonly property bool goes: item && item.sheet >= 0
-                width: ListView.view.width
-                text: item ? "line " + item.line + ": " + item.message : ""
+            // A drag selects the text; the wheel scrolls.
+            interactive: false
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            WheelHandler {
+                target: null
+                onWheel: function(event) {
+                    var view = problemsView;
+                    var by = event.pixelDelta.y || event.angleDelta.y / 2;
+                    view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, view.contentY - by));
+                }
+            }
+            TextEdit {
+                id: problemsText
+                width: parent.width
+                readOnly: true
+                selectByMouse: true
+                selectionColor: win.accentColor
+                textFormat: TextEdit.RichText
+                text: problemsDialog.visible ? problemsDialog.richText() : ""
                 color: win.textColor
-                wrapMode: Text.Wrap
+                wrapMode: TextEdit.Wrap
                 font.family: win.font.family
                 font.features: win.font.features
                 font.pixelSize: win.noteSize
-                font.underline: goes && toCell.containsMouse
-                MouseArea {
-                    id: toCell
-                    anchors.fill: parent
-                    enabled: parent.goes
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        problemsDialog.close();
-                        win.goToProblem(parent.item);
-                    }
+                onLinkActivated: function(link) {
+                    var item = win.snap.problems[parseInt(link)];
+                    problemsDialog.close();
+                    win.goToProblem(item);
                 }
+                HoverHandler {
+                    cursorShape: problemsText.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.IBeamCursor
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Copy all"
+                flat: true
+                DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
+                onClicked: clipboard.put(problemsDialog.allText())
+            }
+            Button {
+                text: "Close"
+                flat: true
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
             }
         }
     }
