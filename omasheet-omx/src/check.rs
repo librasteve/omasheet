@@ -1753,15 +1753,16 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         if let Some(c) = column
-            && !self.sheets[t].cols.iter().any(|x| x.name == *c) {
-                let names = self.sheets[t].cols.iter().map(|x| x.name.as_str());
-                let help = match closest(c, names) {
-                    Some(near) => format!("did you mean `{near}`?"),
-                    None => format!("`{sheet}` has no column `{c}`"),
-                };
-                self.err_help(span, format!("there is no column `{c}` in `{sheet}`"), help);
-                return;
-            }
+            && !self.sheets[t].cols.iter().any(|x| x.name == *c)
+        {
+            let names = self.sheets[t].cols.iter().map(|x| x.name.as_str());
+            let help = match closest(c, names) {
+                Some(near) => format!("did you mean `{near}`?"),
+                None => format!("`{sheet}` has no column `{c}`"),
+            };
+            self.err_help(span, format!("there is no column `{c}` in `{sheet}`"), help);
+            return;
+        }
         let row = match target {
             NoteTarget::Row(_, r) | NoteTarget::Cell(_, _, r) => Some(*r),
             _ => None,
