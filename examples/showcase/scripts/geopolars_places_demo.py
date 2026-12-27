@@ -163,7 +163,7 @@ omx = """// Six million places, asked three questions.
 // Parquet file in place. Nothing is loaded that you do not scroll to. The
 // answers below keep only places with a confidence over 0.7 that are not
 // permanently closed.
-view Places := dataframe['../../demo_data/overture_places.parquet']
+=view Places := dataframe['../../demo_data/overture_places.parquet']
 
 // Where is Europe busiest? The continent is cut into squares 1 km on a side
 // and the 500 fullest are kept, fullest first. Place is the town most of its
@@ -171,7 +171,7 @@ view Places := dataframe['../../demo_data/overture_places.parquet']
 // many sorts of business share the square, Food the fraction that are
 // restaurants, cafes, coffee shops or bars, and Commonest the sort there is
 // most of.
-view Hotspots := dataframe['hotspots.parquet']
+=view Hotspots := dataframe['hotspots.parquet']
 
 Place     : String
 Centre    : GPS
@@ -181,13 +181,15 @@ Kinds     : Integer
 Food      : Float[.2f]
 Commonest : String
 
+=end view
+
 // Where is it a long way to the next pharmacy? Each pharmacy is measured
 // against every other in its own 25 km square and the eight around it, a
 // spatial join of the table with itself, and keeps its shortest distance.
 // These are the 500 loneliest, Km being the straight-line distance to the
 // nearest other one. A pharmacy with no other within 25 km is left out, since
 // the search cannot say how far its neighbour is.
-view Deserts := dataframe['deserts.parquet']
+=view Deserts := dataframe['deserts.parquet']
 
 Where   : GPS
 Name    : String
@@ -195,21 +197,26 @@ Town    : String
 Country : String
 Km      : Float[.2f]
 
+=end view
+
 // London up close: every square kilometre within 10 km of Charing Cross, with
 // how many places it holds. Place names the squares that fifteen well-known
 // districts fall in; the data has no districts of its own, so the script
 // supplies them.
-view London := dataframe['london.parquet']
+=view London := dataframe['london.parquet']
 
 Place  : String
 Centre : GPS
 Places : Integer
 
+=end view
+
 // The same squares as a map. The contours join squares of equal crowding over
 // a street map, so the West End and the City stand up as two peaks. In the
 // plot settings, set Contours to None to see the squares and district names
 // alone.
-plot Density
+=plot Density
+
 type: contour
 data: London
 x: Place
@@ -225,3 +232,5 @@ lines = sum(1 for line in omx.splitlines() if line.strip() and not line.startswi
 (OUT / "places.omx").write_text(f"{omx}\n// All of the above, comments and blank lines aside: {lines} lines of OMX.\n")
 subprocess.run([OMASHEET, "lint", str(OUT / "places.omx")], check=True)
 step(f"Done: open {OUT / 'places.omx'} and press F7")
+
+=end plot

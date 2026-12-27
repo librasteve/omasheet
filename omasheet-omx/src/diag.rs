@@ -91,6 +91,15 @@ impl Sources {
     /// `file:line:col: error: message`, the offending line, and a marker under
     /// the faulty span.
     pub fn render(&self, d: &Diagnostic) -> String {
+        self.render_as(d, "error")
+    }
+
+    /// As [`render`](Self::render), of what does not stop the file.
+    pub fn render_warning(&self, d: &Diagnostic) -> String {
+        self.render_as(d, "warning")
+    }
+
+    fn render_as(&self, d: &Diagnostic, severity: &str) -> String {
         let text = self.text(d.span.src);
         // A span is bytes, and one worked out in characters can land inside a
         // character: it is moved back to the start of it, so that a mistake
@@ -112,7 +121,7 @@ impl Sources {
         let gutter = line.to_string().len();
 
         let mut out = format!(
-            "{}:{}:{}: error: {}\n",
+            "{}:{}:{}: {severity}: {}\n",
             self.name(d.span.src),
             line,
             col,

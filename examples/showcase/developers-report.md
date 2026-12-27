@@ -49,7 +49,7 @@ Local models are weaker than the paid ones, so only part of the work would move 
 Buy the **Recommended** build and move {{ LocalShare }} of the work from {{ ApiModel }} to {{ LocalModel }}.
 
 ```omx
-sheet Order
+=sheet Order
 
 Cost : Currency[USD; $]
 
@@ -67,6 +67,8 @@ Cost : Currency[USD; $]
 | Keyboard             | = Machine[Item; 6] | = Machine[Price; 6]    |
 | Operating system     | = Machine[Item; 7] | = Machine[Price; 7]    |
 | **Total before tax** |                    | = [Cost; 0..*-1].sum() |
+
+=end sheet
 ```
 
 ### Savings
@@ -88,7 +90,7 @@ Cost : Currency[USD; $]
 Months to break even, and the yearly return after inflation over three years:
 
 ```omx
-sheet ByShare
+=sheet ByShare
 
 OpusReturn   : Percent[.1f]
 SonnetReturn : Percent[.1f]
@@ -104,6 +106,8 @@ OpusMonths   := Breakeven[; PaidModel == 'Claude Opus 5.5' and Share == Moved].M
 OpusReturn   := Returns[; PaidModel == 'Claude Opus 5.5' and Share == Moved].RealReturn
 SonnetMonths := Breakeven[; PaidModel == 'Claude Sonnet 5.5' and Share == Moved].Months
 SonnetReturn := Returns[; PaidModel == 'Claude Sonnet 5.5' and Share == Moved].RealReturn
+
+=end sheet
 ```
 
 The case depends on the share: against the cheaper Claude Sonnet 5.5 it is much weaker.

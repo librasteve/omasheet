@@ -7,7 +7,7 @@ release, and `./fetch.sh` downloads them into this folder.
 
 ```sh
 demo_data/fetch.sh
-omasheet demo_data/short.omx
+omasheet demo_data/fhvhv_tripdata.omx
 ```
 
 | File | Size | Rows | Source |
@@ -19,8 +19,8 @@ omasheet demo_data/short.omx
 
 | `.omx` | Opens |
 |---|---|
-| `short.omx` | the ride-hail Parquet, as a table |
-| `short2.omx` | the yellow taxi Parquet, as a table |
+| `fhvhv_tripdata.omx` | the ride-hail Parquet, as a table |
+| `yellow_tripdata.omx` | the yellow taxi Parquet, as a table |
 | `overture_places.omx` | the Overture places GeoParquet, as a table |
 
 The CSV is opened directly, as a table read through a Parquet copy in the

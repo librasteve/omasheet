@@ -2,10 +2,10 @@
 
 ### Requirement: Plot declarations
 
-A file MAY declare plots with `plot Name`, followed by `key: value` lines up to the next blank line. The controls are `type` (required: `line`, `bar`, `pie`, `candle`), `data` (required: an expression that gives a sheet), `x`, `y`, `title`, `width`, `height` and `k`. A plot's name SHALL NOT be that of a sheet, a constant or another plot.
+A file MAY declare plots with `=plot Name`, followed by `key: value` lines up to the next blank line. The controls are `type` (required: `line`, `bar`, `pie`, `candle`), `data` (required: an expression that gives a sheet), `x`, `y`, `title`, `width`, `height` and `k`. A plot's name SHALL NOT be that of a sheet, a constant or another plot.
 
 #### Scenario: A plot after a sheet
-- **WHEN** a `plot Revenue` declaration follows the rows of a sheet
+- **WHEN** a `=plot Revenue` declaration follows the rows of a sheet
 - **THEN** the sheet ends before it, and its lines are not rows, columns or types of the sheet
 
 #### Scenario: A mistake is found by lint

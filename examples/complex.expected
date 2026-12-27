@@ -1,4 +1,4 @@
-sheet Parts
+=sheet Parts
 
 Z           | Re     | Im   | Abs   | Angle   | Conj        | Root          | Exp              | Ln
 ------------|--------|------|-------|---------|-------------|---------------|------------------|--------------
@@ -7,7 +7,9 @@ Z           | Re     | Im   | Abs   | Angle   | Conj        | Root          | Ex
    0e0+2e0i |    0e0 |  2e0 |   2e0 |  1.571· |    0e0-2e0i |          1+1i |   -0.416+0.909i· | 0.693+1.571i·
 -1.5e0-2e0i | -1.5e0 | -2e0 | 2.5e0 | -2.214· | -1.5e0+2e0i | 0.707-1.414i· |  -0.0929-0.203i· | 0.916-2.214i·
 
-sheet Arithmetic
+=end sheet
+
+=sheet Arithmetic
 
 A    | B    | Sum  | Difference | Product | Quotient | Squared | Doubled | Same
 -----|------|------|------------|---------|----------|---------|---------|-----
@@ -15,7 +17,9 @@ A    | B    | Sum  | Difference | Product | Quotient | Squared | Doubled | Same
 0+2i | 0+2i | 0+4i |       0+0i |   -4+0i |     1+0i |   -4+0i |    0+4i | true
 1+1i | 1-1i | 2+0i |       0+2i |    2+0i |     0+1i |    0+2i |    2+2i | true
 
-sheet Reals
+=end sheet
+
+=sheet Reals
 
 Z      | IsReal | AsFloat | AsInteger
 -------|--------|---------|----------
@@ -23,7 +27,9 @@ Z      | IsReal | AsFloat | AsInteger
   3+0i | true   |     3e0 |         3
 2.5+0i | true   |   2.5e0 |         2
 
-sheet Beyond
+=end sheet
+
+=sheet Beyond
 
 X  | Sqrt   | Ln            | Log10         | Arcsin         | Arccos        | Arccosh       | Arctanh        | Power
 ---|--------|---------------|---------------|----------------|---------------|---------------|----------------|-------
@@ -34,7 +40,9 @@ X  | Sqrt   | Ln            | Log10         | Arcsin         | Arccos        | A
  2 | 1.414· |        0.693· |        0.301· | 1.571+1.317i·  | 0-1.317i·     |        1.317· |  0.549+1.571i· | 1.414·
  4 |      2 |        1.386· |        0.602· | 1.571+2.063i·  | 0-2.063i·     |        2.063· |  0.255+1.571i· |      2
 
-sheet LogExp
+=end sheet
+
+=sheet LogExp
 
 Z          | Exp            | LnExp      | Ln            | ExpLn      | Root          | Squared    | Match
 -----------|----------------|------------|---------------|------------|---------------|------------|------
@@ -43,7 +51,9 @@ Z          | Exp            | LnExp      | Ln            | ExpLn      | Root    
  5e-1+3e0i | -1.632+0.233i· |  5e-1+3e0i | 1.112+1.406i· |  5e-1+3e0i | 1.331+1.127i· |  5e-1+3e0i | true
 2e0-1.5e0i |  0.523-7.371i· | 2e0-1.5e0i | 0.916-0.644i· | 2e0-1.5e0i |      1.5-0.5i | 2e0-1.5e0i | true
 
-sheet Trig
+=end sheet
+
+=sheet Trig
 
 Z           | Sin           | ArcSin      | Cos           | ArcCos   | Tan            | ArcTan   | Match
 ------------|---------------|-------------|---------------|----------|----------------|----------|------
@@ -52,7 +62,9 @@ Z           | Sin           | ArcSin      | Cos           | ArcCos   | Tan      
 1.2e0-7e-1i | 1.170-0.275i· | 1.2e0-7e-1i | 0.455+0.707i· | 1.2-0.7i |  0.478-1.347i· | 1.2-0.7i | true
   3e-1+1e0i | 0.456+1.123i· |   3e-1+1e0i | 1.474-0.347i· |   0.3+1i |  0.123+0.791i· |   0.3+1i | true
 
-sheet Hyper
+=end sheet
+
+=sheet Hyper
 
 Z           | Sinh          | ArcSinh  | Cosh          | ArcCosh     | Tanh          | ArcTanh     | Match
 ------------|---------------|----------|---------------|-------------|---------------|-------------|------
@@ -60,3 +72,5 @@ Z           | Sinh          | ArcSinh  | Cosh          | ArcCosh     | Tanh     
  5e-1+5e-1i | 0.457+0.541i· | 0.5+0.5i | 0.990+0.250i· |  5e-1+5e-1i | 0.564+0.404i· |  5e-1+5e-1i | true
 1.2e0+7e-1i | 1.154+1.166i· | 1.2+0.7i | 1.385+0.972i· | 1.2e0+7e-1i | 0.954+0.172i· | 1.2e0+7e-1i | true
   3e-1+1e0i | 0.165+0.880i· |   0.3+1i | 0.565+0.256i· |   3e-1+1e0i | 0.828+1.182i· |   3e-1+1e0i | true
+
+=end sheet

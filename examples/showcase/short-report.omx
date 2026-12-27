@@ -1,4 +1,6 @@
-// Heading
+=note
+
+# Heading
 
 ## Sub-heading
 
@@ -6,13 +8,21 @@ Paragraph with **bold** and _italic_ styles.
 
 And a table:
 
-sheet Sheet1
+=end note
+
+=sheet Sheet1
 
 | Name | Age |
 |------|-----|
 | Alex | 20  |
 | Sam  | 25  |
 
+=end sheet
+
+=note
+
 And a [link](https://omasheet.org)
 
 ---
+
+=end note

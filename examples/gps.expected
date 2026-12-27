@@ -1,4 +1,4 @@
-sheet Survey
+=sheet Survey
 
 Place           | Where                  | Height [m]
 ----------------|------------------------|-----------
@@ -31,7 +31,9 @@ Schiehallion    | -4.1003,56.6674,1083.0 | 1083
 Ullapool        | -5.1604,57.8954,10.0   | 10
 Wick            | -3.0933,58.4389,15.0   | 15
 
-sheet Cities
+=end sheet
+
+=sheet Cities
 
 City      | Where             | Lon       | Lat       | Distance [km] | Bearing [°] | Shown                     | Map
 ----------|-------------------|-----------|-----------|---------------|-------------|---------------------------|-------------------------------------------------------------------------------------------
@@ -42,14 +44,18 @@ Cape Town | 18.4241,-33.9249  | 18.4241°  | -33.9249° | 9671          | 165   
 Sydney    | 151.2093,-33.8688 | 151.2093° | -33.8688° | 16994         | 61          | 151°12′33.5″E 33°52′7.7″S | [map](https://www.openstreetmap.org/?mlat=-33.8688&mlon=151.2093#map=10/-33.8688/151.2093)
 Tokyo     | 139.6503,35.6762  | 139.6503° | 35.6762°  | 9559          | 32          | 139°39′1.1″E 35°40′34.3″N | [map](https://www.openstreetmap.org/?mlat=35.6762&mlon=139.6503#map=10/35.6762/139.6503)
 
-sheet Made
+=end sheet
+
+=sheet Made
 
 Name   | Lon     | Lat     | Point           | Back | Nearest [km] | Far [km]
 -------|---------|---------|-----------------|------|--------------|---------
 Kew    | -0.296° | 51.479° | -0.2956,51.4787 | true | 12.0         | 17006
 Eiffel | 2.295°  | 48.858° | 2.2945,48.8584  | true | 341.3        | 16964
 
-sheet Summary
+=end sheet
+
+=sheet Summary
 
 Label          | Value
 ---------------|-------
@@ -57,7 +63,9 @@ Furthest       | Sydney
 Within 1000 km | 2
 Mean bearing   | 116
 
-sheet Summits
+=end sheet
+
+=sheet Summits
 
 Peak      | Where                  | Height [m] | Seen             | Back
 ----------|------------------------|------------|------------------|-----
@@ -65,7 +73,9 @@ Snowdon   | -4.0764,53.0685,1085.0 | 1085       | 2025-06-01T09:30 | true
 Ben Nevis | -5.0035,56.7969,1345.0 | 1345       | 2025-06-08T10:15 | true
 Scafell   | -3.2117,54.4542,978.0  | 978        | 2025-06-15T11:00 | true
 
-sheet WorldCities
+=end sheet
+
+=sheet WorldCities
 
 name                      | geometry               | Km
 --------------------------|------------------------|---------
@@ -313,8 +323,12 @@ Sydney                    | 151°12′45″E 33°52′17″S | 16994 km
 Singapore                 | 103°51′14″E 1°17′42″N  | 10855 km
 Hong Kong                 | 114°10′59″E 22°18′25″N | 9625 km
 
-sheet World
+=end sheet
+
+=sheet World
 
 Count | Furthest   | Nearest
 ------|------------|--------
   243 | Wellington | London
+
+=end sheet

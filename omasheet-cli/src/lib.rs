@@ -3,6 +3,8 @@
 //! The `omasheet` command: its commands, and what it is given to open in
 //! the app when there is none.
 
+pub mod filetypes;
+
 use clap::{Args, Parser, Subcommand};
 use omasheet_engine::omx::date::{self, Style};
 use omasheet_engine::zone::Zone;
@@ -98,6 +100,10 @@ enum Command {
     Print {
         /// The file to print
         file: PathBuf,
+
+        /// Print the file's notes (`=note[Target]` blocks) after its sheets
+        #[arg(long)]
+        notes: bool,
 
         #[command(flatten)]
         env: Env,
@@ -249,6 +255,24 @@ enum Command {
     Theme {
         #[command(subcommand)]
         action: ThemeAction,
+    },
+    /// On Linux, say which files open with Omasheet, or make them open with it
+    ///
+    /// `omasheet filetypes` says whether the desktop knows the .omx type, which
+    /// launcher entry runs Omasheet, and what .omx and .parquet files open
+    /// with. `omasheet filetypes register` registers the .omx type for this
+    /// user, makes the launcher entry open files, and makes Omasheet the
+    /// default for .omx files; with `--parquet`, for .parquet files as well.
+    /// The app does the first of these itself when it starts, if they are
+    /// needed; it never takes Parquet files unless asked.
+    Filetypes {
+        /// `register` to make files open with Omasheet
+        #[arg(value_parser = ["register"])]
+        action: Option<String>,
+
+        /// With `register`: open .parquet files with Omasheet too
+        #[arg(long, requires = "action")]
+        parquet: bool,
     },
 }
 
@@ -466,7 +490,17 @@ fn export(
         write(&path, &out.bytes)?;
         eprintln!("wrote {}", path.display());
     }
-    note(&exported.notices);
+    let mut notices = exported.notices.clone();
+    if ext != "xlsx" {
+        let found = omasheet_omx::file::parse_file(&text, 0, &mut Vec::new()).notes;
+        if !found.is_empty() {
+            notices.push(format!(
+                "the file's {} note(s) are left out: {ext} holds values only",
+                found.len()
+            ));
+        }
+    }
+    note(&notices);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -534,8 +568,27 @@ fn plot(
     Ok(finish(outcome))
 }
 
+/// The file's notes, one block each: the target, then the text indented.
+fn print_notes(text: &str) {
+    let ast = omasheet_omx::file::parse_file(text, 0, &mut Vec::new());
+    for note in &ast.notes {
+        let target = if note.target.is_empty() {
+            "(file)"
+        } else {
+            &note.target
+        };
+        println!("\nnote {target}");
+        for line in note.text.lines() {
+            println!("  {line}");
+        }
+    }
+}
+
 fn finish(outcome: Outcome) -> ExitCode {
     print!("{}", outcome.output);
+    for warning in &outcome.warnings {
+        eprint!("{warning}");
+    }
     for (i, error) in outcome.errors.iter().enumerate() {
         if i > 0 {
             eprintln!();
@@ -674,20 +727,44 @@ fn run(cli: Cli, open: impl FnOnce(Option<&Path>) -> ExitCode) -> Result<ExitCod
             plot(&file, &name, output.as_deref(), options)
         }
         Some(Command::Theme { action }) => theme(action),
+        Some(Command::Filetypes { action, parquet }) => filetypes(action.is_some(), parquet),
         None => Ok(open(cli.file.as_deref())),
-        Some(Command::Print { file, env }) => {
+        Some(Command::Print { file, notes, env }) => {
             let mut options = env.options()?;
             let text = read(&file)?;
             // A `view` reads its rows from beside the file, so the file's
             // own directory is what its source is relative to.
             options.base = Some(beside(&file));
-            Ok(finish(omasheet_engine::view_with(
-                &file.to_string_lossy(),
-                &text,
-                options,
-            )))
+            let outcome = omasheet_engine::view_with(&file.to_string_lossy(), &text, options);
+            let shown = finish(outcome);
+            if notes {
+                print_notes(&text);
+            }
+            Ok(shown)
         }
     }
+}
+
+fn filetypes(register: bool, parquet: bool) -> Result<ExitCode, ExitCode> {
+    if !cfg!(target_os = "linux") {
+        return usage("file types are registered by the installer on macOS and Windows");
+    }
+    let (Some(dirs), Ok(exe)) = (filetypes::Dirs::from_env(), std::env::current_exe()) else {
+        return usage("cannot tell where this user's desktop files are: HOME is not set");
+    };
+    if !register {
+        print!("{}", filetypes::status(&dirs, &exe));
+        return Ok(ExitCode::SUCCESS);
+    }
+    match filetypes::register(&dirs, &exe, parquet, false) {
+        Ok(done) if done.is_empty() => println!("nothing to do: files already open with Omasheet"),
+        Ok(done) => done.iter().for_each(|line| println!("{line}")),
+        Err(why) => {
+            eprintln!("omasheet: {why}");
+            return Ok(ExitCode::FAILURE);
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// The directory a file's own sources are read relative to.

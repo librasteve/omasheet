@@ -233,7 +233,7 @@ pub fn table_source(path: &std::path::Path) -> Result<String, String> {
     for (raw, source) in tables {
         let name = name_for(&raw, "Table", &mut taken, &mut notices);
         out.push_str(&format!(
-            "view {name} := dataframe[{}]\n",
+            "=view {name} := dataframe[{}]\n\n",
             omasheet_engine::omx::lexer::quoted(&source)
         ));
     }
@@ -478,7 +478,7 @@ pub(crate) fn write_named(
         if !out.is_empty() {
             out.push('\n');
         }
-        out.push_str(&format!("sheet {sheet}\n\n"));
+        out.push_str(&format!("=sheet {sheet}\n\n"));
         let kind = |c: usize| grid.kinds.get(c).and_then(|k| k.as_deref());
         // A column with a declared type has no need of one from its cells.
         let types: Vec<(Option<S>, bool)> = (0..width)
@@ -605,6 +605,7 @@ pub(crate) fn write_named(
             });
             out.push_str(&line);
         }
+        out.push_str("\n=end sheet\n");
     }
     (out, places)
 }

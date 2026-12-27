@@ -29,7 +29,7 @@ const ROWS: &str = "\
 ";
 
 fn sheet(types: &str, formula: &str) -> String {
-    let mut text = format!("sheet W\n\nD : Date\nK : String\n{types}\n\n| D | K | I | F | R |\n");
+    let mut text = format!("=sheet W\n\nD : Date\nK : String\n{types}\n\n| D | K | I | F | R |\n");
     // Each number is written as a literal of its column's type.
     let of = |name: &str| {
         types
@@ -54,7 +54,7 @@ fn sheet(types: &str, formula: &str) -> String {
             spelled(c[4], of("F"))
         ));
     }
-    text.push_str(&format!("\nR := {formula}\n"));
+    text.push_str(&format!("\nR := {formula}\n\n=end sheet\n"));
     text
 }
 
@@ -188,8 +188,9 @@ fn a_window_column_feeds_an_elementwise_one() {
     // `Share` reads the running total of the same row, which is lowered in
     // turn over the column that was.
     let text = format!(
-        "{}\nShare := I / R\n",
+        "{}\nShare := I / R\n\n=end sheet\n",
         sheet(WHOLE, "I.cum_sum(D by K)")
+            .replace("=end sheet\n", "")
             .replace("| R |", "| R | Share |")
             .replace(" * |\n", " * | * |\n")
     );

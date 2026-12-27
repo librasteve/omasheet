@@ -8,7 +8,7 @@ OMX is the expression language of Omasheet. An expression has no effects: it rea
 |---|---|
 | `= expr` in a cell | one formula, for that cell |
 | `Name := expr` | a computed column: one formula, every row |
-| `sheet Name := expr` | a sheet calculated from an expression |
+| `=sheet Name := expr` | a sheet calculated from an expression |
 | `const Name = expr` | a named value |
 | `fn Name(a, b) = expr` | a function of your own |
 | `{{ expr }}` in Markdown | the value, in a rendered document |

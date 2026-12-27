@@ -2046,18 +2046,19 @@ dependencies = [
 
 [[package]]
 name = "omasheet-cli"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "clap",
  "omasheet-engine",
  "omasheet-interop",
  "omasheet-md",
+ "omasheet-omx",
  "rust_xlsxwriter",
 ]
 
 [[package]]
 name = "omasheet-engine"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "calamine",
  "geo-traits",
@@ -2076,7 +2077,7 @@ dependencies = [
 
 [[package]]
 name = "omasheet-interop"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "calamine",
  "csv",
@@ -2091,7 +2092,7 @@ dependencies = [
 
 [[package]]
 name = "omasheet-md"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "omasheet-engine",
  "pulldown-cmark",
@@ -2099,7 +2100,7 @@ dependencies = [
 
 [[package]]
 name = "omasheet-omx"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "num-bigint",
  "num-integer",
@@ -2111,7 +2112,7 @@ dependencies = [
 
 [[package]]
 name = "omasheet-plot"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "delaunator",
  "plotters",
@@ -2120,7 +2121,7 @@ dependencies = [
 
 [[package]]
 name = "omasheet-ui"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "cxx",
  "cxx-qt",
@@ -2132,6 +2133,7 @@ dependencies = [
  "omasheet-engine",
  "omasheet-interop",
  "omasheet-md",
+ "omasheet-plot",
  "siquant",
 ]
 

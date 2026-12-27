@@ -41,7 +41,7 @@ N16 is the same thing as N6 spelled for the reference form (`cum_sum(Date by Acc
 The commission example, as a stage and as a column:
 
 ```omx
-sheet Paid := Sales |> join_asof(Commission_Rates, Sales_Amount, Sales_Target)
+=sheet Paid := Sales |> join_asof(Commission_Rates, Sales_Amount, Sales_Target)
 ```
 
 and, once the registry has the clauses, on a column: `Rate := Sales_Amount.lookup_asof(Commission_Rates, Sales_Target, Commission_Rate)`, a column spelling of the same join that gives one value per row. Decided yes (below).

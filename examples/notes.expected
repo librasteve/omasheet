@@ -1,0 +1,19 @@
+=sheet Orders
+
+Item   | Qty | Price | Net
+-------|-----|-------|-----
+Tea    |   3 |   4.5 | 13.5
+Coffee |   2 |  7.25 | 14.5
+Mugs   |   6 |     9 | 54.0
+
+=end sheet
+
+=sheet Stock
+
+Item   | Left
+-------|-----
+Tea    |   12
+Coffee |    4
+Mugs   |   30
+
+=end sheet
