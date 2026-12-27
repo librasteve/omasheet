@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 omasheet-engine.workspace = true
+omasheet-omx.workspace = true
 omasheet-interop.workspace = true
 omasheet-md.workspace = true
 clap.workspace = true

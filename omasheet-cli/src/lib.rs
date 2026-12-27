@@ -101,6 +101,10 @@ enum Command {
         /// The file to print
         file: PathBuf,
 
+        /// Print the file's notes (`=note[Target]` blocks) after its sheets
+        #[arg(long)]
+        notes: bool,
+
         #[command(flatten)]
         env: Env,
     },
@@ -486,7 +490,17 @@ fn export(
         write(&path, &out.bytes)?;
         eprintln!("wrote {}", path.display());
     }
-    note(&exported.notices);
+    let mut notices = exported.notices.clone();
+    if ext != "xlsx" {
+        let found = omasheet_omx::file::parse_file(&text, 0, &mut Vec::new()).notes;
+        if !found.is_empty() {
+            notices.push(format!(
+                "the file's {} note(s) are left out: {ext} holds values only",
+                found.len()
+            ));
+        }
+    }
+    note(&notices);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -554,8 +568,27 @@ fn plot(
     Ok(finish(outcome))
 }
 
+/// The file's notes, one block each: the target, then the text indented.
+fn print_notes(text: &str) {
+    let ast = omasheet_omx::file::parse_file(text, 0, &mut Vec::new());
+    for note in &ast.notes {
+        let target = if note.target.is_empty() {
+            "(file)"
+        } else {
+            &note.target
+        };
+        println!("\nnote {target}");
+        for line in note.text.lines() {
+            println!("  {line}");
+        }
+    }
+}
+
 fn finish(outcome: Outcome) -> ExitCode {
     print!("{}", outcome.output);
+    for warning in &outcome.warnings {
+        eprint!("{warning}");
+    }
     for (i, error) in outcome.errors.iter().enumerate() {
         if i > 0 {
             eprintln!();
@@ -696,17 +729,18 @@ fn run(cli: Cli, open: impl FnOnce(Option<&Path>) -> ExitCode) -> Result<ExitCod
         Some(Command::Theme { action }) => theme(action),
         Some(Command::Filetypes { action, parquet }) => filetypes(action.is_some(), parquet),
         None => Ok(open(cli.file.as_deref())),
-        Some(Command::Print { file, env }) => {
+        Some(Command::Print { file, notes, env }) => {
             let mut options = env.options()?;
             let text = read(&file)?;
             // A `view` reads its rows from beside the file, so the file's
             // own directory is what its source is relative to.
             options.base = Some(beside(&file));
-            Ok(finish(omasheet_engine::view_with(
-                &file.to_string_lossy(),
-                &text,
-                options,
-            )))
+            let outcome = omasheet_engine::view_with(&file.to_string_lossy(), &text, options);
+            let shown = finish(outcome);
+            if notes {
+                print_notes(&text);
+            }
+            Ok(shown)
         }
     }
 }

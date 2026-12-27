@@ -3,13 +3,15 @@
 A sheet normally holds its rows in the `.omx` file. A **view** reads them from a Parquet or CSV file instead, so the data stays where it is and the file holds only the schema and the formulas.
 
 ```omx
-view Sales := dataframe['data/sales.parquet']
+=view Sales := dataframe['data/sales.parquet']
 
 Month   : String
 Revenue : Integer
 Cost    : Integer
 
 Profit := Revenue - Cost
+
+=end view
 ```
 
 `view` takes the place of `sheet`. The string names one Parquet or CSV file, read from beside the `.omx` file. No row is written in the file, and the row count comes from the Parquet.

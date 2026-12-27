@@ -112,7 +112,7 @@ fn an_exact_operand_has_no_uncertainty() {
 fn operands_are_independent_even_when_they_are_the_same() {
     near(parts("(10 ± 1) - (10 ± 1)"), (0.0, 2f64.sqrt()));
     // Even the one cell, twice.
-    let file = "sheet S\n\nX | Y\n--|--\n10 ± 1 | *\n\nY := X - X\n";
+    let file = "=sheet S\n\nX | Y\n--|--\n10 ± 1 | *\n\nY := X - X\n\n=end sheet\n";
     let options = Options {
         exact: true,
         ..Options::default()
@@ -201,7 +201,7 @@ fn a_comparison_uses_the_values() {
 // ---- aggregation -----------------------------------------------------------
 
 const LENGTHS: &str = "\
-sheet Lengths
+=sheet Lengths
 
 Length : Scientific
 
@@ -210,7 +210,7 @@ Length
 10 ± 0.1
 11 ± 0.2
 12 ± 0.1
-";
+\n=end sheet\n";
 
 fn lengths(expr: &str) -> String {
     let options = Options {
@@ -248,7 +248,7 @@ fn a_maximum_keeps_its_uncertainty_and_a_spread_has_none() {
 #[test]
 fn a_group_sum_propagates() {
     let file = "\
-sheet Items
+=sheet Items
 
 Mass : Scientific
 
@@ -257,8 +257,8 @@ Group | Mass
 a     | 10 ± 0.3
 a     | 20 ± 0.4
 b     | 5 ± 0.1
-
-sheet Totals := Items |> group_by(Group) |> agg(Total := Mass.sum())
+\n=end sheet\n
+=sheet Totals := Items |> group_by(Group) |> agg(Total := Mass.sum())
 ";
     let options = Options {
         exact: true,
@@ -274,7 +274,7 @@ sheet Totals := Items |> group_by(Group) |> agg(Total := Mass.sum())
 
 /// A file of one cell calculated, and the warning the engine holds for it.
 fn cell_with_warning(formula: &str) -> (String, Option<&'static str>) {
-    let file = format!("sheet S\n\nV\n-\n= {formula}\n");
+    let file = format!("=sheet S\n\nV\n-\n= {formula}\n\n=end sheet\n");
     let (program, diags) = compile(&file, 0);
     assert!(diags.is_empty(), "{diags:?}");
     let engine = Engine::with_options(&program, Options::default());
@@ -308,7 +308,7 @@ fn an_uncertain_value_beside_a_complex_becomes_a_float() {
 #[test]
 fn the_warning_belongs_to_the_cell_that_degraded() {
     // A cell that reads the degraded one is not itself warned.
-    let file = "sheet S\n\nA | B\n--|--\n= (10 ± 1) + 3i | = A.re()\n";
+    let file = "=sheet S\n\nA | B\n--|--\n= (10 ± 1) + 3i | = A.re()\n\n=end sheet\n";
     let (program, diags) = compile(file, 0);
     assert!(diags.is_empty(), "{diags:?}");
     let engine = Engine::with_options(&program, Options::default());
@@ -336,7 +336,7 @@ fn the_default_display_is_the_concise_form() {
 
 #[test]
 fn the_plus_minus_format_shows_value_plus_or_minus_uncertainty() {
-    let file = "sheet S\n\nLength : Scientific[±]\n\nLength\n------\n11 ± 0.0816\n";
+    let file = "=sheet S\n\nLength : Scientific[±]\n\nLength\n------\n11 ± 0.0816\n\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(out.output.contains("11.000 ± 0.082"), "{}", out.output);
@@ -345,7 +345,7 @@ fn the_plus_minus_format_shows_value_plus_or_minus_uncertainty() {
 #[test]
 fn a_format_fixes_places_and_exponent() {
     let file = "\
-sheet S
+=sheet S
 
 Same  : Scientific[e-3]
 Align : Scientific[.4f]
@@ -362,7 +362,7 @@ Same  := Plain
 Align := Plain
 Both  := Plain
 All   := Plain
-";
+\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     for shown in [
@@ -387,7 +387,7 @@ All   := Plain
 fn an_unknown_format_is_refused() {
     let errors = lint(
         "test.omx",
-        "sheet S\n\nLength : Scientific[x]\n\nLength\n------\n1\n",
+        "=sheet S\n\nLength : Scientific[x]\n\nLength\n------\n1\n\n=end sheet\n",
     )
     .errors;
     assert!(errors.iter().any(|e| e.contains("'f'")), "{errors:?}");
@@ -398,7 +398,7 @@ fn an_unknown_format_is_refused() {
 #[test]
 fn a_formula_in_a_declared_column_is_held_to_the_type() {
     let file = "\
-sheet S
+=sheet S
 
 Length : Scientific
 
@@ -409,7 +409,7 @@ Length : Scientific
 | 5(0)            | *               |
 
 Double := Length * 2
-";
+\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(out.output.contains("1.000(10)e1"), "{}", out.output);
@@ -418,7 +418,7 @@ Double := Length * 2
     // A plain number from a formula is not one: it is said how to make it so.
     let errors = lint(
         "test.omx",
-        "sheet S\n\nLength : Scientific\n\n| Length |\n| --- |\n| = 1.5 |\n",
+        "=sheet S\n\nLength : Scientific\n\n| Length |\n| --- |\n| = 1.5 |\n\n=end sheet\n",
     )
     .errors;
     assert!(
@@ -432,7 +432,7 @@ Double := Length * 2
 #[test]
 fn an_uncertain_column_takes_the_three_spellings_and_exact_numbers() {
     let file = "\
-sheet S
+=sheet S
 
 Length : Scientific
 
@@ -441,7 +441,7 @@ Length
 10(0)
 10 ± 0.1
 10.5(3)
-";
+\n=end sheet\n";
     let out = view("test.omx", file);
     assert!(out.ok(), "{:?}", out.errors);
     assert!(out.output.contains("1.000(10)e1"), "{}", out.output);
@@ -453,7 +453,7 @@ fn a_format_is_a_number_format_with_plus_minus() {
     // 0.01213 ± 0.00034, and 12345.678 ± 0.5, by each format.
     let table = |format: &str| {
         let file = format!(
-            "sheet S\n\nL : Scientific[{format}]\n\n| L |\n| - |\n| 0.01213 ± 0.00034 |\n| 12345.678 ± 0.5 |\n| -0.01213 ± 0.00034 |\n| 7(0) |\n"
+            "=sheet S\n\nL : Scientific[{format}]\n\n| L |\n| - |\n| 0.01213 ± 0.00034 |\n| 12345.678 ± 0.5 |\n| -0.01213 ± 0.00034 |\n| 7(0) |\n\n=end sheet\n"
         );
         let out = view("test.omx", &file);
         assert!(out.ok(), "{format}: {:?}", out.errors);

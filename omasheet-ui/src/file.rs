@@ -61,6 +61,14 @@ pub mod qobject {
         /// The whole file as JSON: sheets, constants and problems.
         #[qinvokable]
         fn snapshot_json(self: &File) -> QString;
+        /// The file's notes as JSON, `[{"target": "Sales.Revenue", "text": "..."}]`,
+        /// in the order written.
+        #[qinvokable]
+        fn notes_json(self: &File) -> QString;
+        /// Give what `target` says as a note, or take it out with an empty
+        /// `text`. The problem, or empty.
+        #[qinvokable]
+        fn set_note(self: Pin<&mut File>, target: &QString, text: &QString) -> QString;
         /// The names of the file's plots, as a JSON list of strings.
         #[qinvokable]
         fn plots_json(self: &File) -> QString;
@@ -78,6 +86,31 @@ pub mod qobject {
             x: f64,
             y: f64,
         ) -> QString;
+        /// Zoom contour plot `name` by `factor` about the pixel (`x`, `y`) of
+        /// a drawing `width` by `height`, which has a title if `titled`.
+        #[qinvokable]
+        fn plot_zoom(
+            self: Pin<&mut File>,
+            name: &QString,
+            factor: f64,
+            x: f64,
+            y: f64,
+            width: i32,
+            height: i32,
+            titled: bool,
+        );
+        /// Zoom contour plot `name` by `factor` about the middle of its frame.
+        #[qinvokable]
+        fn plot_zoom_middle(self: Pin<&mut File>, name: &QString, factor: f64);
+        /// Move contour plot `name`, as zoomed in, by a drag of (`dx`, `dy`) pixels.
+        #[qinvokable]
+        fn plot_drag(self: Pin<&mut File>, name: &QString, dx: f64, dy: f64);
+        /// Show contour plot `name` whole again.
+        #[qinvokable]
+        fn plot_reset_view(self: Pin<&mut File>, name: &QString);
+        /// How many times it is zoomed in: 1 when whole.
+        #[qinvokable]
+        fn plot_zoom_of(self: &File, name: &QString) -> f64;
         /// What the pane shows of plot `name`, as JSON: its `controls` as
         /// written, and the `columns` of its data.
         #[qinvokable]
@@ -143,6 +176,17 @@ pub mod qobject {
         /// Save to the current file. False if there is none yet, or on failure.
         #[qinvokable]
         fn save(self: Pin<&mut File>) -> bool;
+        /// Whether the file on disk is now other than what was opened or
+        /// saved here, and not already kept over by `keep_current`.
+        #[qinvokable]
+        fn disk_changed(self: &File) -> bool;
+        /// Read the file again from disk, dropping any edits here.
+        #[qinvokable]
+        fn reload_from_disk(self: Pin<&mut File>) -> bool;
+        /// Keep what is here over the disk version, as it is now: not asked
+        /// about again until the file on disk changes once more.
+        #[qinvokable]
+        fn keep_current(self: Pin<&mut File>);
         #[qinvokable]
         fn save_url(self: Pin<&mut File>, url: &QUrl) -> bool;
         /// Write the calculated file as `kind`: a workbook, `xlsx`, or
@@ -678,6 +722,12 @@ pub mod qobject {
         /// Keep where the plot settings stand.
         #[qinvokable]
         fn save_plot_settings_below(self: &File, below: bool);
+        /// Where the notes stand: `left`, `top` or `bottom`.
+        #[qinvokable]
+        fn saved_notes_place(self: &File) -> QString;
+        /// Keep where the notes stand.
+        #[qinvokable]
+        fn save_notes_place(self: &File, place: &QString);
         /// The file last opened or saved, if it is still there; empty if not.
         #[qinvokable]
         fn last_file(self: &File) -> QString;
@@ -753,6 +803,11 @@ pub struct FileRust {
     origin: Option<PathBuf>,
     /// The text as last opened or saved, to tell whether there are changes.
     saved: String,
+    /// How far each contour plot is zoomed in and panned; not saved.
+    plot_views: std::collections::HashMap<String, omasheet_plot::View>,
+    /// The text on disk when its change was last kept over, so the same
+    /// change is asked about once.
+    seen: String,
     /// What was last cut or copied here.
     clip: Clip,
     /// Why the last filter failed. See [`qobject::File::filter_problem`].
@@ -810,6 +865,8 @@ impl Default for FileRust {
             path: None,
             origin: None,
             saved: BLANK.to_string(),
+            seen: String::new(),
+            plot_views: std::collections::HashMap::new(),
             clip: Clip::default(),
             filter_problem: RefCell::new(String::new()),
             shown: RefCell::new(None),
@@ -924,8 +981,76 @@ impl qobject::File {
         self.as_mut().rust_mut().doc.set_base(dir);
     }
 
+    fn notes_json(&self) -> QString {
+        let mut out = String::from("[");
+        for (i, (target, text)) in self.rust().doc.notes().iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str("{\"target\":");
+            json::string(&mut out, target);
+            out.push_str(",\"text\":");
+            json::string(&mut out, text);
+            out.push('}');
+        }
+        out.push(']');
+        QString::from(&out)
+    }
+
+    fn set_note(self: Pin<&mut Self>, target: &QString, text: &QString) -> QString {
+        let (target, text) = (target.to_string(), text.to_string());
+        self.try_edit(|doc| doc.set_note(&target, &text))
+    }
+
     fn plots_json(&self) -> QString {
         QString::from(&json::strings(&self.rust().doc.plots()))
+    }
+
+    fn view_of(&self, name: &str) -> omasheet_plot::View {
+        self.rust()
+            .plot_views
+            .get(name)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    fn plot_zoom(
+        mut self: Pin<&mut Self>,
+        name: &QString,
+        factor: f64,
+        x: f64,
+        y: f64,
+        width: i32,
+        height: i32,
+        titled: bool,
+    ) {
+        let name = name.to_string();
+        let (mx, my) = omasheet_plot::contour_middle(f64::from(width), f64::from(height), titled);
+        let view = self.view_of(&name).zoomed(factor, (x - mx, y - my));
+        self.as_mut().rust_mut().plot_views.insert(name, view);
+    }
+
+    fn plot_zoom_middle(mut self: Pin<&mut Self>, name: &QString, factor: f64) {
+        let name = name.to_string();
+        let view = self.view_of(&name).zoomed(factor, (0.0, 0.0));
+        self.as_mut().rust_mut().plot_views.insert(name, view);
+    }
+
+    fn plot_drag(mut self: Pin<&mut Self>, name: &QString, dx: f64, dy: f64) {
+        let name = name.to_string();
+        let view = self.view_of(&name).dragged((dx, dy));
+        self.as_mut().rust_mut().plot_views.insert(name, view);
+    }
+
+    fn plot_reset_view(mut self: Pin<&mut Self>, name: &QString) {
+        self.as_mut()
+            .rust_mut()
+            .plot_views
+            .remove(&name.to_string());
+    }
+
+    fn plot_zoom_of(&self, name: &QString) -> f64 {
+        self.view_of(&name.to_string()).zoom
     }
 
     fn plot_cell_at(&self, name: &QString, width: i32, height: i32, x: f64, y: f64) -> QString {
@@ -933,7 +1058,12 @@ impl qobject::File {
             width.clamp(100, 4000) as u32,
             height.clamp(100, 4000) as u32,
         );
-        match self.rust().doc.plot_cell_at(&name.to_string(), size, x, y) {
+        let view = self.view_of(&name.to_string());
+        match self
+            .rust()
+            .doc
+            .plot_cell_at_view(&name.to_string(), size, view, x, y)
+        {
             Some((sheet, row, col)) => {
                 let mut out = String::from("{\"sheet\":");
                 json::string(&mut out, &sheet);
@@ -996,7 +1126,8 @@ impl qobject::File {
             width.clamp(100, 4000) as u32,
             height.clamp(100, 4000) as u32,
         );
-        let shown = match self.rust().doc.plot_svg(&name.to_string(), size) {
+        let view = self.view_of(&name.to_string());
+        let shown = match self.rust().doc.plot_svg_view(&name.to_string(), size, view) {
             // The ink follows the theme: Qt's `Image` does not resolve
             // `currentColor`.
             // And the app's own font: the SVG's `sans-serif` is looked up by
@@ -1222,6 +1353,32 @@ impl qobject::File {
             Some(path) => self.save_file(path),
             None => false,
         }
+    }
+
+    fn disk_changed(&self) -> bool {
+        let rust = self.rust();
+        let Some(path) = rust.path.as_ref() else {
+            return false;
+        };
+        std::fs::read_to_string(path).is_ok_and(|text| text != rust.saved && text != rust.seen)
+    }
+
+    fn reload_from_disk(self: Pin<&mut Self>) -> bool {
+        let path = self.rust().path.clone();
+        match path {
+            Some(path) => self.open_file(path),
+            None => false,
+        }
+    }
+
+    fn keep_current(mut self: Pin<&mut Self>) {
+        let text = self
+            .rust()
+            .path
+            .as_ref()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .unwrap_or_default();
+        self.as_mut().rust_mut().seen = text;
     }
 
     fn save_url(self: Pin<&mut Self>, url: &QUrl) -> bool {
@@ -2306,6 +2463,19 @@ impl qobject::File {
         );
     }
 
+    fn saved_notes_place(&self) -> QString {
+        let text = crate::theme::read_config("notes-place");
+        match text.trim() {
+            "top" => QString::from("top"),
+            "bottom" => QString::from("bottom"),
+            _ => QString::from("left"),
+        }
+    }
+
+    fn save_notes_place(&self, place: &QString) {
+        crate::theme::write_config("notes-place", &place.to_string());
+    }
+
     fn last_file(&self) -> QString {
         let text = crate::theme::read_config("last-file");
         let path = text.trim();
@@ -2800,14 +2970,14 @@ fn table_as_sheet(doc: &Document, sheet: usize, name: &str) -> Result<String, St
         _ => omasheet_interop::csv::import(&stem, &bytes),
     }?;
     let source = imported.source;
-    if source.matches("\nsheet ").count() > 0 || !source.starts_with("sheet ") {
+    if source.matches("\n=sheet ").count() > 0 || !source.starts_with("=sheet ") {
         return Err(format!(
             "`{name}` is a file of several sheets: import it to edit it"
         ));
     }
     // The table's name, so that what refers to it still does.
     let (_, rest) = source.split_once('\n').unwrap_or((&source, ""));
-    Ok(format!("sheet {name}\n{rest}"))
+    Ok(format!("=sheet {name}\n\n{rest}"))
 }
 
 /// The units of `Set unit…`, a line each: group, symbol, hint. The groups and

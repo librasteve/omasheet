@@ -1,12 +1,11 @@
-// Household bills for a shared flat. This file is the spreadsheet:
-// read it, diff it and review it like any other text.
+=note Household bills for a shared flat. This file is the spreadsheet: read it, diff it and review it like any other text.
 
 const People = 3
 
 // One person's part of a bill, shown to the penny.
 fn Share(x) = x / People
 
-sheet Bills
+=sheet Bills
 
 Due  : Date
 Note : String
@@ -23,7 +22,9 @@ Each   : Currency[$GBP; .2f]
 
 Each := Share(Amount)
 
-sheet Summary
+=end sheet
+
+=sheet Summary
 
 | Item         | Value                            |
 | ------------ | -------------------------------- |
@@ -31,3 +32,5 @@ sheet Summary
 | Each person  | = Share(Bills.Amount.sum())      |
 | Still to pay | = Bills[; not Paid].Amount.sum() |
 | Next due     | = Bills[; not Paid].Due.min()    |
+
+=end sheet

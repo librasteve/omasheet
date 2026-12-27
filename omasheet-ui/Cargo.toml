@@ -15,6 +15,7 @@ siquant.workspace = true
 omasheet-engine.workspace = true
 omasheet-interop.workspace = true
 omasheet-md.workspace = true
+omasheet-plot.workspace = true
 omasheet-cli.workspace = true
 cxx = "1"
 cxx-qt = "0.10"

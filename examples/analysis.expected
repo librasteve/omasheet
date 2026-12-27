@@ -8,7 +8,7 @@ const WomenLived = 74.2038216560509554%
 const MenLived = 19.0226876090750436%
 const ChildrenLived = 55.3191489361702128%
 
-sheet Passengers
+=sheet Passengers
 
 Survived | Pclass | Name                                                                              | Sex    | Age  | Fare    | SiblingsSpousesAboard | ParentsChildrenAboard | Family
 ---------|--------|-----------------------------------------------------------------------------------|--------|------|---------|-----------------------|-----------------------|-------
@@ -900,7 +900,9 @@ Survived | Pclass | Name                                                        
        1 |      1 | Mr. Karl Howell Behr                                                              | male   |   26 |      30 |                     0 |                     0 |      0
        0 |      3 | Mr. Patrick Dooley                                                                | male   |   32 |    7.75 |                     0 |                     0 |      0
 
-sheet Dearest
+=end sheet
+
+=sheet Dearest
 
 Name                              | Fare
 ----------------------------------|--------
@@ -910,7 +912,9 @@ Mr. Gustave J Lesurer             | 512.33·
 Mr. Charles Alexander Fortune     |     263
 Miss. Mabel Helen Fortune         |     263
 
-sheet ByClass
+=end sheet
+
+=sheet ByClass
 
 Class | Aboard | Women                | Men                  | All                  | MeanFare | MedianAge
 ------|--------|----------------------|----------------------|----------------------|----------|----------
@@ -918,7 +922,9 @@ Class | Aboard | Women                | Men                  | All              
     2 |    184 | 92.1052631578947368% | 15.7407407407407407% | 47.2826086956521739% |    20.66 |        29
     3 |    487 |                  50% | 13.7026239067055394% | 24.4353182751540041% |    13.71 |        24
 
-sheet ByAge
+=end sheet
+
+=sheet ByAge
 
 Band     | From | To  | Aboard | Lived
 ---------|------|-----|--------|---------------------
@@ -928,7 +934,9 @@ Young    |   16 |  30 |    398 | 33.9195979899497487%
 Middle   |   30 |  50 |    313 | 40.8945686900958466%
 Older    |   50 | 200 |     82 | 32.9268292682926829%
 
-sheet Youngest
+=end sheet
+
+=sheet Youngest
 
 Name                           | Age  | Pclass
 -------------------------------|------|-------
@@ -938,7 +946,9 @@ Miss. Helene Barbara Baclini   | 0.75 |      3
 Miss. Eugenie Baclini          | 0.75 |      3
 Master. Alden Gates Caldwell   | 0.83 |      2
 
-sheet EldestLost
+=end sheet
+
+=sheet EldestLost
 
 Name                       | Age  | Pclass
 ---------------------------|------|-------
@@ -948,7 +958,9 @@ Mr. Ramon Artagaveytia     |   71 |      1
 Mr. Patrick Connors        | 70.5 |      3
 Mr. Henry Michael Mitchell |   70 |      2
 
-sheet Families
+=end sheet
+
+=sheet Families
 
 Name                              | Family | Pclass | Survived
 ----------------------------------|--------|--------|---------
@@ -963,7 +975,9 @@ Master. William Frederick Goodwin |      7 |      3 |        0
 Miss. Lillian Amy Goodwin         |      7 |      3 |        0
 Master. Sidney Leonard Goodwin    |      7 |      3 |        0
 
-sheet FirstClassWomenLost
+=end sheet
+
+=sheet FirstClassWomenLost
 
 Name                                           | Age | Fare
 -----------------------------------------------|-----|--------
@@ -971,7 +985,9 @@ Miss. Ann Elizabeth Isham                      |  50 | 28.712·
 Miss. Helen Loraine Allison                    |   2 |  151.55
 Mrs. Hudson J C (Bessie Waldo Daniels) Allison |  25 |  151.55
 
-sheet Free
+=end sheet
+
+=sheet Free
 
 Name                           | Pclass | Survived
 -------------------------------|--------|---------
@@ -991,7 +1007,9 @@ Mr. Thomas Jr Andrews          |      1 |        0
 Mr. Richard Fry                |      1 |        0
 Jonkheer. John George Reuchlin |      1 |        0
 
-sheet FaresByClass
+=end sheet
+
+=sheet FaresByClass
 
 Pclass | MeanFare | MedianFare | Fare_max
 -------|----------|------------|---------
@@ -999,7 +1017,9 @@ Pclass | MeanFare | MedianFare | Fare_max
      2 |    20.66 |      14.25 |    73.50
      3 |    13.71 |       8.05 |    69.55
 
-sheet ClassAndSex
+=end sheet
+
+=sheet ClassAndSex
 
 Pclass | Sex    | Aboard | Lived                | MeanAge
 -------|--------|--------|----------------------|--------
@@ -1010,7 +1030,9 @@ Pclass | Sex    | Aboard | Lived                | MeanAge
      3 | female |    144 |                  50% |   22.14
      3 | male   |    343 | 13.7026239067055394% |   26.47
 
-sheet ByFamily
+=end sheet
+
+=sheet ByFamily
 
 Family | Aboard | Lived
 -------|--------|---------------------
@@ -1024,7 +1046,9 @@ Family | Aboard | Lived
      7 |      6 |                   0%
     10 |      7 |                   0%
 
-sheet Luckiest
+=end sheet
+
+=sheet Luckiest
 
 Pclass | Sex    | Aboard | Lived                | MeanAge
 -------|--------|--------|----------------------|--------
@@ -1032,7 +1056,9 @@ Pclass | Sex    | Aboard | Lived                | MeanAge
      2 | female |     76 | 92.1052631578947368% |   28.98
      3 | female |    144 |                  50% |   22.14
 
-sheet Classes
+=end sheet
+
+=sheet Classes
 
 Pclass | Class
 -------|-------
@@ -1040,7 +1066,9 @@ Pclass | Class
      2 | Second
      3 | Third
 
-sheet Named
+=end sheet
+
+=sheet Named
 
 Pclass | Sex    | Aboard | Lived                | MeanAge | Class
 -------|--------|--------|----------------------|---------|-------
@@ -1051,7 +1079,9 @@ Pclass | Sex    | Aboard | Lived                | MeanAge | Class
      3 | female |    144 |                  50% |   22.14 | Third
      3 | male   |    343 | 13.7026239067055394% |   26.47 | Third
 
-sheet ClassNames
+=end sheet
+
+=sheet ClassNames
 
 Class  | Sex    | Aboard | Lived
 -------|--------|--------|---------------------
@@ -1062,7 +1092,9 @@ Second | male   |    108 | 15.7407407407407407%
 Third  | female |    144 |                  50%
 Third  | male   |    343 | 13.7026239067055394%
 
-sheet Sample
+=end sheet
+
+=sheet Sample
 
 Pclass | Sex    | Age  | Fare    | Survived
 -------|--------|------|---------|---------
@@ -1260,10 +1292,14 @@ Pclass | Sex    | Age  | Fare    | Survived
      3 | female |   22 | 10.517· |        0
      2 | male   |   27 |      13 |        0
 
-sheet SampleCheck
+=end sheet
+
+=sheet SampleCheck
 
 Measure       | All     | Sampled | Variance
 --------------|---------|---------|---------
 Passengers    |     887 |     193 |  21.76%·
 Mean age      | 29.471· | 30.236· |  -2.53%·
 Survival rate |  0.386· |  0.404· |   -4.6%·
+
+=end sheet

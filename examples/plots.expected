@@ -1,4 +1,4 @@
-sheet Oscillator
+=sheet Oscillator
 
 Time [s] | Amplitude
 ---------|-----------
@@ -28,7 +28,9 @@ Time [s] | Amplitude
 11.5     | -0.0301mm·
 12.0     | 0.0211mm·
 
-sheet Rates
+=end sheet
+
+=sheet Rates
 
 Supplier | Cost
 ---------|------------
@@ -38,7 +40,9 @@ EDF      | 26.3p⋅kWh⁻¹
 Ovo      | 28.1p⋅kWh⁻¹
 Shell    | 25.9p⋅kWh⁻¹
 
-sheet Spend
+=end sheet
+
+=sheet Spend
 
 Category  | Amount
 ----------|---------
@@ -48,7 +52,9 @@ Transport | £180.00
 Energy    | £130.00
 Leisure   | £240.00
 
-sheet Gravity
+=end sheet
+
+=sheet Gravity
 
 Lab        | G
 -----------|----------------
@@ -58,7 +64,9 @@ Potsdam    | 9.8139(18)m⋅s⁻²
 Boulder    | 9.8010(60)m⋅s⁻²
 Tokyo      | 9.7981(27)m⋅s⁻²
 
-sheet Calibration
+=end sheet
+
+=sheet Calibration
 
 Current | Voltage
 --------|-----------
@@ -73,7 +81,9 @@ Current | Voltage
 4.5A    | 10.16(43)V
 5A      | 11.06(45)V
 
-sheet Decay
+=end sheet
+
+=sheet Decay
 
 Minutes | Counts
 --------|-------
@@ -85,7 +95,9 @@ Minutes | Counts
      50 |     31
      60 |     16
 
-sheet Periods
+=end sheet
+
+=sheet Periods
 
 Planet  | AU    | Years
 --------|-------|------
@@ -96,7 +108,9 @@ Mars    | 1.524 | 1.881
 Jupiter | 5.203 | 11.86
 Saturn  | 9.537 | 29.46
 
-sheet Rainfall
+=end sheet
+
+=sheet Rainfall
 
 Month | Rain [mm] | Total [mm]
 ------|-----------|-----------
@@ -113,7 +127,9 @@ Oct   | 88        | 608
 Nov   | 95        | 703
 Dec   | 90        | 793
 
-sheet Energy
+=end sheet
+
+=sheet Energy
 
 Year | Coal  | Gas   | Wind  | Solar
 -----|-------|-------|-------|------
@@ -125,7 +141,9 @@ Year | Coal  | Gas   | Wind  | Solar
 2023 | 17TWh | 38TWh | 28TWh | 16TWh
 2024 | 13TWh | 36TWh | 31TWh | 21TWh
 
-sheet Tariff
+=end sheet
+
+=sheet Tariff
 
 Hour  | Rate [p⋅kWh⁻¹]
 ------|---------------
@@ -154,7 +172,9 @@ Hour  | Rate [p⋅kWh⁻¹]
 22:00 | 16
 23:00 | 13
 
-sheet Readings
+=end sheet
+
+=sheet Readings
 
 Before | After
 -------|-------
@@ -239,7 +259,9 @@ Before | After
 36.4kg | 60.2kg
 47.3kg | 65.1kg
 
-sheet Trials
+=end sheet
+
+=sheet Trials
 
 Run | Control [s] | DoseA [s] | DoseB [s]
 ----|-------------|-----------|----------
@@ -260,7 +282,9 @@ Run | Control [s] | DoseA [s] | DoseB [s]
  15 | 7.6         | 14.8      | 8.8
  16 | 9.3         | 13.1      | 10.0
 
-sheet Field
+=end sheet
+
+=sheet Field
 
 Row | x0   | x1   | x2   | x3   | x4   | x5   | x6   | x7   | x8
 ----|------|------|------|------|------|------|------|------|-----
@@ -274,7 +298,9 @@ y6  | 0.11 | 0.26 | 0.43 | 0.51 | 0.43 | 0.26 | 0.12 | 0.04 | 0.01
 y7  | 0.05 | 0.11 | 0.19 | 0.22 | 0.19 | 0.11 | 0.05 | 0.02 |  0.0
 y8  | 0.02 | 0.04 | 0.06 | 0.07 | 0.06 | 0.04 | 0.02 |  0.0 |  0.0
 
-sheet Cash
+=end sheet
+
+=sheet Cash
 
 Item     | Change
 ---------|---------
@@ -286,7 +312,9 @@ Rent     | -£60.00
 Interest | -£12.00
 Grants   | £38.00
 
-sheet Planets
+=end sheet
+
+=sheet Planets
 
 Planet  | Distance [au] | Period | Mass
 --------|---------------|--------|------
@@ -297,7 +325,9 @@ Mars    | 1.52e0        |   1.88 | 0.107
 Jupiter | 5.2e0         |  11.86 | 317.8
 Saturn  | 9.58e0        |  29.46 |  95.2
 
-sheet Air
+=end sheet
+
+=sheet Air
 
 Gas            | Percent
 ---------------|--------
@@ -306,7 +336,9 @@ Oxygen         |  20.95%
 Argon          |   0.93%
 Carbon dioxide |   0.04%
 
-sheet Spiral
+=end sheet
+
+=sheet Spiral
 
 N  | Z               | Re       | Im
 ---|-----------------|----------|---------
@@ -335,3 +367,5 @@ N  | Z               | Re       | Im
 22 |  0.105+0.0345i· |   0.105· |  0.0345·
 23 | 0.0818+0.0580i· |  0.0818· |  0.0580·
 24 | 0.0552+0.0720i· |  0.0552· |  0.0720·
+
+=end sheet

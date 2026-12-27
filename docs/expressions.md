@@ -468,14 +468,15 @@ Passengers |> filter(Survived == 1) |> sort(Age) |> select(Name, Age) |> head(5)
   order they came in, and an empty cell sorts first ascending and last
   descending
 
-`sheet Name := …` makes a sheet of one (see [the format](format.md)). Two
+`=sheet Name := …` makes a sheet of one (see [the format](format.md)). Two
 more stages make rows of their own rather than keeping some of a sheet's,
 so each is the whole of a sheet's formula, and what comes after it is
 written over that sheet by name:
 
 ```omx
-sheet ByRegion := Sales |> group_by(Region) |> agg(Revenue.sum(), Orders := Item.len())
-sheet Best     := ByRegion |> sort(Revenue_sum, desc) |> head(1)
+=sheet ByRegion := Sales |> group_by(Region) |> agg(Revenue.sum(), Orders := Item.len())
+
+=sheet Best     := ByRegion |> sort(Revenue_sum, desc) |> head(1)
 ```
 
 - `group_by(keys) |> agg(aggregates)`: a row for each value of the key
@@ -701,7 +702,7 @@ A function is always called with brackets, even with no argument: `x.sum()`, `5.
   `is_first_distinct()` and `is_last_distinct()`, of a column or a vector,
   or of this row's cell, `Name.is_duplicated()`, which is answered among the
   column's. An empty cell is a value of its own here
-- Maths: `abs round floor ceil sqrt exp ln log10 log2 sin cos tan arcsinh arccosh arctanh` and more, and the constants `pi tau e c gn planck hbar kB NA R qe G me au ly ld`, which a column, constant or sheet of the same name replaces
+- Maths: `abs round floor ceil sqrt exp ln log10 log2 sin cos tan arcsinh arccosh arctanh` and more, and the constants `pi tau e phi c gn planck hbar kB NA R qe G me au ly ld`, which a column, constant or sheet of the same name replaces
   `exp`, `ln`, `log10`, `log2` and the trigonometric functions cast their
   argument to a `Float` as `x.Float()` does, so `sin(true)` is `sin(1)`,
   and `ln('20')` is `ln(20)`; a date or a duration is an error. These take a `Complex`

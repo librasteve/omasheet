@@ -20,8 +20,8 @@ use omasheet_omx::ast::{BinOp, Expr, ExprKind, Lit, UnOp};
 use omasheet_omx::colfmt::{DurationStyle, Format, closing};
 use omasheet_omx::date::{self, Style};
 use omasheet_omx::file::{
-    FileAst, PLOT_KEYS, PLOT_KINDS, PlotDecl, SchemaLine, SheetDecl, ident_len, parse_file,
-    split_cells,
+    FileAst, NoteTarget, PLOT_KEYS, PLOT_KINDS, PlotDecl, SchemaLine, SheetDecl, ident_len,
+    note_links, parse_file, split_cells,
 };
 use omasheet_omx::parser::parse_expr;
 use omasheet_omx::style::{Block as Outline, Style as CellStyle, outline};
@@ -44,7 +44,7 @@ pub const PAGED_ROWS: usize = 10_000;
 const SUMMARY_ROWS: usize = if cfg!(test) { 100 } else { 16_384 };
 
 /// A fresh file: one small empty sheet to type into.
-pub const BLANK: &str = "sheet Sheet1\n\n| A   | B   | C   | D   | E   |\n| --- | --- | --- | --- | --- |\n|     |     |     |     |     |\n|     |     |     |     |     |\n|     |     |     |     |     |\n|     |     |     |     |     |\n|     |     |     |     |     |\n";
+pub const BLANK: &str = "=sheet Sheet1\n\n| A   | B   | C   | D   | E   |\n| --- | --- | --- | --- | --- |\n|     |     |     |     |     |\n|     |     |     |     |     |\n|     |     |     |     |     |\n|     |     |     |     |     |\n|     |     |     |     |     |\n\n=end sheet\n";
 
 #[derive(Debug, Default, Clone)]
 pub struct Snapshot {
@@ -458,7 +458,7 @@ fn consts_line(line: &str) -> Option<String> {
 fn const_format_in(text: &str) -> String {
     for line in text.lines() {
         let t = line.trim_start();
-        if t.starts_with("sheet ") || t.starts_with("view ") {
+        if t.starts_with("=sheet") || t.starts_with("=view") || t.starts_with("=plot") {
             break;
         }
         if let Some(f) = consts_line(line) {
@@ -1453,6 +1453,75 @@ fn put(edits: &mut Vec<Edit>, text: &str, span: Span, new: String) {
     if text.get(s..e).is_some_and(|old| old != new) {
         edits.push((s, e, new));
     }
+}
+
+/// `text` with the links in its notes put through `map`. One to what is
+/// gone is left as it is, for lint to warn of.
+fn retarget_links(text: &str, map: &dyn Fn(&NoteTarget) -> Option<NoteTarget>) -> String {
+    let ast = parse_file(text, 0, &mut Vec::new());
+    let mut out = text.to_string();
+    for note in ast.notes.iter().rev() {
+        let (start, end) = (note.span.start as usize, note.span.end as usize);
+        for link in note_links(&text[start..end]).into_iter().rev() {
+            let at = start + link.target.start..start + link.target.end;
+            let Some(old) = NoteTarget::parse(&text[at.clone()]) else {
+                continue;
+            };
+            if let Some(new) = map(&old).filter(|new| *new != old) {
+                out.replace_range(at, &new.text());
+            }
+        }
+    }
+    out
+}
+
+/// `text` with each note's target put through `map`: `Some` of another
+/// target rewrites the note's opening line, `None` takes the note out.
+fn retarget_notes(text: &str, map: &dyn Fn(&NoteTarget) -> Option<NoteTarget>) -> String {
+    let text = &retarget_links(text, map);
+    let ast = parse_file(text, 0, &mut Vec::new());
+    let mut out = text.to_string();
+    for note in ast.notes.iter().rev() {
+        let Some(old) = NoteTarget::parse(&note.target) else {
+            continue;
+        };
+        let new = map(&old);
+        if new.as_ref() == Some(&old) {
+            continue;
+        }
+        let first = out[..note.span.start as usize]
+            .rfind('\n')
+            .map_or(0, |k| k + 1);
+        match new {
+            Some(new) => {
+                let eol = out[first..].find('\n').map_or(out.len(), |k| first + k);
+                let line = &out[first..eol];
+                let Some(open) = line.find('[') else { continue };
+                let mut depth = 0;
+                let close = line[open..].char_indices().find_map(|(i, c)| {
+                    match c {
+                        '[' => depth += 1,
+                        ']' => depth -= 1,
+                        _ => {}
+                    }
+                    (depth == 0).then_some(open + i)
+                });
+                if let Some(close) = close {
+                    out.replace_range(first + open + 1..first + close, &new.text());
+                }
+            }
+            None => {
+                let end = note.span.end as usize;
+                let mut end = out[end..].find('\n').map_or(out.len(), |k| end + k + 1);
+                // A blank line that followed it goes too.
+                if out[end..].starts_with('\n') {
+                    end += 1;
+                }
+                out.replace_range(first..end, "");
+            }
+        }
+    }
+    out
 }
 
 /// `text` with `edits` made, and the sheets they fall in lined up again.
@@ -3229,6 +3298,82 @@ impl Document {
         &self.snapshot
     }
 
+    /// The file's notes, in the order written: each one's target as it is
+    /// written between the brackets, and its text.
+    pub fn notes(&self) -> Vec<(String, String)> {
+        self.ast()
+            .notes
+            .iter()
+            .map(|n| (n.target.clone(), n.text.clone()))
+            .collect()
+    }
+
+    /// Give what `target` (`Sales`, `Sales.Revenue`, `Sales[;3]`,
+    /// `Sales[Revenue;3]`, or empty for the file) says: a note is made or
+    /// changed, or taken out where `text` is empty. One line is written as a
+    /// one-liner, more as a block. A new note goes just over its sheet.
+    pub fn set_note(&mut self, target: &str, text: &str) -> Result<(), String> {
+        let Some(parsed) = NoteTarget::parse(target) else {
+            return Err(format!("`{target}` is not what a note can be about"));
+        };
+        let text = text.trim_matches(['\n', '\r']);
+        if text.lines().any(|l| l.trim() == "=end note") {
+            return Err("a note cannot hold a line `=end note`".into());
+        }
+        let ast = self.ast();
+        let sheet = parsed.sheet().map(str::to_string);
+        if let Some(name) = &sheet
+            && !ast.sheets.iter().any(|t| &t.name == name)
+        {
+            return Err(format!("there is no sheet `{name}`"));
+        }
+        let key = parsed.text();
+        let same: Vec<_> = ast
+            .notes
+            .iter()
+            .filter(|n| NoteTarget::parse(&n.target).is_some_and(|t| t.text() == key))
+            .collect();
+        let written = if text.trim().is_empty() {
+            String::new()
+        } else if text.contains('\n') {
+            format!("=note[{key}]\n\n{text}\n\n=end note\n")
+        } else {
+            format!("=note[{key}] {}\n", text.trim())
+        };
+        let written = if key.is_empty() {
+            written.replacen("=note[]", "=note", 1)
+        } else {
+            written
+        };
+        let mut out = self.text.clone();
+        let line_start = |t: &str, at: usize| t[..at].rfind('\n').map_or(0, |k| k + 1);
+        let line_after = |t: &str, at: usize| t[at..].find('\n').map_or(t.len(), |k| at + k + 1);
+        // Every note of the target goes, the first one's place taking the new text.
+        for (k, n) in same.iter().enumerate().rev() {
+            let (a, b) = (
+                line_start(&out, n.span.start as usize),
+                line_after(&out, n.span.end as usize),
+            );
+            out.replace_range(a..b, if k == 0 { &written } else { "" });
+        }
+        if same.is_empty() && !written.is_empty() {
+            let at = match ast.sheets.iter().find(|t| Some(&t.name) == sheet.as_ref()) {
+                Some(decl) => line_start(&out, decl.span.start as usize),
+                None => 0,
+            };
+            // Under the notes already over the sheet, and before the sheet,
+            // with a blank line over it.
+            let gap = if at > 0 && !out[..at].ends_with("\n\n") {
+                "\n"
+            } else {
+                ""
+            };
+            out.insert_str(at, &format!("{gap}{written}\n"));
+        }
+        self.commit(out);
+        Ok(())
+    }
+
     /// The names of the file's plots, in the order written.
     pub fn plots(&self) -> Vec<String> {
         self.engine
@@ -3259,17 +3404,29 @@ impl Document {
     /// The SVG of the plot `name`, drawn `size` pixels wide and high, or why
     /// it cannot be. Its ink is `currentColor`.
     pub fn plot_svg(&self, name: &str, size: (u32, u32)) -> Result<String, String> {
+        self.plot_svg_view(name, size, omasheet_plot::View::default())
+    }
+
+    /// As [`Doc::plot_svg`], of a contour plot zoomed and panned to `view`.
+    pub fn plot_svg_view(
+        &self,
+        name: &str,
+        size: (u32, u32),
+        view: omasheet_plot::View,
+    ) -> Result<String, String> {
         let engine = self.engine.as_ref().ok_or("the file has no calculation")?;
         let program = engine.program();
         let plot = crate::plot::find(program, name)
             .ok_or_else(|| format!("the file has no plot `{name}`"))?;
-        crate::plot::svg(engine, program, plot, Some(size)).map_err(|diags| {
-            diags
-                .iter()
-                .map(|d| d.message.clone())
-                .collect::<Vec<_>>()
-                .join("; ")
-        })
+        crate::plot::draw_view(engine, program, plot, Some(size), view)
+            .map(|(svg, _)| svg)
+            .map_err(|diags| {
+                diags
+                    .iter()
+                    .map(|d| d.message.clone())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
     }
 
     /// The cell plot `name`, drawn `size` pixels wide and high, stands for at
@@ -3281,10 +3438,22 @@ impl Document {
         x: f64,
         y: f64,
     ) -> Option<(String, usize, usize)> {
+        self.plot_cell_at_view(name, size, omasheet_plot::View::default(), x, y)
+    }
+
+    /// As [`Doc::plot_cell_at`], of a plot zoomed and panned to `view`.
+    pub fn plot_cell_at_view(
+        &self,
+        name: &str,
+        size: (u32, u32),
+        view: omasheet_plot::View,
+        x: f64,
+        y: f64,
+    ) -> Option<(String, usize, usize)> {
         let engine = self.engine.as_ref()?;
         let program = engine.program();
         let plot = crate::plot::find(program, name)?;
-        let (_, hits) = crate::plot::draw(engine, program, plot, Some(size)).ok()?;
+        let (_, hits) = crate::plot::draw_view(engine, program, plot, Some(size), view).ok()?;
         let hit = hits
             .iter()
             .filter(|h| x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h)
@@ -3545,8 +3714,31 @@ impl Document {
         }
         let mut lines: Vec<&str> = self.text.split_inclusive('\n').collect();
         let line_at = lines.iter().position(|l| consts_line(l).is_some());
+        // The line goes after the comments and notes that open the file.
+        let mut in_note = false;
         let first = lines.iter().position(|l| {
             let t = l.trim();
+            if in_note {
+                in_note = t != "=end note";
+                return false;
+            }
+            if let Some(rest) = t.strip_prefix("=note") {
+                let mut depth = 0;
+                let mut tail = rest;
+                for (i, ch) in rest.char_indices() {
+                    match ch {
+                        '[' => depth += 1,
+                        ']' => depth -= 1,
+                        _ => {}
+                    }
+                    if depth == 0 && ch == ']' {
+                        tail = &rest[i + 1..];
+                        break;
+                    }
+                }
+                in_note = tail.trim().is_empty();
+                return false;
+            }
             !t.is_empty() && !t.starts_with("//")
         });
         let new = format!("consts [{want}]\n");
@@ -3619,6 +3811,17 @@ impl Document {
     }
 
     /// Replace the text as one undoable step. Returns whether it changed.
+    /// `commit`, with the notes' targets put through `map` first, so that a
+    /// note keeps pointing at what it was about.
+    fn commit_following(
+        &mut self,
+        text: String,
+        map: &dyn Fn(&NoteTarget) -> Option<NoteTarget>,
+    ) -> bool {
+        let text = retarget_notes(&text, map);
+        self.commit(text)
+    }
+
     fn commit(&mut self, text: String) -> bool {
         if text == self.text {
             return false;
@@ -3680,7 +3883,13 @@ impl Document {
             } else {
                 "\n\n"
             };
-            text.insert_str(end, &format!("{head}{lines}"));
+            // A view on a line alone is closed, now it has lines of its own.
+            let close = if decl.end_line.is_none() {
+                "\n=end view\n"
+            } else {
+                ""
+            };
+            text.insert_str(end, &format!("{head}{lines}{close}"));
             done = true;
         }
         done && self.commit(text)
@@ -4840,12 +5049,26 @@ impl Document {
 
     /// Insert `count` empty rows before row `at`.
     pub fn insert_rows(&mut self, sheet: usize, at: usize, count: usize) -> bool {
-        self.edit_grid(sheet, |grid| {
+        let name = self.snapshot.sheets.get(sheet).map(|t| t.name.clone());
+        let text = self.grid_edited(&self.text, sheet, |grid| {
             let at = at.min(grid.rows.len());
             for _ in 0..count {
                 let blank = grid.blank_row();
                 grid.rows.insert(at, (None, blank));
             }
+        });
+        let Some(text) = text else { return false };
+        let name = name.unwrap_or_default();
+        self.commit_following(text, &|t| {
+            Some(match t {
+                NoteTarget::Row(s, r) if *s == name && *r >= at => {
+                    NoteTarget::Row(s.clone(), r + count)
+                }
+                NoteTarget::Cell(s, c, r) if *s == name && *r >= at => {
+                    NoteTarget::Cell(s.clone(), c.clone(), r + count)
+                }
+                other => other.clone(),
+            })
         })
     }
 
@@ -4869,11 +5092,27 @@ impl Document {
             })
             .collect();
         let followed = self.followed_to(sheet, true, &place, n - count);
+        let name = self.snapshot.sheets.get(sheet).map(|t| t.name.clone());
         let text = self.grid_edited(&followed, sheet, |grid| {
             grid.rows.drain(first..end.min(grid.rows.len()));
         });
+        let name = name.unwrap_or_default();
+        let moved = |s: &String, r: usize| -> Option<usize> {
+            match (*s == name, r) {
+                (false, r) => Some(r),
+                (true, r) if r < first => Some(r),
+                (true, r) if r < end => None,
+                (true, r) => Some(r - count),
+            }
+        };
         match text {
-            Some(text) => self.commit(text),
+            Some(text) => self.commit_following(text, &|t| match t {
+                NoteTarget::Row(s, r) => moved(s, *r).map(|r| NoteTarget::Row(s.clone(), r)),
+                NoteTarget::Cell(s, c, r) => {
+                    moved(s, *r).map(|r| NoteTarget::Cell(s.clone(), c.clone(), r))
+                }
+                other => Some(other.clone()),
+            }),
             None => false,
         }
     }
@@ -4958,7 +5197,15 @@ impl Document {
             };
             text
         };
-        self.commit(text);
+        let sheet_name = snap.name.clone();
+        self.commit_following(text, &|t| match t {
+            NoteTarget::Column(s, c) | NoteTarget::Cell(s, c, _)
+                if *s == sheet_name && names.contains(c) =>
+            {
+                None
+            }
+            other => Some(other.clone()),
+        });
         Ok(())
     }
 
@@ -5166,7 +5413,16 @@ impl Document {
                 text = grid.write(decl, &text);
             }
         }
-        self.commit(text);
+        let sheet_name = self.snapshot.sheets[sheet].name.clone();
+        self.commit_following(text, &|t| match t {
+            NoteTarget::Column(s, c) if *s == sheet_name && *c == old => {
+                Some(NoteTarget::Column(s.clone(), new.clone()))
+            }
+            NoteTarget::Cell(s, c, r) if *s == sheet_name && *c == old => {
+                Some(NoteTarget::Cell(s.clone(), new.clone(), *r))
+            }
+            other => Some(other.clone()),
+        });
         Ok(())
     }
 
@@ -5899,7 +6155,7 @@ impl Document {
             let Some(decl) = self.sheet_decl(&ast, sheet) else {
                 return Err("there is no such sheet".into());
             };
-            let (_, end) = self.sheet_lines(decl);
+            let end = self.sheet_body_end(decl);
             let gap = if decl.computed.is_empty() { "\n" } else { "" };
             // A table that names no columns shows the file's own; one
             // formula line would stand for them all, so they are named first.
@@ -5916,6 +6172,13 @@ impl Document {
                 expr.replace('\n', " "),
                 gap2 = if schema.is_empty() { "" } else { "\n" }
             );
+            // A head on a line alone is closed, now it has lines under it.
+            let close = match (decl.end_line, decl.source.is_some()) {
+                (Some(_), _) => "",
+                (None, true) => "\n=end view\n",
+                (None, false) => "\n=end sheet\n",
+            };
+            let line = format!("{line}{close}");
             // The last line of the sheet may lack its newline.
             if end > 0 && !text[..end].ends_with('\n') {
                 text.insert(end, '\n');
@@ -6284,9 +6547,9 @@ impl Document {
         // A sheet calculated from an expression has no grid of its own:
         // its rows are the view the expression gives (D90).
         let block = match formula.map(str::trim).filter(|f| !f.is_empty()) {
-            Some(formula) => format!("sheet {name} := {formula}\n"),
+            Some(formula) => format!("=sheet {name} := {formula}\n"),
             None => format!(
-                "sheet {name}\n\n| A   | B   | C   | D   | E   |\n| --- | --- | --- | --- | --- |\n|     |     |     |     |     |\n|     |     |     |     |     |\n|     |     |     |     |     |\n"
+                "=sheet {name}\n\n| A   | B   | C   | D   | E   |\n| --- | --- | --- | --- | --- |\n|     |     |     |     |     |\n|     |     |     |     |     |\n|     |     |     |     |     |\n\n=end sheet\n"
             ),
         };
         self.insert_block(at, &name, block)
@@ -6332,7 +6595,7 @@ impl Document {
         if path.contains('\'') || path.contains('\n') {
             return Err("the file name cannot hold a quote or a line break".into());
         }
-        let block = format!("view {name} := dataframe['{path}']\n");
+        let block = format!("=view {name} := dataframe['{path}']\n");
         let mut result = Ok(());
         self.as_one(|doc| {
             result = doc.insert_block(at, &name, block.clone());
@@ -6346,7 +6609,9 @@ impl Document {
                 return;
             };
             if !lines.is_empty() {
-                let text = doc.text.replacen(&block, &format!("{block}\n{lines}"), 1);
+                let text =
+                    doc.text
+                        .replacen(&block, &format!("{block}\n{lines}\n\n=end view\n"), 1);
                 doc.commit(text);
             }
         });
@@ -6360,14 +6625,8 @@ impl Document {
         let ast = self.ast();
         let text = match self.sheet_decl(&ast, at) {
             Some(decl) => {
-                let mut start = self.line_start(decl.span.start as usize);
-                while start > 0 {
-                    let above = self.line_start(start - 1);
-                    if !self.text[above..start].starts_with("//") {
-                        break;
-                    }
-                    start = above;
-                }
+                let start = self.line_start(decl.span.start as usize);
+                let start = self.over_sheet(&self.text, start, &decl.name);
                 format!("{}{block}\n{}", &self.text[..start], &self.text[start..])
             }
             None => {
@@ -6396,7 +6655,7 @@ impl Document {
         let (kind, data) = (kind.trim(), data.trim());
         plot_control_ok("type", kind)?;
         plot_control_ok("data", data)?;
-        let block = format!("plot {name}\ntype: {kind}\ndata: {data}\n");
+        let block = format!("=plot {name}\n\ntype: {kind}\ndata: {data}\n\n=end plot\n");
         // A `data` that does not give a sheet is not kept.
         let before = compile(&self.text, 0).1.len();
         let candidate = format!("{}\n\n{block}", self.text.trim_end());
@@ -6725,7 +6984,18 @@ impl Document {
         }
         // A formula must read what it read: a name that now means something
         // else, or nothing, is a rename not to make.
-        if compile(&text, 0).1.len() != compile(&self.text, 0).1.len() {
+        // The notes follow the sheet, so they are not what is checked.
+        let follow = |t: &NoteTarget| {
+            let to = |s: &String| if *s == old { new.clone() } else { s.clone() };
+            Some(match t {
+                NoteTarget::File => NoteTarget::File,
+                NoteTarget::Sheet(s) => NoteTarget::Sheet(to(s)),
+                NoteTarget::Column(s, c) => NoteTarget::Column(to(s), c.clone()),
+                NoteTarget::Row(s, r) => NoteTarget::Row(to(s), *r),
+                NoteTarget::Cell(s, c, r) => NoteTarget::Cell(to(s), c.clone(), *r),
+            })
+        };
+        if compile(&retarget_notes(&text, &follow), 0).1.len() != compile(&self.text, 0).1.len() {
             return Err(format!(
                 "renaming to `{new}` would change what a formula refers to"
             ));
@@ -6737,7 +7007,7 @@ impl Document {
                 text = Grid::of(decl).write(decl, &text);
             }
         }
-        self.commit(text);
+        self.commit_following(text, &follow);
         Ok(())
     }
 
@@ -6749,6 +7019,7 @@ impl Document {
         let Some(decl) = self.sheet_decl(&ast, sheet) else {
             return Err("there is no such sheet".into());
         };
+        let gone = decl.name.clone();
         let (start, mut end) = self.sheet_lines(decl);
         // The blank lines under it go with it.
         while let Some(rest) = self.text[end..].split_inclusive('\n').next() {
@@ -6764,13 +7035,27 @@ impl Document {
                 text.push('\n');
             }
         }
-        self.commit(text);
+        // Its notes go with it.
+        self.commit_following(text, &|t| match t.sheet() {
+            Some(s) if s == gone => None,
+            _ => Some(t.clone()),
+        });
         Ok(())
     }
 
     /// Where a sheet's lines start, and end: its own line, its types, its
     /// rows and its formulas, up to the end of the last of them.
     fn sheet_lines(&self, decl: &SheetDecl) -> (usize, usize) {
+        self.sheet_extent(decl, true)
+    }
+
+    /// Where a sheet's lines end, not counting its `=end sheet` line: where
+    /// what is added to it goes.
+    fn sheet_body_end(&self, decl: &SheetDecl) -> usize {
+        self.sheet_extent(decl, false).1
+    }
+
+    fn sheet_extent(&self, decl: &SheetDecl, with_end: bool) -> (usize, usize) {
         let start = self.line_start(decl.span.start as usize);
         let ends = [decl.span, decl.header_line]
             .into_iter()
@@ -6778,12 +7063,62 @@ impl Document {
             .chain(decl.row_lines.iter().copied())
             .chain(decl.schema.iter().map(|l| l.span))
             .chain(decl.general.iter().map(|g| g.1))
-            .chain(decl.computed.iter().map(|c| c.expr_span));
+            .chain(decl.computed.iter().map(|c| c.expr_span))
+            .chain(decl.end_line.filter(|_| with_end));
         let last = ends.map(|s| s.end as usize).max().unwrap_or(start);
         let end = self.text[last..]
             .find('\n')
             .map_or(self.text.len(), |k| last + k + 1);
         (start, end)
+    }
+
+    /// Where what is written over the sheet `name` starts, from `start`, the
+    /// start of its line: the `//` comment lines and the notes about it
+    /// above it, with the blank lines between them. Blank lines above all
+    /// of it stay where they are.
+    fn over_sheet(&self, text: &str, start: usize, name: &str) -> usize {
+        let notes = parse_file(text, 0, &mut Vec::new()).notes;
+        let mut found = start;
+        let mut probe = start;
+        loop {
+            // Skip the blank lines directly above.
+            let mut gap = false;
+            while probe > 0 {
+                let above = text[..probe - 1].rfind('\n').map_or(0, |k| k + 1);
+                if !text[above..probe].trim().is_empty() {
+                    break;
+                }
+                probe = above;
+                gap = true;
+            }
+            if probe == 0 {
+                break;
+            }
+            let above = text[..probe - 1].rfind('\n').map_or(0, |k| k + 1);
+            // A `//` line is the sheet's only when nothing lies between.
+            if text[above..probe].trim().starts_with("//") && !gap {
+                probe = above;
+                found = above;
+                continue;
+            }
+            // A note about the sheet: a one-liner, or the end of a block.
+            let note = notes
+                .iter()
+                .find(|n| (n.span.end as usize) > above && (n.span.end as usize) <= probe);
+            match note {
+                Some(n)
+                    if NoteTarget::parse(&n.target).is_some_and(|t| t.sheet() == Some(name)) =>
+                {
+                    let first = text[..n.span.start as usize]
+                        .rfind('\n')
+                        .map_or(0, |k| k + 1);
+                    probe = first;
+                    found = first;
+                }
+                _ => break,
+            }
+        }
+        found
     }
 
     /// Move sheet `from` to be sheet `to`, with the comment written over it.
@@ -6795,14 +7130,8 @@ impl Document {
         if from == to {
             return Ok(());
         }
-        let (mut start, mut end) = self.sheet_lines(decl);
-        while start > 0 {
-            let above = self.line_start(start - 1);
-            if !self.text[above..start].starts_with("//") {
-                break;
-            }
-            start = above;
-        }
+        let (start, mut end) = self.sheet_lines(decl);
+        let start = self.over_sheet(&self.text, start, &decl.name);
         let block = self.text[start..end].trim_end().to_string() + "\n";
         // The blank lines under it go with it.
         while let Some(rest) = self.text[end..].split_inclusive('\n').next() {
@@ -6815,16 +7144,10 @@ impl Document {
         let ast = parse_file(&rest, 0, &mut Vec::new());
         let text = match ast.sheets.get(to) {
             Some(next) => {
-                let mut at = rest[..next.span.start as usize]
+                let at = rest[..next.span.start as usize]
                     .rfind('\n')
                     .map_or(0, |k| k + 1);
-                while at > 0 {
-                    let above = rest[..at - 1].rfind('\n').map_or(0, |k| k + 1);
-                    if !rest[above..at].starts_with("//") {
-                        break;
-                    }
-                    at = above;
-                }
+                let at = self.over_sheet(&rest, at, &next.name);
                 format!("{}{block}\n{}", &rest[..at], &rest[at..])
                     .trim_end()
                     .to_string()
@@ -7530,7 +7853,7 @@ mod tests {
     #[test]
     fn a_data_column_becomes_a_formula() {
         let mut doc = Document::from_text(
-            "sheet S\n\n| A | B | C |\n| - | - | - |\n| 1 | 5 | 7 |\n| 2 | 6 | 8 |\n",
+            "=sheet S\n\n| A | B | C |\n| - | - | - |\n| 1 | 5 | 7 |\n| 2 | 6 | 8 |\n\n=end sheet\n",
         );
         let before = doc.text().to_string();
         let mark = doc.undo_mark();
@@ -7549,13 +7872,13 @@ mod tests {
         assert!(doc.set_column_as_formula(0, 5, "B", "A").is_err());
         assert_eq!(doc.text(), before);
         // A sheet of one column.
-        let mut one = Document::from_text("sheet S\n\n| A |\n| - |\n| 1 |\n");
+        let mut one = Document::from_text("=sheet S\n\n| A |\n| - |\n| 1 |\n\n=end sheet\n");
         one.set_column_as_formula(0, 0, "A", "= 3").unwrap();
     }
 
     use super::*;
 
-    const SALES: &str = "// sales\nconst Rate = 20%\n\nsheet Sales\n\n| Month | Revenue | Cost | Profit | Tax |\n| ----- | ------- | ---- | ------ | --- |\n| Jan   | 100     | 60   | *      | *   |\n| Feb   | 120     | 70   | *      | *   |\n\nProfit := Revenue - Cost\nTax := Profit * Rate\n";
+    const SALES: &str = "// sales\nconst Rate = 20%\n\n=sheet Sales\n\n| Month | Revenue | Cost | Profit | Tax |\n| ----- | ------- | ---- | ------ | --- |\n| Jan   | 100     | 60   | *      | *   |\n| Feb   | 120     | 70   | *      | *   |\n\nProfit := Revenue - Cost\nTax := Profit * Rate\n\n=end sheet\n";
 
     fn col(doc: &Document, sheet: usize, col: usize) -> Vec<String> {
         doc.snapshot().sheets[sheet]
@@ -7567,14 +7890,17 @@ mod tests {
 
     #[test]
     fn a_division_by_zero_makes_a_column_left_to_its_cells_a_float() {
-        let doc =
-            Document::from_text("sheet T\n\n| U | V |\n| - | - |\n| =1/0 | 1.5 |\n| 2.5 | 2 |\n");
+        let doc = Document::from_text(
+            "=sheet T\n\n| U | V |\n| - | - |\n| =1/0 | 1.5 |\n| 2.5 | 2 |\n\n=end sheet\n",
+        );
         let columns = &doc.snapshot().sheets[0].columns;
         assert_eq!(columns[0].ty, "Float");
         assert_eq!(columns[1].ty, "Decimal");
         assert_eq!(col(&doc, 0, 0), ["Inf", "2.5"]);
         // A declared column keeps its type, and its cell is the error.
-        let doc = Document::from_text("sheet T\n\nU : Decimal\n\n| U |\n| - |\n| =1/0 |\n");
+        let doc = Document::from_text(
+            "=sheet T\n\nU : Decimal\n\n| U |\n| - |\n| =1/0 |\n\n=end sheet\n",
+        );
         assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Decimal");
     }
 
@@ -7583,17 +7909,21 @@ mod tests {
         let shown = |text: &str| col(&Document::from_text(text), 0, 0);
         // The clock form always carries its sign, zero too.
         assert_eq!(
-            shown("sheet T\n\n| A |\n| - |\n| +17:04 |\n| -00:00:30 |\n| +00:00:00 |\n"),
+            shown(
+                "=sheet T\n\n| A |\n| - |\n| +17:04 |\n| -00:00:30 |\n| +00:00:00 |\n\n=end sheet\n"
+            ),
             ["+17:04:00", "-00:00:30", "+00:00:00"]
         );
         assert_eq!(
-            shown("sheet T\n\nA : Time[%H:%M:%S]\n\n| A |\n| - |\n| 1h |\n| -30s |\n"),
+            shown(
+                "=sheet T\n\nA : Time[%H:%M:%S]\n\n| A |\n| - |\n| 1h |\n| -30s |\n\n=end sheet\n"
+            ),
             ["+01:00:00", "-00:00:30"]
         );
         // A `Duration` is ISO, however it was worked out.
         assert_eq!(
             shown(
-                "sheet T\n\n| A |\n| - |\n| = PT1H + PT30S |\n| = 2025-03-01 - 2024-03-01 |\n| = 17:05:00 + PT10S |\n"
+                "=sheet T\n\n| A |\n| - |\n| = PT1H + PT30S |\n| = 2025-03-01 - 2024-03-01 |\n| = 17:05:00 + PT10S |\n\n=end sheet\n"
             ),
             ["PT1H30S", "P365D", "17:05:10"]
         );
@@ -7602,8 +7932,8 @@ mod tests {
     #[test]
     fn a_row_of_a_calculated_sheet_is_picked_by_number() {
         let doc = Document::from_text(
-            "sheet T\n\n| N | A |\n| - | - |\n| a | 1 |\n| b | 3 |\n\n\
-             sheet S := T |> filter(A > 2)\n\nsheet P\n\n| V |\n| - |\n| = S[N; 0] |\n",
+            "=sheet T\n\n| N | A |\n| - | - |\n| a | 1 |\n| b | 3 |\n\n=end sheet\n\n\
+             =sheet S := T |> filter(A > 2)\n\n=sheet P\n\n| V |\n| - |\n| = S[N; 0] |\n\n=end sheet\n",
         );
         assert_eq!(col(&doc, 2, 0), ["b"]);
     }
@@ -7611,7 +7941,7 @@ mod tests {
     #[test]
     fn cells_are_offered_the_columns_unit() {
         let cells = |doc: &Document| col(doc, 0, 0);
-        let src = "sheet T\n\n| A |\n| - |\n| 2kg |\n| 300g |\n| 5 |\n";
+        let src = "=sheet T\n\n| A |\n| - |\n| 2kg |\n| 300g |\n| 5 |\n\n=end sheet\n";
         let mut doc = Document::from_text(src);
         assert!(doc.set_column_types(0, &[0], Some("Mass")));
         let asked = doc.unit_question().expect("asked").to_string();
@@ -7625,7 +7955,9 @@ mod tests {
         assert_eq!(doc.text(), src);
 
         // A new unit: bare numbers are converted, so as to stay the same.
-        let mut doc = Document::from_text("sheet T\n\nA : Mass\n\n| A |\n| - |\n| 2 |\n| 0.5 |\n");
+        let mut doc = Document::from_text(
+            "=sheet T\n\nA : Mass\n\n| A |\n| - |\n| 2 |\n| 0.5 |\n\n=end sheet\n",
+        );
         doc.set_column_format(0, &[0], Some("g")).unwrap();
         assert!(
             doc.unit_question()
@@ -7653,7 +7985,7 @@ mod tests {
 
         // Pence, and money of another kind, which is left.
         let mut doc = Document::from_text(
-            "sheet T\n\n| A |\n| - |\n| 0.245GBP.kWh^-1 |\n| 0.2EUR.kWh^-1 |\n",
+            "=sheet T\n\n| A |\n| - |\n| 0.245GBP.kWh^-1 |\n| 0.2EUR.kWh^-1 |\n\n=end sheet\n",
         );
         doc.set_column_types(0, &[0], Some("Quantity[GBP.kWh^-1; $p.1f]"));
         // A cell with its unit reads as it did in pence, so nothing is asked.
@@ -7669,7 +8001,9 @@ mod tests {
             ("2025-01-31", "Date", "%d/%m/%Y"),
             ("0.5", "Decimal", ".3f"),
         ] {
-            let mut doc = Document::from_text(&format!("sheet T\n\n| A |\n| - |\n| {cells} |\n"));
+            let mut doc = Document::from_text(&format!(
+                "=sheet T\n\n| A |\n| - |\n| {cells} |\n\n=end sheet\n"
+            ));
             assert!(!doc.snapshot().sheets[0].columns[0].declared);
             // Undeclared, only `general`.
             assert!(
@@ -7697,8 +8031,9 @@ mod tests {
 
     #[test]
     fn a_percent_column_takes_a_format_as_a_decimal_does() {
-        let mut doc =
-            Document::from_text("sheet T\n\nA : Percent\n\n| A |\n| - |\n| 41.667% |\n| 5% |\n");
+        let mut doc = Document::from_text(
+            "=sheet T\n\nA : Percent\n\n| A |\n| - |\n| 41.667% |\n| 5% |\n\n=end sheet\n",
+        );
         assert_eq!(doc.check_column_format(0, &[0], Some(".1f")), Ok(()));
         // A whole-number conversion is not one a percentage takes.
         assert!(doc.check_column_format(0, &[0], Some("d")).is_err());
@@ -7714,11 +8049,11 @@ mod tests {
     #[test]
     fn a_calculated_sheet_shows_a_column_of_another_as_it_is_shown() {
         let doc = Document::from_text(concat!(
-            "sheet Sales\n\nPrice : Currency[USD; $.2f]\nUnits : Integer\n\n",
-            "| Item | Price | Units |\n| - | - | - |\n| tea | 5 | 2 |\n| mug | 12.5 | 1 |\n\n",
-            "sheet Top := Sales |> sort(Price, desc) |> head(1)\n",
-            "sheet Again := Top |> select(Item, Price)\n",
-            "sheet Both := Sales |> join(Sales, Item, left)\n",
+            "=sheet Sales\n\nPrice : Currency[USD; $.2f]\nUnits : Integer\n\n",
+            "| Item | Price | Units |\n| - | - | - |\n| tea | 5 | 2 |\n| mug | 12.5 | 1 |\n\n=end sheet\n\n",
+            "=sheet Top := Sales |> sort(Price, desc) |> head(1)\n",
+            "=sheet Again := Top |> select(Item, Price)\n",
+            "=sheet Both := Sales |> join(Sales, Item, left)\n",
         ));
         let cell = |t: usize, row: usize, col: usize| {
             doc.snapshot().sheets[t].rows[row][col].display.clone()
@@ -7733,7 +8068,9 @@ mod tests {
 
     #[test]
     fn a_column_of_money_has_the_type_currency() {
-        let doc = Document::from_text("sheet T\n\n| A |\n| - |\n| $5 |\n| £3 |\n| 2EUR |\n");
+        let doc = Document::from_text(
+            "=sheet T\n\n| A |\n| - |\n| $5 |\n| £3 |\n| 2EUR |\n\n=end sheet\n",
+        );
         let column = &doc.snapshot().sheets[0].columns[0];
         assert_eq!(column.ty, "Currency");
         assert!(!column.declared);
@@ -7756,7 +8093,7 @@ mod tests {
             "= 17:05:10 - 17:05:00",
             "= 2025-03-01 - 2024-03-01",
         ] {
-            let text = format!("sheet T\n\n| A |\n| - |\n| {cells} |\n");
+            let text = format!("=sheet T\n\n| A |\n| - |\n| {cells} |\n\n=end sheet\n");
             assert_eq!(numeric(&text), [true], "{cells}");
         }
         for cells in [
@@ -7765,14 +8102,14 @@ mod tests {
             "2025-01-31T09:30",
             "= 17:05:00 + PT10S",
         ] {
-            let text = format!("sheet T\n\n| A |\n| - |\n| {cells} |\n");
+            let text = format!("=sheet T\n\n| A |\n| - |\n| {cells} |\n\n=end sheet\n");
             assert_eq!(numeric(&text), [false], "{cells}");
         }
     }
 
     #[test]
     fn a_value_written_as_a_fraction_makes_a_fraction_column() {
-        let mut doc = Document::from_text("sheet T\n\nA | B\n1 | \n2 | 1/2\n");
+        let mut doc = Document::from_text("=sheet T\n\nA | B\n1 | \n2 | 1/2\n\n=end sheet\n");
         assert!(doc.set_cell(0, 0, 1, "1/3"));
         assert_eq!(doc.snapshot().sheets[0].columns[1].ty, "Fraction");
         assert_eq!(col(&doc, 0, 1), ["1/3", "1/2"]);
@@ -7787,17 +8124,17 @@ mod tests {
         assert_eq!(doc.snapshot().sheets[0].columns[1].ty, "Decimal");
         assert_eq!(col(&doc, 0, 1), ["1/3", "0.25"]);
         // So does a whole number and a part, proper or not.
-        let doc = Document::from_text("sheet T\n\nA\n1 1/2\n5 7/3\n11/3\n");
+        let doc = Document::from_text("=sheet T\n\nA\n1 1/2\n5 7/3\n11/3\n\n=end sheet\n");
         assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Fraction");
         assert_eq!(col(&doc, 0, 0), ["3/2", "22/3", "11/3"]);
         // A decimal alone is a `Decimal`, as is a fraction in a declared one.
-        let doc = Document::from_text("sheet T\n\nA\n0.5\n0.25\n");
+        let doc = Document::from_text("=sheet T\n\nA\n0.5\n0.25\n\n=end sheet\n");
         assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Decimal");
-        let doc = Document::from_text("sheet T\n\nA : Decimal\n\nA\n1/3\n");
+        let doc = Document::from_text("=sheet T\n\nA : Decimal\n\nA\n1/3\n\n=end sheet\n");
         assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Decimal");
         // The same for a percentage: the first cell gives the type that is
         // shown, a later one widens it, and the file declares nothing (D194).
-        let mut doc = Document::from_text("sheet T\n\nA\n\n\n");
+        let mut doc = Document::from_text("=sheet T\n\nA\n\n=end sheet\n\n\n");
         assert!(doc.set_cell(0, 0, 0, "23%"));
         let column = &doc.snapshot().sheets[0].columns[0];
         assert!(!column.declared && column.ty == "Percent");
@@ -7808,7 +8145,7 @@ mod tests {
         assert_eq!(col(&doc, 0, 0), ["23%", "1/2"]);
         assert!(!doc.text().contains("Fraction"), "{}", doc.text());
         // A fraction among text is text.
-        let mut doc = Document::from_text("sheet T\n\nA\nabc\n\n");
+        let mut doc = Document::from_text("=sheet T\n\nA\nabc\n\n=end sheet\n\n");
         assert!(doc.set_cell(0, 1, 0, "1/3"));
         assert!(!doc.text().contains("Fraction"), "{}", doc.text());
     }
@@ -7817,22 +8154,25 @@ mod tests {
     fn a_number_too_big_for_a_decimal_makes_its_column_a_fraction() {
         // `10**100` is typed an `Integer` before it is worked out, and is the
         // exact fraction it comes to once it is: the column says so.
-        let doc = Document::from_text("sheet T\n\n| N |\n| - |\n| = 10**100 |\n| = 2 |\n");
+        let doc =
+            Document::from_text("=sheet T\n\n| N |\n| - |\n| = 10**100 |\n| = 2 |\n\n=end sheet\n");
         let column = &doc.snapshot().sheets[0].columns[0];
         assert_eq!(column.ty, "Fraction");
         assert!(!column.declared);
         // Small enough, it stays what it was.
-        let doc = Document::from_text("sheet T\n\n| N |\n| - |\n| = 10**3 |\n");
+        let doc = Document::from_text("=sheet T\n\n| N |\n| - |\n| = 10**3 |\n\n=end sheet\n");
         assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Integer");
         // A column that declares a Decimal is not widened: it refuses.
-        let doc = Document::from_text("sheet T\n\nN : Decimal\n\n| N |\n| - |\n| = 10**100 |\n");
+        let doc = Document::from_text(
+            "=sheet T\n\nN : Decimal\n\n| N |\n| - |\n| = 10**100 |\n\n=end sheet\n",
+        );
         assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Decimal");
         assert!(!doc.snapshot().problems.is_empty());
     }
 
     #[test]
     fn a_decimal_column_takes_no_places_from_the_picker() {
-        let mut doc = Document::from_text("sheet T\n\n| N |\n| - |\n| 1.25 |\n");
+        let mut doc = Document::from_text("=sheet T\n\n| N |\n| - |\n| 1.25 |\n\n=end sheet\n");
         assert!(!doc.set_column_types(0, &[0], Some("Decimal[6]")));
         assert!(doc.set_column_types(0, &[0], Some("Decimal")));
         assert_eq!(doc.snapshot().sheets[0].columns[0].ty, "Decimal");
@@ -7842,8 +8182,9 @@ mod tests {
 
     #[test]
     fn a_fraction_is_shown_whole_and_has_nothing_for_the_footer() {
-        let doc =
-            Document::from_text("sheet T\n\nN : Fraction\n\n| N |\n| - |\n| 1/10001 |\n| 1/2 |\n");
+        let doc = Document::from_text(
+            "=sheet T\n\nN : Fraction\n\n| N |\n| - |\n| 1/10001 |\n| 1/2 |\n\n=end sheet\n",
+        );
         let rows = &doc.snapshot().sheets[0].rows;
         assert_eq!(rows[0][0].display, "1/10001");
         assert_eq!(rows[0][0].exact, None);
@@ -7854,7 +8195,7 @@ mod tests {
     /// the sequence `seq`.
     fn seq(seq: &str, rows: usize) -> Vec<String> {
         let cells = "| * |\n".repeat(rows);
-        let text = format!("sheet S\n\n| N |\n| - |\n{cells}\nN := {seq}\n");
+        let text = format!("=sheet S\n\n| N |\n| - |\n{cells}\nN := {seq}\n\n=end sheet\n");
         let doc = Document::from_text(&text);
         assert!(
             doc.snapshot().problems.is_empty(),
@@ -7866,7 +8207,9 @@ mod tests {
 
     #[test]
     fn filters_are_steps_to_undo_and_redo() {
-        let mut doc = Document::from_text("sheet S\n\nA : Integer\n\n| A |\n| - |\n| 1 |\n| 2 |\n");
+        let mut doc = Document::from_text(
+            "=sheet S\n\nA : Integer\n\n| A |\n| - |\n| 1 |\n| 2 |\n\n=end sheet\n",
+        );
         assert!(doc.set_filters("{\"S\":{\"A\":\"* > 1\"}}"));
         assert!(!doc.set_filters("{\"S\":{\"A\":\"* > 1\"}}"));
         assert!(doc.set_filters("{}"));
@@ -8036,7 +8379,8 @@ mod tests {
     #[test]
     fn a_sequence_that_cannot_be_worked_out_is_reported() {
         let bad = |seq: &str| {
-            let text = format!("sheet S\n\n| N |\n| - |\n| * |\n| * |\n\nN := {seq}\n");
+            let text =
+                format!("=sheet S\n\n| N |\n| - |\n| * |\n| * |\n\nN := {seq}\n\n=end sheet\n");
             let doc = Document::from_text(&text);
             doc.snapshot()
                 .problems
@@ -8053,7 +8397,7 @@ mod tests {
     fn a_quantity_column_is_set_right() {
         let doc = Document::from_text(include_str!("../../examples/showcase/codata.omx"));
         let t = &doc.snapshot().sheets[0];
-        assert_eq!(t.name, "Constants");
+        assert_eq!(t.name, "CODATA2022");
         for (r, row) in t.rows.iter().enumerate() {
             assert!(row[2].numeric, "row {r}: {:?}", row[2].display);
         }
@@ -8061,7 +8405,9 @@ mod tests {
         assert_eq!((c.ty.as_str(), c.declared), ("Quantity", true), "{c:?}");
         assert_eq!(c.unit, "", "{c:?}");
         // The pane can set the unit-less format on it and take it off.
-        let mut doc = Document::from_text("sheet S\n\nV : Quantity\n\n| V |\n| --- |\n| 5kg |\n");
+        let mut doc = Document::from_text(
+            "=sheet S\n\nV : Quantity\n\n| V |\n| --- |\n| 5kg |\n\n=end sheet\n",
+        );
         assert_eq!(doc.set_column_format(0, &[0], Some("; .10g")), Ok(()));
         assert!(
             doc.text().contains("V : Quantity[; .10g]"),
@@ -8069,7 +8415,8 @@ mod tests {
             doc.text()
         );
         // A quantity shown cut says its whole value in the footer.
-        let mut cut = Document::from_text("sheet S\n\n| V |\n| --- |\n| = 1m / 3 |\n");
+        let mut cut =
+            Document::from_text("=sheet S\n\n| V |\n| --- |\n| = 1m / 3 |\n\n=end sheet\n");
         let cell = &cut.snapshot().sheets[0].rows[0][0];
         assert!(cell.exact.is_some(), "{cell:?}");
         let _ = &mut cut;
@@ -8094,7 +8441,7 @@ mod tests {
 
     #[test]
     fn sorting_rearranges_the_rows_in_one_undoable_step() {
-        let file = "sheet T\n\nName | N\nb | 2\na | 3\nc |\nd | 2\n";
+        let file = "=sheet T\n\nName | N\nb | 2\na | 3\nc |\nd | 2\n\n=end sheet\n";
         let mut doc = Document::from_text(file);
         // Ascending: the empty cell first, the tie in the order it came.
         doc.sort_rows(0, 1, false).expect("sorts");
@@ -8124,12 +8471,13 @@ mod tests {
 
     #[test]
     fn a_calculated_sheet_is_sorted_by_its_expression() {
-        let file = "sheet T\n\nName | N\nb | 2\na | 3\nc | 1\n\nsheet V := T |> head(3)\n";
+        let file =
+            "=sheet T\n\nName | N\nb | 2\na | 3\nc | 1\n\n=end sheet\n\n=sheet V := T |> head(3)\n";
         let mut doc = Document::from_text(file);
         doc.sort_rows(1, 1, true).expect("sorts");
         assert!(
             doc.text()
-                .contains("sheet V := T |> head(3) |> sort(N, desc)"),
+                .contains("=sheet V := T |> head(3) |> sort(N, desc)"),
             "{}",
             doc.text()
         );
@@ -8138,7 +8486,7 @@ mod tests {
         doc.sort_rows(1, 0, false).expect("sorts");
         assert!(
             doc.text()
-                .contains("sheet V := T |> head(3) |> sort(Name)\n"),
+                .contains("=sheet V := T |> head(3) |> sort(Name)\n"),
             "{}",
             doc.text()
         );
@@ -8152,7 +8500,7 @@ mod tests {
 
     #[test]
     fn clearing_a_unit_leaves_a_quantity_with_none() {
-        let text = "sheet T\n\nW : Mass[g]\n\n| W |\n| - |\n| 5 |\n";
+        let text = "=sheet T\n\nW : Mass[g]\n\n| W |\n| - |\n| 5 |\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         // The type alone keeps the unit that is in its format; clearing it
         // takes the format as well.
@@ -8164,12 +8512,12 @@ mod tests {
 
     #[test]
     fn a_formula_column_takes_a_type_and_a_format_even_on_a_view() {
-        let text = "sheet T\n\nA | B\n1 | *\n2 | *\n\nB := A * 2\n";
+        let text = "=sheet T\n\nA | B\n1 | *\n2 | *\n\nB := A * 2\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         assert!(doc.set_column_types(0, &[1], Some("Decimal")));
         assert_eq!(doc.set_column_format(0, &[1], Some(".2f")), Ok(()));
         assert!(doc.text().contains("B : Decimal[.2f]"), "{}", doc.text());
-        let v = "view P := dataframe['titanic.parquet']\n\nFare : Float\n\nDouble := Fare * 2\n";
+        let v = "=view P := dataframe['titanic.parquet']\n\nFare : Float\n\nDouble := Fare * 2\n\n=end view\n";
         let mut doc = Document::from_text(v);
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
         assert!(doc.set_column_types(0, &[1], Some("Float")));
@@ -8185,7 +8533,7 @@ mod tests {
 
     #[test]
     fn decorators_move_among_the_columns_of_a_view() {
-        let text = "view Passengers := dataframe['titanic.parquet']\n\nName : String\nPclass : Integer\nFare : Float\n\nDouble := Fare * 2\n";
+        let text = "=view Passengers := dataframe['titanic.parquet']\n\nName : String\nPclass : Integer\nFare : Float\n\nDouble := Fare * 2\n\n=end view\n";
         let mut doc = Document::from_text(text);
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
         let names = |d: &Document| -> Vec<String> {
@@ -8224,7 +8572,7 @@ mod tests {
 
     #[test]
     fn a_decorator_on_a_view_can_be_renamed_and_the_data_cannot() {
-        let text = "view Passengers := dataframe['titanic.parquet']\n\nName : String\nFare : Float\n\nDouble := Fare * 2\nTriple := Double + Fare\n";
+        let text = "=view Passengers := dataframe['titanic.parquet']\n\nName : String\nFare : Float\n\nDouble := Fare * 2\nTriple := Double + Fare\n\n=end view\n";
         let mut doc = Document::from_text(text);
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
         assert!(doc.rename_column(0, 1, "Price").is_err());
@@ -8239,7 +8587,7 @@ mod tests {
 
     #[test]
     fn a_decorator_on_a_view_takes_a_formula_and_the_data_does_not() {
-        let text = "view Passengers := dataframe['titanic.parquet']\n\nName : String\nFare : Float\n\nDouble := Fare * 2\n";
+        let text = "=view Passengers := dataframe['titanic.parquet']\n\nName : String\nFare : Float\n\nDouble := Fare * 2\n\n=end view\n";
         let mut doc = Document::from_text(text);
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
         let names: Vec<_> = doc.snapshot().sheets[0]
@@ -8263,7 +8611,7 @@ mod tests {
             doc.text()
         );
         // A sheet calculated from an expression has no cell of its own.
-        let calc = format!("{text}\nsheet Top := Passengers |> head(2)\n");
+        let calc = format!("{text}\n\n=sheet Top := Passengers |> head(2)\n");
         let mut doc = Document::from_text(&calc);
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
         assert!(doc.read_only_cell(1, 0).is_some());
@@ -8271,8 +8619,7 @@ mod tests {
 
     #[test]
     fn the_source_row_of_a_sorted_view_is_the_file_row() {
-        let table =
-            "view Passengers := dataframe['titanic.parquet']\n\nName : String\nFare : Float\n";
+        let table = "=view Passengers := dataframe['titanic.parquet']\n\nName : String\nFare : Float\n\n=end view\n";
         let mut doc = Document::from_text(table);
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
         // Unsorted, the row shown is the row of the file.
@@ -8309,7 +8656,7 @@ mod tests {
 
     #[test]
     fn a_table_is_sorted_in_the_grid_alone() {
-        let table = "view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n";
+        let table = "=view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\n=end view\n";
         let mut doc = Document::from_text(table);
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
         doc.sort_rows(0, 5, true).expect("sorts");
@@ -8336,7 +8683,7 @@ mod tests {
 
     #[test]
     fn a_table_sort_is_a_step_to_undo_and_redo() {
-        let text = "view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\nsheet Notes\n\nA\n1\n";
+        let text = "=view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\n=end view\n\n=sheet Notes\n\nA\n1\n\n=end sheet\n";
         let base = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
         // Held whole, and paged as a big table is.
         for paged in [false, true] {
@@ -8395,7 +8742,7 @@ mod tests {
 
     #[test]
     fn a_filter_holds_through_a_sort() {
-        let file = "sheet T\n\nName : Text\nN : Decimal[.2f]\n\n| Name | N |\n| --- | --- |\n| Coffee | -0.04 |\n| Cake | 0.0 |\n| Tea | 2.25 |\n";
+        let file = "=sheet T\n\nName : Text\nN : Decimal[.2f]\n\n| Name | N |\n| --- | --- |\n| Coffee | -0.04 |\n| Cake | 0.0 |\n| Tea | 2.25 |\n\n=end sheet\n";
         let mut doc = Document::from_text(file);
         let f = vec![("N".to_string(), "* > 1".to_string())];
         assert_eq!(doc.shown_rows(0, &f), Ok(vec![2]));
@@ -8407,7 +8754,7 @@ mod tests {
 
     #[test]
     fn a_filter_shows_the_rows_its_expressions_are_true_of() {
-        let file = "sheet T\n\nName | N\nb | 2\na | 10\nc |\nd | 2\n";
+        let file = "=sheet T\n\nName | N\nb | 2\na | 10\nc |\nd | 2\n\n=end sheet\n";
         let doc = Document::from_text(file);
         let shown = |filters: &[(&str, &str)]| {
             let filters: Vec<(String, String)> = filters
@@ -8469,7 +8816,7 @@ mod tests {
 
     #[test]
     fn a_paged_table_shows_what_a_held_one_does() {
-        let text = "view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\nTwice := Fare * 2\n\nsheet Firsts := Passengers |> filter(Pclass == 1)\n";
+        let text = "=view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\nTwice := Fare * 2\n\n=end view\n\n=sheet Firsts := Passengers |> filter(Pclass == 1)\n";
         let base = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
         let mut held = Document::from_text(text);
         held.set_base(base);
@@ -8535,7 +8882,7 @@ mod tests {
 
     #[test]
     fn a_paged_summary_answers_as_a_held_one_reading_only_what_is_selected() {
-        let text = "view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\nTwice := Fare * 2\n\nsheet Firsts := Passengers |> filter(Pclass == 1)\n";
+        let text = "=view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\nTwice := Fare * 2\n\n=end view\n\n=sheet Firsts := Passengers |> filter(Pclass == 1)\n";
         let base = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
         let mut held = Document::from_text(text);
         held.set_base(base);
@@ -8599,7 +8946,7 @@ mod tests {
             &file,
         )
         .unwrap();
-        let text = "view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\n\nTwice := Fare * 2\n";
+        let text = "=view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\n\nTwice := Fare * 2\n\n=end view\n";
         let mut doc = Document::from_text(text);
         doc.set_base(&dir);
         doc.set_paged_rows(100);
@@ -8654,7 +9001,7 @@ mod tests {
             &file,
         )
         .unwrap();
-        let text = "view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\n\nTwice := Fare * 2\n";
+        let text = "=view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\n\nTwice := Fare * 2\n\n=end view\n";
         let mut doc = Document::from_text(text);
         doc.set_base(&dir);
         doc.set_paged_rows(100);
@@ -8688,7 +9035,7 @@ mod tests {
             .with_row_group_size(Some(1_000))
             .finish(&mut frame)
             .unwrap();
-        let mut doc = Document::from_text("view T := dataframe['n.parquet']\n");
+        let mut doc = Document::from_text("=view T := dataframe['n.parquet']\n");
         doc.set_base(&dir);
         doc.set_paged_rows(100);
         let read = |doc: &Document| doc.engine.as_ref().unwrap().rows_read();
@@ -8743,7 +9090,7 @@ mod tests {
             .with_row_group_size(Some(1_000))
             .finish(&mut frame)
             .unwrap();
-        let mut doc = Document::from_text("view T := dataframe['six.parquet']\n");
+        let mut doc = Document::from_text("=view T := dataframe['six.parquet']\n");
         doc.set_base(&dir);
         doc.set_paged_rows(100);
         let read = |doc: &Document| doc.engine.as_ref().unwrap().rows_read();
@@ -8840,7 +9187,7 @@ mod tests {
         write("one.parquet", rows);
         let text = |file: &str| {
             format!(
-                "view T := dataframe['{file}']\n\nI : Integer\nF : Float\nD : Date\nM : Decimal\nE : Float\nZ : Float\n\n\
+                "=view T := dataframe['{file}']\n\nI : Integer\nF : Float\nD : Date\nM : Decimal\nE : Float\nZ : Float\n\n=end view\n\n\
                  const SumI = T.I.sum()\nconst MeanI = T.I.mean()\nconst MinI = T.I.min()\n\
                  const MaxI = T.I.max()\nconst CountI = T.I.count()\nconst LenI = T.I.len()\n\
                  const SumF = T.F.sum()\nconst MeanF = T.F.mean()\nconst MinF = T.F.min()\n\
@@ -8902,7 +9249,7 @@ mod tests {
             .with_row_group_size(Some(1_000))
             .finish(&mut frame)
             .unwrap();
-        let text = "view T := dataframe['n.parquet']\n\nN : Integer\n\nTwice := N * 2\nThrice := Twice + N\n";
+        let text = "=view T := dataframe['n.parquet']\n\nN : Integer\n\nTwice := N * 2\nThrice := Twice + N\n\n=end view\n";
         let mut doc = Document::from_text(text);
         doc.set_base(&dir);
         doc.set_paged_rows(100);
@@ -8966,7 +9313,7 @@ mod tests {
             &file,
         )
         .unwrap();
-        let text = "view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\nTwice := Fare * 2\n";
+        let text = "=view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\nTwice := Fare * 2\n\n=end view\n";
         let open = || {
             let mut doc = Document::from_text(text);
             doc.set_base(&dir);
@@ -9104,11 +9451,11 @@ mod tests {
         let titanic = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
         let cases = [
             (
-                "view T := dataframe['edge.parquet']\n",
+                "=view T := dataframe['edge.parquet']\n",
                 dir.to_str().unwrap(),
             ),
             (
-                "view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\nTwice := Fare * 2\n",
+                "=view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\nTwice := Fare * 2\n\n=end view\n",
                 titanic,
             ),
         ];
@@ -9149,7 +9496,7 @@ mod tests {
     #[test]
     fn a_filter_takes_any_function_of_its_cell() {
         let d = Document::from_text(
-            "fn Big(x) = x > 2\n\nsheet T\n\n| N | G |\n| --- | --- |\n| 1 | 51.5,-0.1 |\n| 3 | 151,-33 |\n",
+            "fn Big(x) = x > 2\n\n=sheet T\n\n| N | G |\n| --- | --- |\n| 1 | 51.5,-0.1 |\n| 3 | 151,-33 |\n\n=end sheet\n",
         );
         for (column, filter, rows) in [
             ("N", "*.sqrt() > 1", vec![1]),
@@ -9169,11 +9516,11 @@ mod tests {
         let titanic = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples");
         let cases = [
             (
-                "view T := dataframe['edge.parquet']\n",
+                "=view T := dataframe['edge.parquet']\n",
                 dir.to_str().unwrap(),
             ),
             (
-                "view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\nTwice := Fare * 2\n",
+                "=view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\nTwice := Fare * 2\n\n=end view\n",
                 titanic,
             ),
         ];
@@ -9257,7 +9604,7 @@ mod tests {
             .finish(&mut frame)
             .unwrap();
         for paged in [false, true] {
-            let mut doc = Document::from_text("view T := dataframe['units.parquet']\n");
+            let mut doc = Document::from_text("=view T := dataframe['units.parquet']\n");
             doc.set_base(dir.to_str().unwrap());
             if paged {
                 doc.set_paged_rows(1);
@@ -9298,7 +9645,7 @@ mod tests {
             csv.push_str(&format!("{i},{}.5\n", i * 2));
         }
         std::fs::write(dir.join("p.csv"), &csv).unwrap();
-        let mut doc = Document::from_text("view T := dataframe['p.csv']\n");
+        let mut doc = Document::from_text("=view T := dataframe['p.csv']\n");
         doc.set_base(dir.to_str().unwrap());
         assert_eq!(doc.add_plot("P", "line", "T"), Ok(()));
         assert_eq!(doc.plot_columns("P"), vec!["id", "amount"]);
@@ -9331,7 +9678,7 @@ mod tests {
             ));
         }
         std::fs::write(dir.join("x.csv"), &csv).unwrap();
-        let text = "view T := dataframe['x.csv']\n";
+        let text = "=view T := dataframe['x.csv']\n";
         let open = |screen: bool| {
             let mut doc = if screen {
                 Document::on_screen(text, Style::ISO, Names::default())
@@ -9427,7 +9774,7 @@ mod tests {
         );
         std::fs::write(dir.join("book.json"), book).unwrap();
         let text =
-            "view T := dataframe['book.json#Rows']\n\nview U := dataframe['book.json#Other']\n";
+            "=view T := dataframe['book.json#Rows']\n\n=view U := dataframe['book.json#Other']\n";
         let open = |screen: bool| {
             let mut doc = if screen {
                 Document::on_screen(text, Style::ISO, Names::default())
@@ -9496,7 +9843,7 @@ mod tests {
         );
         // A sheet that is not there is a diagnostic, not a panic.
         let missing = {
-            let mut doc = Document::from_text("view T := dataframe['book.json#Nope']\n");
+            let mut doc = Document::from_text("=view T := dataframe['book.json#Nope']\n");
             doc.set_base(&dir);
             doc
         };
@@ -9517,7 +9864,7 @@ mod tests {
             std::fs::write(dir.join("a.csv"), csv).unwrap();
         };
         write(5_000, 1);
-        let text = "view T := dataframe['a.csv']\n\nN : Integer\nX : Decimal\n\n\
+        let text = "=view T := dataframe['a.csv']\n\nN : Integer\nX : Decimal\n\n=end view\n\n\
                     const SumN = T.N.sum()\nconst SumX = T.X.sum()\nconst MaxN = T.N.max()\n";
         let mut doc = Document::from_text(text);
         doc.set_base(&dir);
@@ -9594,13 +9941,15 @@ mod tests {
 
     #[test]
     fn a_mistake_in_one_sheet_leaves_a_table_its_rows() {
-        let table = "view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n";
+        let table = "=view Passengers := dataframe['titanic.parquet']\n\nSurvived : Integer\nPclass : Integer\nName : String\nSex : String\nAge : Float\nFare : Float\nSiblings : Integer from 'Siblings/Spouses Aboard'\nParents : Integer from 'Parents/Children Aboard'\n\n=end view\n";
         let mut doc = Document::from_text(table);
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
         let rows = doc.snapshot().sheets[0].rows.len();
         assert_eq!(rows, 887);
         // A sheet beside it that cannot be calculated.
-        let wrong = format!("{table}\nsheet Dearest := Passengers |> sort(Nothing)\n");
+        let wrong = format!(
+            "{table}\n\n=sheet Dearest := Passengers |> sort(Nothing)\n\n=end view\n\n=end view\n"
+        );
         assert!(doc.set_text(&wrong));
         assert!(!doc.snapshot().problems.is_empty());
         let passengers = doc
@@ -9630,8 +9979,7 @@ mod tests {
 
     #[test]
     fn a_prefixed_value_does_not_set_a_column_type() {
-        let text =
-            "sheet Regs\n\n| Name | Addr |\n| ---- | ---- |\n| a    |      |\n| b    |      |\n";
+        let text = "=sheet Regs\n\n| Name | Addr |\n| ---- | ---- |\n| a    |      |\n| b    |      |\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         // The first cell gives the type that is shown, and the file says
         // nothing about it: only a type line or setting the type does
@@ -9652,13 +10000,15 @@ mod tests {
         assert_eq!(col(&doc, 0, 1), ["0xff", "#ERROR"]);
         assert!(doc.text().contains("| 255 "), "{}", doc.text());
         // A number entered in a `Binary` column is written in binary.
-        let mut doc = Document::from_text("sheet T\n\nA : Binary\n\n| A |\n| - |\n|   |\n");
+        let mut doc =
+            Document::from_text("=sheet T\n\nA : Binary\n\n| A |\n| - |\n|   |\n\n=end sheet\n");
         assert!(doc.set_cell(0, 0, 0, "0b1111"));
         assert_eq!(col(&doc, 0, 0), ["0b1111"]);
         // A cell of a declared `Hex` column is edited in hex, a negative one
         // so that it reads back (D132).
-        let doc =
-            Document::from_text("sheet T\n\nA : Hex\n\n| A    |\n| ---- |\n| 0xff |\n| -0x1 |\n");
+        let doc = Document::from_text(
+            "=sheet T\n\nA : Hex\n\n| A    |\n| ---- |\n| 0xff |\n| -0x1 |\n\n=end sheet\n",
+        );
         let rows = &doc.snapshot().sheets[0].rows;
         assert_eq!(
             (rows[0][0].source.as_str(), rows[1][0].source.as_str()),
@@ -9672,7 +10022,7 @@ mod tests {
 
     #[test]
     fn deleting_rows_and_columns_keeps_what_formulas_count_to() {
-        let text = "sheet T\n\n| A | B | C |\n| - | - | - |\n| 1 | = [A; 2] |  |\n| 2 | = [A; 0..3].sum() |  |\n| 3 | = [A; 1..3].sum() |  |\n| 4 | = [2; 0] |  |\n";
+        let text = "=sheet T\n\n| A | B | C |\n| - | - | - |\n| 1 | = [A; 2] |  |\n| 2 | = [A; 0..3].sum() |  |\n| 3 | = [A; 1..3].sum() |  |\n| 4 | = [2; 0] |  |\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         assert!(doc.delete_rows(0, 1, 1));
         let out = doc.text();
@@ -9691,9 +10041,13 @@ mod tests {
 
     #[test]
     fn a_formula_past_its_domain_makes_the_column_complex() {
-        let doc = Document::from_text("sheet T\n\nX | R\n--|--\n-4 | *\n4 | *\n\nR := sqrt(X)\n");
+        let doc = Document::from_text(
+            "=sheet T\n\nX | R\n--|--\n-4 | *\n4 | *\n\nR := sqrt(X)\n\n=end sheet\n",
+        );
         assert_eq!(doc.snapshot().sheets[0].columns[1].ty, "Complex");
-        let doc = Document::from_text("sheet T\n\nX | R\n--|--\n4 | *\n9 | *\n\nR := sqrt(X)\n");
+        let doc = Document::from_text(
+            "=sheet T\n\nX | R\n--|--\n4 | *\n9 | *\n\nR := sqrt(X)\n\n=end sheet\n",
+        );
         assert_eq!(doc.snapshot().sheets[0].columns[1].ty, "Float");
     }
 
@@ -9705,7 +10059,7 @@ mod tests {
         assert!(doc.set_column_types(0, &[2], Some("Decimal")));
         assert!(
             doc.text()
-                .contains("sheet Sales\n\nCost : Decimal\n\n| Month | Revenue")
+                .contains("=sheet Sales\n\nCost : Decimal\n\n| Month | Revenue")
         );
         let column = &doc.snapshot().sheets[0].columns[2];
         assert!(column.declared && column.ty == "Decimal");
@@ -9727,7 +10081,7 @@ mod tests {
         assert!(doc.set_column_types(0, &[0, 3], None));
         assert!(
             doc.text()
-                .contains("sheet Sales\n\nCost   : Decimal\n\n| Month | ")
+                .contains("=sheet Sales\n\nCost   : Decimal\n\n| Month | ")
         );
         assert!(doc.set_column_types(0, &[1, 2], None));
         assert_eq!(doc.text(), SALES);
@@ -9739,7 +10093,7 @@ mod tests {
     #[test]
     fn a_column_of_quantities_is_set_formatted_and_says_its_unit() {
         // add-si-units: a kind of quantity is a column type, its format a unit.
-        let src = "sheet S\n\n| Weight |\n| ------ |\n| 5kg |\n| 300g |\n";
+        let src = "=sheet S\n\n| Weight |\n| ------ |\n| 5kg |\n| 300g |\n\n=end sheet\n";
         let mut doc = Document::from_text(src);
         assert_eq!(doc.snapshot().sheets[0].columns[0].unit, "");
         assert!(doc.set_column_types(0, &[0], Some("Mass")));
@@ -9831,12 +10185,12 @@ mod tests {
 
     #[test]
     fn a_whole_sheet_is_declared_general_keeping_its_units_and_formats() {
-        let src = "sheet S\n\nL : Length[mm]\nM : Mass\nN : Decimal[.2f]\n\n| L | M | N | T |\n| - | - | - | - |\n| 5 | 2 | 1.5 | a |\n";
+        let src = "=sheet S\n\nL : Length[mm]\nM : Mass\nN : Decimal[.2f]\n\n| L | M | N | T |\n| - | - | - | - |\n| 5 | 2 | 1.5 | a |\n\n=end sheet\n";
         let mut doc = Document::from_text(src);
         assert!(!doc.sheet_general(0));
         assert_eq!(doc.set_sheet_general(0, true), Ok(()));
         let text = doc.text().to_string();
-        assert!(text.starts_with("sheet S[general]\n"), "{text}");
+        assert!(text.starts_with("=sheet S[general]\n"), "{text}");
         // The columns are as they were: the sheet says, and a format of a
         // column's own is kept.
         assert!(
@@ -9849,7 +10203,7 @@ mod tests {
         assert_eq!(doc.set_sheet_general(0, false), Ok(()));
         // Cleared, the types and units stay.
         let text = doc.text().to_string();
-        assert!(text.starts_with("sheet S\n"), "{text}");
+        assert!(text.starts_with("=sheet S\n"), "{text}");
         assert!(
             text.contains("L : Length[mm]\nM : Mass\nN : Decimal[.2f]\n"),
             "{text}"
@@ -9879,7 +10233,7 @@ mod tests {
 
     #[test]
     fn a_unit_in_the_row_is_said_apart_from_its_number() {
-        let src = "sheet S\n\nA : Mass[g; v]\nB : Mass[g]\nC : Quantity[; .3g]\n\n| A | B | C |\n| - | - | - |\n| 5kg | 5kg | 2m |\n";
+        let src = "=sheet S\n\nA : Mass[g; v]\nB : Mass[g]\nC : Quantity[; .3g]\n\n| A | B | C |\n| - | - | - |\n| 5kg | 5kg | 2m |\n\n=end sheet\n";
         let doc = Document::from_text(src);
         let row = &doc.snapshot().sheets[0].rows[0];
         assert_eq!(row[0].display, "5000g");
@@ -9892,7 +10246,7 @@ mod tests {
 
     #[test]
     fn a_type_and_its_unit_are_set_in_one_step() {
-        let src = "sheet S\n\n| Dose |\n| ---- |\n| 5mg |\n| 2g |\n";
+        let src = "=sheet S\n\n| Dose |\n| ---- |\n| 5mg |\n| 2g |\n\n=end sheet\n";
         let mut doc = Document::from_text(src);
         assert!(doc.set_column_types(0, &[0], Some("Mass[mg]")));
         assert!(doc.text().contains("Dose : Mass[mg]"), "{}", doc.text());
@@ -9930,7 +10284,7 @@ mod tests {
         assert_eq!(unit_spec("kN").unwrap(), "Force[kN]");
         assert!(unit_spec("furlong").unwrap_err().contains("not a unit"));
         // A column of text becomes a column of the kind, whatever it was.
-        let src = "sheet S\n\nDose : String\n\n| Dose |\n| ---- |\n| 5mg |\n";
+        let src = "=sheet S\n\nDose : String\n\n| Dose |\n| ---- |\n| 5mg |\n\n=end sheet\n";
         let mut doc = Document::from_text(src);
         assert!(doc.set_column_types(0, &[0], Some(&unit_spec("mg").unwrap())));
         assert!(doc.text().contains("Dose : Mass[mg]"), "{}", doc.text());
@@ -10033,7 +10387,7 @@ mod tests {
             assert!(offered.iter().all(|f| f.0 != "general"), "{ty}");
         }
         // And Apply takes every one of them.
-        let src = "sheet S\n\nDue : Date\n\n| Due |\n| --- |\n| 2025-01-31 |\n";
+        let src = "=sheet S\n\nDue : Date\n\n| Due |\n| --- |\n| 2025-01-31 |\n\n=end sheet\n";
         let mut doc = Document::from_text(src);
         for (format, _) in format_suggestions("Date", "") {
             assert!(
@@ -10041,7 +10395,7 @@ mod tests {
                 "{format}"
             );
         }
-        let src = "sheet S\n\nDone : Boolean\n\n| Done |\n| ---- |\n| true |\n";
+        let src = "=sheet S\n\nDone : Boolean\n\n| Done |\n| ---- |\n| true |\n\n=end sheet\n";
         let mut doc = Document::from_text(src);
         for (format, _) in format_suggestions("Boolean", "") {
             assert!(
@@ -10053,7 +10407,7 @@ mod tests {
 
     #[test]
     fn a_format_is_checked_without_being_set() {
-        let src = "sheet S\n\nDue : Date\nMass : Mass\n\n| Due | Mass |\n| --- | ---- |\n| 2025-01-31 | 5kg |\n";
+        let src = "=sheet S\n\nDue : Date\nMass : Mass\n\n| Due | Mass |\n| --- | ---- |\n| 2025-01-31 | 5kg |\n\n=end sheet\n";
         let doc = Document::from_text(src);
         assert!(doc.check_column_format(0, &[0], Some("%d %b %Y")).is_ok());
         assert!(doc.check_column_format(0, &[0], None).is_ok());
@@ -10069,7 +10423,7 @@ mod tests {
     #[test]
     fn a_quantity_among_text_stays_a_quantity_set_as_a_number() {
         // A column of mixed kinds takes no type, and a cell keeps its own.
-        let src = "sheet S\n\n| V |\n| ------ |\n| 5m |\n| hello |\n| 3kg |\n";
+        let src = "=sheet S\n\n| V |\n| ------ |\n| 5m |\n| hello |\n| 3kg |\n\n=end sheet\n";
         let doc = Document::from_text(src);
         let snap = doc.snapshot();
         assert_eq!(snap.sheets[0].columns[0].ty, "");
@@ -10082,7 +10436,10 @@ mod tests {
     #[test]
     fn a_format_stays_with_a_type_that_takes_it() {
         let src = SALES
-            .replace("sheet Sales\n\n", "sheet Sales\n\nCost : Decimal['.2f]\n\n")
+            .replace(
+                "=sheet Sales\n\n",
+                "=sheet Sales\n\nCost : Decimal['.2f]\n\n",
+            )
             .replace("| 60   |", "| 60.0 |")
             .replace("| 70   |", "| 70.0 |")
             .replace("Tax := Profit * Rate", "Tax := Revenue * Rate");
@@ -10099,7 +10456,7 @@ mod tests {
 
     #[test]
     fn a_text_column_is_set_clipped_or_wrapped() {
-        let src = "sheet T\n\nName : String\n\nName | N\nlong text | 1\n";
+        let src = "=sheet T\n\nName : String\n\nName | N\nlong text | 1\n\n=end sheet\n";
         let mut doc = Document::from_text(src);
         assert!(doc.set_column_format(0, &[0], Some("wrap")).is_ok());
         assert!(doc.text().contains("Name : String[wrap]\n"));
@@ -10120,7 +10477,7 @@ mod tests {
 
     #[test]
     fn a_formatted_column_shows_its_format() {
-        let src = "sheet T\n\nA : Decimal['.2f]\nB : Integer[#x]\n\nA         | B   | C\n12345.678 | 255 | 12345.678\n";
+        let src = "=sheet T\n\nA : Decimal['.2f]\nB : Integer[#x]\n\nA         | B   | C\n12345.678 | 255 | 12345.678\n\n=end sheet\n";
         let doc = Document::with_style(src, Style::ISO.numbers(',', '.'));
         let snap = doc.snapshot();
         assert!(snap.problems.is_empty());
@@ -10136,7 +10493,7 @@ mod tests {
 
     #[test]
     fn a_date_column_shows_its_format() {
-        let src = "sheet T\n\nDue : Date[%a %d %b %Y]\nAt : Clock[%I:%M %p]\nWhen : Datetime[%d/%m %H:%M %%]\n\nDue        | At    | When\n2025-01-31 | 17:05 | 2025-01-31T09:30:15\n";
+        let src = "=sheet T\n\nDue : Date[%a %d %b %Y]\nAt : Clock[%I:%M %p]\nWhen : Datetime[%d/%m %H:%M %%]\n\nDue        | At    | When\n2025-01-31 | 17:05 | 2025-01-31T09:30:15\n\n=end sheet\n";
         let doc = Document::from_text(src);
         let snap = doc.snapshot();
         assert!(snap.problems.is_empty(), "{:?}", snap.problems);
@@ -10152,7 +10509,7 @@ mod tests {
 
     #[test]
     fn a_date_format_shows_the_files_zone() {
-        let src = "zone Europe/London\n\nsheet T\n\nAt : Datetime[%H:%M %Z %z %s]\n\nAt\n2025-07-01T12:00\n2025-01-01T12:00\n";
+        let src = "zone Europe/London\n\n=sheet T\n\nAt : Datetime[%H:%M %Z %z %s]\n\nAt\n2025-07-01T12:00\n2025-01-01T12:00\n\n=end sheet\n";
         let doc = Document::from_text(src);
         assert!(doc.snapshot().problems.is_empty());
         assert_eq!(
@@ -10163,7 +10520,7 @@ mod tests {
 
     #[test]
     fn a_date_format_is_set_and_kept() {
-        let src = "sheet T\n\nDue : Date\n\nDue\n2025-01-31\n";
+        let src = "=sheet T\n\nDue : Date\n\nDue\n2025-01-31\n\n=end sheet\n";
         let mut doc = Document::from_text(src);
         assert_eq!(
             doc.set_column_format(0, &[0], Some("%d %H")),
@@ -10207,7 +10564,7 @@ mod tests {
         assert!(doc.set_column_format(0, &[1, 2], Some("05d")).is_ok());
         assert!(
             doc.text()
-                .contains("sheet Sales\n\nRevenue : Integer[05d]\nCost    : Integer[05d]\n\n"),
+                .contains("=sheet Sales\n\nRevenue : Integer[05d]\nCost    : Integer[05d]\n\n"),
             "{}",
             doc.text()
         );
@@ -10224,7 +10581,7 @@ mod tests {
 
     #[test]
     fn a_scientific_column_takes_the_plus_minus_format() {
-        let src = "sheet T\n\nLength : Scientific\n\nLength\n11 ± 0.0816\n10.5(3)\n";
+        let src = "=sheet T\n\nLength : Scientific\n\nLength\n11 ± 0.0816\n10.5(3)\n\n=end sheet\n";
         let mut doc = Document::from_text(src);
         // With no format, each value is in the concise form.
         assert_eq!(col(&doc, 0, 0), ["1.1000(82)e1", "1.050(30)e1"]);
@@ -10288,7 +10645,7 @@ mod tests {
         assert!(doc.text().contains("// sales\nconst Rate = 20%"));
         assert!(
             doc.text()
-                .ends_with("Profit := Revenue - Cost\nTax := Profit * Rate\n")
+                .ends_with("Profit := Revenue - Cost\nTax := Profit * Rate\n\n=end sheet\n")
         );
     }
 
@@ -10373,7 +10730,8 @@ mod tests {
 
     #[test]
     fn the_built_in_constants_are_listed_after_the_files_and_give_way_to_them() {
-        let doc = Document::from_text("const c = 3\n\nsheet T\n\n| X |\n| - |\n| 1 |\n");
+        let doc =
+            Document::from_text("const c = 3\n\n=sheet T\n\n| X |\n| - |\n| 1 |\n\n=end sheet\n");
         let snap = doc.snapshot();
         let own: Vec<_> = snap.consts.iter().filter(|c| !c.builtin).collect();
         assert_eq!(own.len(), 1);
@@ -10388,7 +10746,7 @@ mod tests {
     #[test]
     fn constants_can_be_deleted() {
         let mut doc = Document::from_text(
-            "const A = 1\nconst B = 2\nconst C = 3\n\nsheet T\n\n| X |\n| - |\n| 1 |\n",
+            "const A = 1\nconst B = 2\nconst C = 3\n\n=sheet T\n\n| X |\n| - |\n| 1 |\n\n=end sheet\n",
         );
         doc.delete_const(1).unwrap();
         let names: Vec<_> = doc
@@ -10403,13 +10761,13 @@ mod tests {
         assert!(doc.delete_all_consts());
         assert!(doc.snapshot().consts.iter().all(|c| c.builtin));
         assert_eq!(doc.snapshot().sheets.len(), 1);
-        assert!(doc.text().starts_with("sheet T"), "{:?}", doc.text());
+        assert!(doc.text().starts_with("=sheet T\n"), "{:?}", doc.text());
     }
 
     #[test]
     fn renaming_a_column_follows_its_references() {
         let text = format!(
-            "{SALES}\nsheet Top\n\nKind | Value                                 | Revenue\nSum  | = Sales.Revenue.sum()                 | *\nBig  | = Sales[Revenue; Revenue > 100].sum() | *\n\nRevenue := Value\n"
+            "{SALES}\n\n=sheet Top\n\nKind | Value                                 | Revenue\nSum  | = Sales.Revenue.sum()                 | *\nBig  | = Sales[Revenue; Revenue > 100].sum() | *\n\nRevenue := Value\n\n=end sheet\n"
         );
         let mut doc = Document::from_text(&text);
         let before = col(&doc, 0, 3);
@@ -10443,8 +10801,9 @@ mod tests {
         assert!(doc.rename_column(0, 1, "Rate").is_err());
         assert!(doc.rename_column(0, 1, "bad name").is_err());
         // `Value` inside `Sales[...]` would be captured by the renamed column.
-        let capture =
-            format!("{SALES}\nsheet Top\n\nValue\n100\n\nN := Sales[; Revenue > Value].len()\n");
+        let capture = format!(
+            "{SALES}\n\n=sheet Top\n\nValue\n100\n\nN := Sales[; Revenue > Value].len()\n\n=end sheet\n"
+        );
         let mut other = Document::from_text(&capture);
         assert!(other.rename_column(0, 1, "Value").is_err());
         assert_eq!(other.text(), capture);
@@ -10459,7 +10818,7 @@ mod tests {
     fn functions_are_listed_and_follow_a_renamed_column() {
         let text = "// Everything sold.\nfn Sold() = Sales.Revenue.sum()\nfn Net(a, b) = a - b\n\n"
             .to_string()
-            + "sheet Sales\n\nMonth | Revenue | Cost | Profit\nJan   | 100     | 60   | *\n\nProfit := Net(Revenue, Cost)\n";
+            + "=sheet Sales\n\nMonth | Revenue | Cost | Profit\nJan   | 100     | 60   | *\n\nProfit := Net(Revenue, Cost)\n\n=end sheet\n";
         let mut doc = Document::from_text(&text);
         assert!(doc.snapshot().problems.is_empty());
         let funcs = &doc.snapshot().funcs;
@@ -10480,7 +10839,7 @@ mod tests {
         // There is no text behind a cell of such a sheet and no row of its
         // own to change, so every edit of it is refused and the file is left
         // as it was.
-        let text = "sheet Data\n\n| Month | Revenue |\n| ----- | ------- |\n| Jan   | 10000   |\n| Feb   | 12000   |\n\nsheet Analysis\n\nTwice := Data[Revenue; *] * 2\n";
+        let text = "=sheet Data\n\n| Month | Revenue |\n| ----- | ------- |\n| Jan   | 10000   |\n| Feb   | 12000   |\n\n=end sheet\n\n=sheet Analysis\n\nTwice := Data[Revenue; *] * 2\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         assert!(doc.snapshot().problems.is_empty());
         assert_eq!(col(&doc, 1, 0), ["20000", "24000"]);
@@ -10508,7 +10867,7 @@ mod tests {
         doc.add_computed(1, "Half", "Thrice / 6").unwrap();
         assert_eq!(
             doc.text(),
-            "sheet Data\n\n| Month | Revenue |\n| ----- | ------- |\n| Jan   | 10000   |\n| Feb   | 12000   |\n\nsheet Analysis\n\nThrice := Data[Revenue; *] * 3\nHalf := Thrice / 6\n"
+            "=sheet Data\n\n| Month | Revenue |\n| ----- | ------- |\n| Jan   | 10000   |\n| Feb   | 12000   |\n\n=end sheet\n\n=sheet Analysis\n\nThrice := Data[Revenue; *] * 3\nHalf := Thrice / 6\n\n=end sheet\n"
         );
         assert_eq!(col(&doc, 1, 1), ["5000/1", "6000/1"]);
         assert!(doc.snapshot().problems.is_empty());
@@ -10526,9 +10885,9 @@ mod tests {
 
     #[test]
     fn columns_can_be_deleted() {
-        let text = "const Rate = 20%\n\nsheet Sales\n\nCost : Int\nRevenue : Int\n\n\
+        let text = "const Rate = 20%\n\n=sheet Sales\n\nCost : Int\nRevenue : Int\n\n\
                     | Month | Revenue | Cost | Note       | Profit | Tax |\n| ----- | ------- | ---- | ---------- | ------ | --- |\n| Jan   | 100     | 60   | a          | *      | *   |\n| Feb   | 120     | 70   | = [*-1; *] | *      | *   |\n\n\
-                    Profit := Revenue - Cost\nTax := Profit * Rate\n";
+                    Profit := Revenue - Cost\nTax := Profit * Rate\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         let names = |doc: &Document| -> Vec<String> {
             let columns = &doc.snapshot().sheets[0].columns;
@@ -10596,11 +10955,11 @@ mod tests {
         assert!(doc.delete_columns(0, 5, 2).is_err());
         assert_eq!(doc.text(), text);
         // Down to one column, an empty cell is still a row.
-        let mut two = Document::from_text("sheet T\n\nA | B\n  | 1\nx | 2\n");
+        let mut two = Document::from_text("=sheet T\n\nA | B\n  | 1\nx | 2\n\n=end sheet\n");
         two.delete_columns(0, 1, 1).unwrap();
         assert_eq!(
             two.text(),
-            "sheet T\n\n| A   |\n| --- |\n|     |\n| x   |\n"
+            "=sheet T\n\n| A   |\n| --- |\n|     |\n| x   |\n\n=end sheet\n"
         );
         assert_eq!(two.snapshot().sheets[0].rows.len(), 2);
     }
@@ -10621,8 +10980,8 @@ mod tests {
 
     #[test]
     fn a_kind_of_text_says_which_cell_does_not_read_as_one() {
-        let text = "sheet Contacts\n\nContact : Email\n\n\
-                    Contact | Note\nname@example.com | a\nnope | b\n";
+        let text = "=sheet Contacts\n\nContact : Email\n\n\
+                    Contact | Note\nname@example.com | a\nnope | b\n\n=end sheet\n";
         let doc = Document::from_text(text);
         let rows = &doc.snapshot().sheets[0].rows;
         assert_eq!(rows[0][0].display, "name@example.com");
@@ -10645,9 +11004,9 @@ mod tests {
 
     #[test]
     fn a_failed_conversion_is_gone_to_at_the_row_that_failed() {
-        let text = "sheet Contacts\n\n\
+        let text = "=sheet Contacts\n\n\
                     Written | Checked\nname@example.com | *\nnope | *\nalso bad | *\n\n\
-                    Checked := Written.Email()\n";
+                    Checked := Written.Email()\n\n=end sheet\n";
         let doc = Document::from_text(text);
         let rows = &doc.snapshot().sheets[0].rows;
         assert_eq!(rows[0][1].display, "name@example.com");
@@ -10665,11 +11024,11 @@ mod tests {
         // The longitude and latitude with a point read as one in a column
         // with no type, by the parts they have; a pair of whole numbers or a
         // number with a comma in it stays text.
-        let text = "sheet T\n\n\
+        let text = "=sheet T\n\n\
              Where | Other | Kind\n\
              -0.1278,51.5074 | 1,000 | *\n\
              2.3522, 48.8566 | 3,4 | *\n\n\
-             Kind := Where.type()\n";
+             Kind := Where.type()\n\n=end sheet\n";
         let doc = Document::from_text(text);
         let sheet = &doc.snapshot().sheets[0];
         let types: Vec<&str> = sheet.columns.iter().map(|c| c.ty.as_str()).collect();
@@ -10677,7 +11036,9 @@ mod tests {
         assert_eq!(sheet.rows[1][0].display, "2.3522,48.8566");
         assert_eq!(sheet.rows[0][2].display, "GPS");
         // Three parts is a `GPS_PointXYZ`, four a `GPS_PointXYZM`.
-        let doc = Document::from_text("sheet T\n\nA | B\n-0.1,51.5,35.2 | -0.1,51.5,35.2,12.0\n");
+        let doc = Document::from_text(
+            "=sheet T\n\nA | B\n-0.1,51.5,35.2 | -0.1,51.5,35.2,12.0\n\n=end sheet\n",
+        );
         let types: Vec<String> = doc.snapshot().sheets[0]
             .columns
             .iter()
@@ -10686,7 +11047,7 @@ mod tests {
         assert_eq!(types, ["GPS_PointXYZ", "GPS_PointXYZM"]);
         // Its parts are angles in degrees.
         let doc = Document::from_text(
-            "sheet T\n\nWhere | Lat | Back\n-0.1278,51.5074 | * | *\n\nLat := Where.lat() + 1°\nBack := Lat - 1° == Where.lat()\n",
+            "=sheet T\n\nWhere | Lat | Back\n-0.1278,51.5074 | * | *\n\nLat := Where.lat() + 1°\nBack := Lat - 1° == Where.lat()\n\n=end sheet\n",
         );
         let row = &doc.snapshot().sheets[0].rows[0];
         assert_eq!(row[1].display, "52.5074°");
@@ -10694,7 +11055,7 @@ mod tests {
         // A declared column refuses a point out of range, and one of the
         // wrong number of parts.
         let doc = Document::from_text(
-            "sheet T\n\nWhere : GPS\n\n| Where |\n| ----- |\n| 0,51 |\n| 0.0,91.0 |\n| 0,51,3 |\n",
+            "=sheet T\n\nWhere : GPS\n\n| Where |\n| ----- |\n| 0,51 |\n| 0.0,91.0 |\n| 0,51,3 |\n\n=end sheet\n",
         );
         let rows = &doc.snapshot().sheets[0].rows;
         assert_eq!(rows[0][0].display, "0.0,51.0");
@@ -10735,7 +11096,7 @@ mod tests {
             .finish(&mut frame)
             .unwrap();
         let mut doc = Document::from_text(
-            "view P := dataframe['p.parquet']\n\nPos : GPS\nWhere : GPS_PointXYZ from Lon, Lat, Alt\nFlat : GPS from Lon, Lat\n",
+            "=view P := dataframe['p.parquet']\n\nPos : GPS\nWhere : GPS_PointXYZ from Lon, Lat, Alt\nFlat : GPS from Lon, Lat\n\n=end view\n",
         );
         doc.set_base(dir.to_str().unwrap());
         let rows = &doc.snapshot().sheets[0].rows;
@@ -10753,10 +11114,10 @@ mod tests {
 
     #[test]
     fn a_column_of_addresses_offers_the_kind_of_text_it_holds() {
-        let text = "sheet T\n\n\
+        let text = "=sheet T\n\n\
              Contact | Site | Ref | Mixed | Count\n\
              a@example.com | https://example.com | 7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f | a@example.com | 7\n\
-             b@example.co.uk | https://example.org/x | 00000000-0000-0000-0000-000000000000 | nope | 12\n";
+             b@example.co.uk | https://example.org/x | 00000000-0000-0000-0000-000000000000 | nope | 12\n\n=end sheet\n";
         let doc = Document::from_text(text);
         let shown: Vec<&str> = doc.snapshot().sheets[0]
             .columns
@@ -10774,31 +11135,31 @@ mod tests {
 
     #[test]
     fn an_empty_cell_does_not_stop_a_kind_of_text_being_offered() {
-        let text = "sheet T\n\n\
+        let text = "=sheet T\n\n\
                     Contact | Link\n\
                     a@example.com | mailto:a@example.com\n\
-                    | mailto:b@example.com\n";
+                    | mailto:b@example.com\n\n=end sheet\n";
         let doc = Document::from_text(text);
         let ty = |c: usize| doc.snapshot().sheets[0].columns[c].ty.clone();
         assert_eq!(ty(0), "Email");
         // A `mailto:` address reads as both, and the web address wins.
         assert_eq!(ty(1), "Url");
         // A column with nothing in it says nothing.
-        let empty = Document::from_text("sheet T\n\nA | B\n| \n");
+        let empty = Document::from_text("=sheet T\n\nA | B\n| \n\n=end sheet\n");
         assert_eq!(empty.snapshot().sheets[0].columns[0].ty, "");
     }
 
     #[test]
     fn the_formula_of_a_calculated_sheet_is_edited_as_a_columns_is() {
-        let text = "sheet Sales\n\nMonth | Revenue\nJan | 100\nFeb | 120\nMar | 150\n\n\
-                    sheet Top := Sales |> head(1)\n";
+        let text = "=sheet Sales\n\nMonth | Revenue\nJan | 100\nFeb | 120\nMar | 150\n\n=end sheet\n\n\
+                    =sheet Top := Sales |> head(1)\n";
         let mut doc = Document::from_text(text);
         assert_eq!(doc.snapshot().sheets[1].rows.len(), 1);
         // An edit of any of its cells is an edit of the sheet's formula,
         // as one of a calculated column's cells is of the column's.
         assert!(doc.set_cell(1, 0, 0, ":= Sales |> head(2)"));
         assert_eq!(doc.snapshot().sheets[1].rows.len(), 2);
-        assert!(doc.text().contains("sheet Top := Sales |> head(2)"));
+        assert!(doc.text().contains("=sheet Top := Sales |> head(2)"));
         // The mark is optional, the formula being what it is either way.
         assert!(doc.set_cell(1, 0, 0, "Sales |> head(3)"));
         assert_eq!(doc.snapshot().sheets[1].rows.len(), 3);
@@ -10827,8 +11188,8 @@ mod tests {
     #[test]
     fn dates_follow_the_style_but_the_text_stays_iso() {
         use omasheet_omx::date::Order;
-        let text = "sheet Log\n\nDay : Date\nAt : Clock\nSeen : Datetime\n\n\
-                    Day | At | Seen | Note\n2026-10-08 | 17:47 | 2026-10-08T17:47 | a\n";
+        let text = "=sheet Log\n\nDay : Date\nAt : Clock\nSeen : Datetime\n\n\
+                    Day | At | Seen | Note\n2026-10-08 | 17:47 | 2026-10-08T17:47 | a\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         let row = |doc: &Document, r: usize| -> Vec<String> {
             let cells = &doc.snapshot().sheets[0].rows[r];
@@ -10876,7 +11237,7 @@ mod tests {
         assert!(doc.text().contains("2026-03-04 | 17:47"));
 
         // A column with no type takes only what must be a date or a time.
-        let mut loose = Document::from_text("sheet T\n\nA | B\n  |\n  |\n");
+        let mut loose = Document::from_text("=sheet T\n\nA | B\n  |\n  |\n\n=end sheet\n");
         loose.set_style(Style::new(Order::Dmy, '/', false));
         loose.set_cells(
             0,
@@ -10891,7 +11252,8 @@ mod tests {
 
         // A whole number and a part is kept as it was written, and makes the
         // column a `Fraction` one, which shows it the same way.
-        let mut mixed = Document::from_text("sheet T\n\nN : String\n\nA | N\n  |\n  |\n");
+        let mut mixed =
+            Document::from_text("=sheet T\n\nN : String\n\nA | N\n  |\n  |\n\n=end sheet\n");
         mixed.set_cells(
             0,
             &[
@@ -10915,11 +11277,11 @@ mod tests {
 
     #[test]
     fn the_source_is_aligned() {
-        let ragged = "sheet T\n\nA | Bee\n100 | x\n// a note\n2 |\n\nsheet U\n\nC|D\n1|22\n";
+        let ragged = "=sheet T\n\nA | Bee\n100 | x\n// a note\n2 |\n\n=end sheet\n\n=sheet U\n\nC|D\n1|22\n\n=end sheet\n";
         let mut doc = Document::from_text(ragged);
         // A Markdown table: outer pipes, a `---` line, every `|` in step.
-        let aligned = "sheet T\n\n| A   | Bee |\n| --- | --- |\n| 100 | x   |\n// a note\n| 2   |     |\n\n\
-                       sheet U\n\n| C   | D   |\n| --- | --- |\n| 1   | 22  |\n";
+        let aligned = "=sheet T\n\n| A   | Bee |\n| --- | --- |\n| 100 | x   |\n// a note\n| 2   |     |\n\n=end sheet\n\n\
+                       =sheet U\n\n| C   | D   |\n| --- | --- |\n| 1   | 22  |\n\n=end sheet\n";
         assert_eq!(doc.aligned_text(), aligned);
         // Shown aligned, but not changed until it is edited.
         assert_eq!(doc.text(), ragged);
@@ -10930,14 +11292,14 @@ mod tests {
         assert_eq!(col(&doc, 1, 1), ["22"]);
         assert!(doc.snapshot().problems.is_empty());
         // One column is a table too, with an empty cell as a row.
-        let one = Document::from_text("sheet T\n\n| Name |\n|---|\n| Ana |\n|  |\n");
+        let one = Document::from_text("=sheet T\n\n| Name |\n|---|\n| Ana |\n|  |\n\n=end sheet\n");
         assert_eq!(col(&one, 0, 0), ["Ana", ""]);
         assert_eq!(
             one.aligned_text(),
-            "sheet T\n\n| Name |\n| ---- |\n| Ana  |\n|      |\n"
+            "=sheet T\n\n| Name |\n| ---- |\n| Ana  |\n|      |\n\n=end sheet\n"
         );
         // Text that does not parse is left as it is.
-        let broken = "sheet T\n\nA : Whole\n\nA | B\n1 | 2\n";
+        let broken = "=sheet T\n\nA : Whole\n\nA | B\n1 | 2\n\n=end sheet\n";
         assert_eq!(Document::from_text(broken).aligned_text(), broken);
     }
 
@@ -10951,11 +11313,12 @@ mod tests {
                 .div_euclid(86_400),
         )
         .0;
-        let start = "sheet T\n\nOn : Date\n\n| On |\n| -- |\n|    |\n|    |\n|    |\n|    |\n";
+        let start = "=sheet T\n\nOn : Date\n\n| On |\n| -- |\n|    |\n|    |\n|    |\n|    |\n\n=end sheet\n";
         let cells = |doc: &Document| -> Vec<String> {
             doc.text()
                 .lines()
                 .skip(6)
+                .filter(|l| !l.is_empty() && *l != "=end sheet")
                 .map(|l| l.trim_matches(['|', ' ']).to_string())
                 .collect()
         };
@@ -11012,7 +11375,10 @@ mod tests {
             "Currency, an amount, e.g. $4, €5, £6 or 7BTC"
         );
         // A cell that does not fit says what would.
-        let mut doc = Document::with_style("sheet T\n\nOn : Date\n\nOn\n2025-01-31\n", us);
+        let mut doc = Document::with_style(
+            "=sheet T\n\nOn : Date\n\nOn\n2025-01-31\n\n=end sheet\n",
+            us,
+        );
         doc.set_cell(0, 0, 0, "soon");
         assert_eq!(
             doc.snapshot().sheets[0].rows[0][0].error.as_deref(),
@@ -11045,7 +11411,7 @@ mod tests {
             Some(32_400) => "America/New_York",
             _ => "Asia/Tokyo",
         };
-        let text = format!("zone {zone}\n\nsheet T\n\nAt\n2025-07-15T12:00\n");
+        let text = format!("zone {zone}\n\n=sheet T\n\nAt\n2025-07-15T12:00\n\n=end sheet\n");
         // As the file writes it, for tools.
         let plain = Document::from_text(&text);
         assert_eq!(
@@ -11061,7 +11427,7 @@ mod tests {
         doc.set_cell(0, 0, 0, "2025-07-15T13:00");
         assert!(doc.text().contains("\n| 2025-07-15T13:00 |\n"));
 
-        let bad = Document::from_text("zone Mars/Base\n\nsheet T\n\nA\n1\n");
+        let bad = Document::from_text("zone Mars/Base\n\n=sheet T\n\nA\n1\n\n=end sheet\n");
         assert!(bad.snapshot().problems[0].message.contains("no time zone"));
         assert_eq!(bad.snapshot().sheets[0].rows[0][0].display, "1");
     }
@@ -11101,7 +11467,7 @@ mod tests {
 
     #[test]
     fn every_filter_example_is_a_filter_the_column_takes() {
-        let text = "sheet T\n\nS : String\nF : Float\nD : Date\nT : Clock\nDT : Datetime\nU : Duration\n\n| S | F | D | T | DT | U |\n| - | - | - | - | - | - |\n| a | 1 | 2025-01-31 | 08:00 | 2025-01-31T08:00 | PT1H |\n";
+        let text = "=sheet T\n\nS : String\nF : Float\nD : Date\nT : Clock\nDT : Datetime\nU : Duration\n\n| S | F | D | T | DT | U |\n| - | - | - | - | - | - |\n| a | 1 | 2025-01-31 | 08:00 | 2025-01-31T08:00 | PT1H |\n\n=end sheet\n";
         let doc = Document::from_text(text);
         for (col, ty) in [
             (0, "String"),
@@ -11158,7 +11524,8 @@ mod tests {
 
     #[test]
     fn a_block_of_cells_is_summed_exactly() {
-        let text = "sheet T\n\nName | A | B\nx | 1 | 0.5\ny | 2 |\nz | = 1.0/3 | 1e2\n";
+        let text =
+            "=sheet T\n\nName | A | B\nx | 1 | 0.5\ny | 2 |\nz | = 1.0/3 | 1e2\n\n=end sheet\n";
         let doc = Document::from_text(text);
         let sum = |from, to| doc.summary(0, from, to).unwrap();
         let numbers = |s: &str, a: &str| Some((s.to_string(), a.to_string()));
@@ -11181,9 +11548,9 @@ mod tests {
     #[test]
     fn measures_of_one_kind_are_summed_and_averaged() {
         let doc = Document::from_text(concat!(
-            "sheet T\n\n| Mass | Money | Span | Mixed | Plain | Len | Odd |\n| - | - | - | - | - | - | - |\n",
+            "=sheet T\n\n| Mass | Money | Span | Mixed | Plain | Len | Odd |\n| - | - | - | - | - | - | - |\n",
             "| 5kg | $5 | 10s | 5kg | 1 | 5in | 1m.s |\n",
-            "| 300g | $3 | 20s | 2m | 2 | 2m | 1km.s |\n",
+            "| 300g | $3 | 20s | 2m | 2 | 2m | 1km.s |\n\n=end sheet\n",
         ));
         let glance = |col| doc.summary(0, (0, col), (1, col)).unwrap();
         let of = |col| glance(col).numbers;
@@ -11210,9 +11577,9 @@ mod tests {
 
     #[test]
     fn a_function_of_the_files_own_can_be_added_and_taken_out() {
-        let mut doc = Document::from_text("sheet T\n\n| A |\n| - |\n| 4 |\n");
+        let mut doc = Document::from_text("=sheet T\n\n| A |\n| - |\n| 4 |\n\n=end sheet\n");
         assert!(doc.add_function("Half(x)", "= x / 2").is_ok());
-        assert!(doc.text().starts_with("fn Half(x) = x / 2\n\nsheet T"));
+        assert!(doc.text().starts_with("fn Half(x) = x / 2\n\n=sheet T\n"));
         assert_eq!(doc.snapshot().funcs[0].usage, "Half(x)");
         // It can be called.
         assert!(doc.add_function("fn Twice(a, b)", "Half(a) + b").is_ok());
@@ -11225,10 +11592,13 @@ mod tests {
         assert_eq!(doc.snapshot().funcs.len(), 2);
         // Out again, with the comment above it.
         let mut doc = Document::from_text(
-            "// Half of it.\nfn Half(x) = x / 2\n\nsheet T\n\n| A |\n| - |\n| 4 |\n",
+            "// Half of it.\nfn Half(x) = x / 2\n\n=sheet T\n\n| A |\n| - |\n| 4 |\n\n=end sheet\n",
         );
         assert!(doc.delete_function("Half").is_ok());
-        assert_eq!(doc.text(), "sheet T\n\n| A |\n| - |\n| 4 |\n");
+        assert_eq!(
+            doc.text(),
+            "=sheet T\n\n| A |\n| - |\n| 4 |\n\n=end sheet\n"
+        );
         assert!(doc.delete_function("Half").is_err());
         assert!(doc.undo());
         assert_eq!(doc.snapshot().funcs.len(), 1);
@@ -11236,7 +11606,7 @@ mod tests {
 
     #[test]
     fn a_decimal_takes_its_format_in_the_brackets() {
-        let text = "sheet T\n\nA : Decimal[.4f]\nB : Decimal\n\n| A | B | C |\n| - | - | - |\n| 5.0 | 1.5 | 2.0 |\n";
+        let text = "=sheet T\n\nA : Decimal[.4f]\nB : Decimal\n\n| A | B | C |\n| - | - | - |\n| 5.0 | 1.5 | 2.0 |\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         assert!(
             doc.snapshot().problems.is_empty(),
@@ -11271,7 +11641,7 @@ mod tests {
 
     #[test]
     fn a_filtered_block_is_summed_over_the_rows_shown() {
-        let text = "sheet T\n\nName | A\nx | 1\ny | 2\nz | 4\n";
+        let text = "=sheet T\n\nName | A\nx | 1\ny | 2\nz | 4\n\n=end sheet\n";
         let doc = Document::from_text(text);
         let s = doc.summary_of_rows(0, &[0, 2], (1, 1)).unwrap();
         assert_eq!(
@@ -11326,12 +11696,12 @@ mod tests {
 
     #[test]
     fn formula_columns_go_among_data_columns() {
-        let text = "const Rate = 20%\n\nsheet Sales\n\n\
+        let text = "const Rate = 20%\n\n=sheet Sales\n\n\
                     | Month | Revenue | Cost | Left                  | Profit | Tax |\n\
                     | ----- | ------- | ---- | --------------------- | ------ | --- |\n\
                     | Jan   | 100     | 60   | = [*-1; *] + [*+1; *] | *      | *   |\n\
                     | Feb   | 120     | 70   | 5                     | *      | *   |\n\n\
-                    Profit := Revenue - Cost\nTax := Profit * Rate\n";
+                    Profit := Revenue - Cost\nTax := Profit * Rate\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         let names = |doc: &Document| -> Vec<String> {
             let columns = &doc.snapshot().sheets[0].columns;
@@ -11433,13 +11803,13 @@ mod tests {
 
         // Written by hand: a cell of a formula column that is not `*`, and
         // a formula column that the header row does not name.
-        let bad = Document::from_text("sheet T\n\nA | B\n1 | 2\n\nB := A + 1\n");
+        let bad = Document::from_text("=sheet T\n\nA | B\n1 | 2\n\nB := A + 1\n\n=end sheet\n");
         let problems = &bad.snapshot().problems;
         assert!(
             problems[0].message.contains("its cells are written `*`"),
             "{problems:?}"
         );
-        let unnamed = Document::from_text("sheet T\n\nA\n1\n\nB := A + 1\n");
+        let unnamed = Document::from_text("=sheet T\n\nA\n1\n\nB := A + 1\n\n=end sheet\n");
         let problems = &unnamed.snapshot().problems;
         assert!(
             problems[0].message.contains("is not in the header row"),
@@ -11451,7 +11821,7 @@ mod tests {
         fixed.move_columns(0, 1, 1, 0).unwrap();
         assert_eq!(
             fixed.text(),
-            "sheet T\n\n| B   | A   |\n| --- | --- |\n| *   | 1   |\n\nB := A + 1\n"
+            "=sheet T\n\n| B   | A   |\n| --- | --- |\n| *   | 1   |\n\nB := A + 1\n\n=end sheet\n"
         );
         assert!(fixed.snapshot().problems.is_empty());
     }
@@ -11510,8 +11880,8 @@ mod tests {
 
     #[test]
     fn formulas_follow_a_cut_cell() {
-        let text = "const K = T[C; 1]\n\nsheet T\n\nA | B | C | D                                    | E\n  |   | 1 | = [*-1; *] + C                       | *\n  |   | 5 | = [*-1; *] * 10 + [2; *-1] + T[C; *] | *\n  |   |   | = sum(T.C)                           | *\n\n\
-                    E := C * 2\n\nsheet U\n\nX\n= T[2; 1] + T[; 1].C + T.C[1]\n";
+        let text = "const K = T[C; 1]\n\n=sheet T\n\nA | B | C | D                                    | E\n  |   | 1 | = [*-1; *] + C                       | *\n  |   | 5 | = [*-1; *] * 10 + [2; *-1] + T[C; *] | *\n  |   |   | = sum(T.C)                           | *\n\n\
+                    E := C * 2\n\n=end sheet\n\n=sheet U\n\nX\n= T[2; 1] + T[; 1].C + T.C[1]\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         assert_eq!(col(&doc, 0, 3), ["2", "56", "6"]);
         // The 5 goes from C to A and down a row, as a cut and a paste do it.
@@ -11532,14 +11902,15 @@ mod tests {
         assert!(doc.snapshot().problems.is_empty());
 
         // A column named on its own follows too.
-        let mut doc = Document::from_text("sheet T\n\nA | B | C\n  | 5 | = B * 2\n  |   |\n");
+        let mut doc =
+            Document::from_text("=sheet T\n\nA | B | C\n  | 5 | = B * 2\n  |   |\n\n=end sheet\n");
         doc.set_cell(0, 0, 1, "");
         doc.paste_cut(0, (0, 1), (1, 0), &[vec!["5".to_string()]]);
         assert!(doc.text().contains("| = [A; *+1] * 2"), "{}", doc.text());
         assert_eq!(col(&doc, 0, 2), ["10", ""]);
 
         // Put down on the cell it reads, a formula is an error, not refused.
-        let mut doc = Document::from_text("sheet T\n\nA | B\n1 | = [*-1; *]\n");
+        let mut doc = Document::from_text("=sheet T\n\nA | B\n1 | = [*-1; *]\n\n=end sheet\n");
         doc.set_cell(0, 0, 1, "");
         assert!(doc.paste_cut(0, (0, 1), (0, 0), &[vec!["= [*-1; *]".to_string()]]));
         assert!(
@@ -11552,7 +11923,7 @@ mod tests {
 
     #[test]
     fn edits_as_one_undo_as_one() {
-        let text = "sheet T\n\n| A   | B   |\n| --- | --- |\n| 1   | 2   |\n";
+        let text = "=sheet T\n\n| A   | B   |\n| --- | --- |\n| 1   | 2   |\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         assert!(doc.as_one(|doc| {
             doc.set_cell(0, 0, 0, "");
@@ -11573,7 +11944,7 @@ mod tests {
 
     #[test]
     fn a_sheet_moves_with_its_comment() {
-        let text = "// One\nsheet T\n\n| A |\n| - |\n| 1 |\n\nsheet U\n\n| X |\n| - |\n| 2 |\n\n// Three\nsheet V\n\n| Y |\n| - |\n| 3 |\n";
+        let text = "// One\n=sheet T\n\n| A |\n| - |\n| 1 |\n\n=end sheet\n\n=sheet U\n\n| X |\n| - |\n| 2 |\n\n=end sheet\n\n// Three\n=sheet V\n\n| Y |\n| - |\n| 3 |\n\n=end sheet\n";
         let order = |doc: &Document| {
             doc.snapshot()
                 .sheets
@@ -11584,18 +11955,86 @@ mod tests {
         let mut doc = Document::from_text(text);
         doc.move_sheet(0, 2).unwrap();
         assert_eq!(order(&doc), ["U", "V", "T"]);
-        assert!(doc.text().contains("// One\nsheet T"));
+        assert!(doc.text().contains("// One\n=sheet T\n"));
         assert!(doc.snapshot().problems.is_empty());
         doc.move_sheet(2, 1).unwrap();
         assert_eq!(order(&doc), ["U", "T", "V"]);
-        assert!(doc.text().contains("| 1 |\n\n// Three\nsheet V"));
+        assert!(
+            doc.text()
+                .contains("| 1 |\n\n=end sheet\n\n// Three\n=sheet V\n")
+        );
         doc.move_sheet(1, 0).unwrap();
         assert_eq!(doc.text(), text);
     }
 
     #[test]
+    fn a_link_in_a_note_follows_its_target() {
+        let map = |t: &NoteTarget| match t {
+            NoteTarget::Sheet(_) => Some(NoteTarget::Sheet("U".into())),
+            _ => None,
+        };
+        let text = "=note See [t](#T) and [c](#T.A)\n\n=sheet T\n\n=end sheet\n";
+        assert_eq!(
+            retarget_links(text, &map),
+            "=note See [t](#U) and [c](#T.A)\n\n=sheet T\n\n=end sheet\n"
+        );
+    }
+
+    const NOTED: &str = "=note[T] About T\n\n=note[T.A] The A\n\n=note[T[A;2]] Third\n\n\n=sheet T\n\n| A |\n| - |\n| 1 |\n| 2 |\n| 3 |\n\n=end sheet\n\n=sheet U\n\n| X |\n| - |\n| 9 |\n\n=end sheet\n";
+
+    #[test]
+    fn a_note_moves_with_its_sheet_across_a_gap() {
+        let mut doc = Document::from_text(NOTED);
+        doc.move_sheet(0, 1).unwrap();
+        let text = doc.text().to_string();
+        assert!(text.find("=sheet U\n").unwrap() < text.find("=note[T] About T").unwrap());
+        assert!(doc.snapshot().problems.is_empty());
+        doc.move_sheet(1, 0).unwrap();
+        assert!(doc.text().starts_with("=note[T] About T"));
+    }
+
+    #[test]
+    fn a_note_follows_a_renamed_sheet_and_column() {
+        let mut doc = Document::from_text(NOTED);
+        doc.rename_sheet(0, "Tab").unwrap();
+        assert!(doc.text().contains("=note[Tab] About T"));
+        assert!(doc.text().contains("=note[Tab.A] The A"));
+        assert!(doc.text().contains("=note[Tab[A;2]] Third"));
+        doc.rename_column(0, 0, "B").unwrap();
+        assert!(doc.text().contains("=note[Tab.B] The A"));
+        assert!(doc.text().contains("=note[Tab[B;2]] Third"));
+        assert!(doc.snapshot().problems.is_empty());
+    }
+
+    #[test]
+    fn a_note_follows_rows_inserted_and_deleted() {
+        let mut doc = Document::from_text(NOTED);
+        doc.insert_rows(0, 0, 2);
+        assert!(doc.text().contains("=note[T[A;4]] Third"));
+        doc.delete_rows(0, 0, 2);
+        assert!(doc.text().contains("=note[T[A;2]] Third"));
+        doc.delete_rows(0, 2, 1);
+        assert!(!doc.text().contains("Third"));
+        assert!(doc.text().contains("=note[T.A] The A"));
+    }
+
+    #[test]
+    fn a_note_goes_with_a_deleted_column_or_sheet() {
+        let text = NOTED.replace(
+            "| A |\n| - |\n| 1 |\n| 2 |\n| 3 |",
+            "| A | B |\n| - | - |\n| 1 | 4 |\n| 2 | 5 |\n| 3 | 6 |",
+        );
+        let mut doc = Document::from_text(&text);
+        doc.delete_columns(0, 0, 1).unwrap();
+        assert!(!doc.text().contains("The A") && !doc.text().contains("Third"));
+        assert!(doc.text().contains("=note[T] About T"));
+        doc.delete_sheet(0).unwrap();
+        assert!(!doc.text().contains("=note[T]"));
+    }
+
+    #[test]
     fn a_sheet_is_duplicated_just_after_itself() {
-        let text = "sheet T\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n// Kept\nsheet U\n\n| X |\n| - |\n| 9 |\n";
+        let text = "=sheet T\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n=end sheet\n\n// Kept\n=sheet U\n\n| X |\n| - |\n| 9 |\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         assert_eq!(doc.duplicate_sheet(0), Ok("T_001".to_string()));
         let names: Vec<_> = doc
@@ -11607,18 +12046,18 @@ mod tests {
         assert_eq!(names, ["T", "T_001", "U"]);
         assert_eq!(doc.duplicate_sheet(0), Ok("T_002".to_string()));
         assert!(doc.snapshot().problems.is_empty());
-        assert!(doc.text().contains("// Kept\nsheet U"), "{}", doc.text());
+        assert!(doc.text().contains("// Kept\n=sheet U\n"), "{}", doc.text());
     }
 
     #[test]
     fn a_sheet_goes_from_one_file_to_another_as_its_block_of_text() {
         let from = Document::from_text(
-            "const VatRate = 20%\n\nsheet Orders\n\n| Net | Gross |\n| --- | ----- |\n| 10  | *     |\n\nGross := Net * (1 + VatRate)\n",
+            "const VatRate = 20%\n\n=sheet Orders\n\n| Net | Gross |\n| --- | ----- |\n| 10  | *     |\n\nGross := Net * (1 + VatRate)\n\n=end sheet\n",
         );
         let block = from.sheet_block(0).unwrap();
-        assert!(block.starts_with("sheet Orders\n") && !block.contains("const"));
+        assert!(block.starts_with("=sheet Orders\n") && !block.contains("const"));
         // A file without the constant: pasted, and told what it lacks.
-        let mut to = Document::from_text("sheet Other\n\n| X |\n| - |\n| 9 |\n");
+        let mut to = Document::from_text("=sheet Other\n\n| X |\n| - |\n| 9 |\n\n=end sheet\n");
         let (name, missing) = to.paste_sheet_block(&block, 0).unwrap();
         assert_eq!(
             (name.as_str(), missing),
@@ -11639,7 +12078,7 @@ mod tests {
         // A file with the constant is told of nothing, and a constant of
         // the name moves the sheet's out of the way.
         let mut with = Document::from_text(
-            "const VatRate = 20%\nconst Orders = 1\n\nsheet O\n\n| X |\n| - |\n| 9 |\n",
+            "const VatRate = 20%\nconst Orders = 1\n\n=sheet O\n\n| X |\n| - |\n| 9 |\n\n=end sheet\n",
         );
         let (name, missing) = with.paste_sheet_block(&block, 0).unwrap();
         assert_eq!(name, "Orders_001");
@@ -11652,7 +12091,7 @@ mod tests {
 
     #[test]
     fn a_sheet_pasted_onto_another_replaces_it_under_its_name_copied() {
-        let text = "sheet T\n\n| A   | B   |\n| --- | --- |\n| 1   | 2   |\n\nB := A + 1\n\n// Kept\nsheet U\n\n| X |\n| - |\n| 9 |\n";
+        let text = "=sheet T\n\n| A   | B   |\n| --- | --- |\n| 1   | 2   |\n\nB := A + 1\n\n=end sheet\n\n// Kept\n=sheet U\n\n| X |\n| - |\n| 9 |\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         assert_eq!(doc.paste_sheet(0, 1), Ok("T_001".to_string()));
         let columns = &doc.snapshot().sheets[1].columns;
@@ -11662,7 +12101,7 @@ mod tests {
         );
         assert_eq!(col(&doc, 1, 1), ["2"]);
         assert_eq!(doc.snapshot().sheets[1].name, "T_001");
-        assert!(doc.text().contains("// Kept\nsheet T_001"));
+        assert!(doc.text().contains("// Kept\n=sheet T_001\n"));
         // Pasted again, onto the copy: the next free name.
         assert_eq!(doc.paste_sheet(1, 0), Ok("T_002".to_string()));
         assert!(doc.undo());
@@ -11672,7 +12111,7 @@ mod tests {
 
     #[test]
     fn steps_joined_since_a_mark_undo_as_one() {
-        let text = "sheet T\n\n| A   | B   |\n| --- | --- |\n| 1   | 2   |\n";
+        let text = "=sheet T\n\n| A   | B   |\n| --- | --- |\n| 1   | 2   |\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         let mark = doc.undo_mark();
         doc.set_cell(0, 0, 0, "3");
@@ -11685,8 +12124,8 @@ mod tests {
 
     #[test]
     fn moved_rows_keep_a_range_that_starts_after() {
-        let text = "sheet T\n\nName | N | M\na | 1 |\nb | 2 |\nc | 3 |\n\
-                    d | 4 | = sum([N; 0^..2]) + sum([N; ^2])\n";
+        let text = "=sheet T\n\nName | N | M\na | 1 |\nb | 2 |\nc | 3 |\n\
+                    d | 4 | = sum([N; 0^..2]) + sum([N; ^2])\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         assert_eq!(col(&doc, 0, 2), ["", "", "", "8"]);
         // `b` to the bottom: the range still starts after `a`, and the
@@ -11703,8 +12142,8 @@ mod tests {
 
     #[test]
     fn moved_rows_keep_what_reads_them() {
-        let text = "const First = T[N; 0]\n\nsheet T\n\nName | N | M                                   | Sum\na    | 1 |                                     | *\nb    | 2 |                                     | *\nc    | 3 | = [N; *-1] + 10                     | *\n\
-                    d    | 4 | = [N; 0] + sum([N; 0..1]) + [N; -3] | *\n\nSum := N + ([N; *-1] // 0)\n";
+        let text = "const First = T[N; 0]\n\n=sheet T\n\nName | N | M                                   | Sum\na    | 1 |                                     | *\nb    | 2 |                                     | *\nc    | 3 | = [N; *-1] + 10                     | *\n\
+                    d    | 4 | = [N; 0] + sum([N; 0..1]) + [N; -3] | *\n\nSum := N + ([N; *-1] // 0)\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         assert_eq!(col(&doc, 0, 2), ["", "", "12", "6"]);
         assert_eq!(col(&doc, 0, 3), ["1", "3", "5", "7"]);
@@ -11790,8 +12229,8 @@ mod tests {
 
     #[test]
     fn columns_can_be_put_in_and_copied() {
-        let text = "const K = T[1; 0] + T[-1; 0]\n\nsheet T\n\nA | B | C                                  | S\n1 | 2 | = [*-1; *] * 10 + [0; *] + [-3; *] | *\n3 | 4 | = [*-2; *]                         | *\n\n\
-                    S := A + [1; *]\n";
+        let text = "const K = T[1; 0] + T[-1; 0]\n\n=sheet T\n\nA | B | C                                  | S\n1 | 2 | = [*-1; *] * 10 + [0; *] + [-3; *] | *\n3 | 4 | = [*-2; *]                         | *\n\n\
+                    S := A + [1; *]\n\n=end sheet\n";
         let names = |doc: &Document| -> Vec<String> {
             let columns = &doc.snapshot().sheets[0].columns;
             columns.iter().map(|c| c.name.clone()).collect()
@@ -11832,8 +12271,8 @@ mod tests {
 
     #[test]
     fn rows_can_be_moved() {
-        let text = "sheet T\n\nName | N               | Sum\na    | 1               | *\nb    | 2               | *\nc    | = [N; *-1] + 10 | *\nd    | 4               | *\n\n\
-                    Sum := N + ([N; *-1] // 0)\n";
+        let text = "=sheet T\n\nName | N               | Sum\na    | 1               | *\nb    | 2               | *\nc    | = [N; *-1] + 10 | *\nd    | 4               | *\n\n\
+                    Sum := N + ([N; *-1] // 0)\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         assert_eq!(col(&doc, 0, 2), ["1", "3", "14", "16"]);
         // One row down, with its formula; the running column follows.
@@ -11860,12 +12299,13 @@ mod tests {
 
     #[test]
     fn a_view_of_a_file_can_be_put_in() {
-        let mut doc = Document::from_text("sheet Sales\n\nMonth | Revenue\nJan   | 100\n");
+        let mut doc =
+            Document::from_text("=sheet Sales\n\nMonth | Revenue\nJan   | 100\n\n=end sheet\n");
         doc.insert_view(usize::MAX, "Frame", "data/sales.parquet", |n| n.to_string())
             .unwrap();
         assert!(
             doc.text()
-                .contains("view Frame := dataframe['data/sales.parquet']\n"),
+                .contains("=view Frame := dataframe['data/sales.parquet']\n"),
             "{}",
             doc.text()
         );
@@ -11882,8 +12322,8 @@ mod tests {
 
     #[test]
     fn sheets_can_be_put_in_renamed_and_deleted() {
-        let text = "const K = Sales.Revenue.sum()\n\n// The sales.\nsheet Sales\n\nMonth | Revenue\nJan   | 100\nFeb   | 120\n\n\
-                    sheet Summary\n\nLabel | Total                     | Twice\nAll   | = Sales[Revenue; 0] + K | *\n\nTwice := Sales.Revenue.sum() * 2\n";
+        let text = "const K = Sales.Revenue.sum()\n\n// The sales.\n=sheet Sales\n\nMonth | Revenue\nJan   | 100\nFeb   | 120\n\n=end sheet\n\n\
+                    =sheet Summary\n\nLabel | Total                     | Twice\nAll   | = Sales[Revenue; 0] + K | *\n\nTwice := Sales.Revenue.sum() * 2\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         let names = |doc: &Document| -> Vec<String> {
             doc.snapshot()
@@ -11899,7 +12339,7 @@ mod tests {
         doc.insert_sheet(4, "Last", None).unwrap();
         assert_eq!(names(&doc), ["First", "Sales", "Middle", "Summary", "Last"]);
         assert!(
-            doc.text().contains("\n\n// The sales.\nsheet Sales\n"),
+            doc.text().contains("\n\n// The sales.\n=sheet Sales\n"),
             "{}",
             doc.text()
         );
@@ -11989,8 +12429,7 @@ mod tests {
         assert!(t.contains("| y "), "{t}");
     }
 
-    const STYLED: &str =
-        "sheet T\n\n| **A** | _B_ |\n| :---- | --: |\n| x     | 1   |\n| **y** | 2   |\n";
+    const STYLED: &str = "=sheet T\n\n| **A** | _B_ |\n| :---- | --: |\n| x     | 1   |\n| **y** | 2   |\n\n=end sheet\n";
 
     #[test]
     fn a_width_is_the_length_of_the_rule() {
@@ -12011,9 +12450,9 @@ mod tests {
     #[test]
     fn money_with_more_places_than_shown_is_given_in_full() {
         let doc = Document::from_text(
-            "sheet T\n\nG : [general]\nU : Currency[USD]\nF : Currency[USD; .2f]\n\n\
+            "=sheet T\n\nG : [general]\nU : Currency[USD]\nF : Currency[USD; .2f]\n\n\
              | A   | G | U | F |\n| --- | - | - | - |\n| $10 | * | * | * |\n| $9  | * | * | * |\n\n\
-             G := A / 3\nU := A / 3\nF := A / 3\n",
+             G := A / 3\nU := A / 3\nF := A / 3\n\n=end sheet\n",
         );
         let rows = &doc.snapshot().sheets[0].rows;
         // Under `general` and the currency's own places, a third is cut.
@@ -12029,8 +12468,9 @@ mod tests {
 
     #[test]
     fn a_width_as_wide_as_the_cells_touches_its_pipes() {
-        let mut doc =
-            Document::from_text("sheet T\n\n| G          |\n| ---------- |\n| 9.8123(21) |\n");
+        let mut doc = Document::from_text(
+            "=sheet T\n\n| G          |\n| ---------- |\n| 9.8123(21) |\n\n=end sheet\n",
+        );
         assert_eq!(doc.snapshot().sheets[0].columns[0].style.width, 0);
         assert!(doc.set_columns_width(0, 0, 1, 10));
         assert!(doc.text().contains("|------------|\n"), "{}", doc.text());
@@ -12064,7 +12504,7 @@ mod tests {
     #[test]
     fn headings_make_blocks_that_fold() {
         let mut doc = Document::from_text(
-            "sheet T\n\n| ## A | ## X | ### Y |\n| --- | --- | --- |\n| ## g | 1 | 2 |\n| a | 3 | 4 |\n| b | 5 | 6 |\n| ## h | 7 | 8 |\n",
+            "=sheet T\n\n| ## A | ## X | ### Y |\n| --- | --- | --- |\n| ## g | 1 | 2 |\n| a | 3 | 4 |\n| b | 5 | 6 |\n| ## h | 7 | 8 |\n\n=end sheet\n",
         );
         let t = &doc.snapshot().sheets[0];
         assert_eq!(t.row_outline.len(), 1);
@@ -12082,7 +12522,7 @@ mod tests {
     #[test]
     fn block_totals_what_a_heading_row_heads() {
         let doc = Document::from_text(
-            "sheet T\n\n| P | N | Tot |\n| --- | --- | --- |\n| # a | | * |\n| ## b | | * |\n| x | 2 | * |\n| y | 3 | * |\n| ## c | | * |\n| z | 4 | * |\n\nTot := if [N; block].count() > 0 then [N; block].sum() else N\n",
+            "=sheet T\n\n| P | N | Tot |\n| --- | --- | --- |\n| # a | | * |\n| ## b | | * |\n| x | 2 | * |\n| y | 3 | * |\n| ## c | | * |\n| z | 4 | * |\n\nTot := if [N; block].count() > 0 then [N; block].sum() else N\n\n=end sheet\n",
         );
         let shown: Vec<_> = doc.snapshot().sheets[0]
             .rows
@@ -12095,7 +12535,7 @@ mod tests {
     #[test]
     fn summary_rows_close_blocks_and_stay_when_folded() {
         let doc = Document::from_text(
-            "sheet T\n\n| P | N |\n| --- | --- |\n| ## a | |\n| x | 2 |\n| y | 3 |\n| ^ sum | = [N; block].sum() |\n| ^ max | = [N; block].max() |\n| ## b | |\n| z | 4 |\n| ^ ## sum | = [N; block].sum() |\n",
+            "=sheet T\n\n| P | N |\n| --- | --- |\n| ## a | |\n| x | 2 |\n| y | 3 |\n| ^ sum | = [N; block].sum() |\n| ^ max | = [N; block].max() |\n| ## b | |\n| z | 4 |\n| ^ ## sum | = [N; block].sum() |\n\n=end sheet\n",
         );
         let shown: Vec<_> = doc.snapshot().sheets[0]
             .rows
@@ -12112,7 +12552,7 @@ mod tests {
     #[test]
     fn a_rollup_is_a_sheet_of_blocks() {
         let doc = Document::from_text(
-            "sheet S\n\n| R | C | V |\n| --- | --- | --- |\n| a | x | 1 |\n| a | y | 2 |\n| b | z | 4 |\n\nsheet T := S |> rollup(R, C) |> agg(V.sum())\n",
+            "=sheet S\n\n| R | C | V |\n| --- | --- | --- |\n| a | x | 1 |\n| a | y | 2 |\n| b | z | 4 |\n\n=end sheet\n\n=sheet T := S |> rollup(R, C) |> agg(V.sum())\n",
         );
         let t = &doc.snapshot().sheets[1];
         let shown: Vec<_> = t
@@ -12173,9 +12613,9 @@ mod declare_view_columns_tests {
             eprintln!("{csv} is not there; demo_data/generate.sh makes it");
             return;
         }
-        let mut doc = Document::from_text("sheet S\n\n| A |\n| - |\n|   |\n");
+        let mut doc = Document::from_text("=sheet S\n\n| A |\n| - |\n|   |\n\n=end sheet\n");
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../demo_data"));
-        doc.set_text("view Syn := dataframe['synthetic-10mb.csv']\n\nsheet Small := Syn |> filter(id < 20000) |> head(3)\n");
+        doc.set_text("=view Syn := dataframe['synthetic-10mb.csv']\n\n=sheet Small := Syn |> filter(id < 20000) |> head(3)\n");
         assert!(
             doc.text().contains("\nid : Integer[general]\n"),
             "{}",
@@ -12192,7 +12632,7 @@ mod declare_view_columns_tests {
 
     #[test]
     fn rows_repeated_with_xx_are_written_so() {
-        let text = "sheet T\n\n| A | B |\n| - | - |\n| 1 | * | xx 3\n| * | * | xx 2\n\nB := 1\n";
+        let text = "=sheet T\n\n| A | B |\n| - | - |\n| 1 | * | xx 3\n| * | * | xx 2\n\nB := 1\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         assert_eq!(doc.snapshot().sheets[0].nrows, 5);
         // A cell changed in a repeated row splits it, the rest kept.
@@ -12214,7 +12654,7 @@ mod declare_view_columns_tests {
         );
         // A row of `*` added to a run of them makes it longer.
         let mut doc = Document::from_text(
-            "sheet T\n\n| A | B |\n| - | - |\n| * | * | xx 2\n\nA := 1\nB := 2\n",
+            "=sheet T\n\n| A | B |\n| - | - |\n| * | * | xx 2\n\nA := 1\nB := 2\n\n=end sheet\n",
         );
         assert!(doc.insert_rows(0, 2, 1));
         assert!(
@@ -12245,14 +12685,15 @@ mod declare_view_columns_tests {
 
     #[test]
     fn declarations_are_written_with_no_blank_line_between() {
-        let mut doc =
-            super::Document::from_text("sheet T\n\n| A | B | C |\n| - | - | - |\n| 1 | 2 | 3 |\n");
+        let mut doc = super::Document::from_text(
+            "=sheet T\n\n| A | B | C |\n| - | - | - |\n| 1 | 2 | 3 |\n\n=end sheet\n",
+        );
         for col in [1, 0, 2] {
             doc.set_column_format(0, &[col], Some("general")).unwrap();
         }
         assert!(
             doc.text()
-                .starts_with("sheet T\n\nA : [general]\nB : [general]\nC : [general]\n\n|"),
+                .starts_with("=sheet T\n\nA : [general]\nB : [general]\nC : [general]\n\n|"),
             "{}",
             doc.text()
         );
@@ -12260,29 +12701,30 @@ mod declare_view_columns_tests {
 
     #[test]
     fn a_column_may_take_the_name_of_a_built_in_constant() {
-        let mut doc = super::Document::from_text("sheet T\n\n| Gi |\n| -- |\n| 1  |\n");
+        let mut doc =
+            super::Document::from_text("=sheet T\n\n| Gi |\n| -- |\n| 1  |\n\n=end sheet\n");
         doc.rename_column(0, 0, "G").unwrap();
         assert!(doc.text().contains("| G "), "{}", doc.text());
     }
 
     #[test]
     fn declaring_a_sheet_general_takes_a_columns_own_general_off() {
-        let src = "sheet S\n\nD : Date[%d %b %Y]\nN : Decimal[general]\nU : [general]\n\n| D | N | U |\n| - | - | - |\n| 2025-01-31 | 1.5 | 2 |\n";
+        let src = "=sheet S\n\nD : Date[%d %b %Y]\nN : Decimal[general]\nU : [general]\n\n| D | N | U |\n| - | - | - |\n| 2025-01-31 | 1.5 | 2 |\n\n=end sheet\n";
         let mut doc = Document::from_text(src);
         doc.set_sheet_general(0, true).unwrap();
         let text = doc.text().to_string();
         // A date has its format, and what the sheet says is not said twice.
-        assert!(text.starts_with("sheet S[general]\n"), "{text}");
+        assert!(text.starts_with("=sheet S[general]\n"), "{text}");
         assert!(text.contains("D : Date[%d %b %Y]\nN : Decimal\n"), "{text}");
         assert!(!text.contains("U :"), "{text}");
         // Cleared, every column is shown as it is with no format.
         doc.set_sheet_general(0, false).unwrap();
-        assert!(doc.text().starts_with("sheet S\n"), "{}", doc.text());
+        assert!(doc.text().starts_with("=sheet S\n"), "{}", doc.text());
     }
 
     #[test]
     fn a_sheet_declared_general_shows_its_unformatted_columns_so() {
-        let src = "sheet S[general]\n\nA : Decimal\nB : Decimal[.2f]\nL : Length[mm]\n\n| A | B | L |\n| - | - | - |\n| 0.33333333333 | 0.33333333333 | 5 |\n";
+        let src = "=sheet S[general]\n\nA : Decimal\nB : Decimal[.2f]\nL : Length[mm]\n\n| A | B | L |\n| - | - | - |\n| 0.33333333333 | 0.33333333333 | 5 |\n\n=end sheet\n";
         let doc = Document::from_text(src);
         let row = &doc.snapshot().sheets[0].rows[0];
         assert_eq!(row[0].display, "0.333·");

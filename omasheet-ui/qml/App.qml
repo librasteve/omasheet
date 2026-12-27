@@ -25,7 +25,7 @@ QtObject {
         cutHold: app.cutHold
         onNewWindow: function(tab) { app.open(app.docOf(window.file), tab, fontSize, 0, 0, null, null); }
         onNewFile: app.openDocument("", fontSize)
-        onOpenFile: function(url) { app.openDocument(url, fontSize); }
+        onOpenFile: function(url) { if (!app.fillBlank(window, url)) app.openDocument(url, fontSize); }
         onWidthChanged: if (window === app.primary) keep.restart()
         onHeightChanged: if (window === app.primary) keep.restart()
         onXChanged: if (window === app.primary) keep.restart()
@@ -40,6 +40,26 @@ QtObject {
             app.release(window);
             destroy();
         }
+    }
+
+    // Open over a blank window, one with no file and nothing typed, puts the
+    // file in that window, and not in a second beside it. False where the
+    // window is not blank, or the file is open already or will not open.
+    function fillBlank(window, where) {
+        var file = window.file;
+        var text = where.toString();
+        if (text.length === 0 || file.filePath !== "" || file.modified)
+            return false;
+        var doc = docOf(file);
+        if (doc === null || doc.windows.length !== 1)
+            return false;
+        var url = text.indexOf("://") >= 0;
+        var path = url ? file.localPath(where) : text;
+        for (var i = 0; i < docs.length; i++) {
+            if (docs[i].file.filePath === path)
+                return false;
+        }
+        return url ? file.openUrl(where) : file.openPath(path);
     }
 
     // The document that has this file.

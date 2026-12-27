@@ -13,11 +13,14 @@ A `GPS` column can be measured and shown as text, but not seen as a map. Points 
 - **app** — the type list, the `+ Plot` prompt and the settings offer it; a click on a point lights up its row, as for other plots.
 
 ```omx
-plot Terrain
+=plot Terrain
+
 type: contour
 data: Survey
 x: Where
 levels: 10
+
+=end plot
 ```
 
 ## How it is drawn

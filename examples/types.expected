@@ -3,7 +3,7 @@ const Third = 1/3
 const Root2 = 1.4142135623730951e0
 const Turn = 0e0+1e0i
 
-sheet Numbers
+=sheet Numbers
 
 Name  | Count               | Share        | Price       | Rate  | Reading   | Wave         | Checked
 ------|---------------------|--------------|-------------|-------|-----------|--------------|--------
@@ -13,7 +13,9 @@ minus |                  -3 |          5/2 |        -4.5 |   -5% |  -1.6e-19 |  
 huge  | 9000000000000000000 |          3/1 |      1000.0 |   50% |   6.02e23 |    1e20+0e0i | false
 tiny  |                   1 | 1/1000000007 | 0.000000001 | 0.01% | 6.626e-34 | 1e-20+2e-20i | true
 
-sheet Arithmetic
+=end sheet
+
+=sheet Arithmetic
 
 Name  | Square                                   | Inverse               | Whole | Taxed        | Split           | Raised | Part            | Scaled   | Root          | Measured        | Size | Turned  | Likely
 ------|------------------------------------------|-----------------------|-------|--------------|-----------------|--------|-----------------|----------|---------------|-----------------|------|---------|-------
@@ -23,7 +25,9 @@ minus |                                        9 |                  -1/3 |   1/1
 huge  | 81000000000000000000000000000000000000/1 | 1/9000000000000000000 |   1/1 |       1200.0 |         333.33· |    55% |           500.0 | 1.806e24 | 775886589651· |     1000.00(10) | 1e20 | 0+1e20i | false
 tiny  |                                        1 |                   1/1 |   1/1 | 0.0000000012 | 0.000000000333· |  5.01% | 0.0000000000001 |       0· |            0· | 1(100000000)e-9 |   0· |   0+0i· | true
 
-sheet Limits
+=end sheet
+
+=sheet Limits
 
 Top | Over | Root | Log       | Limit | Same | Word | Add | Multiply
 ----|------|------|-----------|-------|------|------|-----|---------
@@ -31,7 +35,9 @@ Top | Over | Root | Log       | Limit | Same | Word | Add | Multiply
  -1 | -Inf | 0+1i | 0+3.142i· |  -Inf | true | -Inf | NaN |      NaN
   0 |  NaN |    0 |      -Inf |   NaN | true | NaN  | NaN |      NaN
 
-sheet Coerced
+=end sheet
+
+=sheet Coerced
 
 Value  | AsInt | Rounded | AsDecimal | AsPercent | AsNum    | AsComplex     | AsBool | AsText
 -------|-------|---------|-----------|-----------|----------|---------------|--------|-------
@@ -42,14 +48,18 @@ Value  | AsInt | Rounded | AsDecimal | AsPercent | AsNum    | AsComplex     | As
    0.5 |     0 |     0.0 |       0.5 |       50% |     5e-1 |     5e-1+0e0i | true   | 0.5
    0.0 |     0 |     0.0 |       0.0 |        0% |      0e0 |      0e0+0e0i | false  | 0
 
-sheet Joined
+=end sheet
+
+=sheet Joined
 
 Value | Sigma | Weight [g] | Tolerance [g] | Measure     | Weighed      | Doubled
 ------|-------|------------|---------------|-------------|--------------|-------------
  10.5 |   0.3 | 5e3        | 1e2           | 1.050(30)e1 | 5.00(10)e3g  | 1.000(20)e4g
  20.0 |   0.5 | 1.2e4      | 2.5e2         | 2.000(50)e1 | 1.200(25)e4g | 2.400(50)e4g
 
-sheet Thirds
+=end sheet
+
+=sheet Thirds
 
 N | Decimal              | Fraction | Back                 | Exact
 --|----------------------|----------|----------------------|------
@@ -57,7 +67,9 @@ N | Decimal              | Fraction | Back                 | Exact
 7 | 0.142857142857142857 |      1/7 | 0.999999999999999999 |   1/1
 9 | 0.111111111111111111 |      1/9 | 0.999999999999999999 |   1/1
 
-sheet Googol
+=end sheet
+
+=sheet Googol
 
 Power | Big           | Tiny            | Product | PlusOne       | MinusOne      | Same
 ------|---------------|-----------------|---------|---------------|---------------|-----
@@ -67,14 +79,18 @@ Power | Big           | Tiny            | Product | PlusOne       | MinusOne    
   100 |         1e100 |          1e-100 |     1/1 |    1.000e100· |         1e100 | true
  1000 |        1e1000 |         1e-1000 |     1/1 |   1.000e1000· |        1e1000 | true
 
-sheet Text
+=end sheet
+
+=sheet Text
 
 Site                   | Contact               | Ref                                  | Written           | Checked           | AsText
 -----------------------|-----------------------|--------------------------------------|-------------------|-------------------|----------------------
 https://example.com    | name@example.com      | 7b4e2c10-5f8a-4c3e-9d21-0a1b2c3d4e5f | sales@example.com | sales@example.com | name@example.com
 mailto:help@example.uk | a.b+tag@example.co.uk | 00000000-0000-0000-0000-000000000000 | ops@example.co.uk | ops@example.co.uk | a.b+tag@example.co.uk
 
-sheet Lattice
+=end sheet
+
+=sheet Lattice
 
 Left       | Right      | Sum
 -----------|------------|-----------------------
@@ -98,7 +114,9 @@ Scientific | Complex    | 10+3i
 Float      | Complex    | 1+3i
 Integer    | Complex    | 1+3i
 
-sheet Undeclared
+=end sheet
+
+=sheet Undeclared
 
 Written | Bases
 --------|------
@@ -108,14 +126,18 @@ Written | Bases
     23% |     7
     1e5 |  0x10
 
-sheet Declared
+=end sheet
+
+=sheet Declared
 
 Bin        | Frac | Pct | Dec
 -----------|------|-----|-----
     0b1111 |  1/2 | 50% |  0.5
 0b11111111 |  1/4 | 25% | 0.25
 
-sheet CutPoints
+=end sheet
+
+=sheet CutPoints
 
 Item        | String                | Undeclared              | General         | Integer             | IntegerDecl         | Fraction                                                                                                                                                                                                    | FractionDecl                                                                                                                                                                                                | Decimal                 | DecimalDecl            | Float                  | FloatDecl
 ------------|-----------------------|-------------------------|-----------------|---------------------|---------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------|------------------------|------------------------|-----------------------
@@ -158,3 +180,5 @@ Third       | 1/3                   |                     1/3 |             1/3 
 Googol      | =100**100             |                   1e200 |           1e200 |                     |                     | 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000/1 | 100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000/1 |                         |                        |                  1e200 |                  1e200
 Noise       | =sin(pi)              |  1.2246467991473532e-16 |              0· |                     |                     |                                                                                                                                                                                                             |                                                                                                                                                                                                             |                         |                        | 1.2246467991473532e-16 | 1.2246467991473532e-16
 Infinity    | =1/0                  |                     Inf |             Inf |                     |                     |                                                                                                                                                                                                             |                                                                                                                                                                                                             |                         |                        |                    Inf |                    Inf
+
+=end sheet

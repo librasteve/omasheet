@@ -440,14 +440,14 @@ pub const FUNCTIONS: &[FuncDoc] = &[
     doc(
         PIPE,
         "group_by",
-        "sheet ByRegion := Sales |> group_by(Region) |> agg(Revenue.sum())",
+        "=sheet ByRegion := Sales |> group_by(Region) |> agg(Revenue.sum())",
         "The rows of a sheet in groups, one for each value of the key columns, for agg to work \
          out. It ends a sheet's formula, with agg after it.",
     ),
     doc(
         PIPE,
         "rollup",
-        "sheet ByPlace := Sales |> rollup(Region, City) |> agg(Revenue.sum())",
+        "=sheet ByPlace := Sales |> rollup(Region, City) |> agg(Revenue.sum())",
         "Like group_by, with the groups laid out as blocks: a head row for each group of the outer \
          keys, the rows of the groups inside it, and a summary row of the same aggregates at its \
          foot. It ends a sheet's formula, with agg after it.",
@@ -455,7 +455,7 @@ pub const FUNCTIONS: &[FuncDoc] = &[
     doc(
         PIPE,
         "join",
-        "sheet Both := Sales |> join(Targets, Month, left)",
+        "=sheet Both := Sales |> join(Targets, Month, left)",
         "The rows of two sheets paired where their key columns are equal, a row for every pair. \
          Inner unless the last word is left, which keeps a row that matches none. An empty key \
          matches nothing. With a type name first, join('GPS', lon, lat), it makes a value of that \

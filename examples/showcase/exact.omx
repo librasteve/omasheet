@@ -1,7 +1,6 @@
-// Exact arithmetic. Every number here is exact unless it is asked to be a
-// Float, a floating-point number, as the Float column is.
+=note[Sums] Exact arithmetic. Every number here is exact unless it is asked to be a Float, a floating-point number, as the Float column is.
 
-sheet Sums
+=sheet Sums
 
 Float : Float
 
@@ -15,9 +14,11 @@ Float : Float
 
 Same := Exact == Float
 
-sheet Split
+=end sheet
 
-// A bill split three ways stays exact: the shares add back to the bill.
+=note[Split] A bill split three ways stays exact: the shares add back to the bill.
+
+=sheet Split
 
 | Person | Share |
 | ------ | ----- |
@@ -27,10 +28,14 @@ sheet Split
 
 Share := 100 / 3
 
-sheet Check
+=end sheet
+
+=sheet Check
 
 | Item            | Value                      |
 | --------------- | -------------------------- |
 | Bill            | 100                        |
 | Shares added up | = Split.Share.sum()        |
 | Nothing lost    | = Split.Share.sum() == 100 |
+
+=end sheet

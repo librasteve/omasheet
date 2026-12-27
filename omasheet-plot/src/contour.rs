@@ -86,6 +86,41 @@ fn coast(frame: [f64; 4], at: impl Fn(f64, f64) -> (f64, f64)) -> String {
     d
 }
 
+/// The part of a polygon inside `frame` (left, top, right, bottom): the
+/// parts that are not are cut here, since not every viewer clips.
+fn cut(poly: &[(f64, f64)], [left, top, right, bottom]: [f64; 4]) -> Vec<(f64, f64)> {
+    let mut out = poly.to_vec();
+    for edge in 0..4 {
+        let input = std::mem::take(&mut out);
+        let inside = |p: (f64, f64)| match edge {
+            0 => p.0 >= left,
+            1 => p.0 <= right,
+            2 => p.1 >= top,
+            _ => p.1 <= bottom,
+        };
+        let meet = |a: (f64, f64), b: (f64, f64)| match edge {
+            0 | 1 => {
+                let x = if edge == 0 { left } else { right };
+                (x, a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0))
+            }
+            _ => {
+                let y = if edge == 2 { top } else { bottom };
+                (a.0 + (b.0 - a.0) * (y - a.1) / (b.1 - a.1), y)
+            }
+        };
+        for (i, &a) in input.iter().enumerate() {
+            let b = input[(i + 1) % input.len()];
+            if inside(a) {
+                out.push(a);
+            }
+            if inside(a) != inside(b) {
+                out.push(meet(a, b));
+            }
+        }
+    }
+    out
+}
+
 /// The part of the segment from `a` to `b` inside `frame`, if any.
 fn within(
     [left, top, right, bottom]: [f64; 4],
@@ -124,6 +159,26 @@ fn degrees(v: f64, step: f64, sides: [&str; 2]) -> String {
         sides[1]
     };
     format!("{}°{side}", tick_text(v.abs(), step))
+}
+
+/// The room round the frame of a contour plot, to the left, right and below.
+const LEFT: f64 = 58.0;
+const RIGHT: f64 = 74.0;
+const BOTTOM: f64 = 26.0;
+
+/// The top of its frame, below a title if there is one.
+fn above(titled: bool) -> f64 {
+    if titled { 38.0 } else { 14.0 }
+}
+
+/// The middle of the frame of a contour plot `width` by `height`, in its
+/// pixels, for a zoom about a point of it.
+pub fn middle(width: f64, height: f64, titled: bool) -> (f64, f64) {
+    let top = above(titled);
+    (
+        LEFT + (width - LEFT - RIGHT) / 2.0,
+        top + (height - top - BOTTOM) / 2.0,
+    )
 }
 
 pub(super) fn draw(
@@ -198,15 +253,19 @@ pub(super) fn draw(
 
     // The frame, the same scale each way.
     let (w, h) = (spec.width as f64, spec.height as f64);
-    let top = if spec.title.is_some() { 38.0 } else { 14.0 };
-    let (left, right, bottom) = (58.0, 74.0, 26.0);
+    let top = above(spec.title.is_some());
+    let (left, right, bottom) = (LEFT, RIGHT, BOTTOM);
     let (aw, ah) = (w - left - right, h - top - bottom);
     if aw < 40.0 || ah < 40.0 {
         return Err("there is no room for the plot: make it larger".to_string());
     }
     let (dx, dy) = ((east - west) * narrow, north - south);
-    let scale = (aw / (dx * 1.1)).min(ah / (dy * 1.1));
-    let (cx, cy) = ((west + east) / 2.0 * narrow, (south + north) / 2.0);
+    let fit = (aw / (dx * 1.1)).min(ah / (dy * 1.1));
+    let scale = fit * spec.view.zoom;
+    let (cx, cy) = (
+        (west + east) / 2.0 * narrow + spec.view.pan.0 / fit,
+        (south + north) / 2.0 + spec.view.pan.1 / fit,
+    );
     let px = |x: f64| left + aw / 2.0 + (x - cx) * scale;
     let py = |y: f64| top + ah / 2.0 - (y - cy) * scale;
 
@@ -278,6 +337,10 @@ pub(super) fn draw(
         }
     }
 
+    // What is drawn from here to the scale lies in the frame, and is cut at
+    // its edge where it is zoomed in.
+    let frame = [left, top, left + aw, top + ah];
+
     // The levels, on round numbers, and the bands between them.
     let (mut levels, step) = nice_ticks(lo, hi, spec.levels.unwrap_or(8));
     levels.retain(|l| *l > lo && *l < hi);
@@ -301,9 +364,14 @@ pub(super) fn draw(
             if part.len() < 3 {
                 continue;
             }
+            let part: Vec<(f64, f64)> = part.iter().map(|p| (px(p.x), py(p.y))).collect();
+            let part = cut(&part, frame);
+            if part.len() < 3 {
+                continue;
+            }
             for (i, p) in part.iter().enumerate() {
                 let c = if i == 0 { 'M' } else { 'L' };
-                let _ = write!(d, "{c}{:.1} {:.1}", px(p.x), py(p.y));
+                let _ = write!(d, "{c}{:.1} {:.1}", p.0, p.1);
             }
             d.push('Z');
         }
@@ -328,7 +396,10 @@ pub(super) fn draw(
                 .map(|(a, b)| cross(a, b, level))
                 .collect();
             let [a, b] = ends[..] else { continue };
-            let (ax, ay, bx, by) = (px(a.x), py(a.y), px(b.x), py(b.y));
+            let Some(((ax, ay), (bx, by))) = within(frame, (px(a.x), py(a.y)), (px(b.x), py(b.y)))
+            else {
+                continue;
+            };
             let _ = write!(d, "M{ax:.1} {ay:.1}L{bx:.1} {by:.1}");
             let length = (bx - ax).hypot(by - ay);
             if length > longest.0 {
@@ -382,6 +453,9 @@ pub(super) fn draw(
 
     for &(lon, lat, _, row) in &found {
         let (x, y) = (px(lon * narrow), py(lat));
+        if x < left || x > left + aw || y < top || y > top + ah {
+            continue;
+        }
         let _ = writeln!(
             text,
             "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"2\" fill=\"{ink}\"/>"

@@ -27,7 +27,7 @@ and it reads the one named at the top:
 ```omx
 const Target = $4500
 
-sheet Targets
+=sheet Targets
 
 Goal   : Currency[USD; $.2f]
 Profit : Currency[USD; $.2f]
@@ -42,6 +42,8 @@ Over   : Currency[USD; $.2f]
 Profit := Sales[Profit; *]
 Over   := Profit - Goal
 Met    := Over >= $0
+
+=end sheet
 ```
 
 {{ Targets[; Met].Month.count() }} of {{ Targets.Month.count() }} months met

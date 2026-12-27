@@ -1,11 +1,10 @@
-// The Omarchy theme colors: every color in a theme's colors.toml, from
-// which each app's colors are generated. Tokyo Night in full, then the
-// key colors of every theme that ships with Omarchy.
+=note The Omarchy theme colors: every color in a theme's colors.toml, from which each app's colors are generated. Tokyo Night in full, then the key colors of every theme that ships with Omarchy.
 
-// Tokyo Night's background, which every other color is read against.
+=note Tokyo Night's background, which every other color is read against.
+
 const Back = Color('#1a1b26')
 
-sheet TokyoNight
+=sheet TokyoNight
 
 Tint   : Color
 Swatch : Color[fill]
@@ -52,7 +51,9 @@ Chroma := Tint.chroma()
 Hue    := Tint.hue()
 Apart  := Tint.distance(Back)
 
-sheet Themes
+=end sheet
+
+=sheet Themes
 
 Background : Color
 Foreground : Color
@@ -89,10 +90,13 @@ Contrast   : Float[.3f]
 | vantablack       | dark  | #000000    | #ffffff    | #8d8d8d | #a4a4a4 | #b6b6b6 | #8d8d8d | *        |
 | white            | light | #ffffff    | #000000    | #6e6e6e | #2a2a2a | #3a3a3a | #1a1a1a | *        |
 
-// How far apart the text and its background are, in OKLab.
+=note[Themes.Contrast] How far apart the text and its background are, in OKLab.
+
 Contrast := Foreground.distance(Background)
 
-sheet Summary
+=end sheet
+
+=sheet Summary
 
 | Label              | Value                                                                       |
 | ------------------ | --------------------------------------------------------------------------- |
@@ -107,8 +111,12 @@ sheet Summary
 | Red to bright red  | = round(TokyoNight[Tint; 13].distance(TokyoNight[Tint; 21]).Decimal(), 3)   |
 | Halfway red–blue   | = TokyoNight[Tint; 13].mix(TokyoNight[Tint; 18], 0.5)                       |
 
-// Tokyo Night's colors by chroma, each bar in its own color.
-plot Vividness
+=end sheet
+
+=note Tokyo Night's colors by chroma, each bar in its own color.
+
+=plot Vividness
+
 type: bar
 data: TokyoNight |> filter(Group == 'normal' or Group == 'bright') |> select(Role, Chroma, Tint)
 x: Role
@@ -117,8 +125,12 @@ color: Tint
 title: Tokyo Night — chroma of each color
 labels: x
 
-// Every theme's text contrast, each bar in the theme's accent.
-plot Contrasts
+=end plot
+
+=note Every theme's text contrast, each bar in the theme's accent.
+
+=plot Contrasts
+
 type: hbar
 data: Themes |> sort(Contrast, desc) |> select(Theme, Contrast, Accent)
 x: Theme
@@ -126,3 +138,5 @@ y: Contrast
 color: Accent
 title: Foreground against background, by theme
 height: 600
+
+=end plot

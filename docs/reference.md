@@ -33,7 +33,7 @@ An index of what the language has, by what it is for. Each group links to where 
 
 ## Constants
 
-`pi tau e c gn planck hbar kB NA R qe G me au ly ld` are built in, and a column, constant or sheet of the same name replaces one. Their values are in [Constants and uncertainty](constants.md).
+`pi tau e phi c gn planck hbar kB NA R qe G me au ly ld` are built in, and a column, constant or sheet of the same name replaces one. Their values are in [Constants and uncertainty](constants.md).
 
 ## Operators
 

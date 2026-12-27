@@ -31,7 +31,7 @@ An `.omx` file holds constants, functions and sheets as readable text. It diffs 
 ```omx
 const Target = 50
 
-sheet Benchmark
+=sheet Benchmark
 
 | Run             | FileSize | Rows     | Cold | Warm | Change | Beats_50ms |
 | --------------- | -------- | -------- | ---- | ---- | ------ | ---------- |
@@ -42,6 +42,8 @@ sheet Benchmark
 
 Change := (Warm/Cold-1).Percent()
 Beats_50ms := Cold <= Target
+
+=end sheet
 ```
 
 ### Numbers that know their dimensions
