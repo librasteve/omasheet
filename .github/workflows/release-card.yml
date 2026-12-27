@@ -42,7 +42,7 @@ jobs:
         with:
           repository: librasteve/omasheet.org
           path: site
-          token: ${{ secrets.SITE_TOKEN || github.token }}
+          ssh-key: ${{ secrets.SITE_DEPLOY_KEY }}
 
       - name: Render the card
         run: |
@@ -73,14 +73,15 @@ jobs:
       # The release page on github.com cannot be given a card, so this page on
       # omasheet.org carries the Open Graph tags and sends people on to the
       # release. Share https://omasheet.org/r/<tag>/ on Reddit, Discord etc.
-      # Needs a SITE_TOKEN secret: a fine-grained token with Contents: write on
-      # librasteve/omasheet.org (checked out above, so the push reuses it).
+      # Needs a SITE_DEPLOY_KEY secret: the private half of a deploy key with
+      # write access on librasteve/omasheet.org (checked out above with it, so
+      # the push reuses it).
       - name: Publish the share page
         if: ${{ env.APPLY == 'true' }}
         env:
-          SITE_TOKEN: ${{ secrets.SITE_TOKEN }}
+          SITE_DEPLOY_KEY: ${{ secrets.SITE_DEPLOY_KEY }}
         run: |
-          [ -n "$SITE_TOKEN" ] || { echo "::warning::No SITE_TOKEN secret; the share page was not published."; exit 0; }
+          [ -n "$SITE_DEPLOY_KEY" ] || { echo "::warning::No SITE_DEPLOY_KEY secret; the share page was not published."; exit 0; }
           mkdir -p "site/r/$TAG"
           cp card.png index.html "site/r/$TAG/"
           cd site
