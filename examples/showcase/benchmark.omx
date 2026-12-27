@@ -15,7 +15,7 @@ FileSize : Data[v_MiB; '.0f]
 Rows   : Integer
 Warm   : Time[v_ms; .1f]
 Cold   : Time[v_ms; .1f]
-Change : Percent
+Change : Percent[general]
 Beats_50ms  : Boolean[✓✗]
 
 | Run             | FileSize | Rows     | Cold | Warm | Change | Beats_50ms |

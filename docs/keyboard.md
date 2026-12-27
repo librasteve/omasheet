@@ -41,6 +41,7 @@ The keys below work on the cell cursor and the selection. Ctrl+/ shows this list
 | F5 | Fix / Clear type |
 | F6 | Style bar |
 | F7 | Plot pane |
+| F8 | Show / Hide Notes |
 | F11 | Fullscreen |
 <!-- keys:end -->
 

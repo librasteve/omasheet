@@ -1455,7 +1455,7 @@ ApplicationWindow {
     property real restX: 0
     // Once a sideways scroll is over, go on to a stop, the way it was going.
     function snapX() {
-        if (hflick.moving || hbar.pressed || colDrag !== null || editing)
+        if (hflick.moving || hbar.pressed || colDrag !== null || colSizing || editing)
             return;
         var to = colStops.length > 0 ? stopNear(hflick.contentX, hflick.contentX > restX)
             : Math.max(0, Math.min(hflick.contentX, hflick.contentWidth - hflick.width));
@@ -1465,6 +1465,25 @@ ApplicationWindow {
     }
     onColStopsChanged: Qt.callLater(snapX)
     onColDragChanged: Qt.callLater(snapX)
+    // A column's edge is being dragged: its width follows the pointer, and
+    // is written to the file only when let go.
+    property bool colSizing: false
+    onColSizingChanged: Qt.callLater(snapX)
+    function previewColWidth(col, chars) {
+        var widths = colWidths.slice();
+        var w = Math.round(chars * metrics.averageCharacterWidth) + 14;
+        totalWidth += w - widths[col];
+        widths[col] = w;
+        colWidths = widths;
+    }
+    // Width 0 is `auto`. A column among those selected takes them all.
+    function sizeColumn(col, chars) {
+        var among = selKind === "column" && col >= selLeft && col <= selRight;
+        file.setColumnsWidth(tab, among ? selLeft : col, among ? selRight - selLeft + 1 : 1, chars);
+        // An unchanged file brings no new snapshot to undo the preview.
+        measure();
+        grid.forceActiveFocus();
+    }
     // The color of a margin that stays put as the sheet scrolls under it:
     // laid on the page, since the margins' own tints are see-through.
     function pinnedFill(pinned, tint) { return pinned ? Qt.tint(overColor, tint) : tint; }
@@ -5608,6 +5627,7 @@ ApplicationWindow {
         }
     }
     Shortcut { sequence: "F7"; onActivated: win.stepPlotAreas() }
+    Shortcut { sequence: "F8"; enabled: !win.showSource; onActivated: win.showNotes = !win.showNotes }
     // F6 moves the keyboard to the style bar and back: arrows choose, Enter acts, Esc leaves.
     Shortcut {
         sequence: "F6"; enabled: !win.editing && win.canStyle
@@ -5652,7 +5672,7 @@ ApplicationWindow {
                 anchors.rightMargin: 12
                 spacing: 10
 
-FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; active: win.showNotes; lit: win.noteList.length > 0; tip: "Show the notes of the file and the sheet"; onClicked: win.showNotes = !win.showNotes }
+FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; active: win.showNotes; lit: win.noteList.length > 0; tip: "Show the notes of the file and the sheet (F8)"; onClicked: win.showNotes = !win.showNotes }
 
                 // The file, always: a tiling desktop shows no title bar.
                 // Selectable, as the reference beside it is, to be copied.
@@ -6844,6 +6864,61 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                                         }
                                         if (!win.refusedRename(headCell.index))
                                             headCell.renaming = true;
+                                    }
+                                }
+                                // The edges of the header, grabbed to set the width of
+                                // the column to the left of the line; a double-click
+                                // goes back to `auto`.
+                                Repeater {
+                                    model: 2
+                                    MouseArea {
+                                        required property int index
+                                        // The column sized: this one at the right edge,
+                                        // the one shown before it at the left.
+                                        readonly property int col: {
+                                            if (index === 1)
+                                                return headCell.index;
+                                            var c = headCell.index - 1;
+                                            while (c >= 0 && !(win.colWidths[c] > 0))
+                                                c--;
+                                            return c;
+                                        }
+                                        property real pressX: 0
+                                        property real startWidth: 0
+                                        property int chars: 0
+                                        z: 3
+                                        x: index === 1 ? headCell.width - width : 0
+                                        width: 4
+                                        height: headCell.height
+                                        enabled: win.canStyle && col >= 0
+                                        visible: enabled
+                                        cursorShape: Qt.SplitHCursor
+                                        preventStealing: true
+                                        onPressed: function(mouse) {
+                                            win.commitEditing();
+                                            pressX = mapToItem(null, mouse.x, 0).x;
+                                            startWidth = win.colWidths[col];
+                                            chars = 0;
+                                        }
+                                        onPositionChanged: function(mouse) {
+                                            var by = mapToItem(null, mouse.x, 0).x - pressX;
+                                            if (!win.colSizing && Math.abs(by) < 3)
+                                                return;
+                                            win.colSizing = true;
+                                            chars = Math.max(2, Math.min(999,
+                                                Math.round((startWidth + by - 14) / metrics.averageCharacterWidth)));
+                                            win.previewColWidth(col, chars);
+                                        }
+                                        onReleased: {
+                                            if (win.colSizing)
+                                                win.sizeColumn(col, chars);
+                                            win.colSizing = false;
+                                        }
+                                        onCanceled: {
+                                            win.colSizing = false;
+                                            win.measure();
+                                        }
+                                        onDoubleClicked: win.sizeColumn(col, 0)
                                     }
                                 }
                                 Loader {
