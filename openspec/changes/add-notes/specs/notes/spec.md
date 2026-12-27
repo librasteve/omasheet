@@ -30,7 +30,7 @@
 
 #### Scenario: The notes pane
 - **WHEN** the notes icon is pressed
-- **THEN** the pane opens, with the note of the sheet, at the far left or below the grid as its placement icons say, and again closes it; the dots of the notes on columns, rows and cells show only while it is open
+- **THEN** the pane opens, with the note of the sheet, at the far left, above or below the grid as its placement icons say, and again closes it; the dots of the notes on columns, rows and cells show only while it is open
 
 #### Scenario: Source and preview
 - **WHEN** the pencil or the eye of a note is pressed

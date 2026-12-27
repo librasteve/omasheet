@@ -1,6 +1,6 @@
 # Proposal: Notes
 
-> **Built**, except the look in the app, checked by hand (task 12). The notes pane stands at the far left only.
+> **Built**, except the look in the app, checked by hand (task 12).
 
 ## Why
 
@@ -13,7 +13,7 @@ A sheet, a column, a row or a cell has nowhere to say what it is. A `//` comment
 - **cli** — ADDED: `omasheet print --notes` prints the notes after the sheets.
 - **lint** — ADDED: an unclosed note; a target that names no sheet, column, row or cell.
 - **engine** — MODIFIED: a note moves with the sheet it names, and its row and column numbers follow rows and columns that are inserted, deleted or moved, as `[A; 2]` references do. A note whose target is deleted goes with it.
-- **app** — ADDED: a notes pane at the far left or the top, mirroring the plot pane, opened and closed from a new icon in the bar, and kept. It lists the active sheet's notes, and each has a toggle between source (Markdown to edit) and preview (rendered, as a Jupyter Markdown cell). A sheet of notes alone shows the pane over the whole window and no grid.
+- **app** — ADDED: a notes pane at the far left, above or below the grid, mirroring the plot pane, opened and closed from a new icon in the bar, and kept. It lists the active sheet's notes, and each has a toggle between source (Markdown to edit) and preview (rendered, as a Jupyter Markdown cell). A sheet of notes alone shows the pane over the whole window and no grid.
 - **app** — ADDED: a column, row or cell note is shown on hover, with a marker on its header or cell. A right click pins it as a popup beside, never over, the column, to edit it.
 - **md / export** — ADDED: a report shows a sheet note as text; the others as title text or footnotes. An `.xlsx` export writes cell notes as comments; CSV and JSON leave notes out, and say so with a `note:` line.
 - **migration** — every `//` block directly above a `sheet` or `view` in the examples, tests, `demo_data`, docs and skill becomes a `=note[Name]` block, and each `.expected` is regenerated and its diff read.
