@@ -313,7 +313,8 @@ fn export_writes_beside_the_file_and_leaves_it_alone() {
     let out = omasheet(&["import", &path(&dir, "budget.json")]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(
-        stdout(&out).starts_with("=sheet Sales\n\nClosed  : Datetime\nRevenue : Integer[general]\n"),
+        stdout(&out)
+            .starts_with("=sheet Sales\n\nClosed  : Datetime\nRevenue : Integer[general]\n"),
         "{}",
         stdout(&out)
     );

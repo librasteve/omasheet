@@ -572,7 +572,11 @@ fn plot(
 fn print_notes(text: &str) {
     let ast = omasheet_omx::file::parse_file(text, 0, &mut Vec::new());
     for note in &ast.notes {
-        let target = if note.target.is_empty() { "(file)" } else { &note.target };
+        let target = if note.target.is_empty() {
+            "(file)"
+        } else {
+            &note.target
+        };
         println!("\nnote {target}");
         for line in note.text.lines() {
             println!("  {line}");

@@ -107,8 +107,7 @@ fn csv_keeps_exact_what_ends() {
 
 #[test]
 fn csv_keeps_percentages() {
-    let file =
-        "=sheet T\n\nB : Percent\n\nA | B\n20% | = (2/5).Percent()\n12.5% | = (1/3).Percent()\n\n=end sheet\n";
+    let file = "=sheet T\n\nB : Percent\n\nA | B\n20% | = (2/5).Percent()\n12.5% | = (1/3).Percent()\n\n=end sheet\n";
     let out = csv_of(file, None);
     let text = text_of(&out, 0);
     assert!(
@@ -198,7 +197,13 @@ fn csv_leaves_a_failed_cell_empty_and_says_so() {
 
 #[test]
 fn a_file_that_does_not_compile_is_not_exported() {
-    let errors = csv::export("bad.omx", "=sheet T\n\nA\n= Nope\n\n=end sheet\n", None, options()).unwrap_err();
+    let errors = csv::export(
+        "bad.omx",
+        "=sheet T\n\nA\n= Nope\n\n=end sheet\n",
+        None,
+        options(),
+    )
+    .unwrap_err();
     assert!(errors[0].starts_with("bad.omx:4:3: error:"), "{errors:?}");
     let errors = csv::export("s.omx", BUDGET, Some("Costs"), options()).unwrap_err();
     assert!(errors[0].contains("no sheet `Costs`"), "{errors:?}");
@@ -856,7 +861,11 @@ fn json_reads_a_list_of_rows_as_one_sheet() {
     let rows = rows.replace(",\n        [\"not\", \"a\", \"row\"]", "");
     let back = json::import("orders", rows.as_bytes()).unwrap();
     lints(&back.source);
-    assert!(back.source.starts_with("=sheet orders\n"), "{}", back.source);
+    assert!(
+        back.source.starts_with("=sheet orders\n"),
+        "{}",
+        back.source
+    );
     // Columns are in the order they are first met; one a row lacks is empty.
     assert_eq!(eval(&back.source, "orders.UnitPrice"), "[19.99, empty]");
     assert_eq!(
@@ -1135,7 +1144,8 @@ fn parquet_holds_a_time_as_a_struct_and_a_duration_as_a_duration() {
 fn parquet_keeps_a_decimal_exact() {
     // A decimal column is written as a Parquet decimal, so every digit of it
     // survives the trip: this is what CSV cannot do.
-    let file = "=sheet T\n\nA : Decimal\n\nA\n19.99\n0.0009765625\n= (1/3).Decimal()\n\n=end sheet\n";
+    let file =
+        "=sheet T\n\nA : Decimal\n\nA\n19.99\n0.0009765625\n= (1/3).Decimal()\n\n=end sheet\n";
     let out = parquet_of(file, None);
     let back = parquet::import("t", &out.files[0].bytes).expect("imports");
     lints(&back.source);
@@ -1410,7 +1420,10 @@ fn a_declared_type_the_file_does_not_hold_is_reported() {
 fn a_table_with_rows_of_its_own_is_reported() {
     let dir = scratch("table-rows");
     parquet_file(&dir, "sales.parquet");
-    let text = TABLE.replace("=end view\n", "\nMonth | Revenue | Cost\nMar   | 1       | 2\n\n=end view\n");
+    let text = TABLE.replace(
+        "=end view\n",
+        "\nMonth | Revenue | Cost\nMar   | 1       | 2\n\n=end view\n",
+    );
     let out = with_tables(&dir, &text);
     assert!(!out.ok());
     assert!(

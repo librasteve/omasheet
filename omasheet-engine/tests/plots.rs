@@ -102,14 +102,18 @@ fn a_control_is_set_added_and_taken_out() {
     doc.set_plot_control("Trend", "title", Some("Money"))
         .unwrap();
     assert!(
-        doc.text()
-            .ends_with("=plot Trend\n\ntype: bar\ndata: Sales\ny: Revenue, Cost\ntitle: Money\n\n=end plot\n"),
+        doc.text().ends_with(
+            "=plot Trend\n\ntype: bar\ndata: Sales\ny: Revenue, Cost\ntitle: Money\n\n=end plot\n"
+        ),
         "{}",
         doc.text()
     );
     doc.set_plot_control("Trend", "y", None).unwrap();
     assert!(!doc.text().contains("y: Revenue"), "{}", doc.text());
-    assert!(doc.text().ends_with("data: Sales\ntitle: Money\n\n=end plot\n"));
+    assert!(
+        doc.text()
+            .ends_with("data: Sales\ntitle: Money\n\n=end plot\n")
+    );
     // One step each.
     assert!(doc.undo());
     assert!(doc.text().contains("y: Revenue, Cost"));
@@ -171,7 +175,10 @@ fn a_plot_between_sheets_is_deleted_with_its_comment() {
         "=sheet A\n\nX\n1\n\n=end sheet\n\n// the lot\n=plot P\n\ntype: line\ndata: A\n\n=end plot\n\n=sheet B\n\nY\n2\n\n=end sheet\n",
     );
     doc.delete_plot("P").unwrap();
-    assert_eq!(doc.text(), "=sheet A\n\nX\n1\n\n=end sheet\n\n=sheet B\n\nY\n2\n\n=end sheet\n");
+    assert_eq!(
+        doc.text(),
+        "=sheet A\n\nX\n1\n\n=end sheet\n\n=sheet B\n\nY\n2\n\n=end sheet\n"
+    );
 }
 
 #[test]
@@ -282,8 +289,9 @@ fn y2_draws_its_columns_against_an_axis_on_the_right() {
 
 #[test]
 fn a_new_plot_has_one_column_of_values() {
-    let mut doc =
-        Document::from_text("=sheet S\n\nM | A | B | C\nJan | 1 | 2 | 3\nFeb | 2 | 3 | 4\n\n=end sheet\n");
+    let mut doc = Document::from_text(
+        "=sheet S\n\nM | A | B | C\nJan | 1 | 2 | 3\nFeb | 2 | 3 | 4\n\n=end sheet\n",
+    );
     doc.add_plot("P", "line", "S").unwrap();
     assert_eq!(doc.plot_drawn_columns("P"), ["A", "M"]);
     // One edit, undone at once.

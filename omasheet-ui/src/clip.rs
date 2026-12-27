@@ -1135,7 +1135,8 @@ mod tests {
 
     #[test]
     fn columns_paste_as_a_block_does() {
-        const COLS: &str = "=sheet V\n\nA | B | C | D | E\n1 | 2 | 3 | 4 | 5\n6 | 7 | 8 | 9 | 10\n\n=end sheet\n";
+        const COLS: &str =
+            "=sheet V\n\nA | B | C | D | E\n1 | 2 | 3 | 4 | 5\n6 | 7 | 8 | 9 | 10\n\n=end sheet\n";
         let mut doc = Document::from_text(COLS);
         let mut clip = Clip::default();
         let text = clip.copy(&doc, 0, (0, 0), (1, 1));
@@ -1162,8 +1163,7 @@ mod tests {
 
     #[test]
     fn formula_cells_are_pasted_onto_formula_columns() {
-        let two =
-            "=sheet T\n\nA | B | S | P\n1 | 2 | * | *\n3 | 4 | * | *\n\nS := A + B\nP := A * B\n\n=end sheet\n";
+        let two = "=sheet T\n\nA | B | S | P\n1 | 2 | * | *\n3 | 4 | * | *\n\nS := A + B\nP := A * B\n\n=end sheet\n";
         let mut doc = Document::from_text(two);
         let mut clip = Clip::default();
         // A block of one formula column onto another: its formula.
@@ -1197,7 +1197,8 @@ mod tests {
 
     #[test]
     fn a_formula_follows_cells_cut_and_pasted_in_its_sheet() {
-        let mut doc = Document::from_text("=sheet T\n\nA | B\n1 | = [A; 0] * 2\n  |\n\n=end sheet\n");
+        let mut doc =
+            Document::from_text("=sheet T\n\nA | B\n1 | = [A; 0] * 2\n  |\n\n=end sheet\n");
         let mut clip = Clip::default();
         let text = clip.cut(&doc, 0, (0, 0), (0, 0));
         assert_eq!(clip.paste(&mut doc, 0, (1, 0), (1, 0), &text), Ok(true));
@@ -1324,7 +1325,9 @@ mod tests {
 
     #[test]
     fn another_program_is_given_the_values_and_this_one_takes_the_formulas() {
-        let mut doc = Document::from_text("=sheet T\n\n| A | B |\n| - | - |\n| 1 | = A + 1 |\n\n=end sheet\n");
+        let mut doc = Document::from_text(
+            "=sheet T\n\n| A | B |\n| - | - |\n| 1 | = A + 1 |\n\n=end sheet\n",
+        );
         let mut clip = Clip::default();
         let written = clip.copy(&doc, 0, (0, 0), (0, 1));
         assert!(written.contains("= A + 1"), "{written}");
@@ -1560,8 +1563,9 @@ mod tests {
 
     #[test]
     fn a_view_put_in_from_a_file_can_be_copied_and_referred_to() {
-        let mut doc =
-            Document::from_text("=sheet S\n\n| A | B |\n| - | - |\n|   |   |\n|   |   |\n\n=end sheet\n");
+        let mut doc = Document::from_text(
+            "=sheet S\n\n| A | B |\n| - | - |\n|   |   |\n|   |   |\n\n=end sheet\n",
+        );
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
         doc.insert_view(
             0,
@@ -1595,7 +1599,11 @@ mod tests {
         let text =
             std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/ccp.omx"))
                 .unwrap();
-        let text = text.split("\n=view Titanic\n\n=end view").next().unwrap().to_string()
+        let text = text
+            .split("\n=view Titanic\n\n=end view")
+            .next()
+            .unwrap()
+            .to_string()
             + "\n=sheet Sheet1\n\n| A | B | C |\n| - | - | - |\n|   |   |   |\n|   |   |   |\n|   |   |   |\n\n=end sheet\n";
         let mut doc = Document::from_text(&text);
         doc.set_base(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples"));
@@ -1773,8 +1781,7 @@ mod tests {
 
     #[test]
     fn a_range_or_a_column_in_a_pasted_formula_reads_the_place() {
-        let text =
-            "=sheet T\n\nA  | B\n1  | = A.sum()\n10 | = T.A.sum()\n\n=end sheet\n\n=sheet V\n\nP | Q\n  |\n  |\n\n=end sheet\n";
+        let text = "=sheet T\n\nA  | B\n1  | = A.sum()\n10 | = T.A.sum()\n\n=end sheet\n\n=sheet V\n\nP | Q\n  |\n  |\n\n=end sheet\n";
         let mut doc = Document::from_text(text);
         let mut clip = Clip::default();
         // A whole column is outside whatever block was copied from it.

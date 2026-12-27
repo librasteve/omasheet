@@ -233,7 +233,10 @@ fn take_zone(text: &mut String) -> Option<(String, usize)> {
     let mut at = 0;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim();
-        if trimmed.starts_with("=sheet") || trimmed.starts_with("=view") || trimmed.starts_with("=plot") {
+        if trimmed.starts_with("=sheet")
+            || trimmed.starts_with("=view")
+            || trimmed.starts_with("=plot")
+        {
             return None;
         }
         if let Some(name) = trimmed.strip_prefix("zone ").map(str::trim)
@@ -416,7 +419,11 @@ fn with_notes(notes: &[omasheet_engine::omx::file::NoteDecl], name: &str, table:
             Some(t) if t.sheet() == Some(name) => {
                 let text = plain_links(note.text.trim());
                 let mut lines = text.lines();
-                under.push_str(&format!("- `{}`: {}\n", t.text(), lines.next().unwrap_or("")));
+                under.push_str(&format!(
+                    "- `{}`: {}\n",
+                    t.text(),
+                    lines.next().unwrap_or("")
+                ));
                 for line in lines {
                     under.push_str(&format!("  {line}\n"));
                 }
@@ -424,8 +431,13 @@ fn with_notes(notes: &[omasheet_engine::omx::file::NoteDecl], name: &str, table:
             _ => {}
         }
     }
-    let under = if under.is_empty() { under } else { format!("\n\n{under}") };
-    format!("{above}{}{under}", table.trim_end_matches('\n')) + if table.ends_with('\n') { "\n" } else { "" }
+    let under = if under.is_empty() {
+        under
+    } else {
+        format!("\n\n{under}")
+    };
+    format!("{above}{}{under}", table.trim_end_matches('\n'))
+        + if table.ends_with('\n') { "\n" } else { "" }
 }
 
 fn sheet(
@@ -764,7 +776,10 @@ pub fn render(name: &str, text: &str, load: &Load, format: Format, options: Opti
                     cols: Rc::new((0..program.sheets[t].cols.len()).collect()),
                 };
                 let table = sheet(&engine, &program, &view, format, Some(decl));
-                (decl.span.start, with_notes(&declared.notes, &decl.name, table))
+                (
+                    decl.span.start,
+                    with_notes(&declared.notes, &decl.name, table),
+                )
             })
             .collect();
         for decl in &declared.plots {

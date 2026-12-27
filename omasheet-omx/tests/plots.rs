@@ -67,7 +67,9 @@ fn a_comment_may_stand_in_a_plot() {
 
 #[test]
 fn a_mistake_is_reported_at_its_line() {
-    let e = errors(&format!("{SALES}\n\n=plot Rev\n\ntype: radar\ndata: Sales\n\n=end plot\n"));
+    let e = errors(&format!(
+        "{SALES}\n\n=plot Rev\n\ntype: radar\ndata: Sales\n\n=end plot\n"
+    ));
     assert_eq!(e.len(), 1, "{e:?}");
     assert!(e[0].starts_with("`radar` is not a kind of plot | the types are line, bar, pie, candle, scatter, area, stacked, step, histogram, box, heatmap, waterfall, bubble, donut, hbar, hstacked, contour | radar"), "{e:?}");
 
@@ -94,13 +96,19 @@ fn a_mistake_is_reported_at_its_line() {
     ));
     assert!(e[0].contains("a plot needs a sheet"), "{e:?}");
 
-    let e = errors(&format!("{SALES}\n\n=plot Rev\n\ntype: line\n\n=end plot\n"));
+    let e = errors(&format!(
+        "{SALES}\n\n=plot Rev\n\ntype: line\n\n=end plot\n"
+    ));
     assert!(e[0].contains("needs a `data:`"), "{e:?}");
 
-    let e = errors(&format!("{SALES}\n\n=plot Rev\n\ndata: Sales\n\n=end plot\n"));
+    let e = errors(&format!(
+        "{SALES}\n\n=plot Rev\n\ndata: Sales\n\n=end plot\n"
+    ));
     assert!(e[0].contains("needs a `type:`"), "{e:?}");
 
-    let e = errors(&format!("{SALES}\n\n=plot Rev\n\ntype: line\ndata: Nope\n\n=end plot\n"));
+    let e = errors(&format!(
+        "{SALES}\n\n=plot Rev\n\ntype: line\ndata: Nope\n\n=end plot\n"
+    ));
     assert!(e[0].contains("Nope"), "{e:?}");
 
     let e = errors(&format!(
@@ -108,7 +116,9 @@ fn a_mistake_is_reported_at_its_line() {
     ));
     assert!(e[0].contains("100 to 4000"), "{e:?}");
 
-    let e = errors(&format!("{SALES}\n\n=plot Rev\n\ntype line\ndata: Sales\n\n=end plot\n"));
+    let e = errors(&format!(
+        "{SALES}\n\n=plot Rev\n\ntype line\ndata: Sales\n\n=end plot\n"
+    ));
     assert!(
         e.iter().any(|m| m.contains("expected `key: value`")),
         "{e:?}"
@@ -120,7 +130,9 @@ fn a_plot_name_is_not_a_sheet_a_constant_or_another_plot() {
     for text in [
         format!("{SALES}\n\n=plot Sales\n\ntype: line\ndata: Sales\n\n=end plot\n"),
         format!("const Rev = 1\n\n{SALES}\n\n=plot Rev\n\ntype: line\ndata: Sales\n\n=end plot\n"),
-        format!("{SALES}\n\n=plot A\n\ntype: line\ndata: Sales\n\n=end plot\n\n=plot A\n\ntype: bar\ndata: Sales\n\n=end plot\n"),
+        format!(
+            "{SALES}\n\n=plot A\n\ntype: line\ndata: Sales\n\n=end plot\n\n=plot A\n\ntype: bar\ndata: Sales\n\n=end plot\n"
+        ),
     ] {
         let e = errors(&text);
         assert!(e.iter().any(|m| m.contains("is already used")), "{e:?}");

@@ -18,8 +18,8 @@ use std::fmt::Write as _;
 
 mod contour;
 mod street;
-pub use street::Tiles;
 pub use contour::middle as contour_middle;
+pub use street::Tiles;
 
 /// What kind of plot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

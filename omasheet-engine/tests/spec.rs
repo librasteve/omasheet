@@ -200,7 +200,8 @@ fn a_division_by_zero_makes_a_column_of_it_a_float() {
     );
     assert!(said.contains("write `(...).Decimal()`"), "{said}");
     // And a `Float` column takes it, however it is written.
-    let float = "=sheet T\n\nU : Float\n\n| U |\n| - |\n| =1/0 |\n| =0/0 |\n| =-1/0 |\n\n=end sheet\n";
+    let float =
+        "=sheet T\n\nU : Float\n\n| U |\n| - |\n| =1/0 |\n| =0/0 |\n| =-1/0 |\n\n=end sheet\n";
     assert!(lint_errors(float).is_empty(), "{:?}", lint_errors(float));
     assert_eq!(ask(float, "T.U"), "[Inf, NaN, -Inf]");
 }
@@ -274,7 +275,12 @@ fn decimals() {
     // A declared Decimal column takes decimals, and formulas that give
     // them, and nothing of another type.
     let prices = "=sheet P\n\nPrice : Decimal\n\nItem | Price | Half\n";
-    assert!(lint_errors(&format!("{prices}Tea | 4.50 | 1\nMug | 9.0 | 2\n\n=end sheet\n")).is_empty());
+    assert!(
+        lint_errors(&format!(
+            "{prices}Tea | 4.50 | 1\nMug | 9.0 | 2\n\n=end sheet\n"
+        ))
+        .is_empty()
+    );
     assert!(lint_errors(&format!("{prices}Tea | = Half * 1.5 | 1\n\n=end sheet\n")).is_empty());
     for other in ["9", "20%", "1/7", "= Half / 3"] {
         let errors = lint_errors(&format!("{prices}Tea | {other} | 1\n\n=end sheet\n"));
@@ -304,8 +310,7 @@ fn decimals() {
     };
     assert_eq!(shown("(1/3).Decimal()"), "0.333333333333333333");
     assert_eq!(shown("(1/3).Decimal() * 3"), "0.999999999999999999");
-    let file =
-        "=sheet P\n\nHalf : Decimal\n\nN | Half\n8 | = (1 / N).Decimal()\n3 | = (1 / N).Decimal()\n\n=end sheet\n";
+    let file = "=sheet P\n\nHalf : Decimal\n\nN | Half\n8 | = (1 / N).Decimal()\n3 | = (1 / N).Decimal()\n\n=end sheet\n";
     assert_eq!(ask(file, "P[Half; 0]"), "0.125");
     assert_eq!(ask(file, "P[Half; 1]"), "0.333333333333333333");
 
@@ -403,7 +408,12 @@ fn percents() {
 
     // What does not go in one.
     let rates = "=sheet R\n\nRate : Percent\nWhole : Int\nEnds : Decimal\n\nRate | Whole | Ends\n";
-    assert!(lint_errors(&format!("{rates}20% | 1 | 0.2\n40% | 2 | 0.5\n\n=end sheet\n")).is_empty());
+    assert!(
+        lint_errors(&format!(
+            "{rates}20% | 1 | 0.2\n40% | 2 | 0.5\n\n=end sheet\n"
+        ))
+        .is_empty()
+    );
     let errors = lint_errors(&format!("{rates}hello | 1 | 1\n\n=end sheet\n"));
     assert!(
         errors[0].contains("`hello` is not a `Percent` literal"),
@@ -477,7 +487,10 @@ fn fractions() {
     // It holds what a Decimal holds, so the two go either way.
     assert_eq!(calc("(1/7).Fraction() == 1/7"), "true");
     assert_eq!(calc("(1/7).Fraction().Decimal()"), "0.142857142857142857");
-    assert!(!lint_errors("=sheet F\n\nA : Fraction\nB : Decimal\n\nA | B\n1/3 | 1/3\n\n=end sheet\n").is_empty());
+    assert!(
+        !lint_errors("=sheet F\n\nA : Fraction\nB : Decimal\n\nA | B\n1/3 | 1/3\n\n=end sheet\n")
+            .is_empty()
+    );
     // What does not go in one.
     let errors = lint_errors("=sheet F\n\nA : Fraction\n\nA\nhello\n\n=end sheet\n");
     assert!(
@@ -518,11 +531,13 @@ fn rationals_in_full() {
     assert_eq!(calc("'22/7'.Decimal()"), "3.142857142857142857");
     // A whole number and a part may be written with a space, in a cell.
     assert_eq!(
-        ask("=sheet M\n\nA : Fraction\n\nA\n2 3/4\n\n=end sheet\n", "M[A; 0]"),
+        ask(
+            "=sheet M\n\nA : Fraction\n\nA\n2 3/4\n\n=end sheet\n",
+            "M[A; 0]"
+        ),
         "11/4"
     );
-    let file =
-        "=sheet T\n\nA : Fraction\n\nA | Twice\n7/3 | *\n-22/7 | *\n9/3 | *\n\nTwice := A * 2\n\n=end sheet\n";
+    let file = "=sheet T\n\nA : Fraction\n\nA | Twice\n7/3 | *\n-22/7 | *\n9/3 | *\n\nTwice := A * 2\n\n=end sheet\n";
     assert!(lint_errors(file).is_empty());
     assert_eq!(ask(file, "T.A"), "[7/3, -22/7, 3]");
     assert_eq!(ask(file, "T.Twice"), "[14/3, -44/7, 6]");
@@ -592,7 +607,10 @@ fn conversions() {
     // Each value of a vector, and empty stays empty.
     assert_eq!(ask(SALES, "(Sales.Revenue / 7).Int()"), "[14, 17, 21]");
     assert_eq!(ask(SALES, "Sales.Revenue.Float().sum()"), "370");
-    assert_eq!(ask("=sheet T\n\nA | B\n1.5 |\n\n=end sheet\n", "T.B.Int()"), "[empty]");
+    assert_eq!(
+        ask("=sheet T\n\nA | B\n1.5 |\n\n=end sheet\n", "T.B.Int()"),
+        "[empty]"
+    );
     // What cannot be converted is caught before anything is calculated.
     assert!(calc_err(None, "Int(2025-01-31)").contains("`Int` cannot be applied to Date"));
     assert!(calc_err(Some(SALES), "Sales.Int").contains("has no column `Int`"));
@@ -707,7 +725,8 @@ fn datetime_columns() {
 
 #[test]
 fn time_columns() {
-    let file = "=sheet Log\n\nAt : Clock\n\nAt | N\n09:30 | 1\n17:45:10 | 10\n00:00 | 100\n\n=end sheet\n";
+    let file =
+        "=sheet Log\n\nAt : Clock\n\nAt | N\n09:30 | 1\n17:45:10 | 10\n00:00 | 100\n\n=end sheet\n";
     assert_eq!(ask(file, "Log[; At >= 09:30 and At < 18:00].N.sum()"), "11");
     assert_eq!(ask(file, "Log.At.max()"), "17:45:10");
     assert_eq!(ask(file, "Log[At; 0]"), "09:30");
@@ -1227,14 +1246,23 @@ fn time_zones() {
         errs[0].contains("test.omx:1:6: error: there is no time zone `Mars/Base`"),
         "{errs:?}"
     );
-    assert!(!view("test.omx", "zone Mars/Base\n\n=sheet T\n\nA\n1\n\n=end sheet\n").ok());
+    assert!(
+        !view(
+            "test.omx",
+            "zone Mars/Base\n\n=sheet T\n\nA\n1\n\n=end sheet\n"
+        )
+        .ok()
+    );
     let errs = lint_errors("zone UTC\nzone Asia/Tokyo\n\n=sheet T\n\nA\n1\n\n=end sheet\n");
     assert!(
         errs[0].contains("the file already has a `zone`"),
         "{errs:?}"
     );
     assert!(lint_errors("zone UTC\n\n=sheet T\n\nA\n1\n\n=end sheet\n").is_empty());
-    assert_eq!(ask("=sheet T\n\nA\nzone UTC\n\n=end sheet\n", "T[A; 0]"), "zone UTC");
+    assert_eq!(
+        ask("=sheet T\n\nA\nzone UTC\n\n=end sheet\n", "T[A; 0]"),
+        "zone UTC"
+    );
 }
 
 #[test]
@@ -1436,7 +1464,9 @@ Net := Qty * Price
 /// The cells of sheet `name` as shown, from its header down.
 fn sheet_of(file: &str, name: &str) -> String {
     let out = shown(file);
-    let start = out.find(&format!("=sheet {name}\n")).expect("no such sheet");
+    let start = out
+        .find(&format!("=sheet {name}\n"))
+        .expect("no such sheet");
     let rest = &out[start..];
     let end = rest[1..].find("\n=sheet ").map_or(rest.len(), |e| e + 1);
     rest[..end].trim_end().to_string()
@@ -1490,8 +1520,9 @@ fn a_grouped_sheet_is_a_sheet_like_any_other() {
 
 #[test]
 fn agg_says_what_it_needs() {
-    let with =
-        |stage: &str| lint_errors(&format!("{ORDERS}\n\n=sheet G := Orders |> {stage}\n")).join("\n");
+    let with = |stage: &str| {
+        lint_errors(&format!("{ORDERS}\n\n=sheet G := Orders |> {stage}\n")).join("\n")
+    };
     assert!(with("group_by(Region) |> agg(Qty)").contains("so it needs an aggregate"));
     assert!(
         with("group_by(Region) |> agg((Qty * 2).sum())").contains("needs a name for its column")
@@ -1571,8 +1602,9 @@ Mar   |     150 |               |
 
 #[test]
 fn join_says_what_it_needs() {
-    let with =
-        |stage: &str| lint_errors(&format!("{TARGETS}\n\n=sheet J := Sales |> {stage}\n")).join("\n");
+    let with = |stage: &str| {
+        lint_errors(&format!("{TARGETS}\n\n=sheet J := Sales |> {stage}\n")).join("\n")
+    };
     assert!(
         with("join(Targets)").contains("needs a sheet, a sheet to join it to and a key column")
     );
@@ -1649,8 +1681,7 @@ fn by_says_what_it_needs() {
 
 #[test]
 fn minimal_sheet_and_optional_separator() {
-    let plain =
-        "=sheet Sales\n\nMonth | Revenue | Cost\nJan   | 10000   | 6000\nFeb   | 12000   | 7000\n\n=end sheet\n";
+    let plain = "=sheet Sales\n\nMonth | Revenue | Cost\nJan   | 10000   | 6000\nFeb   | 12000   | 7000\n\n=end sheet\n";
     let ruled = "=sheet Sales\n\nMonth | Revenue | Cost\n------|---------|-----\nJan   | 10000   | 6000\nFeb   | 12000   | 7000\n\n=end sheet\n";
     assert_eq!(shown(plain), shown(ruled));
     assert_eq!(ask(plain, "Sales.len()"), "2");
@@ -1666,20 +1697,23 @@ fn ragged_row() {
 
 #[test]
 fn multiple_sheets() {
-    let file = format!("{SALES}\n\n=sheet Summary\n\nLabel | Value\nTotal | = Sales.Revenue.sum()\n\n=end sheet\n");
+    let file = format!(
+        "{SALES}\n\n=sheet Summary\n\nLabel | Value\nTotal | = Sales.Revenue.sum()\n\n=end sheet\n"
+    );
     assert_eq!(ask(&file, "Summary[Value; 0]"), "370");
-    let errors = lint_errors("=sheet Sales\n\nA\n1\n\n=end sheet\n\n=sheet Sales\n\nA\n2\n\n=end sheet\n");
+    let errors =
+        lint_errors("=sheet Sales\n\nA\n1\n\n=end sheet\n\n=sheet Sales\n\nA\n2\n\n=end sheet\n");
     assert_eq!(errors.len(), 1);
     assert!(errors[0].starts_with("test.omx:8:"), "{}", errors[0]);
 }
 
 #[test]
 fn column_schema() {
-    let file =
-        "=sheet Items\n\nQty   : Int\nPrice : Decimal\n\nQty | Price\n2   | 19.99\n5   | 0.50\n\n=end sheet\n";
+    let file = "=sheet Items\n\nQty   : Int\nPrice : Decimal\n\nQty | Price\n2   | 19.99\n5   | 0.50\n\n=end sheet\n";
     assert_eq!(ask(file, "Items[Price; 0] == 1999/100"), "true");
     assert_eq!(ask(file, "Items[Qty; 0] * Items[Price; 0]"), "39.98");
-    let errors = lint_errors("=sheet Items\n\nPrise : Decimal\n\nQty | Price\n2 | 1\n\n=end sheet\n");
+    let errors =
+        lint_errors("=sheet Items\n\nPrise : Decimal\n\nQty | Price\n2 | 1\n\n=end sheet\n");
     assert!(errors[0].contains("no column `Prise`"), "{}", errors[0]);
 }
 
@@ -1707,7 +1741,8 @@ fn a_sheet_may_be_formulas_alone() {
     assert_eq!(ask(&both, "Both.Pair"), "[101, 120, 150]");
     // An aggregate reads a whole column rather than a row, so a sheet of
     // aggregates is one row long.
-    let summary = format!("{SALES}\n\n=sheet Summary\n\nTotal := Sales.Revenue.sum()\n\n=end sheet\n");
+    let summary =
+        format!("{SALES}\n\n=sheet Summary\n\nTotal := Sales.Revenue.sum()\n\n=end sheet\n");
     assert_eq!(
         shown(&summary).split("=sheet Summary\n").nth(1).unwrap(),
         "\nTotal\n-----\n  370\n\n=end sheet\n"
@@ -1765,11 +1800,13 @@ fn cell_content() {
     let file = "const TaxRate = 20%\n\n=sheet T\n\nTax : Decimal\n\nRevenue | Tax\n100 | = Revenue * TaxRate\n\n=end sheet\n";
     assert_eq!(ask(file, "T[Tax; 0]"), "20");
     // A fraction of two whole numbers is a Decimal literal, declared or not.
-    let thirds = "=sheet T\n\nA : Fraction\n\nA | B\n1/7 | 2/3\n-3/6 | 1/3\n4/2 | x\n\n=end sheet\n";
+    let thirds =
+        "=sheet T\n\nA : Fraction\n\nA | B\n1/7 | 2/3\n-3/6 | 1/3\n4/2 | x\n\n=end sheet\n";
     assert_eq!(ask(thirds, "T.A"), "[1/7, -1/2, 2]");
     assert_eq!(ask(thirds, "T[B; 0..1].sum()"), "1");
     assert!(
-        lint_errors("=sheet T\n\nA : Decimal\n\nA\n1/0\n\n=end sheet\n")[0].contains("is not a `Decimal` literal")
+        lint_errors("=sheet T\n\nA : Decimal\n\nA\n1/0\n\n=end sheet\n")[0]
+            .contains("is not a `Decimal` literal")
     );
     assert_eq!(ask("=sheet T\n\nA\n1/0\n\n=end sheet\n", "T[A; 0]"), "1/0");
     // An exact number over zero is a Num: `Inf`, `-Inf`, or `NaN` for zero.
@@ -1803,7 +1840,9 @@ fn cell_content() {
     assert_eq!(ask(cells, "T.T"), "['Inf', 'NaN']");
     assert_eq!(ask(cells, "T.Quoted"), "['NaN', 'Inf']");
     // An unmarked expression in a typed column is an error.
-    let errors = lint_errors("=sheet T\n\nTax : Decimal\n\nRevenue | Tax\n100 | Revenue * 2\n\n=end sheet\n");
+    let errors = lint_errors(
+        "=sheet T\n\nTax : Decimal\n\nRevenue | Tax\n100 | Revenue * 2\n\n=end sheet\n",
+    );
     assert!(
         errors[0].contains("is not a `Decimal` literal"),
         "{}",
@@ -1813,7 +1852,10 @@ fn cell_content() {
     let file = "=sheet T\n\nNote : String\n\nRevenue | Note\n100 | Revenue - Cost\n200 | \"= see appendix\"\n\n=end sheet\n";
     assert_eq!(ask(file, "T.Note"), "['Revenue - Cost', '= see appendix']");
     // An empty cell.
-    assert_eq!(ask("=sheet T\n\nA | B\n1 |\n\n=end sheet\n", "T[B; 0]"), "empty");
+    assert_eq!(
+        ask("=sheet T\n\nA | B\n1 |\n\n=end sheet\n", "T[B; 0]"),
+        "empty"
+    );
 }
 
 #[test]
@@ -1882,7 +1924,8 @@ fn row_wise_self_reference() {
 
 #[test]
 fn cycle_detection() {
-    let errors = lint_errors("=sheet T\n\nX | A | B\n1 | * | *\n\nA := B + 1\nB := A + 1\n\n=end sheet\n");
+    let errors =
+        lint_errors("=sheet T\n\nX | A | B\n1 | * | *\n\nA := B + 1\nB := A + 1\n\n=end sheet\n");
     assert_eq!(errors.len(), 1);
     assert!(errors[0].contains("A → B → A"), "{}", errors[0]);
 }
@@ -1915,7 +1958,8 @@ fn lint_clean_and_type_error() {
 
 #[test]
 fn diagnostics_are_located() {
-    let file = "=sheet T\n\nName | N | Bad\nx | 1 | *\n\n\n\n\n\n\n\n\n\nBad := N + Name\n\n=end sheet\n";
+    let file =
+        "=sheet T\n\nName | N | Bad\nx | 1 | *\n\n\n\n\n\n\n\n\n\nBad := N + Name\n\n=end sheet\n";
     let errors = lint_errors(file);
     assert!(
         errors[0].starts_with("test.omx:14:8: error:"),
@@ -1977,8 +2021,7 @@ fn custom_function_takes_sheets_and_vectors() {
 
 #[test]
 fn custom_function_does_not_see_the_callers_row() {
-    let file =
-        "fn Bad(x) = x + Cost\n\n=sheet T\n\nRevenue | Cost | A\n1 | 2 | *\n\nA := Bad(Revenue)\n\n=end sheet\n";
+    let file = "fn Bad(x) = x + Cost\n\n=sheet T\n\nRevenue | Cost | A\n1 | 2 | *\n\nA := Bad(Revenue)\n\n=end sheet\n";
     let errors = lint_errors(file).join("\n");
     assert!(errors.contains("unknown name `Cost`"), "{errors}");
 }
@@ -2024,7 +2067,8 @@ fn custom_function_definitions_are_checked() {
 
 #[test]
 fn a_time_finer_than_a_microsecond_is_not_a_duration() {
-    let src = "=sheet S\n\nA : Time[*s]\n\n| A | B |\n| - | - |\n| 54ps | =(1.5ns) |\n\n=end sheet\n";
+    let src =
+        "=sheet S\n\nA : Time[*s]\n\n| A | B |\n| - | - |\n| 54ps | =(1.5ns) |\n\n=end sheet\n";
     let doc = omasheet_engine::doc::Document::from_text(src);
     let out = doc.snapshot();
     assert!(out.problems.is_empty(), "{:?}", out.problems);
@@ -2059,7 +2103,10 @@ fn a_column_range_counts_from_the_formulas_own_column() {
     assert_eq!(ask(file, "T.F"), "[3, 2.166666666666666667, 3]");
 
     let errors = |cell: &str| {
-        lint_errors(&format!("=sheet T\n\nN | A | B | C\nx | 1 | 2 | {cell}\n\n=end sheet\n")).join("\n")
+        lint_errors(&format!(
+            "=sheet T\n\nN | A | B | C\nx | 1 | 2 | {cell}\n\n=end sheet\n"
+        ))
+        .join("\n")
     };
     assert!(errors("= sum([*-9..*-1; *])").contains("runs past the first column"));
     assert!(errors("= sum([*-1..*+1; *])").contains("runs past the last column"));
@@ -2086,9 +2133,15 @@ fn aggregates_take_several_vectors_and_blocks_together() {
         "60"
     );
 
-    let errors = lint_errors(&SALES.replace("=end sheet\n", "\nT := sum(Revenue, Month)\n\n=end sheet\n")).join("\n");
+    let errors =
+        lint_errors(&SALES.replace("=end sheet\n", "\nT := sum(Revenue, Month)\n\n=end sheet\n"))
+            .join("\n");
     assert!(errors.contains("needs values of one type"), "{errors}");
-    let errors = lint_errors(&SALES.replace("=end sheet\n", "\nT := sum(Sales[1..2; 0..1])\n\n=end sheet\n")).join("\n");
+    let errors = lint_errors(&SALES.replace(
+        "=end sheet\n",
+        "\nT := sum(Sales[1..2; 0..1])\n\n=end sheet\n",
+    ))
+    .join("\n");
     assert!(
         errors.contains("the columns of this block differ"),
         "{errors}"
@@ -2256,7 +2309,9 @@ fn text_that_does_not_read_as_one_says_so() {
 #[test]
 fn a_column_declared_a_kind_of_text_takes_only_text_that_reads_as_one() {
     let file = |contact: &str| {
-        format!("=sheet Contacts\n\nContact : Email\n\n| Contact |\n| ------- |\n| {contact} |\n\n=end sheet\n")
+        format!(
+            "=sheet Contacts\n\nContact : Email\n\n| Contact |\n| ------- |\n| {contact} |\n\n=end sheet\n"
+        )
     };
     assert!(shown(&file("name@example.com")).contains("name@example.com"));
     for bad in ["nope", "42"] {
@@ -2269,7 +2324,8 @@ fn a_column_declared_a_kind_of_text_takes_only_text_that_reads_as_one() {
         );
     }
     // A `String` column still takes anything, as it always has.
-    let text = "=sheet Contacts\n\nContact : String\n\n| Contact |\n| ------- |\n| nope |\n\n=end sheet\n";
+    let text =
+        "=sheet Contacts\n\nContact : String\n\n| Contact |\n| ------- |\n| nope |\n\n=end sheet\n";
     assert!(shown(text).contains("nope"));
 }
 
@@ -2338,7 +2394,8 @@ fn the_parts_of_a_second() {
     assert_eq!(calc("09:30:15.millisecond()"), "0");
 }
 
-const ROWS: &str = "=sheet Sales\n\nMonth | Revenue\nJan | 100\nFeb | 120\nMar | 150\nApr | 90\n\n=end sheet\n";
+const ROWS: &str =
+    "=sheet Sales\n\nMonth | Revenue\nJan | 100\nFeb | 120\nMar | 150\nApr | 90\n\n=end sheet\n";
 
 #[test]
 fn a_sheet_may_be_calculated_from_another() {
@@ -2368,7 +2425,8 @@ fn a_calculated_sheet_takes_the_columns_its_expression_keeps() {
 
 #[test]
 fn a_calculated_sheet_may_be_calculated_from_one() {
-    let file = format!("{ROWS}\n\n=sheet Top := Sales |> head(3)\n\n=sheet One := Top |> head(1)\n");
+    let file =
+        format!("{ROWS}\n\n=sheet Top := Sales |> head(3)\n\n=sheet One := Top |> head(1)\n");
     let out = shown(&file);
     let one = out.split("=sheet One\n").nth(1).unwrap();
     assert!(one.contains("Jan"), "{one}");
@@ -3529,7 +3587,10 @@ fn the_titanic_groups_alike_on_both_paths() {
     );
     // A computed key, the stages over the grouped sheet by name, and an
     // aggregate of an aggregate.
-    let table = TABLE.replace("=end view\n", "\nFamily := Siblings + Parents\n\n=end view\n");
+    let table = TABLE.replace(
+        "=end view\n",
+        "\nFamily := Siblings + Parents\n\n=end view\n",
+    );
     let file = format!(
         "{table}\n\n=sheet F := Passengers |> group_by(Family) |> agg(Survived.sum())\n\n=sheet Top := F |> sort(Survived_sum, desc) |> head(3)\n"
     );
@@ -3655,7 +3716,10 @@ fn the_two_paths_agree_on_an_unknown() {
     // The whole reason for the change: a column of `and` is now one Polars
     // expression, and it answers what the row loop answers.
     let file = LOGIC
-        .replace("=end sheet\n", "\nBoth := A and B\nEither := A or B\n\n=end sheet\n")
+        .replace(
+            "=end sheet\n",
+            "\nBoth := A and B\nEither := A or B\n\n=end sheet\n",
+        )
         .replace("| A     | B     |", "| A     | B     | Both | Either |")
         .replace("| ----- | ----- |", "| ----- | ----- | ---- | ------ |")
         .replace("| false |       |", "| false |       | *    | *      |")

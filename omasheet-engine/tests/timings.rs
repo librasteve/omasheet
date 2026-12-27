@@ -487,7 +487,8 @@ fn column_table(dir: &std::path::Path, rows: usize) {
 /// fresh engine: the file's column is read inside it either way, so what
 /// the two lowerings differ by is what the answer was made from.
 fn column_cost(dir: &std::path::Path, expr: &str, lowering: Lowering) -> (Duration, usize, String) {
-    let text = "=view T := dataframe['column.parquet']\n\nWhole : Integer\nReal  : Float\n\n=end view\n";
+    let text =
+        "=view T := dataframe['column.parquet']\n\nWhole : Integer\nReal  : Float\n\n=end view\n";
     let (mut program, mut diags) = compile(text, 0);
     assert!(diags.is_empty(), "{diags:?}");
     let tables = table::read(&mut program, dir, &mut diags);

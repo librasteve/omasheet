@@ -1715,7 +1715,10 @@ impl<'a> Checker<'a> {
     /// Warn of each link in a note that goes nowhere.
     fn check_links(&mut self, note: &crate::file::NoteDecl) {
         use crate::file::NoteTarget;
-        let Some(body) = self.text.get(note.span.start as usize..note.span.end as usize) else {
+        let Some(body) = self
+            .text
+            .get(note.span.start as usize..note.span.end as usize)
+        else {
             return;
         };
         for link in crate::file::note_links(body) {
@@ -1749,8 +1752,8 @@ impl<'a> Checker<'a> {
             NoteTarget::Column(_, c) | NoteTarget::Cell(_, c, _) => Some(c),
             _ => None,
         };
-        if let Some(c) = column {
-            if !self.sheets[t].cols.iter().any(|x| x.name == *c) {
+        if let Some(c) = column
+            && !self.sheets[t].cols.iter().any(|x| x.name == *c) {
                 let names = self.sheets[t].cols.iter().map(|x| x.name.as_str());
                 let help = match closest(c, names) {
                     Some(near) => format!("did you mean `{near}`?"),
@@ -1759,7 +1762,6 @@ impl<'a> Checker<'a> {
                 self.err_help(span, format!("there is no column `{c}` in `{sheet}`"), help);
                 return;
             }
-        }
         let row = match target {
             NoteTarget::Row(_, r) | NoteTarget::Cell(_, _, r) => Some(*r),
             _ => None,
@@ -7785,7 +7787,7 @@ pub fn prelude(name: &str) -> Option<Lit> {
         "pi" => Some(Lit::Float(std::f64::consts::PI)),
         "tau" => Some(Lit::Float(std::f64::consts::TAU)),
         "e" => Some(Lit::Float(std::f64::consts::E)),
-        "phi" => Some(Lit::Float(1.618_033_988_749_895)),
+        "phi" => Some(Lit::Float(std::f64::consts::GOLDEN_RATIO)),
         "i" => Some(Lit::Complex(0.0, 1.0)),
         "c" => q(299_792_458.0, "m.s^-1"),
         "gn" => q(9.80665, "m.s^-2"),
@@ -7862,7 +7864,9 @@ mod tests {
     /// A sheet whose column `B` holds a seed in its first row and a cell
     /// that reads a row of `B` by number.
     fn seeded(cell: &str) -> Vec<Diagnostic> {
-        let text = format!("=sheet T\n\n| A | B |\n| - | - |\n| 1 | 100 |\n| 2 | {cell} |\n\n=end sheet\n");
+        let text = format!(
+            "=sheet T\n\n| A | B |\n| - | - |\n| 1 | 100 |\n| 2 | {cell} |\n\n=end sheet\n"
+        );
         compile(&text, 0).1
     }
 

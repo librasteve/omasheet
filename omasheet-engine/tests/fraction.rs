@@ -67,7 +67,8 @@ fn nothing_is_rounded_where_a_decimal_would_be() {
 
 #[test]
 fn a_decimal_of_more_than_eighteen_places_is_a_fraction() {
-    let text = "=sheet T\n\nA | B\n0.1234567890123456789012 | *\n\nB := A * 10 ** 22\n\n=end sheet\n";
+    let text =
+        "=sheet T\n\nA | B\n0.1234567890123456789012 | *\n\nB := A * 10 ** 22\n\n=end sheet\n";
     assert_eq!(ask(text, "T.B[0]"), "1234567890123456789012");
 }
 

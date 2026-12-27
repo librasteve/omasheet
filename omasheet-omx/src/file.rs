@@ -97,7 +97,8 @@ impl NoteTarget {
         if col.is_empty() {
             return Some(NoteTarget::Row(name.to_string(), row));
         }
-        (ident_len(col) == col.len()).then(|| NoteTarget::Cell(name.to_string(), col.to_string(), row))
+        (ident_len(col) == col.len())
+            .then(|| NoteTarget::Cell(name.to_string(), col.to_string(), row))
     }
 
     /// The target as it is written between the brackets.
@@ -805,7 +806,11 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             ast.notes.push(NoteDecl {
                 target: target.to_string(),
                 text,
-                span: Span::new(src, at, lines[close].start + lines[close].text.trim_end().len()),
+                span: Span::new(
+                    src,
+                    at,
+                    lines[close].start + lines[close].text.trim_end().len(),
+                ),
             });
             i = close + 1;
             continue;
@@ -826,8 +831,11 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                         t
                     }));
                     diags.push(
-                        Diagnostic::new(span, format!("`=end {kw}` closes nothing"))
-                            .with_help(format!("it ends what `=sheet`, `=view` or `=plot` opened, as `=end {kw}`")),
+                        Diagnostic::new(span, format!("`=end {kw}` closes nothing")).with_help(
+                            format!(
+                                "it ends what `=sheet`, `=view` or `=plot` opened, as `=end {kw}`"
+                            ),
+                        ),
                     );
                 }
             }
@@ -1048,9 +1056,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     end: 0,
                 };
                 let mut closed = false;
-                while i + 1 < lines.len()
-                    && !starts_item(lines[i + 1].text.trim())
-                {
+                while i + 1 < lines.len() && !starts_item(lines[i + 1].text.trim()) {
                     i += 1;
                     let line = &lines[i];
                     let body = line.text.trim();
@@ -1763,7 +1769,11 @@ mod tests {
     #[test]
     fn ragged_row_is_an_error() {
         let mut diags = Vec::new();
-        parse_file("=sheet T\n\nA | B\n1 | 2 | 3\n\n=end sheet\n", 0, &mut diags);
+        parse_file(
+            "=sheet T\n\nA | B\n1 | 2 | 3\n\n=end sheet\n",
+            0,
+            &mut diags,
+        );
         assert_eq!(diags.len(), 1);
         assert!(diags[0].message.contains("sheet `T`"));
     }
@@ -1771,7 +1781,8 @@ mod tests {
     #[test]
     fn a_row_repeated_with_xx() {
         let mut diags = Vec::new();
-        let src = "=sheet T\n\n| A | B |\n| - | - |\n| 1 | * | xx 3\n| 2 | * |\n\nB := A\n\n=end sheet\n";
+        let src =
+            "=sheet T\n\n| A | B |\n| - | - |\n| 1 | * | xx 3\n| 2 | * |\n\nB := A\n\n=end sheet\n";
         let ast = parse_file(src, 0, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         let t = &ast.sheets[0];
@@ -1801,7 +1812,11 @@ mod tests {
             assert!(diags[0].message.contains(says), "{}", diags[0].message);
         }
         // `xx` as a cell's own text, between pipes, is text.
-        let ast = parse_file("=sheet T\n\n| A |\n| - |\n| xx 3 |\n\n=end sheet\n", 0, &mut diags);
+        let ast = parse_file(
+            "=sheet T\n\n| A |\n| - |\n| xx 3 |\n\n=end sheet\n",
+            0,
+            &mut diags,
+        );
         assert_eq!(ast.sheets[0].rows.len(), 1);
         assert_eq!(ast.sheets[0].rows[0][0].text, "xx 3");
     }

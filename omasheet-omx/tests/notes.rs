@@ -4,7 +4,7 @@
 //! they name, and what is refused.
 
 use omasheet_omx::compile;
-use omasheet_omx::file::{NoteTarget, note_links, parse_file, plain_links};
+use omasheet_omx::file::{NoteTarget, parse_file};
 
 const SHEET: &str = "=sheet Orders\n\n| Qty |\n| --- |\n| 3   |\n| 4   |\n\n=end sheet\n";
 
@@ -52,7 +52,10 @@ fn every_target_form_is_read() {
     let forms = [
         ("", NoteTarget::File),
         ("Orders", NoteTarget::Sheet("Orders".into())),
-        ("Orders.Qty", NoteTarget::Column("Orders".into(), "Qty".into())),
+        (
+            "Orders.Qty",
+            NoteTarget::Column("Orders".into(), "Qty".into()),
+        ),
         ("Orders[;3]", NoteTarget::Row("Orders".into(), 3)),
         (
             "Orders[Qty;3]",
@@ -70,11 +73,7 @@ fn every_target_form_is_read() {
 #[test]
 fn a_block_never_closed_is_an_error() {
     let text = format!("=note[Orders]\n\nno end\n{SHEET}");
-    assert!(
-        problems(&text)
-            .iter()
-            .any(|m| m.contains("never closed"))
-    );
+    assert!(problems(&text).iter().any(|m| m.contains("never closed")));
 }
 
 #[test]
@@ -143,13 +142,21 @@ fn a_sheet_is_written_with_an_equals_and_an_end() {
     assert!(messages(&text).is_empty());
     // The bare keyword is not read at all.
     let old = SHEET.replace("=sheet", "sheet").replace("=end sheet\n", "");
-    assert!(messages(&old).iter().any(|m| m.contains("expected `=sheet")));
+    assert!(
+        messages(&old)
+            .iter()
+            .any(|m| m.contains("expected `=sheet"))
+    );
     // A sheet with no end is not closed.
     let open = SHEET.replace("=end sheet\n", "");
     assert!(messages(&open).iter().any(|m| m.contains("never closed")));
     // An end with nothing to close.
     let stray = format!("{SHEET}=end sheet\n");
-    assert!(messages(&stray).iter().any(|m| m.contains("closes nothing")));
+    assert!(
+        messages(&stray)
+            .iter()
+            .any(|m| m.contains("closes nothing"))
+    );
 }
 
 #[test]

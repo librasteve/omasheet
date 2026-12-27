@@ -1007,7 +1007,11 @@ impl qobject::File {
     }
 
     fn view_of(&self, name: &str) -> omasheet_plot::View {
-        self.rust().plot_views.get(name).copied().unwrap_or_default()
+        self.rust()
+            .plot_views
+            .get(name)
+            .copied()
+            .unwrap_or_default()
     }
 
     fn plot_zoom(
@@ -1039,7 +1043,10 @@ impl qobject::File {
     }
 
     fn plot_reset_view(mut self: Pin<&mut Self>, name: &QString) {
-        self.as_mut().rust_mut().plot_views.remove(&name.to_string());
+        self.as_mut()
+            .rust_mut()
+            .plot_views
+            .remove(&name.to_string());
     }
 
     fn plot_zoom_of(&self, name: &QString) -> f64 {

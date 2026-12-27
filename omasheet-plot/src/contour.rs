@@ -396,8 +396,7 @@ pub(super) fn draw(
                 .map(|(a, b)| cross(a, b, level))
                 .collect();
             let [a, b] = ends[..] else { continue };
-            let Some(((ax, ay), (bx, by))) =
-                within(frame, (px(a.x), py(a.y)), (px(b.x), py(b.y)))
+            let Some(((ax, ay), (bx, by))) = within(frame, (px(a.x), py(a.y)), (px(b.x), py(b.y)))
             else {
                 continue;
             };

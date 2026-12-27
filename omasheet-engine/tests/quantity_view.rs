@@ -76,8 +76,7 @@ fn a_view_reads_a_column_of_quantities_in_its_kind_and_unit() {
     let dir = scratch("quantity-view");
     file(&dir);
     let bare = "=view Q := dataframe['q.parquet']\n";
-    let declared =
-        "=view Q := dataframe['q.parquet']\n\nWeight : Mass[g]\nLen : Length\nAny : Quantity\n\n=end view\n";
+    let declared = "=view Q := dataframe['q.parquet']\n\nWeight : Mass[g]\nLen : Length\nAny : Quantity\n\n=end view\n";
     for lowering in [Lowering::Never, Lowering::Always] {
         for text in [bare, declared] {
             let s = |expr: &str| shown(&dir, text, expr, lowering);
