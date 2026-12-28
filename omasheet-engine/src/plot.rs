@@ -533,6 +533,7 @@ fn draw_kind(
         _ => omasheet_plot::Fit::None,
     };
     spec.legend = plot.legend;
+    spec.points = plot.points;
     spec.palette = plot.palette.clone();
     let has = |word: &str| plot.map.split(' ').any(|w| w == word);
     if !plot.map.is_empty() {

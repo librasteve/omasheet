@@ -229,10 +229,10 @@ pub fn plain_links(text: &str) -> String {
 }
 
 /// The controls a `plot` takes.
-pub const PLOT_KEYS: &str = "type, data, x, y, y2, color, title, width, height, k, bins, levels, labels, ticks, units, origin, logx, logy, fit, map, shade, legend, palette";
+pub const PLOT_KEYS: &str = "type, data, x, y, y2, color, title, width, height, k, bins, levels, labels, ticks, units, origin, logx, logy, fit, map, shade, legend, points, palette";
 
 /// The controls of a plot that are `true` or `false`.
-pub const PLOT_FLAGS: [&str; 3] = ["logx", "logy", "legend"];
+pub const PLOT_FLAGS: [&str; 4] = ["logx", "logy", "legend", "points"];
 
 /// The words of a plot's `map`, a pair for each choice: the coastlines or a
 /// street map, in color or not, faint or not.

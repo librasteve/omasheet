@@ -369,6 +369,7 @@ ticks: both
 | `k` | `candle` only: the standard deviations the body covers (1); the wick is twice that |
 | `palette` | `classic` (the default), `vivid`, `pastel`, `earth`, `cool`, `warm` or `mono` |
 | `color` | a `Color` column that colors each mark of a `scatter`, `bubble`, `bar`, `hbar`, `pie` or `donut`; one `y` column; an empty cell takes the palette's |
+| `points` | `false` leaves out the points of a `line`, `area` or `scatter` plot; shown by default |
 | `legend` | `true` or `false`; shown where there are several `y` columns if left out |
 
 - A plot's name is its own: not a sheet's, a constant's or another plot's. It may come before or after the sheet it reads.

@@ -10020,6 +10020,12 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                             automatic: axes.current.length > 1 ? 1 : 0
                             text: "Legend"
                         }
+                        SettingsCheck {
+                            visible: ["line", "area", "scatter"].indexOf(axes.kind) >= 0
+                            flag: "points"
+                            automatic: 1
+                            text: "Points"
+                        }
                     }
                     Row {
                         visible: win.plotInfo.controls.type === "candle"

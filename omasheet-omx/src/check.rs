@@ -89,6 +89,9 @@ pub struct Plot {
     /// `None` is the plot's own choice: a legend where there are several
     /// columns of values.
     pub legend: Option<bool>,
+    /// Whether a line or area plot marks its points, and a scatter plot
+    /// draws them.
+    pub points: bool,
     /// The palette its colors come from; empty for the first.
     pub palette: String,
     /// The sheet its `data` is a view of, where it is known: its parent.
@@ -1814,6 +1817,7 @@ impl<'a> Checker<'a> {
         let mut fit = "";
         let mut axis_flags = [(false, false); 4];
         let mut legend = None;
+        let mut points = true;
         let mut palette = "";
         let mut seen: Vec<&str> = Vec::new();
         for c in &decl.controls {
@@ -1895,6 +1899,7 @@ impl<'a> Checker<'a> {
                         match key {
                             "logx" => flags[0] = on,
                             "logy" => flags[1] = on,
+                            "points" => points = on,
                             _ => legend = Some(on),
                         }
                     }
@@ -2096,6 +2101,7 @@ impl<'a> Checker<'a> {
                 logy: flags[1],
                 fit: fit.to_string(),
                 legend,
+                points,
                 palette: palette.to_string(),
                 sheet: parent,
             });

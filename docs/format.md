@@ -663,6 +663,7 @@ title: Value and limit
 | `logx`, `logy` | `true` makes the axis logarithmic: `x` for a line, step, area, scatter or bubble plot with numbers in `x`, `y` for a line, step, scatter or bubble. A value not above zero is left out, and error bars are not drawn |
 | `fit` | `none`, `polyline`, `straight`, `quadratic` or `bezier` (`true` is `straight`): `none` draws the points alone, and is what a plot has when `fit` is left out; `polyline` joins them in order by straight segments, the line of a line plot. The others draw a dashed curve through each series of a line, step, area, scatter or bubble plot: the least-squares line or parabola, with its equation, or a smooth curve through the points. An area is shaded up to the curve, which is drawn solid with its points over the data’s x. A step keeps its own shape whatever the fit. On log axes a line is a power law or an exponential |
 | `palette` | The colors: `classic` (the default), `vivid`, `pastel`, `earth`, `cool`, `warm` or `mono`, eight each, the first the major one |
+| `points` | `false` leaves out the points of a `line`, `area` or `scatter` plot, so that only its line, curve or area is drawn; they are shown when it is left out |
 | `legend` | `true` or `false` shows or hides the legend. Left out, there is one where there are several columns of values |
 
 - A plot has a name of its own: not that of a sheet, a constant or another plot. It may come before or after the sheet it reads.

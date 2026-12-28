@@ -150,6 +150,9 @@ pub struct Spec {
     /// Whether to draw the legend; where it is left to the plot, one for
     /// several columns of values.
     pub legend: Option<bool>,
+    /// Whether a line or area plot marks its points, and a scatter plot
+    /// draws them.
+    pub points: bool,
     /// The name of a palette, or none for the first.
     pub palette: String,
 }
@@ -270,6 +273,7 @@ impl Spec {
             units: Axes::default(),
             origin: Axes::default(),
             legend: None,
+            points: true,
             palette: String::new(),
         }
     }
@@ -1331,9 +1335,11 @@ fn cartesian(
                         // An area with a curve is shaded to the curve, which is
                         // drawn with the fits: here are only its points.
                         Kind::Area if !matches!(spec.fit, Fit::None | Fit::Polyline) => {
-                            chart
-                                .draw_series(run.iter().map(|p| Circle::new(*p, 3, c.filled())))
-                                .map_err(|x| e(&x))?;
+                            if spec.points {
+                                chart
+                                    .draw_series(run.iter().map(|p| Circle::new(*p, 3, c.filled())))
+                                    .map_err(|x| e(&x))?;
+                            }
                         }
                         Kind::Area => {
                             if run.len() > 1 {
@@ -1350,6 +1356,11 @@ fn cartesian(
                                     .draw_series(LineSeries::new(run.clone(), c.stroke_width(2)))
                                     .map_err(|x| e(&x))?;
                             }
+                            if spec.points {
+                                chart
+                                    .draw_series(run.iter().map(|p| Circle::new(*p, 3, c.filled())))
+                                    .map_err(|x| e(&x))?;
+                            }
                         }
                         _ => {
                             // With a fit, that is the line: the points keep their error bars.
@@ -1358,9 +1369,11 @@ fn cartesian(
                                     .draw_series(LineSeries::new(run.clone(), c.stroke_width(2)))
                                     .map_err(|x| e(&x))?;
                             }
-                            chart
-                                .draw_series(run.iter().map(|p| Circle::new(*p, 3, c.filled())))
-                                .map_err(|x| e(&x))?;
+                            if spec.points {
+                                chart
+                                    .draw_series(run.iter().map(|p| Circle::new(*p, 3, c.filled())))
+                                    .map_err(|x| e(&x))?;
+                            }
                         }
                     }
                 }
@@ -1374,7 +1387,7 @@ fn cartesian(
                 let c = color(si);
                 chart
                     .draw_series(s.values.iter().enumerate().filter_map(|(i, v)| {
-                        let v = (*v)?;
+                        let v = (*v).filter(|_| spec.points)?;
                         let (c, a) = mark(s, i, si);
                         xat(i)
                             .is_finite()
