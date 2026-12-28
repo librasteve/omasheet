@@ -1,29 +1,15 @@
 # Markdown reports
 
-A report is a Markdown document with a sheet inside it. The numbers in the prose are worked out from the data, so the explanation and the calculation live in one file that can be reviewed and diffed.
+A report is Markdown with sheets behind it. The numbers in the prose are worked out from the data, so the explanation and the calculation can be reviewed and diffed together.
 
 ## A report kept in the file
 
-A file may also hold its own report, between `=report` and `=end report`: the app shows it beside the sheets, and `omasheet render file.omx` renders it. See [Report](format.md#report).
+The simplest report is in the `.omx` file it is about, between `=report` and `=end report`: the app shows it beside the sheets, and `omasheet render` renders it. See [Report](format.md#report).
 
-## Render a document
+`examples/showcase/benchmark.omx`, the sheet from [Your first sheet](first-sheet.md), ends with one:
 
-```sh
-omasheet render report.md                      # Markdown, with the values in place
-omasheet render report.md --html -o report.html
-```
-
-Without `-o` the result is printed. With `--html` it is a complete HTML page.
-
-## Quote a file, or write one in the document
-
-`examples/showcase/benchmarks.md` is a report that reads `benchmark.omx`, the sheet from [Your first sheet](first-sheet.md):
-
-```markdown
----
-title: Opening a big file
-files: [benchmark.omx]
----
+```omx
+=report
 
 # Opening a big file
 
@@ -36,6 +22,8 @@ How long does it take to put the first screen of rows up? Every figure below is 
 ## What it shows
 
 The CSV of {{ Benchmark.FileSize[0] }} takes {{ Benchmark.Cold[0] }} cold, over the {{ Target }} target.
+
+=end report
 ```
 
 It renders as:
@@ -44,7 +32,20 @@ It renders as:
 The CSV of 1,060 MiB takes 57.0 ms cold, over the 50ms target.
 ```
 
-and the `select(…)` sheet becomes a Markdown table with the column formats of the file. The sheet need not be in a separate file: a fenced `omx` block is a file too, shown as its sheets, and `examples/showcase/short-report.md` has its sheet inside.
+and the `select(…)` sheet becomes a Markdown table with the column formats of the file.
+
+## Render it
+
+```sh
+omasheet render benchmark.omx                      # Markdown, with the values in place
+omasheet render benchmark.omx --html -o report.html
+```
+
+Without `-o` the result is printed. With `--html` it is a complete HTML page.
+
+## A Markdown document of its own
+
+A report may also be a `.md` file, rendered the same way, for prose that draws on several files or that carries its own sheets.
 
 ## What is in a document
 
@@ -76,7 +77,7 @@ The trend:
 - The SVG is in the page itself, in both the Markdown and the HTML, with no other files. Its ink is the page's text color and its background is clear, so it follows a light or dark theme.
 - A mistake in a plot is reported at its line, in the document or in the file it is in.
 
-`examples/plots-report.md` has one of each kind.
+The report in `examples/plots.omx` has one of each kind.
 
 A tool that does not know Omasheet shows the block as code and the braces as they are, so a report stays readable on GitHub.
 

@@ -30,7 +30,7 @@ omasheet eval '1/3 + 1/6'                       # 1/2, exactly
 omasheet eval examples/budget.omx 'Sales.Revenue.sum()'
 omasheet lint examples/budget.omx
 omasheet export examples/budget.omx --xlsx      # or --csv | --json | --parquet
-omasheet render examples/report.md --html -o report.html
+omasheet render examples/budget.omx --html -o report.html
 ```
 
 ## Options

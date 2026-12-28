@@ -5,7 +5,7 @@ A report is a file that turns data into a document, so it can be rebuilt wheneve
 ## One command
 
 ```sh
-omasheet render benchmarks.md --html --now 2026-11-20T09:00 -o public/benchmarks.html
+omasheet render benchmark.omx --html --now 2026-11-20T09:00 -o public/benchmarks.html
 ```
 
 - `--html` writes a page, and `-o` says where.
@@ -21,13 +21,13 @@ A report that has a mistake is reported at its line, and nothing is written, so 
 set -e
 mkdir -p public
 cp technical.css public/
-for report in reports/*.md; do
-  name=$(basename "$report" .md)
+for report in reports/*.omx; do
+  name=$(basename "$report" .omx)
   omasheet render "$report" --html --now "$(date +%Y-%m-%dT%H:%M)" -o "public/$name.html"
 done
 ```
 
-Every `.md` in `reports/` becomes a page in `public/`, with the theme beside it. A report links `technical.css` as described in [Styling a report](report-styling.md), so the stylesheet is copied into the same folder.
+The report of every `.omx` in `reports/` becomes a page in `public/`, with the theme beside it. A report links `technical.css` as described in [Styling a report](report-styling.md), so the stylesheet is copied into the same folder.
 
 The `omasheet` command has to be installed where the build runs. The installers cover macOS, Windows, Arch and Omarchy, and the [README](../README.md) says how to build from source for another Linux.
 

@@ -32,7 +32,7 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 th { text-transform: uppercase; border-bottom: 2px solid var(--accent); }
 ```
 
-`examples/showcase/technical.css` is a complete dark theme in this style, an invented engineering house style with a letterhead band, numbered section headings, an instrument-panel table and a footer. `benchmarks.md` links it. Replace the name and the document number in `body::before` with your own.
+`examples/showcase/technical.css` is a complete dark theme in this style, an invented engineering house style with a letterhead band, numbered section headings, an instrument-panel table and a footer. The report in `benchmark.omx` links it. Replace the name and the document number in `body::before` with your own.
 
 ## Tips
 

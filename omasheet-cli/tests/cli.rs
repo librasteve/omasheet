@@ -631,7 +631,7 @@ fn import_says_what_it_can_read() {
 
 #[test]
 fn render_matches_the_expected_report() {
-    let out = omasheet(&["render", "examples/report.md"]);
+    let out = omasheet(&["render", "examples/budget.omx"]);
     assert!(out.status.success(), "{}", stderr(&out));
     let expected = std::fs::read_to_string(root().join("examples/report.expected")).unwrap();
     assert_eq!(stdout(&out), expected);
@@ -642,7 +642,7 @@ fn render_matches_the_expected_report() {
 fn render_writes_html() {
     let dir = scratch("render");
     let page = path(&dir, "report.html");
-    let out = omasheet(&["render", "examples/report.md", "--html", "-o", &page]);
+    let out = omasheet(&["render", "examples/budget.omx", "--html", "-o", &page]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(stdout(&out), "");
     let html = std::fs::read_to_string(&page).unwrap();
@@ -759,7 +759,7 @@ fn render_reports_where_in_the_document() {
 
 #[test]
 fn render_matches_the_expected_plots() {
-    let out = omasheet(&["render", "examples/plots-report.md"]);
+    let out = omasheet(&["render", "examples/plots.omx"]);
     assert!(out.status.success(), "{}", stderr(&out));
     let expected = std::fs::read_to_string(root().join("examples/plots-report.expected")).unwrap();
     assert_eq!(stdout(&out), expected);
