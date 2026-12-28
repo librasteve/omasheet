@@ -1328,6 +1328,13 @@ fn cartesian(
                                     .map_err(|x| e(&x))?;
                             }
                         }
+                        // An area with a curve is shaded to the curve, which is
+                        // drawn with the fits: here are only its points.
+                        Kind::Area if !matches!(spec.fit, Fit::None | Fit::Polyline) => {
+                            chart
+                                .draw_series(run.iter().map(|p| Circle::new(*p, 3, c.filled())))
+                                .map_err(|x| e(&x))?;
+                        }
                         Kind::Area => {
                             if run.len() > 1 {
                                 let mut shape = vec![(run[0].0, base)];
@@ -1871,12 +1878,32 @@ fn cartesian(
             pts.sort_by(|a, b| a.0.total_cmp(&b.0));
             // A line or a parabola goes on across the whole of the axis, to the origin
             // where that is in view; a curve through the points stops at them.
-            let (xa, xb) = if matches!(spec.fit, Fit::Bezier | Fit::Polyline) {
+            // So does an area's, as its shading does.
+            let (xa, xb) = if matches!(spec.fit, Fit::Bezier | Fit::Polyline) || kind == Kind::Area
+            {
                 (pts[0].0, pts[pts.len() - 1].0)
             } else {
                 (x0, x1)
             };
             let (mut path, mut equation) = (String::new(), String::new());
+            // The outline of what an area shades under its curve.
+            let mut fill = String::new();
+            // Shade from the curve through `top`, in pixels, to the baseline.
+            let shade = |fill: &mut String, top: &str, from: f64, to: f64| {
+                let floor = px(&chart, pts[0].0, base).1.clamp(pt, pb);
+                let _ = write!(fill, "{top}L{to:.1} {floor:.1}L{from:.1} {floor:.1}Z");
+            };
+            // A line or a curve of x, sampled and held within the plot.
+            let under = |fill: &mut String, at: &dyn Fn(f64) -> f64| {
+                let mut top = String::new();
+                for j in 0..=120 {
+                    let x = xa + (xb - xa) * j as f64 / 120.0;
+                    let (u, v) = px(&chart, x, at(x));
+                    let mark = if j == 0 { "M" } else { "L" };
+                    let _ = write!(top, "{mark}{u:.1} {:.1}", v.clamp(pt, pb));
+                }
+                shade(fill, &top, px(&chart, xa, base).0, px(&chart, xb, base).0);
+            };
             match spec.fit {
                 Fit::Polyline => {
                     for run in &runs {
@@ -1888,6 +1915,7 @@ fn cartesian(
                 Fit::Bezier => {
                     // Catmull-Rom through the points, as cubic Béziers.
                     for p in &runs {
+                        let start = path.len();
                         let _ = write!(path, "M{:.1} {:.1}", p[0].0, p[0].1);
                         for j in 0..p.len() - 1 {
                             let (p0, p1, p2) = (p[j.saturating_sub(1)], p[j], p[j + 1]);
@@ -1902,6 +1930,9 @@ fn cartesian(
                                 p2.0,
                                 p2.1
                             );
+                        }
+                        if kind == Kind::Area {
+                            shade(&mut fill, &path[start..], p[0].0, p[p.len() - 1].0);
                         }
                     }
                 }
@@ -1944,6 +1975,9 @@ fn cartesian(
                         col(2, [t2, t1, t0]),
                     );
                     let at = |x: f64| a * (x - mx).powi(2) + b * (x - mx) + c;
+                    if kind == Kind::Area {
+                        under(&mut fill, &at);
+                    }
                     // A point off the plot ends the stroke, and the next one starts another.
                     let mut pen = false;
                     for j in 0..=120 {
@@ -1986,6 +2020,9 @@ fn cartesian(
                     }
                     let a = (m * sxy - sx * sy) / den;
                     let b = (sy - a * sx) / m;
+                    if kind == Kind::Area {
+                        under(&mut fill, &|x| a * x + b);
+                    }
                     // The part of the line that is within the heights of the plot.
                     let (mut xa, mut xb) = (xa, xb);
                     if a != 0.0 {
@@ -2017,6 +2054,13 @@ fn cartesian(
                     };
                 }
             }
+            if !fill.is_empty() {
+                let _ = writeln!(
+                    text,
+                    "<path d=\"{fill}\" fill=\"{}\" fill-opacity=\"0.3\" stroke=\"none\"/>",
+                    hex(si)
+                );
+            }
             if path.is_empty() {
                 continue;
             }
@@ -2024,8 +2068,8 @@ fn cartesian(
                 text,
                 "<path d=\"{path}\" fill=\"none\" stroke=\"{}\" {}/>",
                 hex(si),
-                // The line of a line plot, whole; on the others it is dashed over the points.
-                if kind == Kind::Line || spec.fit == Fit::Polyline {
+                // The line of a line or area plot, whole; on the others it is dashed over the points.
+                if matches!(kind, Kind::Line | Kind::Area) || spec.fit == Fit::Polyline {
                     "stroke-width=\"2\""
                 } else {
                     "stroke-width=\"1.5\" stroke-dasharray=\"6 4\""

@@ -629,7 +629,7 @@ Sales came to {{ Fruit.Total.sum() }}.
 - A note is commentary about a sheet or a cell, shown as written; the report is output, and calculated.
 - It is best kept at the end of the file; what the app adds to a file goes above it.
 - It calculates nothing for the file, and `omasheet print` leaves it out. `omasheet render file.omx` renders it; an expression in it that is wrong is reported there, with its line.
-- In the app the report button shows it in a pane at the far right, beside the plots if they are open, in the theme's colors, drawn again as the file changes. A pencil there edits its Markdown and an eye shows the page again. No script in it is run. `Save` there writes it as a PDF, a web page or Markdown, the values filled in.
+- In the app the report button shows it in a pane at the far right, beside the plots if they are open, in the theme's colors, drawn again as the file changes. A pencil there edits its Markdown and an eye shows the page again. No script in it is run. `Save` there writes it as Markdown (the values filled in), a web page or a PDF.
 
 ## Plots
 
@@ -661,7 +661,7 @@ title: Value and limit
 | `units` | `x`, `y` or `both` writes the unit of a column of quantities (or of durations, `s`) at that axis; `y` also puts it after the column's name in the legend |
 | `origin` | `x`, `y` or `both` makes that axis reach zero, whatever the values are. Not on a log axis |
 | `logx`, `logy` | `true` makes the axis logarithmic: `x` for a line, step, area, scatter or bubble plot with numbers in `x`, `y` for a line, step, scatter or bubble. A value not above zero is left out, and error bars are not drawn |
-| `fit` | `none`, `polyline`, `straight`, `quadratic` or `bezier` (`true` is `straight`): `none` draws the points alone, and is what a plot has when `fit` is left out; `polyline` joins them in order by straight segments, the line of a line plot. The others draw a dashed curve through each series of a line, step, area, scatter or bubble plot: the least-squares line or parabola, with its equation, or a smooth curve through the points. A step or an area keeps its own shape whatever the fit. On log axes a line is a power law or an exponential |
+| `fit` | `none`, `polyline`, `straight`, `quadratic` or `bezier` (`true` is `straight`): `none` draws the points alone, and is what a plot has when `fit` is left out; `polyline` joins them in order by straight segments, the line of a line plot. The others draw a dashed curve through each series of a line, step, area, scatter or bubble plot: the least-squares line or parabola, with its equation, or a smooth curve through the points. An area is shaded up to the curve, which is drawn solid with its points over the data’s x. A step keeps its own shape whatever the fit. On log axes a line is a power law or an exponential |
 | `palette` | The colors: `classic` (the default), `vivid`, `pastel`, `earth`, `cool`, `warm` or `mono`, eight each, the first the major one |
 | `legend` | `true` or `false` shows or hides the legend. Left out, there is one where there are several columns of values |
 

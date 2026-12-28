@@ -19,6 +19,17 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+/// The pages written for the browser, to be taken away as the app quits.
+static PAGES: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Remove the reports opened in the browser.
+pub fn remove_pages() {
+    for path in PAGES.lock().map(|mut p| p.split_off(0)).unwrap_or_default() {
+        // One already gone needs no taking away.
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
@@ -1167,10 +1178,24 @@ impl qobject::File {
         let Ok(page) = self.rendered(omasheet_md::Format::Html) else {
             return QString::default();
         };
-        let path =
-            std::env::temp_dir().join(format!("omasheet-report-{}.html", std::process::id()));
-        if std::fs::write(&path, page).is_err() {
+        // Beside the file, as `~budget.report.html`, the `~` saying it is
+        // only for now, as a lock file's does; in the temporary folder for a
+        // file never saved, or in a folder that cannot be written.
+        let beside = self.rust().path.as_ref().and_then(|p| {
+            let stem = p.file_stem()?.to_string_lossy();
+            Some(p.with_file_name(format!("~{stem}.report.html")))
+        });
+        let spare =
+            std::env::temp_dir().join(format!("~omasheet-{}.report.html", std::process::id()));
+        let Some(path) = beside
+            .into_iter()
+            .chain([spare])
+            .find(|path| std::fs::write(path, &page).is_ok())
+        else {
             return QString::default();
+        };
+        if let Ok(mut pages) = PAGES.lock() {
+            pages.push(path.clone());
         }
         let url = QUrl::from_local_file(&QString::from(&*path.to_string_lossy()));
         url.to_qstring()

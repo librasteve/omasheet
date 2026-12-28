@@ -205,13 +205,15 @@ enum Command {
         #[command(flatten)]
         env: Env,
     },
-    /// Render a Markdown document with its files calculated
+    /// Render the report in an .omx file, or a Markdown document
     ///
-    /// A fenced `omx` block is shown as its sheets, and {{ expression }} as
-    /// its value. `files: [budget.omx]` in the front matter names files
-    /// to read as well. The document is printed as Markdown, or as HTML.
+    /// `omasheet render budget.omx` renders the file's own `=report`, so no
+    /// Markdown file is needed. In a Markdown document a fenced `omx` block
+    /// is shown as its sheets, {{ expression }} as its value, and `files:
+    /// [budget.omx]` in the front matter names files to read as well. The
+    /// result is printed as Markdown, or as HTML.
     Render {
-        /// The Markdown document to render, or an .omx file with a `=report`
+        /// An .omx file with a `=report`, or a Markdown document
         file: PathBuf,
 
         /// Write an HTML page

@@ -75,7 +75,11 @@ fn app() -> ExitCode {
         icon::listen_for_launches(engine);
     }
     match app.as_mut() {
-        Some(app) => std::process::exit(app.exec()),
+        Some(app) => {
+            let code = app.exec();
+            file::remove_pages();
+            std::process::exit(code)
+        }
         None => ExitCode::FAILURE,
     }
 }

@@ -552,6 +552,7 @@ ApplicationWindow {
     // Whether its Markdown is being written, rather than read as a page.
     property bool reportEdit: false
     property string reportHtml: ""
+    property bool reportBlank: false
     property string reportError: ""
     // Whether the file has a report to see.
     property bool hasReport: false
@@ -569,18 +570,30 @@ ApplicationWindow {
                 reportEditor.text = file.reportText();
             return;
         }
-        if (!showReport)
+        if (!showReport) {
+            // An empty page in the theme's colors, so that the web view is
+            // made, and has had its white first paint, before it is seen.
+            if (hasReport && reportHtml.length === 0) {
+                reportBlank = true;
+                reportHtml = themed("<html><head></head><body></body></html>", false);
+            }
             return;
+        }
         var drawn = hasReport ? JSON.parse(file.reportHtml()) : {};
         reportError = drawn.error || "";
-        reportHtml = drawn.html !== undefined ? themed(drawn.html) : "";
+        // The first page to be seen fades in.
+        var fade = reportBlank || reportHtml.length === 0;
+        reportBlank = false;
+        reportHtml = drawn.html !== undefined ? themed(drawn.html, fade) : "";
     }
     // A report's page in the theme's colors. It comes from a file that may
     // be anyone's, so no script of it is run and nothing is fetched.
-    function themed(html) {
+    function themed(html, fade) {
         var style = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">"
             + "<style>html { background: " + pageColor + "; color: " + textColor + "; } a { color: " + accentColor
-            + "; } svg { max-width: 100%; height: auto; } body { margin: 1rem auto; }</style></head>";
+            + "; } svg { max-width: 100%; height: auto; } body { margin: 1rem auto; }"
+            + (fade ? " @keyframes arrive { from { opacity: 0; } } body { animation: arrive 0.3s ease-in; }" : "")
+            + "</style></head>";
         return html.replace("</head>", function() { return style; });
     }
     // Keep what has been written of the report.
@@ -8813,65 +8826,20 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.rightMargin: 8
-            anchors.bottomMargin: 4
-            ToolButton {
+            anchors.bottomMargin: 8
+            spacing: 6
+            PopupButton {
                 text: "Save"
                 visible: win.hasReport && win.reportError.length === 0
-                font.pixelSize: win.smallSize
-                onClicked: {
-                    if (!win.saveReport())
-                        return;
-                    var path = file.filePath;
-                    if (path.length > 0)
-                        reportDialog.selectedFile = Qt.url("file://" + encodeURI(path.replace(/\.[^.\/]*$/, "") + "-report.pdf"));
-                    reportDialog.open();
-                }
+                onClicked: if (win.saveReport()) reportChoice.open()
             }
-            ToolButton {
+            PopupButton {
                 text: "Open"
                 visible: !win.reportEdit && win.reportHtml.length > 0 && win.reportError.length === 0
-                font.pixelSize: win.smallSize
                 onClicked: {
                     var page = file.reportPage();
                     if (page.length > 0)
                         Qt.openUrlExternally(page);
-                }
-            }
-        }
-
-        Loader {
-            id: reportView
-            anchors.top: reportHeader.bottom
-            anchors.bottom: reportFooter.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: 6
-            active: win.showReport
-            source: "Preview.qml"
-            // A native web view is drawn over everything, so it stands aside
-            // for a popup over the pane, and for the Markdown being written.
-            visible: {
-                if (win.reportEdit || win.reportHtml.length === 0 || win.reportError.length > 0
-                        || !item || !item.painted)
-                    return false;
-                var over = reportPane.Overlay.overlay;
-                if (!over.visible)
-                    return true;
-                for (var i = 0; i < over.children.length; i++) {
-                    var c = over.children[i];
-                    if (c.visible && c.x + c.width > reportPane.x && c.y + c.height > reportPane.y)
-                        return false;
-                }
-                return true;
-            }
-            onLoaded: item.html = Qt.binding(function() { return win.reportHtml; })
-            // With no web view to be had, the browser has the page.
-            onStatusChanged: {
-                if (status === Loader.Error) {
-                    var page = file.reportPage();
-                    if (page.length > 0)
-                        Qt.openUrlExternally(page);
-                    win.showReport = false;
                 }
             }
         }
@@ -8925,6 +8893,51 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             color: win.reportError.length > 0 ? win.errorColor : win.mutedColor
             font.family: win.font.family
             font.pixelSize: win.smallSize
+        }
+    }
+
+    // The report's web view. A native view is white when it is made, so it is
+    // made as soon as the file has a report and kept out of the window, to be
+    // moved over the pane once its page is painted.
+    Loader {
+        id: reportView
+        parent: root
+        z: 6
+        readonly property bool shown: {
+            if (!win.showReport || win.showSource || win.reportEdit || win.reportHtml.length === 0
+                    || win.reportError.length > 0 || !item || !item.painted)
+                return false;
+            // It is drawn over everything, so stands aside for a popup.
+            var over = reportPane.Overlay.overlay;
+            if (!over.visible)
+                return true;
+            for (var i = 0; i < over.children.length; i++) {
+                var c = over.children[i];
+                if (c.visible && c.x + c.width > reportPane.x && c.y + c.height > reportPane.y)
+                    return false;
+            }
+            return true;
+        }
+        x: shown ? reportPane.x + 6 : win.width * 2
+        y: reportPane.y + reportHeader.height
+        width: Math.max(1, (win.showReport ? win.reportWidth : win.reportShare * win.width) - 6)
+        height: Math.max(1, reportPane.height - reportHeader.height - reportFooter.height - 4)
+        active: win.showReport || win.hasReport
+        source: "Preview.qml"
+        onLoaded: item.html = Qt.binding(function() { return win.reportHtml; })
+        // With no web view to be had, the browser has the page.
+        function fallBack() {
+            if (status !== Loader.Error || !win.showReport)
+                return;
+            var page = file.reportPage();
+            if (page.length > 0)
+                Qt.openUrlExternally(page);
+            win.showReport = false;
+        }
+        onStatusChanged: fallBack()
+        Connections {
+            target: win
+            function onShowReportChanged() { reportView.fallBack(); }
         }
     }
 
@@ -14245,12 +14258,76 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         onRejected: if (promptDialog.dataUrl.toString().length === 0) frameBox.checked = false
     }
 
+    // What to save the report as, asked as an export is.
+    Dialog {
+        font.pixelSize: win.dialogSize
+        id: reportChoice
+        anchors.centerIn: parent
+        modal: true
+        focus: true
+        width: 460
+        title: "Save report"
+        onOpened: markdownButton.forceActiveFocus()
+        function choose(kind) {
+            close();
+            reportDialog.ask(kind);
+        }
+        Shortcut { sequence: "M"; enabled: reportChoice.visible; onActivated: reportChoice.choose("md") }
+        Shortcut { sequence: "W"; enabled: reportChoice.visible; onActivated: reportChoice.choose("html") }
+        Shortcut { sequence: "P"; enabled: reportChoice.visible; onActivated: reportChoice.choose("pdf") }
+        ColumnLayout {
+            width: parent.width
+            spacing: 10
+            Button {
+                id: markdownButton
+                Layout.fillWidth: true
+                text: "Markdown (.md): the values filled in    M"
+                font.family: win.font.family
+                font.features: win.font.features
+                font.pixelSize: win.dialogSize
+                onClicked: reportChoice.choose("md")
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
+            }
+            Button {
+                Layout.fillWidth: true
+                text: "Web page (.html)    W"
+                font.family: win.font.family
+                font.features: win.font.features
+                font.pixelSize: win.dialogSize
+                onClicked: reportChoice.choose("html")
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
+            }
+            Button {
+                Layout.fillWidth: true
+                text: "PDF (.pdf): on A4 pages    P"
+                font.family: win.font.family
+                font.features: win.font.features
+                font.pixelSize: win.dialogSize
+                onClicked: reportChoice.choose("pdf")
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
+            }
+        }
+        standardButtons: Dialog.Cancel
+    }
+
     Dialogs.FileDialog {
         id: reportDialog
+        property string kind: "pdf"
         title: "Save the report"
         fileMode: Dialogs.FileDialog.SaveFile
-        nameFilters: ["PDF (*.pdf)", "Web page (*.html)", "Markdown, values filled in (*.md)"]
-        defaultSuffix: selectedNameFilter.extensions.length > 0 ? selectedNameFilter.extensions[0] : "pdf"
+        nameFilters: kind === "md" ? ["Markdown, values filled in (*.md)"]
+                   : kind === "html" ? ["Web page (*.html)"] : ["PDF (*.pdf)"]
+        defaultSuffix: kind
+        function ask(as) {
+            kind = as;
+            var path = file.filePath;
+            if (path.length > 0)
+                selectedFile = Qt.url("file://" + encodeURI(path.replace(/\.[^.\/]*$/, "") + "-report." + as));
+            open();
+        }
         onAccepted: {
             var problem = file.saveReport(selectedFile);
             if (problem.length > 0)

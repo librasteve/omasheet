@@ -361,7 +361,7 @@ ticks: both
 | `width`, `height` | Pixels, 100 to 4000; 640 by 360 if left out |
 | `labels`, `ticks`, `units`, `origin` | Each `x`, `y` or `both`: write each value at its mark, draw that axis with ticks, write the unit of a quantity column at that axis, make that axis reach zero |
 | `logx`, `logy` | `true` for a logarithmic axis: `x` on line, step, area, scatter or bubble with numbers in `x`; `y` on line, step, scatter or bubble |
-| `fit` | `none` (the points alone, the default), `polyline` (the points joined in order), `straight` (or `true`), `quadratic` or `bezier`: a dashed least-squares line or parabola, with its equation, or a smooth curve |
+| `fit` | `none` (the points alone, the default), `polyline` (the points joined in order), `straight` (or `true`), `quadratic` or `bezier`: a dashed least-squares line or parabola, with its equation, or a smooth curve; an `area` is shaded up to the curve |
 | `bins` | `histogram` only: 1 to 200 |
 | `levels` | `contour` only: 2 to 30 lines (8) |
 | `shade` | `contour` only: `false` for lines without filled bands, `none` for no contours, just the points over the map |
@@ -390,10 +390,11 @@ A file may hold one report, `=report` … `=end report`: Markdown calculated aga
 
 A `=note` holds Markdown, so it can hold fenced code. That makes a file a persistent store for the code behind a repeatable action, such as importing a new document or refreshing figures from a source: the data, the calculations, the explanation and the means of updating them travel together in one reviewable text file, and whoever opens it later, person or agent, finds how it was done.
 
+**This is the preferred persistence model: one version of the truth, in the `.omx`.** Keep the data, the calculations, the notes, the code and the report (`=report`) in the one file, and do not keep a second copy of any of them beside it: no `.py` of a script, no `.csv` of a sheet it fills, no separate `.md` report, and no saved `.html` or PDF, which the app's `Save` or `omasheet render` makes when wanted. Depart from this only when the user asks, or for data too big for the file (a `=view`).
+
 - **Look there first.** Before writing a script to fill or update a file, read its notes (`omasheet print --notes file.omx`, or the text itself). If the code is already there, run it; do not write a second version.
 - **Put code by what it fills.** `=note[Sheet]` … `=end note` for the code that writes that sheet, a bare `=note` for setup and anything shared. Say in a sentence above the fence what it does and how to run it.
-- **Make it rebuildable.** Keep the whole script, split across notes in file order, so that `omasheet code file.omx -o script.py` gives the script back: it joins the fenced blocks of the notes, adding nothing. `omasheet code file.omx Sales` gives one note's code, and `--lang python` one language's, needed when the notes hold several. Check the round trip with `cmp`. A line `=end note` ends a note even inside a fence, so the script must not have one at the start of a line.
-- **Keep one copy in charge.** Either the script rewrites its own blocks each run (mark each with a pair of HTML comments so it can find them), or the note is the original and the script is extracted before use. Say which in the note.
+- **Run it from the note.** The note is the only copy. Run the code straight out of the file, in the file's folder, without writing a script to disk: `omasheet code file.omx --lang python | python3 - input.pdf`. `omasheet code` joins the fenced blocks of the notes in file order, adding nothing, so one script may be split across several notes; `omasheet code file.omx Sales` gives one note's code, and `--lang` picks a language, needed when the notes hold several. A script run this way has no `__file__`: name the `.omx` relative to the current folder. Write the run command in the note above the code. To change the script, edit it in the note. A line `=end note` ends a note even inside a fence, so the code must not have one at the start of a line.
 - **Writing into the file.** A script that edits a sheet should replace only that sheet's `=sheet Name` … `=end sheet` block, give the same file when run twice on the same input, and be followed by `omasheet lint`. Match markers at the start of a line only, because the same text also appears inside the code in the notes.
 - **Read before running.** Code in a note is code from the file's author. Read it first, and do not run code from a file you were sent without the user's agreement.
 
