@@ -543,7 +543,67 @@ ApplicationWindow {
     // The web page in the preview pane, or "" with the pane away.
     property string previewUrl: ""
     readonly property bool showPreview: previewUrl.length > 0
-    readonly property int previewWidth: Math.max(fontSize * 18, Math.min(plotShare * width, width))
+    // The plots and the preview take their share of what the report leaves.
+    readonly property int previewWidth: Math.max(fontSize * 18, Math.min(plotShare * (width - reportWidth), width - reportWidth))
+    // The report pane, at the far right, and the share of the window it takes.
+    property bool showReport: false
+    property real reportShare: 0.35
+    readonly property int reportWidth: showReport ? Math.max(fontSize * 16, Math.min(reportShare * width, width)) : 0
+    // Whether its Markdown is being written, rather than read as a page.
+    property bool reportEdit: false
+    property string reportHtml: ""
+    property string reportError: ""
+    // Whether the file has a report to see.
+    property bool hasReport: false
+    onShowReportChanged: {
+        if (!showReport)
+            finishReport();
+        drawReport();
+    }
+    // Draw the report as the file now has it, or, while it is being written
+    // and not typed into, take up what the file says.
+    function drawReport() {
+        hasReport = file.reportText().length > 0;
+        if (reportEdit) {
+            if (!reportEditor.activeFocus)
+                reportEditor.text = file.reportText();
+            return;
+        }
+        if (!showReport)
+            return;
+        var drawn = hasReport ? JSON.parse(file.reportHtml()) : {};
+        reportError = drawn.error || "";
+        reportHtml = drawn.html !== undefined ? themed(drawn.html) : "";
+    }
+    // A report's page in the theme's colors. It comes from a file that may
+    // be anyone's, so no script of it is run and nothing is fetched.
+    function themed(html) {
+        var style = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">"
+            + "<style>html { background: " + pageColor + "; color: " + textColor + "; } a { color: " + accentColor
+            + "; } svg { max-width: 100%; height: auto; } body { margin: 1rem auto; }</style></head>";
+        return html.replace("</head>", function() { return style; });
+    }
+    // Keep what has been written of the report.
+    function saveReport() {
+        if (!reportEdit || reportEditor.text === file.reportText())
+            return true;
+        var problem = file.setReport(reportEditor.text);
+        if (problem.length > 0)
+            notice = problem;
+        return problem.length === 0;
+    }
+    function finishReport() {
+        if (!reportEdit || !saveReport())
+            return;
+        reportEdit = false;
+        drawReport();
+    }
+    function editReport() {
+        reportEditor.text = file.reportText();
+        reportEdit = true;
+        reportEditor.forceActiveFocus();
+    }
+    Timer { id: reportTimer; interval: 400; onTriggered: win.drawReport() }
     // The share of the window the plot pane takes: half until the divider
     // is dragged, and kept as the window is resized.
     property real plotShare: 0.5
@@ -575,7 +635,7 @@ ApplicationWindow {
         ? Math.round(Math.max(fontSize * 16, Math.min(plotSettingsPref > 0 ? plotSettingsPref : fontSize * 22, width * 0.45))) : 0
     // What the plots take of the window, settings and all: the divider is
     // here, and it does not move as the settings come and go.
-    readonly property int plotTotalWidth: Math.max(fontSize * 18 + plotSettingsWidth, Math.min(plotShare * width, width))
+    readonly property int plotTotalWidth: Math.max(fontSize * 18 + plotSettingsWidth, Math.min(plotShare * (width - reportWidth), width - reportWidth))
     readonly property int plotPaneWidth: plotTotalWidth - plotSettingsWidth
     property var plotNames: []
     readonly property var plotKinds: ["line", "bar", "pie", "candle", "scatter", "area", "stacked", "step", "histogram", "box", "heatmap", "waterfall", "bubble", "donut", "hbar", "hstacked", "contour"]
@@ -777,7 +837,7 @@ ApplicationWindow {
     readonly property int notesWidth: Math.round(Math.max(fontSize * 12, Math.min(notesPref > 0 ? notesPref : fontSize * 22, width * 0.6)))
     readonly property int notesHeight: Math.round(Math.max(fontSize * 8, Math.min(notesTall > 0 ? notesTall : fontSize * 13, height * 0.6)))
     // Where the notes below the grid end on the right: at the plots.
-    readonly property int notesRight: width - (showPlot ? plotTotalWidth : showPreview ? previewWidth : 0)
+    readonly property int notesRight: width - reportWidth - (showPlot ? plotTotalWidth : showPreview ? previewWidth : 0)
     // What the notes take off the foot, for the plots beside them to take back.
     readonly property int notesInset: showNotes && !showSource && notesBelow ? notesHeight : 0
     // And what they take off the head, when they stand above the grid.
@@ -847,8 +907,8 @@ ApplicationWindow {
     onShowNotesChanged: notesTimer.restart()
     Connections {
         target: file
-        function onRevisionChanged() { plotTimer.restart(); notesTimer.restart(); }
-        function onThemeForegroundChanged() { plotTimer.restart(); }
+        function onRevisionChanged() { plotTimer.restart(); notesTimer.restart(); reportTimer.restart(); }
+        function onThemeForegroundChanged() { plotTimer.restart(); reportTimer.restart(); }
     }
     // Take the source as it has been edited: one step to undo.
     function applySource() {
@@ -3005,12 +3065,19 @@ ApplicationWindow {
             }
             return out;
         }
-        // Code in the theme's ink, its parts told apart by these.
-        readonly property string codeStyle: "<style>.k{color:" + win.accentColor
-            + "} .c{color:" + win.mutedColor
-            + "} .s{color:" + Qt.tint(win.textColor, Qt.rgba(0.2, 0.65, 0.3, 0.8))
-            + "} .n{color:" + Qt.tint(win.textColor, Qt.rgba(0.85, 0.45, 0.1, 0.8))
-            + "}</style>"
+        // Code in a palette of its own, one for a dark page and one for a
+        // light, so that its parts are told apart in any theme.
+        readonly property string codeStyle: {
+            var dark = win.pageColor.hslLightness < 0.5;
+            var ink = dark
+                ? {k: "#c678dd", s: "#98c379", n: "#d19a66", f: "#61afef", t: "#e5c07b", v: "#e06c75", p: "#e06c75", a: "#e5c07b", o: "#56b6c2", c: "#7f848e"}
+                : {k: "#a626a4", s: "#3f8f3e", n: "#b35c00", f: "#2f66d0", t: "#9a6a00", v: "#c4372c", p: "#c4372c", a: "#9a6a00", o: "#0b7c99", c: "#8a8b90"};
+            var css = "";
+            for (var key in ink)
+                css += "." + key + "{color:" + ink[key]
+                    + (key === "k" ? ";font-weight:bold" : key === "c" ? ";font-style:italic" : "") + "} ";
+            return "<style>" + css + "</style>";
+        }
         function edit() {
             card.source = true;
             editor.forceActiveFocus();
@@ -3190,23 +3257,32 @@ ApplicationWindow {
                             visible: piece.code
                             x: win.fontSize * 1.4
                             width: parent.width - x
-                            height: codeText.implicitHeight + 12
+                            height: codeText.implicitHeight + 14
                             color: win.panelColor
                             radius: 4
-                            Text {
-                                id: codeText
+                            Flickable {
                                 x: 8
                                 y: 6
                                 width: parent.width - 16
-                                text: piece.code ? card.codeStyle + "<div style=\"white-space: pre-wrap\">"
-                                    + (piece.modelData.shut ? piece.modelData.c.split("\n")[0] + " <span class=\"c\">\u2026</span>" : piece.modelData.c)
-                                    + "</div>" : ""
-                                textFormat: Text.RichText
-                                wrapMode: Text.Wrap
-                                color: win.textColor
-                                font.family: win.font.family
-                                font.pixelSize: win.fontSize
-                                TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: card.edit() }
+                                height: parent.height - 6
+                                contentWidth: codeText.implicitWidth
+                                contentHeight: codeText.implicitHeight
+                                flickableDirection: Flickable.HorizontalFlick
+                                boundsBehavior: Flickable.StopAtBounds
+                                clip: true
+                                ScrollBar.horizontal: ScrollBar {}
+                                Text {
+                                    id: codeText
+                                    text: piece.code ? card.codeStyle + "<div style=\"white-space: pre\">"
+                                        + (piece.modelData.shut ? piece.modelData.c.split("\n")[0] + " <span class=\"c\">\u2026</span>" : piece.modelData.c)
+                                        + "</div>" : ""
+                                    textFormat: Text.RichText
+                                    wrapMode: Text.NoWrap
+                                    color: win.textColor
+                                    font.family: win.font.family
+                                    font.pixelSize: win.fontSize
+                                    TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: card.edit() }
+                                }
                             }
                         }
                     }
@@ -3304,6 +3380,25 @@ ApplicationWindow {
                 c.lineTo(w * 0.8, h * 0.8);
                 c.moveTo(w * 0.8, h * 0.2);
                 c.lineTo(w * 0.2, h * 0.8);
+            } else if (kind === "report") {
+                // A page with a corner folded, a heading and a bar chart:
+                // words and figures together.
+                c.moveTo(w * 0.62, h * 0.06);
+                c.lineTo(w * 0.16, h * 0.06);
+                c.lineTo(w * 0.16, h * 0.94);
+                c.lineTo(w * 0.84, h * 0.94);
+                c.lineTo(w * 0.84, h * 0.28);
+                c.closePath();
+                c.lineTo(w * 0.62, h * 0.28);
+                c.lineTo(w * 0.84, h * 0.28);
+                c.moveTo(w * 0.3, h * 0.28);
+                c.lineTo(w * 0.48, h * 0.28);
+                c.moveTo(w * 0.33, h * 0.8);
+                c.lineTo(w * 0.33, h * 0.68);
+                c.moveTo(w * 0.5, h * 0.8);
+                c.lineTo(w * 0.5, h * 0.57);
+                c.moveTo(w * 0.67, h * 0.8);
+                c.lineTo(w * 0.67, h * 0.46);
             } else {
                 c.rect(w * 0.2, h * 0.08, w * 0.6, h * 0.84);
                 c.moveTo(w * 0.34, h * 0.32);
@@ -5650,6 +5745,7 @@ ApplicationWindow {
     Component.onCompleted: {
         wrapTimer.restart();
         plotTimer.restart();
+        reportTimer.restart();
         reload();
         if (file.filePath.length > 0)
             file.keepLastFile(file.filePath);
@@ -6416,7 +6512,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             Layout.fillHeight: true
             visible: !win.showSource
             // The plot pane or the preview takes the right of it.
-            Layout.rightMargin: win.showPlot ? win.plotTotalWidth : win.showPreview ? win.previewWidth : 0
+            Layout.rightMargin: win.reportWidth + (win.showPlot ? win.plotTotalWidth : win.showPreview ? win.previewWidth : 0)
             // The notes take the left of it, or the top.
             Layout.leftMargin: win.showNotes && !win.showSource && !win.notesBelow && !win.notesAbove ? win.notesWidth : 0
             Layout.bottomMargin: win.notesInset
@@ -8342,6 +8438,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                 // Lit while the file defines functions of its own, as `plot` is while it has plots.
                 FooterButton { id: fnButton; label: "fn()"; quiet: true; lit: file.revision >= 0 && file.hasCustomFunctions(); tip: "The functions, and the ones this file defines (F1)"; onClicked: functionsDialog.open() }
                 FooterButton { id: plotButton; label: "plot"; bars: true; quiet: true; active: win.showPlot; lit: win.plotNames.length > 0; tip: "Show the plots of the file (F7)"; onClicked: win.showPlot = !win.showPlot }
+                FooterButton { id: reportButton; label: "report"; glyph: "report"; quiet: true; active: win.showReport; lit: win.hasReport; tip: "Show the report of the file"; onClicked: win.showReport = !win.showReport }
                 FooterButton { id: sourceButton; label: "</>"; quiet: true; active: win.showSource; onClicked: win.viewSource(!win.showSource) }
                 FooterButton { id: helpButton; label: "?"; quiet: true; onClicked: helpDialog.open() }
             }
@@ -8553,7 +8650,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         id: previewPane
         parent: root
         visible: win.showPreview && !win.showSource
-        x: root.width - win.previewWidth
+        x: root.width - win.reportWidth - win.previewWidth
         y: grid.y - win.notesTopInset
         width: win.previewWidth
         height: grid.height + win.notesTopInset
@@ -8570,7 +8667,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             }
             onPositionChanged: function(mouse) {
                 if (pressed)
-                    win.plotShare = Math.min(1, Math.max(0.1, (startWidth - (mapToItem(root, mouse.x, 0).x - startX)) / win.width));
+                    win.plotShare = Math.min(1, Math.max(0.1, (startWidth - (mapToItem(root, mouse.x, 0).x - startX)) / (win.width - win.reportWidth)));
             }
         }
 
@@ -8621,7 +8718,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                     return true;
                 for (var i = 0; i < over.children.length; i++) {
                     var c = over.children[i];
-                    if (c.visible && c.x + c.width > previewPane.x && c.y + c.height > previewPane.y)
+                    if (c.visible && c.x + c.width > previewPane.x && c.x < previewPane.x + previewPane.width && c.y + c.height > previewPane.y)
                         return false;
                 }
                 return true;
@@ -8634,6 +8731,200 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                     win.previewUrl = "";
                 }
             }
+        }
+    }
+
+    // The report of the file, at the far right, with a slider of its own, so
+    // that it can stand beside the plots. It is the file's, not a sheet's:
+    // changing sheet leaves it as it is.
+    Rectangle {
+        id: reportPane
+        parent: root
+        // Over the plots and the notes, where it is drawn across them.
+        z: 5
+        visible: win.showReport && !win.showSource
+        x: root.width - win.reportWidth
+        y: grid.y - win.notesTopInset
+        width: win.reportWidth
+        height: grid.height + win.notesTopInset + win.notesInset
+        color: win.pageColor
+        clip: true
+
+        PaneEdge {
+            lineAt: 0
+            property real startX: 0
+            property int startWidth: 0
+            onPressed: function(mouse) {
+                startX = mapToItem(root, mouse.x, 0).x;
+                startWidth = win.reportWidth;
+            }
+            onPositionChanged: function(mouse) {
+                if (pressed)
+                    win.reportShare = Math.min(1, Math.max(0.1, (startWidth - (mapToItem(root, mouse.x, 0).x - startX)) / win.width));
+            }
+        }
+
+        // Headed as a note is.
+        RowLayout {
+            id: reportHeader
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 10
+            anchors.rightMargin: 8
+            spacing: 2
+            Text {
+                Layout.fillWidth: true
+                text: "Report"
+                color: win.mutedColor
+                font.family: win.font.family
+                font.pixelSize: win.captionSize
+            }
+            // A pencil to write, an eye to see it rendered.
+            FooterButton {
+                tip: win.reportEdit ? "Preview the report" : "Edit the report as Markdown"
+                onClicked: win.reportEdit ? win.finishReport() : win.editReport()
+                NoteIcon {
+                    anchors.centerIn: parent
+                    width: win.fontSize * 1.1
+                    height: win.fontSize * 1.1
+                    kind: win.reportEdit ? "eye" : "pencil"
+                    ink: win.mutedColor
+                }
+            }
+            FooterButton {
+                tip: "Close the report"
+                onClicked: {
+                    win.showReport = false;
+                    grid.forceActiveFocus();
+                }
+                NoteIcon {
+                    anchors.centerIn: parent
+                    width: win.fontSize * 0.9
+                    height: win.fontSize * 0.9
+                    kind: "close"
+                    ink: win.mutedColor
+                }
+            }
+        }
+
+        // What takes the report elsewhere, at the bottom right.
+        Row {
+            id: reportFooter
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: 8
+            anchors.bottomMargin: 4
+            ToolButton {
+                text: "Save"
+                visible: win.hasReport && win.reportError.length === 0
+                font.pixelSize: win.smallSize
+                onClicked: {
+                    if (!win.saveReport())
+                        return;
+                    var path = file.filePath;
+                    if (path.length > 0)
+                        reportDialog.selectedFile = Qt.url("file://" + encodeURI(path.replace(/\.[^.\/]*$/, "") + "-report.pdf"));
+                    reportDialog.open();
+                }
+            }
+            ToolButton {
+                text: "Open"
+                visible: !win.reportEdit && win.reportHtml.length > 0 && win.reportError.length === 0
+                font.pixelSize: win.smallSize
+                onClicked: {
+                    var page = file.reportPage();
+                    if (page.length > 0)
+                        Qt.openUrlExternally(page);
+                }
+            }
+        }
+
+        Loader {
+            id: reportView
+            anchors.top: reportHeader.bottom
+            anchors.bottom: reportFooter.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 6
+            active: win.showReport
+            source: "Preview.qml"
+            // A native web view is drawn over everything, so it stands aside
+            // for a popup over the pane, and for the Markdown being written.
+            visible: {
+                if (win.reportEdit || win.reportHtml.length === 0 || win.reportError.length > 0
+                        || !item || !item.painted)
+                    return false;
+                var over = reportPane.Overlay.overlay;
+                if (!over.visible)
+                    return true;
+                for (var i = 0; i < over.children.length; i++) {
+                    var c = over.children[i];
+                    if (c.visible && c.x + c.width > reportPane.x && c.y + c.height > reportPane.y)
+                        return false;
+                }
+                return true;
+            }
+            onLoaded: item.html = Qt.binding(function() { return win.reportHtml; })
+            // With no web view to be had, the browser has the page.
+            onStatusChanged: {
+                if (status === Loader.Error) {
+                    var page = file.reportPage();
+                    if (page.length > 0)
+                        Qt.openUrlExternally(page);
+                    win.showReport = false;
+                }
+            }
+        }
+
+        // The Markdown, being written.
+        ScrollView {
+            visible: win.reportEdit
+            anchors.top: reportHeader.bottom
+            anchors.bottom: reportFooter.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: 8
+            anchors.leftMargin: 10
+            TextArea {
+                id: reportEditor
+                wrapMode: TextEdit.Wrap
+                selectByMouse: true
+                color: win.textColor
+                font.family: win.font.family
+                font.pixelSize: win.fontSize
+                placeholderText: "Markdown, with {{ values }}"
+                background: null
+                // Kept on leaving, and still being written: the sheet may be
+                // looked at, or changed, meanwhile.
+                onActiveFocusChanged: if (!activeFocus) win.saveReport()
+                Keys.onPressed: function(event) {
+                    var ctrl = event.modifiers & (Qt.ControlModifier | Qt.MetaModifier);
+                    if (ctrl && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                        win.finishReport();
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Escape) {
+                        text = file.reportText();
+                        win.finishReport();
+                        event.accepted = true;
+                    }
+                }
+            }
+        }
+        // What is wrong with it, or that there is nothing in it yet.
+        TextEdit {
+            visible: !win.reportEdit && (win.reportHtml.length === 0 || win.reportError.length > 0)
+            anchors.top: reportHeader.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: 12
+            readOnly: true
+            selectByMouse: true
+            wrapMode: TextEdit.Wrap
+            textFormat: TextEdit.PlainText
+            text: win.reportError.length > 0 ? win.reportError : "No report yet: press the pencil to write one."
+            color: win.reportError.length > 0 ? win.errorColor : win.mutedColor
+            font.family: win.font.family
+            font.pixelSize: win.smallSize
         }
     }
 
@@ -8767,7 +9058,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         id: plotPane
         parent: root
         visible: win.showPlot && !win.showSource
-        x: root.width - win.plotTotalWidth
+        x: root.width - win.reportWidth - win.plotTotalWidth
         y: grid.y - win.notesTopInset
         width: win.plotPaneWidth
         height: grid.height + win.notesInset + win.notesTopInset - win.plotSettingsHeight
@@ -8787,7 +9078,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             }
             onPositionChanged: function(mouse) {
                 if (pressed)
-                    win.plotShare = Math.min(1, Math.max(0.1, (startWidth - (mapToItem(root, mouse.x, 0).x - startX)) / win.width));
+                    win.plotShare = Math.min(1, Math.max(0.1, (startWidth - (mapToItem(root, mouse.x, 0).x - startX)) / (win.width - win.reportWidth)));
             }
         }
 
@@ -9178,7 +9469,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                 event.accepted = true;
             }
         }
-        x: root.width - width
+        x: root.width - win.reportWidth - width
         y: grid.y + grid.height + win.notesInset - height
         width: win.plotSettingsBelow ? win.plotTotalWidth : win.plotSettingsWidth
         height: win.plotSettingsBelow ? win.plotSettingsHeight : grid.height + win.notesInset + win.notesTopInset
@@ -9198,7 +9489,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                     return;
                 var wide = startWidth - (mapToItem(root, mouse.x, 0).x - startX);
                 if (win.plotSettingsBelow)
-                    win.plotShare = Math.min(1, Math.max(0.1, wide / win.width));
+                    win.plotShare = Math.min(1, Math.max(0.1, wide / (win.width - win.reportWidth)));
                 else
                     win.plotSettingsPref = wide;
             }
@@ -13952,6 +14243,19 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         nameFilters: ["Parquet and CSV (*.parquet *.csv)", "All files (*)"]
         onAccepted: promptDialog.dataUrl = selectedFile
         onRejected: if (promptDialog.dataUrl.toString().length === 0) frameBox.checked = false
+    }
+
+    Dialogs.FileDialog {
+        id: reportDialog
+        title: "Save the report"
+        fileMode: Dialogs.FileDialog.SaveFile
+        nameFilters: ["PDF (*.pdf)", "Web page (*.html)", "Markdown, values filled in (*.md)"]
+        defaultSuffix: selectedNameFilter.extensions.length > 0 ? selectedNameFilter.extensions[0] : "pdf"
+        onAccepted: {
+            var problem = file.saveReport(selectedFile);
+            if (problem.length > 0)
+                win.notice = problem;
+        }
     }
 
     Dialogs.FileDialog {

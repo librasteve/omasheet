@@ -77,6 +77,23 @@ pub mod qobject {
         /// The names of the file's plots, as a JSON list of strings.
         #[qinvokable]
         fn plots_json(self: &File) -> QString;
+        /// The Markdown of the file's report, empty where it has none.
+        #[qinvokable]
+        fn report_text(self: &File) -> QString;
+        /// The report as JSON: `{"html"}`, a whole page, or `{"error"}`.
+        #[qinvokable]
+        fn report_html(self: &File) -> QString;
+        /// Write the report as a page to a temporary file: its URL, or empty
+        /// where it cannot be written.
+        #[qinvokable]
+        fn report_page(self: &File) -> QString;
+        /// Save the report to `url` as its suffix says: `.md` with the
+        /// values filled in, `.html` or `.pdf`. The problem, or empty.
+        #[qinvokable]
+        fn save_report(self: &File, url: &QUrl) -> QString;
+        /// Replace the Markdown of the report. The problem, or empty.
+        #[qinvokable]
+        fn set_report(self: Pin<&mut File>, text: &QString) -> QString;
         /// The sheet each of those reads, in the same order, as a JSON list.
         #[qinvokable]
         fn plot_parents_json(self: &File) -> QString;
@@ -1129,6 +1146,77 @@ impl qobject::File {
             &doc.plot_fit(&name),
             doc.plot_origin_in(&name),
         ))
+    }
+
+    fn report_text(&self) -> QString {
+        QString::from(&self.rust().doc.report())
+    }
+
+    fn report_html(&self) -> QString {
+        let (key, value) = match self.rendered(omasheet_md::Format::Html) {
+            Ok(html) => ("html", html),
+            Err(why) => ("error", why),
+        };
+        let mut out = format!("{{\"{key}\":");
+        json::string(&mut out, &value);
+        out.push('}');
+        QString::from(&out)
+    }
+
+    fn report_page(&self) -> QString {
+        let Ok(page) = self.rendered(omasheet_md::Format::Html) else {
+            return QString::default();
+        };
+        let path =
+            std::env::temp_dir().join(format!("omasheet-report-{}.html", std::process::id()));
+        if std::fs::write(&path, page).is_err() {
+            return QString::default();
+        }
+        let url = QUrl::from_local_file(&QString::from(&*path.to_string_lossy()));
+        url.to_qstring()
+    }
+
+    fn save_report(&self, url: &QUrl) -> QString {
+        let path = url.to_local_file_or_default().to_string();
+        let suffix = std::path::Path::new(&path)
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        let format = match suffix.as_str() {
+            "md" => omasheet_md::Format::Markdown,
+            "html" | "pdf" => omasheet_md::Format::Html,
+            _ => return QString::from("save a report as .pdf, .html or .md"),
+        };
+        let written = self.rendered(format).and_then(|out| {
+            let done = if suffix == "pdf" {
+                crate::pdf::write(&out, &path)
+            } else {
+                std::fs::write(&path, out).is_ok()
+            };
+            done.then_some(())
+                .ok_or_else(|| format!("cannot write {path}"))
+        });
+        written
+            .err()
+            .map_or_else(QString::default, |why| QString::from(&why))
+    }
+
+    /// The report rendered, or what is wrong with it.
+    fn rendered(&self, format: omasheet_md::Format) -> Result<String, String> {
+        let doc = &self.rust().doc;
+        let file = self.rust().path.as_ref().and_then(|p| p.file_name());
+        let file = file.map_or_else(|| "file.omx".into(), |f| f.to_string_lossy().into_owned());
+        let outcome = omasheet_md::render_report(&file, doc.text(), format, doc.options());
+        if outcome.ok() {
+            Ok(outcome.output)
+        } else {
+            Err(outcome.errors.join("\n"))
+        }
+    }
+
+    fn set_report(self: Pin<&mut Self>, text: &QString) -> QString {
+        let text = text.to_string();
+        self.try_edit(|doc| doc.set_report(&text))
     }
 
     fn add_plot(self: Pin<&mut Self>, name: &QString, kind: &QString, data: &QString) -> QString {

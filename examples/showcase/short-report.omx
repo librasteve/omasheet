@@ -1,4 +1,23 @@
-=note
+=sheet Sheet1
+
+| Name | Age |
+| ---- | --- |
+| Alex | 20  |
+| Sam  | 25  |
+
+=end sheet
+
+=sheet Sheet2
+
+| A   | B   | C   | D   | E   |
+| --- | --- | --- | --- | --- |
+|     |     |     |     |     |
+|     |     |     |     |     |
+|     |     |     |     |     |
+
+=end sheet
+
+=report
 
 # Heading
 
@@ -8,21 +27,10 @@ Paragraph with **bold** and _italic_ styles.
 
 And a table:
 
-=end note
-
-=sheet Sheet1
-
-| Name | Age |
-|------|-----|
-| Alex | 20  |
-| Sam  | 25  |
-
-=end sheet
-
-=note
+{{ Sheet1 }}
 
 And a [link](https://omasheet.org)
 
 ---
 
-=end note
+=end report

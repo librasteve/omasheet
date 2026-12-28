@@ -211,7 +211,7 @@ enum Command {
     /// its value. `files: [budget.omx]` in the front matter names files
     /// to read as well. The document is printed as Markdown, or as HTML.
     Render {
-        /// The Markdown document to render
+        /// The Markdown document to render, or an .omx file with a `=report`
         file: PathBuf,
 
         /// Write an HTML page
@@ -543,7 +543,13 @@ fn render(
     } else {
         omasheet_md::Format::Markdown
     };
-    let mut outcome = omasheet_md::render(&file.to_string_lossy(), &text, &load, format, options);
+    let name = file.to_string_lossy();
+    let omx = file.extension().is_some_and(|e| e == "omx");
+    let mut outcome = if omx {
+        omasheet_md::render_report(&name, &text, format, options)
+    } else {
+        omasheet_md::render(&name, &text, &load, format, options)
+    };
     if let Some(path) = output.filter(|_| outcome.ok()) {
         write(path, std::mem::take(&mut outcome.output).as_bytes())?;
     }

@@ -607,6 +607,30 @@ Orders for a **small** shop.
 - A note may keep fenced code, such as the script that fills its sheet; [`omasheet code`](cli.md#command-by-command) prints it back.
 - `//` is kept for the description of an `fn`, the comment the function directory shows.
 
+## Report
+
+A file may hold one report: Markdown calculated against the file, from a line `=report` to a line `=end report`:
+
+```omx
+=report
+
+# Fruit report
+
+Sales came to {{ Fruit.Total.sum() }}.
+
+{{ Fruit }}
+
+{{ Trend }}
+
+=end report
+```
+
+- `{{ expression }}` is replaced by its value, a sheet's name by its table and a plot's name by the plot, as in [a Markdown report](reports.md). It needs no `files:` front matter and no `omx` fences: the report reads the file it is in.
+- A note is commentary about a sheet or a cell, shown as written; the report is output, and calculated.
+- It is best kept at the end of the file; what the app adds to a file goes above it.
+- It calculates nothing for the file, and `omasheet print` leaves it out. `omasheet render file.omx` renders it; an expression in it that is wrong is reported there, with its line.
+- In the app the report button shows it in a pane at the far right, beside the plots if they are open, in the theme's colors, drawn again as the file changes. A pencil there edits its Markdown and an eye shows the page again. No script in it is run. `Save` there writes it as a PDF, a web page or Markdown, the values filled in.
+
 ## Plots
 
 `=plot Name` declares a plot of a sheet, with its controls as `key: value` lines, and a line `=end plot` under them. A line that starts `//` is a comment.

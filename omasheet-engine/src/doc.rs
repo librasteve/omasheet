@@ -3274,6 +3274,16 @@ impl Document {
 
     /// How dates and times are shown, and how they may be typed into a cell.
     /// The text of the file stays ISO whatever the style.
+    /// What the file is calculated with, for a report of it.
+    pub fn options(&self) -> Options {
+        Options {
+            base: self.base.clone(),
+            style: self.style,
+            names: self.names.clone(),
+            ..Options::default()
+        }
+    }
+
     pub fn set_style(&mut self, style: Style) {
         self.style = style;
         self.rebuild();
@@ -3369,6 +3379,35 @@ impl Document {
                 ""
             };
             out.insert_str(at, &format!("{gap}{written}\n"));
+        }
+        self.commit(out);
+        Ok(())
+    }
+
+    /// The Markdown of the file's report, empty where it has none.
+    pub fn report(&self) -> String {
+        self.ast().report.map(|r| r.text).unwrap_or_default()
+    }
+
+    /// Replace the Markdown of the report, making one at the end of the file
+    /// where there is none.
+    pub fn set_report(&mut self, text: &str) -> Result<(), String> {
+        let text = text.trim_matches(['\n', '\r']);
+        if text.lines().any(|l| l.trim() == "=end report") {
+            return Err("a report cannot hold a line `=end report`".into());
+        }
+        let written = if text.trim().is_empty() {
+            "\n".to_string()
+        } else {
+            format!("\n{text}\n\n")
+        };
+        let mut out = self.text.clone();
+        match self.ast().report {
+            Some(found) => out.replace_range(found.body, &written),
+            None if text.trim().is_empty() => return Ok(()),
+            None => {
+                out = format!("{}\n\n=report\n{written}=end report\n", out.trim_end());
+            }
         }
         self.commit(out);
         Ok(())
@@ -6374,7 +6413,7 @@ impl Document {
                     .rfind('\n')
                     .map_or(0, |i| i + 1)
             })
-            .unwrap_or(self.text.len());
+            .unwrap_or_else(|| self.end_at());
         let mut text = self.text.clone();
         text.insert_str(
             at,
@@ -6490,7 +6529,7 @@ impl Document {
                     .rfind('\n')
                     .map_or(0, |i| i + 1)
             })
-            .unwrap_or(self.text.len());
+            .unwrap_or_else(|| self.end_at());
         let mut text = self.text.clone();
         text.insert_str(
             at,
@@ -6630,15 +6669,27 @@ impl Document {
                 format!("{}{block}\n{}", &self.text[..start], &self.text[start..])
             }
             None => {
-                let mut text = self.text.trim_end().to_string();
+                let end = self.end_at();
+                let mut text = self.text[..end].trim_end().to_string();
                 if !text.is_empty() {
                     text.push_str("\n\n");
                 }
-                text + &block
+                let tail = &self.text[end..];
+                let gap = if tail.is_empty() { "" } else { "\n" };
+                format!("{text}{block}{gap}{tail}")
             }
         };
         self.commit(text);
         Ok(())
+    }
+
+    /// Where what is new at the end of the file goes: the end, or over the
+    /// `=report` line, as the report is kept last.
+    fn end_at(&self) -> usize {
+        self.ast().report.map_or(self.text.len(), |r| {
+            let head = self.text[..r.body.start].trim_end();
+            head.rfind('\n').map_or(0, |i| i + 1)
+        })
     }
 
     /// Whether a constant, a sheet or a plot has the name.
@@ -7296,7 +7347,7 @@ impl Document {
         let ast = self.ast();
         let end = match self.sheet_decl(&ast, after) {
             Some(target) => self.sheet_lines(target).1,
-            None => self.text.len(),
+            None => self.end_at(),
         };
         let lead = if self.text[..end].ends_with("\n\n") || end == 0 {
             ""

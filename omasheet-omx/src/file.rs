@@ -39,6 +39,19 @@ pub struct FileAst {
     pub plots: Vec<PlotDecl>,
     /// `=note[Target]` blocks, in file order.
     pub notes: Vec<NoteDecl>,
+    /// The `=report` block, if the file has one.
+    pub report: Option<ReportDecl>,
+}
+
+/// `=report` to `=end report`: Markdown that is calculated against the file
+/// and shown as its report.
+#[derive(Debug)]
+pub struct ReportDecl {
+    /// The text between the two lines, less the blank ones over and under it.
+    pub text: String,
+    /// Those lines in the file, whole: from the start of the first line under
+    /// `=report` to the start of the `=end report` line.
+    pub body: std::ops::Range<usize>,
 }
 
 /// `=note[Target]` to `=end note`: text that belongs to a sheet, a column,
@@ -816,6 +829,52 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             continue;
         }
 
+        // =report ... =end report
+        if let Some(rest) = trimmed
+            .strip_prefix("=report")
+            .filter(|r| r.is_empty() || r.starts_with([' ', '\t']))
+        {
+            let head = Span::new(src, at, at + trimmed.len());
+            let close = (i + 1..lines.len()).find(|&j| lines[j].text.trim() == "=end report");
+            let Some(close) = close else {
+                diags.push(
+                    Diagnostic::new(head, "this report is never closed")
+                        .with_help("end it with a line `=end report`"),
+                );
+                i += 1;
+                continue;
+            };
+            if !rest.trim().is_empty() {
+                diags.push(
+                    Diagnostic::new(head, "a report takes no name")
+                        .with_help("write `=report` on a line of its own"),
+                );
+            } else if ast.report.is_some() {
+                diags.push(
+                    Diagnostic::new(head, "a file has one report")
+                        .with_help("add this one's text to the first"),
+                );
+            } else {
+                let body = &lines[i + 1..close];
+                let first = body.iter().position(|l| !l.text.trim().is_empty());
+                let last = body.iter().rposition(|l| !l.text.trim().is_empty());
+                let text = match (first, last) {
+                    (Some(a), Some(b)) => body[a..=b]
+                        .iter()
+                        .map(|l| l.text.trim_end())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    _ => String::new(),
+                };
+                ast.report = Some(ReportDecl {
+                    text,
+                    body: lines[i + 1].start..lines[close].start,
+                });
+            }
+            i = close + 1;
+            continue;
+        }
+
         // =end sheet, =end view: the line that closes what `=sheet` or `=view` opened.
         if let Some(kw) = end_header(trimmed) {
             let span = Span::new(src, at, at + trimmed.len());
@@ -1195,7 +1254,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                 Diagnostic::new(
                     Span::new(src, at, at + trimmed.len()),
                     "expected `=sheet <Name>`, `=view <Name> := dataframe['<path>']`, \
-                     `=plot <Name>`, `const <Name> = <expression>`, \
+                     `=plot <Name>`, `=report`, `const <Name> = <expression>`, \
                      `fn <Name>(<parameters>) = <expression>` or `zone <Area/City>`",
                 )
                 .with_help("rows of data belong between a `=sheet` line and its `=end sheet`"),

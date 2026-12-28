@@ -2,6 +2,10 @@
 
 A report is a Markdown document with a sheet inside it. The numbers in the prose are worked out from the data, so the explanation and the calculation live in one file that can be reviewed and diffed.
 
+## A report kept in the file
+
+A file may also hold its own report, between `=report` and `=end report`: the app shows it beside the sheets, and `omasheet render file.omx` renders it. See [Report](format.md#report).
+
 ## Render a document
 
 ```sh

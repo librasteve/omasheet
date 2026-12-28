@@ -135,9 +135,96 @@ fn string(rest: &str, quotes: &str) -> Option<usize> {
     None
 }
 
-/// `code` as HTML, its comments, strings, numbers and keywords each in a
-/// `span` of class `c`, `s`, `n` or `k`. In a language it does not know it
-/// is only escaped.
+/// What a language writes beyond the comments, strings and keywords.
+struct Marks {
+    /// The sigils that start a variable's name.
+    sigils: &'static str,
+    /// `@name` is a decorator or an annotation.
+    decorators: bool,
+    /// A name may hold `-`, as CSS's and Raku's do.
+    hyphens: bool,
+    /// What follows the name of a key, `name:` or `name =`.
+    key: &'static str,
+}
+
+fn marks(name: &str) -> Marks {
+    Marks {
+        sigils: match name {
+            "sh" | "bash" | "zsh" | "shell" => "$",
+            "raku" | "rakudo" | "perl" => "$@%",
+            "ruby" | "rb" => "$@",
+            _ => "",
+        },
+        decorators: matches!(
+            name,
+            "python"
+                | "py"
+                | "java"
+                | "kotlin"
+                | "kt"
+                | "js"
+                | "javascript"
+                | "jsx"
+                | "ts"
+                | "typescript"
+                | "tsx"
+                | "swift"
+        ),
+        hyphens: matches!(
+            name,
+            "css" | "scss" | "yaml" | "yml" | "toml" | "raku" | "rakudo" | "html" | "xml" | "svg"
+        ),
+        key: match name {
+            "json" | "json5" | "jsonc" | "yaml" | "yml" | "css" | "scss" => ":",
+            "toml" | "html" | "xml" | "svg" => "=",
+            _ => "",
+        },
+    }
+}
+
+const CONSTANTS: &str = "true false null nil None True False undefined NULL Nil NaN Inf";
+const TYPES: &str = "bool char str u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize f32 f64 int float double long short void string number boolean byte rune uint dict list set tuple bytes object";
+/// The words the name of a function or a type follows.
+const DEFINES_FN: &str = "fn def func fun function sub method";
+const DEFINES_TYPE: &str = "class struct enum trait interface impl type role grammar module";
+
+fn among(words: &str, word: &str) -> bool {
+    words.split(' ').any(|w| w == word)
+}
+
+fn word_len(rest: &str, hyphens: bool) -> usize {
+    rest.find(|c: char| !(c.is_alphanumeric() || c == '_' || (hyphens && c == '-')))
+        .unwrap_or(rest.len())
+}
+
+/// How long the variable opening `rest` is, sigil and all, if one does.
+fn variable(rest: &str, sigils: &str) -> Option<usize> {
+    let sigil = rest.chars().next().filter(|c| sigils.contains(*c))?;
+    let after = &rest[1..];
+    if sigil == '$' && after.starts_with(['{', '(']) {
+        // `${name}` is one name; `$(` opens a command, its `$` alone.
+        return Some(if after.starts_with('{') {
+            after.find('}').map_or(1, |i| i + 2)
+        } else {
+            1
+        });
+    }
+    // Raku's twigils: `$!name`, `@*ARGS`, `$.name`.
+    let twigil = usize::from(after.starts_with(['!', '*', '.', '?']));
+    let len = word_len(&after[twigil..], true);
+    if len > 0 {
+        Some(1 + twigil + len)
+    } else {
+        // `$#`, `$?`, `$_`.
+        (sigil == '$' && after.starts_with(['#', '?', '@', '*', '!'])).then_some(2)
+    }
+}
+
+/// `code` as HTML, each part of it in a `span` of a class: `c` a comment,
+/// `s` a string, `n` a number or a constant, `k` a keyword, `f` a function's
+/// name, `t` a type's, `v` a variable, `p` a key or a property, `a` an
+/// attribute or a decorator, `o` an operator. In a language it does not know
+/// it is only escaped.
 pub fn highlight(info: &str, code: &str) -> String {
     let name = info
         .split(|c: char| c.is_whitespace() || c == ',' || c == '{')
@@ -149,53 +236,105 @@ pub fn highlight(info: &str, code: &str) -> String {
         escape(code, &mut out);
         return out;
     };
+    let marks = marks(&name);
     let markup = matches!(name.as_str(), "html" | "xml" | "svg");
+    let rust = matches!(name.as_str(), "rust" | "rs");
     let mut at = 0;
     let mut before = ' ';
+    let mut last_word = "";
     while at < code.len() {
         let rest = &code[at..];
         let c = rest.chars().next().unwrap_or(' ');
-        let (class, len) =
-            if let Some((open, close)) = lang.block.filter(|(open, _)| rest.starts_with(open)) {
-                let end = rest[open.len()..]
-                    .find(close)
-                    .map_or(rest.len(), |i| open.len() + i + close.len());
-                ("c", end)
-            } else if lang.line.iter().any(|m| {
-                // `$#` and `a#b` are no comment.
-                rest.starts_with(m) && (*m != "#" || before.is_whitespace())
-            }) {
-                ("c", rest.find('\n').unwrap_or(rest.len()))
-            } else if let Some(len) = string(rest, lang.quotes)
-                // A lifetime, `<'a, 'b>`, is no string.
-                .filter(|&len| !(c == '\'' && matches!(name.as_str(), "rust" | "rs") && len > 4))
-            {
-                ("s", len)
-            } else if c.is_alphanumeric() || c == '_' {
-                let digit = c.is_ascii_digit();
-                let len = rest
-                    .find(|c: char| !(c.is_alphanumeric() || c == '_' || (digit && c == '.')))
-                    .unwrap_or(rest.len());
-                let word = &rest[..len];
-                let keyword = lang.keywords.split(' ').any(|k| {
-                    if lang.any_case {
-                        k.eq_ignore_ascii_case(word)
-                    } else {
-                        k == word
-                    }
-                });
-                let tag = markup && (before == '<' || before == '/');
-                let class = if digit {
-                    "n"
-                } else if keyword || tag {
-                    "k"
-                } else {
-                    ""
-                };
-                (class, len)
+        let (class, len) = if let Some((open, close)) =
+            lang.block.filter(|(open, _)| rest.starts_with(open))
+        {
+            let end = rest[open.len()..]
+                .find(close)
+                .map_or(rest.len(), |i| open.len() + i + close.len());
+            ("c", end)
+        } else if lang.line.iter().any(|m| {
+            // `$#` and `a#b` are no comment.
+            rest.starts_with(m) && (*m != "#" || before.is_whitespace())
+        }) {
+            ("c", rest.find('\n').unwrap_or(rest.len()))
+        } else if rust && (rest.starts_with("#[") || rest.starts_with("#![")) {
+            ("a", rest.find(']').map_or(rest.len(), |i| i + 1))
+        } else if let Some(len) = string(rest, lang.quotes)
+            // A lifetime, `<'a, 'b>`, is no string.
+            .filter(|&len| !(c == '\'' && rust && len > 4))
+        {
+            let next = rest[len..].trim_start_matches([' ', '\t']);
+            let key = marks.key == ":" && next.starts_with(':');
+            (if key { "p" } else { "s" }, len)
+        } else if let Some(len) = variable(rest, marks.sigils) {
+            ("v", len)
+        } else if marks.decorators && c == '@' && word_len(&rest[1..], false) > 0 {
+            ("a", 1 + word_len(&rest[1..], false))
+        } else if c.is_alphanumeric() || c == '_' {
+            let digit = c.is_ascii_digit();
+            let len = if digit {
+                rest.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))
+                    .unwrap_or(rest.len())
             } else {
-                ("", c.len_utf8())
+                word_len(rest, marks.hyphens)
             };
+            let word = &rest[..len];
+            let keyword = lang.keywords.split(' ').any(|k| {
+                if lang.any_case {
+                    k.eq_ignore_ascii_case(word)
+                } else {
+                    k == word
+                }
+            });
+            let after = &rest[len..];
+            let next = after.trim_start_matches([' ', '\t']);
+            // A key opens its line, or follows a brace or a comma; a tag's
+            // attribute stands anywhere.
+            let opens = code[..at]
+                .trim_end_matches([' ', '\t', '-'])
+                .chars()
+                .next_back()
+                .is_none_or(|c| "\n{;,[".contains(c));
+            let shouted = word.len() > 1
+                && word.chars().any(|c| c.is_ascii_uppercase())
+                && !word.chars().any(|c| c.is_lowercase());
+            let class = if digit || among(CONSTANTS, word) {
+                "n"
+            } else if markup && (before == '<' || before == '/') {
+                "k"
+            } else if !marks.key.is_empty() && next.starts_with(marks.key) && (markup || opens) {
+                "p"
+            } else if keyword {
+                "k"
+            } else if matches!(name.as_str(), "python" | "py")
+                && next.starts_with('=')
+                && !next.starts_with("==")
+                && code[..at].trim_end().ends_with(['(', ','])
+            {
+                // An argument named in a call.
+                "p"
+            } else if among(DEFINES_FN, last_word)
+                || next.starts_with('(')
+                || (rust && after.starts_with('!') && !after.starts_with("!="))
+            {
+                "f"
+            } else if shouted && !lang.any_case {
+                "n"
+            } else if among(TYPES, word)
+                || among(DEFINES_TYPE, last_word)
+                || (word.starts_with(char::is_uppercase) && word.chars().any(char::is_lowercase))
+            {
+                "t"
+            } else {
+                ""
+            };
+            last_word = word;
+            (class, len)
+        } else if "+-*/%=<>!&|^~?:".contains(c) && !markup {
+            ("o", c.len_utf8())
+        } else {
+            ("", c.len_utf8())
+        };
         if class.is_empty() {
             escape(&rest[..len], &mut out);
         } else {
@@ -217,7 +356,11 @@ mod tests {
     fn marks_the_parts() {
         assert_eq!(
             highlight("py", "if x < 2: # no"),
-            "<span class=\"k\">if</span> x &lt; <span class=\"n\">2</span>: <span class=\"c\"># no</span>"
+            "<span class=\"k\">if</span> x <span class=\"o\">&lt;</span> <span class=\"n\">2</span><span class=\"o\">:</span> <span class=\"c\"># no</span>"
+        );
+        assert_eq!(
+            highlight("sh", "echo $HOME"),
+            "echo <span class=\"v\">$HOME</span>"
         );
         assert_eq!(highlight("", "a<b"), "a&lt;b");
     }

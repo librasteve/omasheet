@@ -382,6 +382,10 @@ ticks: both
 
 The repository's `examples/plots.omx` has one of each kind.
 
+## Report
+
+A file may hold one report, `=report` … `=end report`: Markdown calculated against the file, where `{{ Sales.Revenue.sum() }}` is a value, `{{ Sales }}` the sheet as a table and `{{ Trend }}` a plot. Put it at the end of the file. Use it for output about the file, and a `=note` for commentary. It takes no name and needs no `files:` or `omx` fences. Check it with `omasheet render file.omx` (`--html` for a web page): `lint` does not check the expressions in it. The app shows it in a pane at the far right, under the report button.
+
 ## Code kept in notes
 
 A `=note` holds Markdown, so it can hold fenced code. That makes a file a persistent store for the code behind a repeatable action, such as importing a new document or refreshing figures from a source: the data, the calculations, the explanation and the means of updating them travel together in one reviewable text file, and whoever opens it later, person or agent, finds how it was done.

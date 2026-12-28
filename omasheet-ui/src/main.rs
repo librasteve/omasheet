@@ -22,6 +22,7 @@ mod clip;
 mod file;
 mod icon;
 mod json;
+mod pdf;
 mod theme;
 mod winconsole;
 
