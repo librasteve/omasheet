@@ -65,6 +65,11 @@ pub mod qobject {
         /// in the order written.
         #[qinvokable]
         fn notes_json(self: &File) -> QString;
+
+        /// A note's Markdown as the blocks the notes pane draws: `{t}` its
+        /// Markdown, `{t, h}` a heading of level `h`, `{c}` code as HTML.
+        #[qinvokable]
+        fn note_blocks(self: &File, text: &QString) -> QString;
         /// Give what `target` says as a note, or take it out with an empty
         /// `text`. The problem, or empty.
         #[qinvokable]
@@ -991,6 +996,36 @@ impl qobject::File {
             json::string(&mut out, target);
             out.push_str(",\"text\":");
             json::string(&mut out, text);
+            out.push('}');
+        }
+        out.push(']');
+        QString::from(&out)
+    }
+
+    fn note_blocks(&self, text: &QString) -> QString {
+        use omasheet_md::note::Block;
+        let mut out = String::from("[");
+        for (i, block) in omasheet_md::note::blocks(&text.to_string())
+            .iter()
+            .enumerate()
+        {
+            if i > 0 {
+                out.push(',');
+            }
+            match block {
+                Block::Text(t) => {
+                    out.push_str("{\"t\":");
+                    json::string(&mut out, t);
+                }
+                Block::Heading(level, t) => {
+                    out.push_str(&format!("{{\"h\":{level},\"t\":"));
+                    json::string(&mut out, t);
+                }
+                Block::Code(html) => {
+                    out.push_str("{\"c\":");
+                    json::string(&mut out, html);
+                }
+            }
             out.push('}');
         }
         out.push(']');

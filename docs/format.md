@@ -604,6 +604,7 @@ Orders for a **small** shop.
 - A report shows a sheet's note above its table and the others under it; an `.xlsx` export writes them as cell notes (a sheet's on the first header cell, a row's on its first cell); CSV, JSON and Parquet hold values only, and say that notes were left out.
 - A link `[text](#Target)` in a note goes to a place in the file, written as between the brackets of `=note[...]`: `#Orders`, `#Orders.Qty`, `#Orders[;3]`, `#Orders[Qty;3]`, with no spaces. In the app it shows the sheet and selects the target; a link in a cell does the same. A note's links follow renamed sheets and columns and inserted or deleted rows. `omasheet lint` warns of one to nothing in the file, and a report or an `.xlsx` export writes its text alone.
 - A note does not calculate. `omasheet print --notes` prints them after the sheets.
+- A note may keep fenced code, such as the script that fills its sheet; [`omasheet code`](cli.md#command-by-command) prints it back.
 - `//` is kept for the description of an `fn`, the comment the function directory shows.
 
 ## Plots

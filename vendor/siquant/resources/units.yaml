@@ -60,13 +60,14 @@
 - {symbol: bps, name: bit per second, defn: "b.s^-1", prefixable: both}
 
 # Computing. What is counted, a token, a floating point operation, any other
-# operation and a pixel, is each a base unit of its own dimension. `FLOPS` and
+# operation, a pixel and a line of code, is each a base unit of its own dimension. `FLOPS` and
 # `OPS` are the rates, `TFLOPS` and `TOPS`; `IOPS` is the same rate as `OPS`,
 # said of storage.
 - {symbol: tok,   name: token,                    base: Token,     prefixable: si}
 - {symbol: flop,  name: floating point operation, base: Flop,      prefixable: si}
 - {symbol: op,    name: operation,                base: Operation, prefixable: si}
 - {symbol: px,    name: pixel,                    base: Pixel,     prefixable: si}
+- {symbol: loc,   name: line of code,             base: Line,      prefixable: si}
 - {symbol: FLOPS, name: flop per second,          defn: "flop.s^-1", prefixable: si}
 - {symbol: OPS,   name: operation per second,     defn: "op.s^-1",   prefixable: si}
 - {symbol: IOPS,  name: I/O operation per second, defn: "op.s^-1",   prefixable: si}

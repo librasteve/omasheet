@@ -721,6 +721,42 @@ ApplicationWindow {
     // a column, row or cell is also shown by hovering it, and pinned from the
     // right-click menu.
     property bool showNotes: false
+    // The headings and code folded shut in the notes, by note and block.
+    property var foldedNotes: ({})
+    // A note's blocks, each heading and code block with the key it folds by.
+    function noteBlocksOf(target, text) {
+        var blocks = JSON.parse(file.noteBlocks(text)), seen = ({});
+        for (var i = 0; i < blocks.length; i++) {
+            var b = blocks[i];
+            var what = b.h ? b.t : b.c !== undefined ? "```" + b.c : "";
+            if (what.length === 0) continue;
+            seen[what] = (seen[what] || 0) + 1;
+            b.key = target + "\n" + seen[what] + "\n" + what;
+        }
+        return blocks;
+    }
+    // The keys of every heading, or every code block, in the notes pane.
+    function noteKeys(code) {
+        var keys = [];
+        for (var i = 0; i < noteCards.length; i++) {
+            var blocks = noteBlocksOf(noteCards[i].target, noteCards[i].text);
+            for (var j = 0; j < blocks.length; j++)
+                if (code ? blocks[j].c !== undefined : blocks[j].h !== undefined)
+                    keys.push(blocks[j].key);
+        }
+        return keys;
+    }
+    // Shut them all, or, where all are shut, open them all.
+    function foldNotes(keys) {
+        var shut = !allFolded(keys);
+        var folded = Object.assign({}, foldedNotes);
+        for (var i = 0; i < keys.length; i++)
+            folded[keys[i]] = shut;
+        foldedNotes = folded;
+    }
+    function allFolded(keys) {
+        return keys.length > 0 && keys.every(function(k) { return foldedNotes[k] === true; });
+    }
     // Every note of the file, `{target, text}`, as it was last read.
     property var noteList: []
     // What the pane lists: the note of this sheet, `{target, text}`.
@@ -2950,6 +2986,40 @@ ApplicationWindow {
         property bool closable: false
         signal keep(string target, string text)
         signal closed()
+        // The note cut into its Markdown, headings and code.
+        readonly property var blocks: win.noteBlocksOf(target, noteText)
+        // What of it is shown: nothing under a folded heading, up to the next
+        // heading as high.
+        readonly property var shownBlocks: {
+            var out = [], under = 0;
+            for (var i = 0; i < blocks.length; i++) {
+                var b = blocks[i];
+                if (b.h && (under === 0 || b.h <= under)) {
+                    var shut = win.foldedNotes[b.key] === true;
+                    under = shut ? b.h : 0;
+                    out.push({h: b.h, t: b.t, key: b.key, shut: shut});
+                } else if (under === 0) {
+                    out.push(b.c === undefined ? b
+                        : {c: b.c, key: b.key, shut: win.foldedNotes[b.key] === true});
+                }
+            }
+            return out;
+        }
+        // Code in the theme's ink, its parts told apart by these.
+        readonly property string codeStyle: "<style>.k{color:" + win.accentColor
+            + "} .c{color:" + win.mutedColor
+            + "} .s{color:" + Qt.tint(win.textColor, Qt.rgba(0.2, 0.65, 0.3, 0.8))
+            + "} .n{color:" + Qt.tint(win.textColor, Qt.rgba(0.85, 0.45, 0.1, 0.8))
+            + "}</style>"
+        function edit() {
+            card.source = true;
+            editor.forceActiveFocus();
+        }
+        function fold(key) {
+            var folded = Object.assign({}, win.foldedNotes);
+            folded[key] = !folded[key];
+            win.foldedNotes = folded;
+        }
         color: win.pageColor
         border.color: win.lineColor
         radius: 4
@@ -3058,23 +3128,87 @@ ApplicationWindow {
                     }
                 }
             }
-            Text {
+            Column {
                 id: preview
                 visible: !card.source
                 width: parent.width
-                text: card.noteText.length > 0 ? card.noteText : "Double-click to write a note"
-                textFormat: card.noteText.length > 0 ? Text.MarkdownText : Text.PlainText
-                wrapMode: Text.Wrap
-                color: card.noteText.length > 0 ? win.textColor : win.mutedColor
-                font.family: win.font.family
-                font.pixelSize: win.fontSize
-                onLinkActivated: function(link) { win.openLink(link); }
-                HoverHandler { cursorShape: preview.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                TapHandler {
-                    acceptedButtons: Qt.LeftButton
-                    onDoubleTapped: {
-                        card.source = true;
-                        editor.forceActiveFocus();
+                spacing: 6
+                Text {
+                    visible: card.noteText.length === 0
+                    width: parent.width
+                    text: "Double-click to write a note"
+                    wrapMode: Text.Wrap
+                    color: win.mutedColor
+                    font.family: win.font.family
+                    font.pixelSize: win.fontSize
+                    TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: card.edit() }
+                }
+                Repeater {
+                    model: card.shownBlocks
+                    Item {
+                        id: piece
+                        required property var modelData
+                        readonly property bool heading: modelData.h !== undefined
+                        readonly property bool code: modelData.c !== undefined
+                        width: preview.width
+                        implicitHeight: code ? codeBox.height : words.implicitHeight
+                        // The caret of a heading or code: down while it is open.
+                        Item {
+                            visible: piece.heading || piece.code
+                            width: win.fontSize * 1.2
+                            height: piece.code ? win.fontSize * 1.6 + 4 : words.implicitHeight
+                            Chevron {
+                                anchors.centerIn: parent
+                                dir: piece.modelData.shut ? 90 : 180
+                                tint: caretArea.containsMouse ? win.accentColor : win.mutedColor
+                            }
+                            MouseArea {
+                                id: caretArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: card.fold(piece.modelData.key)
+                            }
+                        }
+                        Text {
+                            id: words
+                            visible: !piece.code
+                            x: piece.heading ? win.fontSize * 1.4 : 0
+                            width: parent.width - x
+                            text: piece.code ? "" : piece.modelData.t
+                            textFormat: Text.MarkdownText
+                            wrapMode: Text.Wrap
+                            color: win.textColor
+                            font.family: win.font.family
+                            font.pixelSize: win.fontSize
+                            onLinkActivated: function(link) { win.openLink(link); }
+                            HoverHandler { cursorShape: words.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                            TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: card.edit() }
+                        }
+                        Rectangle {
+                            id: codeBox
+                            visible: piece.code
+                            x: win.fontSize * 1.4
+                            width: parent.width - x
+                            height: codeText.implicitHeight + 12
+                            color: win.panelColor
+                            radius: 4
+                            Text {
+                                id: codeText
+                                x: 8
+                                y: 6
+                                width: parent.width - 16
+                                text: piece.code ? card.codeStyle + "<div style=\"white-space: pre-wrap\">"
+                                    + (piece.modelData.shut ? piece.modelData.c.split("\n")[0] + " <span class=\"c\">\u2026</span>" : piece.modelData.c)
+                                    + "</div>" : ""
+                                textFormat: Text.RichText
+                                wrapMode: Text.Wrap
+                                color: win.textColor
+                                font.family: win.font.family
+                                font.pixelSize: win.fontSize
+                                TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: card.edit() }
+                            }
+                        }
                     }
                 }
             }
@@ -8536,6 +8670,35 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                         place: notesPlaceButton.modelData
                         ink: notesPlaceButton.active ? win.accentColor : win.mutedColor
                     }
+                }
+            }
+            Item { width: 12; height: 1 }
+            // Every heading of the notes folded or opened, and every code block.
+            FooterButton {
+                id: foldHeadings
+                readonly property var keys: win.noteKeys(false)
+                readonly property bool shut: win.allFolded(keys)
+                tip: (shut ? "Open" : "Close") + " all headings"
+                onClicked: win.foldNotes(keys)
+                Chevron {
+                    anchors.centerIn: parent
+                    dir: foldHeadings.shut ? 90 : 180
+                    tint: foldHeadings.shut ? win.accentColor : win.mutedColor
+                }
+            }
+            FooterButton {
+                id: foldCode
+                readonly property var keys: win.noteKeys(true)
+                readonly property bool shut: win.allFolded(keys)
+                tip: (shut ? "Open" : "Close") + " all code blocks"
+                onClicked: win.foldNotes(keys)
+                Text {
+                    anchors.centerIn: parent
+                    text: "</>"
+                    color: foldCode.shut ? win.accentColor : win.mutedColor
+                    font.family: win.font.family
+                    font.pixelSize: win.noteSize
+                    font.bold: true
                 }
             }
         }

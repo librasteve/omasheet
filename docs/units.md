@@ -72,9 +72,10 @@ Data has two units, the bit `b` and the byte `B`, and takes the SI prefixes as w
 | `flop` | floating point operations | `FLOPS` | `Flops`, `FlopRate` |
 | `op` | other operations | `OPS`, or `IOPS` for storage | `Operations`, `OperationRate` |
 | `px` | pixels | | `Pixels` |
+| `loc` | lines of code | `loc.s^-1` | `Lines`, `LineRate` |
 | `b` | bits | `bps` | `Data`, `DataRate` |
 
-All take the SI prefixes: `Mtok`, `PFLOPS`, `TOPS`, `kIOPS`, `Mpx`, `Gbps`. Each of tokens, floating point operations, other operations and pixels is a dimension of its own, so adding one to another is an error. They combine with any unit, for a price or an efficiency:
+All take the SI prefixes: `Mtok`, `PFLOPS`, `TOPS`, `kIOPS`, `Mpx`, `Gbps`. Each of tokens, floating point operations, other operations, pixels and lines of code is a dimension of its own, so adding one to another is an error. They combine with any unit, for a price or an efficiency:
 
 ```text
 > 1000tok / 20s

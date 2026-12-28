@@ -11,6 +11,10 @@
 //! Everything the document names is one file. [`render`] calculates it and
 //! gives the document back as Markdown with the values in place, or as HTML.
 
+pub mod code;
+pub mod highlight;
+pub mod note;
+
 use omasheet_engine::omx::colfmt::Format as ColFormat;
 use omasheet_engine::omx::file::{is_zone_name, parse_file};
 use omasheet_engine::omx::ir::{ColSel, Func, Ir, Node};

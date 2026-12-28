@@ -3,15 +3,15 @@
 //! Base dimensions and the exponent vector over them.
 //!
 //! The slot layout is fixed here, in code, and never inferred from a resource
-//! file: `L M T I Θ N J A $ D K F O X Λ`. Angle (`A`) is used from Stage 3, Currency
+//! file: `L M T I Θ N J A $ D K F O X Λ C`. Angle (`A`) is used from Stage 3, Currency
 //! (`$`) is reserved, and Data (`D`) is used from Stage 2. Tokens, floating
-//! point operations, other operations and pixels are counted apart, each a
-//! dimension of its own, so that one is not added to another.
+//! point operations, other operations, pixels and lines of code are counted
+//! apart, each a dimension of its own, so that one is not added to another.
 
 use std::fmt;
 
 /// How many base dimensions there are.
-pub const NUM_BASES: usize = 15;
+pub const NUM_BASES: usize = 16;
 
 /// A base dimension; its discriminant is its slot in a [`Dim`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -31,6 +31,7 @@ pub enum Base {
     Operation = 12,
     Pixel = 13,
     Level = 14,
+    Line = 15,
 }
 
 impl Base {
@@ -51,6 +52,7 @@ impl Base {
         Base::Operation,
         Base::Pixel,
         Base::Level,
+        Base::Line,
     ];
 
     /// Its slot in a [`Dim`].
@@ -76,6 +78,7 @@ impl Base {
             Base::Operation => "Operation",
             Base::Pixel => "Pixel",
             Base::Level => "Level",
+            Base::Line => "Line",
         }
     }
 
@@ -97,6 +100,7 @@ impl Base {
             Base::Operation => "O",
             Base::Pixel => "X",
             Base::Level => "Λ",
+            Base::Line => "C",
         }
     }
 

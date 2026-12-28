@@ -765,3 +765,29 @@ fn render_matches_the_expected_plots() {
     assert_eq!(stdout(&out), expected);
     assert_eq!(expected.matches("<svg").count(), 18);
 }
+
+#[test]
+fn code_in_notes_is_extracted_and_never_over_the_file() {
+    let dir = scratch("code");
+    let file = path(&dir, "tool.omx");
+    let text = "=note\n\n```python\nprint('hi')\n```\n\n=end note\n";
+    std::fs::write(&file, text).unwrap();
+
+    let out = omasheet(&["code", &file]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stdout(&out), "print('hi')\n");
+
+    let script = path(&dir, "tool.py");
+    std::fs::write(&script, "kept").unwrap();
+    let out = omasheet(&["code", &file, "--lang", "sh", "-o", &script]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(std::fs::read_to_string(&script).unwrap(), "kept");
+
+    let out = omasheet(&["code", &file, "-o", &script]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(std::fs::read_to_string(&script).unwrap(), "print('hi')\n");
+
+    let out = omasheet(&["code", &file, "-o", &file]);
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+}

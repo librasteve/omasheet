@@ -17,7 +17,7 @@ use std::process::ExitCode;
 #[command(
     name = "omasheet",
     version,
-    about = "A text-native spreadsheet: open a file in the app, or print, evaluate, check, import, export and render .omx files",
+    about = "A text-native spreadsheet: open a file in the app, or print, evaluate, check, import, export and render .omx files, or print the code in their notes",
     args_conflicts_with_subcommands = true
 )]
 struct Cli {
@@ -244,6 +244,26 @@ enum Command {
 
         #[command(flatten)]
         env: Env,
+    },
+    /// Print the code kept in a file's notes
+    ///
+    /// The fenced blocks of the `=note`s, joined in file order with nothing
+    /// added, so a script split across notes comes back whole. Nothing is
+    /// run: read the code before you run it.
+    Code {
+        /// The .omx file with the notes
+        file: PathBuf,
+
+        /// Only the note with these brackets, as `Sales`
+        target: Option<String>,
+
+        /// Only the blocks of this language, as `python`
+        #[arg(long)]
+        lang: Option<String>,
+
+        /// Write to this file rather than printing
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
     },
     /// Read the Omarchy theme in use as a sheet, or make a sheet a new theme
     ///
@@ -568,6 +588,33 @@ fn plot(
     Ok(finish(outcome))
 }
 
+fn code(
+    file: &Path,
+    target: Option<&str>,
+    lang: Option<&str>,
+    output: Option<&Path>,
+) -> Result<ExitCode, ExitCode> {
+    let text = read(file)?;
+    let found = match omasheet_md::code::extract(&text, target, lang) {
+        Ok(found) => found,
+        Err(why) => {
+            eprintln!("omasheet: {}: {why}", file.display());
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+    match output {
+        Some(path) => {
+            let same = |p: &Path| p.canonicalize().ok();
+            if same(path).is_some() && same(path) == same(file) {
+                return usage("the code cannot be written over the file it comes from");
+            }
+            write(path, found.as_bytes())?;
+        }
+        None => print!("{found}"),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 /// The file's notes, one block each: the target, then the text indented.
 fn print_notes(text: &str) {
     let ast = omasheet_omx::file::parse_file(text, 0, &mut Vec::new());
@@ -726,6 +773,12 @@ fn run(cli: Cli, open: impl FnOnce(Option<&Path>) -> ExitCode) -> Result<ExitCod
             options.base = Some(beside(&file));
             plot(&file, &name, output.as_deref(), options)
         }
+        Some(Command::Code {
+            file,
+            target,
+            lang,
+            output,
+        }) => code(&file, target.as_deref(), lang.as_deref(), output.as_deref()),
         Some(Command::Theme { action }) => theme(action),
         Some(Command::Filetypes { action, parquet }) => filetypes(action.is_some(), parquet),
         None => Ok(open(cli.file.as_deref())),
