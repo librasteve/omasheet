@@ -14847,7 +14847,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         interval: 1000
         repeat: true
         running: win.active && file.filePath.length > 0
-            && !changedDialog.visible && !unsavedDialog.visible
+            && !changedDialog.visible && !unsavedDialog.visible && !saveDialog.visible
         onTriggered: if (file.diskChanged()) changedDialog.ask()
     }
 
@@ -14877,7 +14877,8 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             else
                 file.keepCurrent();
         }
-        function saveAs() { close(); file.keepCurrent(); saveDialog.open(); }
+        // Nothing is kept over yet: with the picker cancelled, Save asks again.
+        function saveAs() { close(); saveDialog.open(); }
         Shortcut { sequence: "R"; enabled: changedDialog.visible && changedDialog.canReload; onActivated: changedDialog.reload() }
         Shortcut { sequence: "K"; enabled: changedDialog.visible; onActivated: changedDialog.keep() }
         Shortcut { sequence: "S"; enabled: changedDialog.visible && saveAsButton.visible; onActivated: changedDialog.saveAs() }

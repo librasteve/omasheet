@@ -876,6 +876,15 @@ pub struct FileRust {
     told: HashSet<PathBuf>,
 }
 
+impl FileRust {
+    /// `text` is now what the file holds, as opened or saved. A version kept
+    /// over before this is forgotten: found on disk again, it is asked about.
+    fn set_saved(&mut self, text: String) {
+        self.saved = text;
+        self.seen.clear();
+    }
+}
+
 impl Default for FileRust {
     fn default() -> Self {
         let theme = theme::load(true);
@@ -1347,7 +1356,7 @@ impl qobject::File {
         {
             let mut rust = self.as_mut().rust_mut();
             rust.doc = document(BLANK);
-            rust.saved = BLANK.to_string();
+            rust.set_saved(BLANK.to_string());
         }
         self.as_mut().set_notes(QString::default());
         self.as_mut().set_path(None);
@@ -1386,7 +1395,7 @@ impl qobject::File {
         {
             let mut rust = self.as_mut().rust_mut();
             rust.doc = doc;
-            rust.saved = String::new();
+            rust.set_saved(String::new());
         }
         let file = path.file_name().unwrap_or_default().to_string_lossy();
         // No notes, and so no dialog: the table is there to be seen. The
@@ -1427,7 +1436,7 @@ impl qobject::File {
                     let mut rust = self.as_mut().rust_mut();
                     rust.doc = document(&source);
                     // Nothing of it is saved yet.
-                    rust.saved = String::new();
+                    rust.set_saved(String::new());
                 }
                 self.as_mut().set_notes(QString::from(&notices.join("\n")));
                 self.as_mut().set_path(None);
@@ -1466,7 +1475,7 @@ impl qobject::File {
                 {
                     let mut rust = self.as_mut().rust_mut();
                     rust.doc = document(&text);
-                    rust.saved = text;
+                    rust.set_saved(text);
                 }
                 self.as_mut().set_notes(QString::default());
                 self.as_mut().set_path(Some(path));
@@ -1504,7 +1513,7 @@ impl qobject::File {
     ) -> bool {
         match wrote {
             Ok(()) => {
-                self.as_mut().rust_mut().saved = text;
+                self.as_mut().rust_mut().set_saved(text);
                 let message = format!("Saved {}", path.display());
                 self.as_mut().set_path(Some(path));
                 self.refresh(&message);
@@ -3408,6 +3417,16 @@ mod save_tests {
             .unwrap()
             .unwrap();
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_save_forgets_what_was_kept_over_before_it() {
+        let mut rust = super::FileRust {
+            seen: "x := 2\n".to_string(),
+            ..Default::default()
+        };
+        rust.set_saved("x := 3\n".to_string());
+        assert!(rust.seen.is_empty());
     }
 
     #[test]
