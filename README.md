@@ -125,9 +125,27 @@ Omasheet (the installer asks about Parquet), and also fixes a build from source.
 irm https://raw.githubusercontent.com/librasteve/omasheet/main/install.ps1 | iex
 ```
 
-**Build from source** (other Linux, or to hack on it): install Qt 6 and Rust 
-(`brew install qt rust`), then `cargo build --release --package omasheet-ui`; 
-the binary is at `target/release/omasheet`.
+**Build from source** (other Linux, or to hack on it): install Rust and a recent Qt 6, then `cargo build --release --package omasheet-ui`; the binary is at `target/release/omasheet`. On macOS, `brew install qt rust` gets both.
+
+Some distributions ship a Qt that is too old: 6.4 is, for one. There `cargo` may stop with `Could not find Qt installation`, which also means Qt's development packages are missing. On Debian or Ubuntu, if your release has a newer Qt, these are the packages to build and run with:
+
+```sh
+sudo apt install qt6-base-dev qt6-declarative-dev \
+  qml6-module-qtqml qml6-module-qtqml-models qml6-module-qtqml-workerscript \
+  qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtquick-controls \
+  qml6-module-qtquick-templates qml6-module-qtquick-layouts qml6-module-qtquick-dialogs \
+  qml6-module-qtquick-shapes qml6-module-qtwebview qml6-module-qtwebchannel
+```
+
+If it does not, [aqtinstall](https://github.com/miurahr/aqtinstall) can put a newer Qt in `~/Qt`, and `QMAKE` tells the build where it is (this uses [uv](https://docs.astral.sh/uv/); change `linux_gcc_64` and `gcc_64` for other than x86_64):
+
+```sh
+uvx --from aqtinstall aqt install-qt linux desktop 6.10.1 linux_gcc_64 \
+  -O ~/Qt -m qtwebview qtwebengine qtwebchannel qtpositioning
+export QMAKE=~/Qt/6.10.1/gcc_64/bin/qmake
+cargo build --release --package omasheet-ui
+LD_LIBRARY_PATH=~/Qt/6.10.1/gcc_64/lib ./target/release/omasheet
+```
 
 ## Run
 
