@@ -125,9 +125,9 @@ Omasheet (the installer asks about Parquet), and also fixes a build from source.
 irm https://raw.githubusercontent.com/librasteve/omasheet/main/install.ps1 | iex
 ```
 
-**Build from source** (other Linux, or to hack on it): install Qt 6 and Rust 
-(`brew install qt rust`), then `cargo build --release --package omasheet-ui`; 
-the binary is at `target/release/omasheet`.
+**Build from source** (other Linux, or to hack on it): install Rust and a recent Qt 6 (`brew install qt rust`), then `cargo build --release --package omasheet-ui`; the binary is at `target/release/omasheet`.
+
+Some distributions ship a Qt that is too old: 6.4 is, for one. There `cargo` may stop with `Could not find Qt installation`, which also means Qt's development packages are missing. On Debian or Ubuntu, if your release has a newer Qt, [these are the packages to build and run with](https://github.com/librasteve/omasheet/issues/13#issuecomment-8190117806).
 
 ## Run
 
