@@ -102,6 +102,19 @@ pub mod qobject {
         /// values filled in, `.html` or `.pdf`. The problem, or empty.
         #[qinvokable]
         fn save_report(self: &File, url: &QUrl) -> QString;
+
+        /// The plot as an SVG file of its own, drawn at this size: its ink
+        /// `currentColor`, not the theme's. Why, where it cannot be drawn.
+        #[qinvokable]
+        fn plot_source(self: &File, name: &QString, width: i32, height: i32) -> QString;
+
+        /// Write `plot_source` to the file. Why, where it cannot be.
+        #[qinvokable]
+        fn save_plot(self: &File, url: &QUrl, name: &QString, width: i32, height: i32) -> QString;
+
+        /// `plot_source` in a temporary file, for another app to open.
+        #[qinvokable]
+        fn plot_page(self: &File, name: &QString, width: i32, height: i32) -> QString;
         /// Replace the Markdown of the report. The problem, or empty.
         #[qinvokable]
         fn set_report(self: Pin<&mut File>, text: &QString) -> QString;
@@ -1178,27 +1191,34 @@ impl qobject::File {
         let Ok(page) = self.rendered(omasheet_md::Format::Html) else {
             return QString::default();
         };
-        // Beside the file, as `~budget.report.html`, the `~` saying it is
-        // only for now, as a lock file's does; in the temporary folder for a
-        // file never saved, or in a folder that cannot be written.
-        let beside = self.rust().path.as_ref().and_then(|p| {
-            let stem = p.file_stem()?.to_string_lossy();
-            Some(p.with_file_name(format!("~{stem}.report.html")))
-        });
-        let spare =
-            std::env::temp_dir().join(format!("~omasheet-{}.report.html", std::process::id()));
-        let Some(path) = beside
-            .into_iter()
-            .chain([spare])
-            .find(|path| std::fs::write(path, &page).is_ok())
-        else {
+        self.temporary("report.html", &page)
+    }
+
+    fn plot_source(&self, name: &QString, width: i32, height: i32) -> QString {
+        let svg = self.drawn(&name.to_string(), width, height);
+        QString::from(&svg.unwrap_or_else(|why| why))
+    }
+
+    fn save_plot(&self, url: &QUrl, name: &QString, width: i32, height: i32) -> QString {
+        let path = url.to_local_file_or_default().to_string();
+        let written = self
+            .drawn(&name.to_string(), width, height)
+            .and_then(|svg| {
+                std::fs::write(&path, svg).map_err(|why| format!("cannot write {path}: {why}"))
+            });
+        written
+            .err()
+            .map_or_else(QString::default, |why| QString::from(&why))
+    }
+
+    fn plot_page(&self, name: &QString, width: i32, height: i32) -> QString {
+        let name = name.to_string();
+        let Ok(svg) = self.drawn(&name, width, height) else {
             return QString::default();
         };
-        if let Ok(mut pages) = PAGES.lock() {
-            pages.push(path.clone());
-        }
-        let url = QUrl::from_local_file(&QString::from(&*path.to_string_lossy()));
-        url.to_qstring()
+        // A plot's name is not held to what a file's may be.
+        let safe = name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "-");
+        self.temporary(&format!("{safe}.svg"), &svg)
     }
 
     fn save_report(&self, url: &QUrl) -> QString {
@@ -1224,6 +1244,40 @@ impl qobject::File {
         written
             .err()
             .map_or_else(QString::default, |why| QString::from(&why))
+    }
+
+    /// The plot as `plot_source` gives it.
+    fn drawn(&self, name: &str, width: i32, height: i32) -> Result<String, String> {
+        let size = (
+            width.clamp(100, 4000) as u32,
+            height.clamp(100, 4000) as u32,
+        );
+        let view = self.view_of(name);
+        self.rust().doc.plot_svg_view(name, size, view)
+    }
+
+    /// Write what is to be opened elsewhere beside the file, as
+    /// `~budget.report.html`, the `~` saying it is only for now, as a lock
+    /// file's does; in the temporary folder for a file never saved, or in a
+    /// folder that cannot be written. Its URL, empty where neither takes it.
+    fn temporary(&self, ending: &str, content: &str) -> QString {
+        let beside = self.rust().path.as_ref().and_then(|p| {
+            let stem = p.file_stem()?.to_string_lossy();
+            Some(p.with_file_name(format!("~{stem}.{ending}")))
+        });
+        let spare = std::env::temp_dir().join(format!("~omasheet-{}.{ending}", std::process::id()));
+        let Some(path) = beside
+            .into_iter()
+            .chain([spare])
+            .find(|path| std::fs::write(path, content).is_ok())
+        else {
+            return QString::default();
+        };
+        if let Ok(mut pages) = PAGES.lock() {
+            pages.push(path.clone());
+        }
+        let url = QUrl::from_local_file(&QString::from(&*path.to_string_lossy()));
+        url.to_qstring()
     }
 
     /// The report rendered, or what is wrong with it.

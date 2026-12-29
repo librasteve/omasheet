@@ -744,6 +744,8 @@ ApplicationWindow {
         plotDrawError = plotSvg.indexOf("<svg") !== 0 ? plotSvg : "";
     }
     property string plotDrawError: ""
+    // Whether the plot pane shows the SVG's source in place of the drawing.
+    property bool plotSource: false
     // The zoom of the plot on view as a power of two, for its slider.
     property real plotZoomLevel: 0
     property string plotNote: ""
@@ -9095,6 +9097,23 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             }
         }
 
+        // A pencil to see the source, an eye to see it drawn, as the report has.
+        FooterButton {
+            id: sourceButton
+            visible: plotView.drawn
+            anchors.right: gearButton.left
+            anchors.verticalCenter: gearButton.verticalCenter
+            tip: win.plotSource ? "Show the plot" : "See the plot's SVG source"
+            onClicked: win.plotSource = !win.plotSource
+            NoteIcon {
+                anchors.centerIn: parent
+                width: win.fontSize * 1.1
+                height: win.fontSize * 1.1
+                kind: win.plotSource ? "eye" : "pencil"
+                ink: win.mutedColor
+            }
+        }
+
         // Which plot, and what it is made of: a button for each plot, then
         // for each control. Each opens what changes it.
         // The settings, at the top right.
@@ -9177,7 +9196,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             id: plotHeader
             x: 8
             y: 6
-            width: parent.width - 16 - gearButton.width
+            width: parent.width - 16 - gearButton.width - (sourceButton.visible ? sourceButton.width : 0)
             spacing: 4
             onHeightChanged: plotTimer.restart()
 
@@ -9237,10 +9256,12 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         // blanks as the pane changes.
         Item {
             id: plotView
-            visible: win.plotSvg.indexOf("<svg") === 0
+            readonly property bool drawn: win.plotNames.length > 0 && win.plotSvg.indexOf("<svg") === 0
+            visible: win.plotSvg.indexOf("<svg") === 0 && !win.plotSource
             y: plotHeader.y + plotHeader.height + 8
             width: parent.width
-            height: Math.max(0, parent.height - y)
+            // The buttons under it have their room kept.
+            height: Math.max(0, parent.height - y - plotFooter.height - 12)
             property var front: null
             property var coming: null
             function show() {
@@ -9423,6 +9444,51 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                     else
                         win.selectLine(true, at.row, false);
                     grid.forceActiveFocus();
+                }
+            }
+        }
+
+        // The SVG, to be read and copied from.
+        ScrollView {
+            visible: win.plotSource && plotView.drawn
+            x: 8
+            y: plotView.y
+            width: parent.width - 16
+            height: plotView.height
+            clip: true
+            TextArea {
+                readOnly: true
+                selectByMouse: true
+                // A tag to a line.
+                // Asked again whenever the plot is drawn again.
+                text: parent.visible && win.plotSvg.length > 0 ? file.plotSource(win.plotNames[win.plotIndex], win.plotDrawW, win.plotDrawH).replace(/></g, ">\n<") : ""
+                wrapMode: TextEdit.Wrap
+                color: win.textColor
+                font.family: win.font.family
+                font.pixelSize: win.smallSize
+                background: null
+            }
+        }
+
+        // What takes the plot elsewhere, at the bottom right.
+        Row {
+            id: plotFooter
+            visible: plotView.drawn
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: 8
+            anchors.bottomMargin: 8
+            spacing: 6
+            PopupButton {
+                text: "Save"
+                onClicked: plotDialog.ask()
+            }
+            PopupButton {
+                text: "Open"
+                onClicked: {
+                    var page = file.plotPage(win.plotNames[win.plotIndex], win.plotDrawW, win.plotDrawH);
+                    if (page.length > 0)
+                        Qt.openUrlExternally(page);
                 }
             }
         }
@@ -14287,7 +14353,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             Button {
                 id: markdownButton
                 Layout.fillWidth: true
-                text: "Markdown (.md): the values filled in    M"
+                text: "Markdown (.md)    M"
                 font.family: win.font.family
                 font.features: win.font.features
                 font.pixelSize: win.dialogSize
@@ -14307,7 +14373,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             }
             Button {
                 Layout.fillWidth: true
-                text: "PDF (.pdf): on A4 pages    P"
+                text: "PDF (.pdf)    P"
                 font.family: win.font.family
                 font.features: win.font.features
                 font.pixelSize: win.dialogSize
@@ -14324,7 +14390,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         property string kind: "pdf"
         title: "Save the report"
         fileMode: Dialogs.FileDialog.SaveFile
-        nameFilters: kind === "md" ? ["Markdown, values filled in (*.md)"]
+        nameFilters: kind === "md" ? ["Markdown (*.md)"]
                    : kind === "html" ? ["Web page (*.html)"] : ["PDF (*.pdf)"]
         defaultSuffix: kind
         function ask(as) {
@@ -14336,6 +14402,32 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         }
         onAccepted: {
             var problem = file.saveReport(selectedFile);
+            if (problem.length > 0)
+                win.notice = problem;
+        }
+    }
+
+    Dialogs.FileDialog {
+        id: plotDialog
+        title: "Save the plot"
+        fileMode: Dialogs.FileDialog.SaveFile
+        nameFilters: ["SVG (*.svg)"]
+        defaultSuffix: "svg"
+        // The plot that was asked for, and the size it was drawn at.
+        property string plot: ""
+        property int wide: 0
+        property int high: 0
+        function ask() {
+            plot = win.plotNames[win.plotIndex];
+            wide = win.plotDrawW;
+            high = win.plotDrawH;
+            var path = file.filePath;
+            if (path.length > 0)
+                selectedFile = Qt.url("file://" + encodeURI(path.replace(/\.[^.\/]*$/, "") + "-" + plot.replace(/[\/\\:]/g, "-") + ".svg"));
+            open();
+        }
+        onAccepted: {
+            var problem = file.savePlot(selectedFile, plot, wide, high);
             if (problem.length > 0)
                 win.notice = problem;
         }
