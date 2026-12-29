@@ -4938,6 +4938,34 @@ impl<'p> Engine<'p> {
                 Value::Quantity(q) => Ok(Value::text(&crate::quantity::type_name(&q))),
                 other => Ok(Value::text(other.kind())),
             },
+            Func::Factorial => {
+                let of = |v: &Value| -> R {
+                    let n = match v {
+                        Value::Null => return Ok(Value::Null),
+                        Value::Int(n, _) => *n,
+                        other => {
+                            return fail(
+                                span,
+                                format!("`!` takes a whole number, found {}", other.kind()),
+                            );
+                        }
+                    };
+                    // Far past anything that can be read, and soon past
+                    // anything that can be worked out in good time.
+                    if !(0..=1000).contains(&n) {
+                        return fail(span, format!("`!` takes 0 to 1000, found {n}"));
+                    }
+                    (2..=n).try_fold(Value::int(1), |product, k| {
+                        arith(BinOp::Mul, &product, &Value::int(k)).or_else(|m| fail(span, m))
+                    })
+                };
+                match self.eval(&args[0], fr)? {
+                    Value::Vector(items) => Ok(Value::Vector(Rc::new(
+                        items.iter().map(of).collect::<R<Vec<_>>>()?,
+                    ))),
+                    single => of(&single),
+                }
+            }
             Func::Succ => {
                 let next = |v: &Value| -> R {
                     match v {
@@ -6068,6 +6096,24 @@ impl<'p> Engine<'p> {
                     Value::Vector(Rc::new(ps.iter().map(|&p| items[p].clone()).collect()))
                 }
             }),
+            // Picked from by counting, so that a long range is never
+            // written out.
+            Value::Range {
+                lo,
+                hi,
+                after,
+                exclusive,
+            } => {
+                let start = lo.saturating_add(after as i64);
+                let end = if exclusive { hi } else { hi.saturating_add(1) };
+                let len = end.saturating_sub(start).max(0) as usize;
+                let at = |p: usize| Value::int(start + p as i64);
+                Ok(match self.rows(rows, len, None, span, fr)? {
+                    Rows::One(None) => Value::Null,
+                    Rows::One(Some(p)) => at(p),
+                    Rows::Many(ps) => Value::Vector(Rc::new(ps.iter().map(|&p| at(p)).collect())),
+                })
+            }
             other => fail(span, format!("cannot index {}", other.kind())),
         }
     }
@@ -6841,7 +6887,7 @@ mod filter_lowering {
     /// Each filter is answered by one pass, and as a row at a time answers.
     #[test]
     fn a_lowered_filter_agrees_with_the_engine() {
-        let text = "fn Big(x) = x > 2\nfn Twice(x) = Big(x * 2)\n\nsheet T\n\nD : Decimal\nF : Float\n\n| N | D | F | S | When | T | P |\n| --- | --- | --- | --- | --- | --- | --- |\n| 1 | 1.50 | 2.5e0 | 2.5 | 2025-01-05 | a.b | 0.25 |\n| -3 | -2.5 | -0.5e0 | 7 | 2024-02-01 | abc | -0.5 |\n|  |  |  |  |  |  |  |\n| 4 | 0.125 | 9.0e0 | 41 | 2031-12-31 | x.y.z | 0.9 |\n";
+        let text = "fn Big(x) = x > 2\nfn Twice(x) = Big(x * 2)\n\n=sheet T\n\nD : Decimal\nF : Float\n\n| N | D | F | S | When | T | P |\n| --- | --- | --- | --- | --- | --- | --- |\n| 1 | 1.50 | 2.5e0 | 2.5 | 2025-01-05 | a.b | 0.25 |\n| -3 | -2.5 | -0.5e0 | 7 | 2024-02-01 | abc | -0.5 |\n|  |  |  |  |  |  |  |\n| 4 | 0.125 | 9.0e0 | 41 | 2031-12-31 | x.y.z | 0.9 |\n\n=end sheet\n";
         let (program, diags) = omasheet_omx::check::compile(text, 0);
         assert!(diags.is_empty(), "{}", diags[0].message);
         let engine = Engine::new(&program);
@@ -6920,7 +6966,7 @@ mod filter_lowering {
     /// A date-time and a time are written the same by both paths.
     #[test]
     fn a_lowered_time_is_written_as_the_engine_writes_it() {
-        let text = "sheet T\n\n| Dt | Tm |\n| --- | --- |\n| 2025-01-05T09:30 | 09:30 |\n| 2025-01-05T09:30:15 | 09:30:15 |\n| 2025-01-05T09:30:15.5 | 09:30:15.5 |\n| 2025-01-05T00:00 | 00:00 |\n";
+        let text = "=sheet T\n\n| Dt | Tm |\n| --- | --- |\n| 2025-01-05T09:30 | 09:30 |\n| 2025-01-05T09:30:15 | 09:30:15 |\n| 2025-01-05T09:30:15.5 | 09:30:15.5 |\n| 2025-01-05T00:00 | 00:00 |\n\n=end sheet\n";
         let (program, diags) = omasheet_omx::check::compile(text, 0);
         assert!(diags.is_empty(), "{}", diags[0].message);
         let engine = Engine::new(&program);

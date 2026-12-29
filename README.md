@@ -31,7 +31,7 @@ An `.omx` file holds constants, functions and sheets as readable text. It diffs 
 ```omx
 const Target = 50
 
-sheet Benchmark
+=sheet Benchmark
 
 | Run             | FileSize | Rows     | Cold | Warm | Change | Beats_50ms |
 | --------------- | -------- | -------- | ---- | ---- | ------ | ---------- |
@@ -42,6 +42,8 @@ sheet Benchmark
 
 Change := (Warm/Cold-1).Percent()
 Beats_50ms := Cold <= Target
+
+=end sheet
 ```
 
 ### Numbers that know their dimensions
@@ -135,8 +137,7 @@ omasheet examples/budget.omx            # the app, on a .omx, .csv, .json, .xlsx
 omasheet print examples/budget.omx      # print the calculated file
 omasheet eval '1/3 + 1/6'               # 1/2, exactly
 omasheet export examples/budget.omx --xlsx [or --csv | --json | --parquet]
-omasheet render examples/report.md --html
-omasheet render examples/showcase/short-report.md --html   # no .omx file, the sheet is in the Markdown
+omasheet render examples/budget.omx --html                 # the report kept in the file
 ```
 
 ## AI Skill

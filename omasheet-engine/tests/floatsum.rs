@@ -90,7 +90,7 @@ fn scratch(name: &str) -> std::path::PathBuf {
 /// What `expr` comes to over the column, in an engine that has worked out a
 /// cell first or not, and whether the loop was what took it.
 fn taken(dir: &std::path::Path, column: &str, expr: &str, cell_first: bool) -> (Value, usize) {
-    let text = format!("view T := dataframe['f.parquet']\n\n{column} : Float\n");
+    let text = format!("=view T := dataframe['f.parquet']\n\n{column} : Float\n\n=end view\n");
     let (mut program, mut diags) = compile(&text, 0);
     assert!(diags.is_empty(), "{diags:?}");
     let tables = table::read(&mut program, dir, &mut diags);
@@ -172,7 +172,7 @@ fn a_column_the_sheet_does_not_call_a_float_is_left_to_the_walk() {
         .expect("a Parquet");
     drop(file);
     for (declared, by_loop) in [("Float", 1), ("Decimal", 0), ("Integer", 0)] {
-        let text = format!("view T := dataframe['f.parquet']\n\nV : {declared}\n");
+        let text = format!("=view T := dataframe['f.parquet']\n\nV : {declared}\n\n=end view\n");
         let (mut program, mut diags) = compile(&text, 0);
         let tables = table::read(&mut program, &dir, &mut diags);
         let program = program;

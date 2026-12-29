@@ -273,7 +273,7 @@ with no rows:
 ```omx
 const TaxRate = 20%
 
-sheet Sales
+=sheet Sales
 
 Margin : Percent
 
@@ -283,6 +283,8 @@ Margin : Percent
 Profit := Revenue - Cost
 Tax    := Profit * TaxRate
 Margin := Profit / Revenue
+
+=end sheet
 ```
 
 Importing a file written this way gives that source back with the file's
@@ -297,7 +299,7 @@ computed sheet's columns are kept as a sheet of their own rows.
 ### What a view reads
 
 An import copies the rows into the `.omx`. A `view` leaves them where they
-are — `view Sales := dataframe['sales.parquet']`, written up in
+are — `=view Sales := dataframe['sales.parquet']`, written up in
 [the format guide](format.md) — and then reads as little of the file as the
 question needs. The file may be Parquet or CSV; a CSV is first copied to
 Parquet in the cache (`$OMASHEET_CACHE`, else `$XDG_CACHE_HOME/omasheet`, else
@@ -338,13 +340,15 @@ files: [budget.omx]
 Revenue was {{ Sales.Revenue.sum() }}, best in {{ Sales[; Profit == Sales.Profit.max()].Month }}.
 
 ```omx
-sheet Targets
+=sheet Targets
 
 | Month | Goal | Over |
 | ----- | ---- | ---- |
 | Jan   | 4200 | *    |
 
 Over := Sales[Profit; *] - Goal
+
+=end sheet
 ```
 ````
 
@@ -362,8 +366,7 @@ Over := Sales[Profit; *] - Goal
   in, and nothing is written.
 
 A tool that does not know Omasheet shows the block as code and the braces
-as they are. [`examples/report.md`](../examples/report.md) is a worked
-document, with what it renders as beside it.
+as they are. A report may also be kept in the `.omx` file itself ([Report](format.md#report)): [`examples/budget.omx`](../examples/budget.omx) is a worked one, with what it renders as in `examples/report.expected`.
 
 ---
 

@@ -8,20 +8,20 @@ use omasheet_md::{Format, render};
 const SALES: &str = "\
 const TotalRevenue = Sales.Revenue.sum()
 
-sheet Sales
+=sheet Sales
 
 Month | Revenue
 Jan   | 100
 Feb   | 120
 Mar   | 150
-";
+\n=end sheet\n";
 
 fn load(path: &str) -> Result<(String, String), String> {
     match path {
         "Sales.omx" => Ok((path.to_string(), SALES.to_string())),
         "Runs.omx" => Ok((
             path.to_string(),
-            "sheet Runs\n\nBurn : Time[s; .0f]\nLap : Time[h; .1f]\n\n| Burn | Lap |\n| - | - |\n| 139s | 90min |\n"
+            "=sheet Runs\n\nBurn : Time[s; .0f]\nLap : Time[h; .1f]\n\n| Burn | Lap |\n| - | - |\n| 139s | 90min |\n\n=end sheet\n"
                 .to_string(),
         )),
         "London.omx" => Ok((
@@ -65,7 +65,7 @@ const INLINE: &str = "\
 # Report
 
 ```omx
-sheet Sales
+=sheet Sales
 
 Month | Revenue | Share
 Jan   | 100     | *
@@ -73,7 +73,7 @@ Feb   | 120     | *
 Mar   | 150     | *
 
 Share := Revenue / Sales.Revenue.sum()
-```
+\n=end sheet\n```
 
 Total revenue: {{ Sales.Revenue.sum() }}
 ";
@@ -124,11 +124,11 @@ const Target = 400
 ```
 
 ```omx
-sheet Gap
+=sheet Gap
 
 Label | Short
 Q1    | = Target - TotalRevenue
-```
+\n=end sheet\n```
 ";
     assert_eq!(
         markdown(text),
@@ -174,7 +174,7 @@ fn an_error_in_an_interpolation_points_into_the_document() {
 
 #[test]
 fn an_error_in_a_block_points_into_the_document() {
-    let text = "Intro.\n\n```omx\nsheet T\n\nA\n= Nope + 1\n```\n";
+    let text = "Intro.\n\n```omx\n=sheet T\n\nA\n= Nope + 1\n\n=end sheet\n```\n";
     let shown = errors(text);
     assert!(shown.starts_with("report.md:7:3: error:"), "{shown}");
     assert!(shown.contains("7 | = Nope + 1\n"), "{shown}");
@@ -182,7 +182,7 @@ fn an_error_in_a_block_points_into_the_document() {
 
 #[test]
 fn an_error_in_a_linked_file_points_into_that_file() {
-    let text = "---\nfiles: [Sales.omx]\n---\n```omx\nsheet Sales\n\nA\n1\n```\n";
+    let text = "---\nfiles: [Sales.omx]\n---\n```omx\n=sheet Sales\n\nA\n1\n\n=end sheet\n```\n";
     let shown = errors(text);
     assert!(
         shown.contains("sheet `Sales` is already defined"),
@@ -227,9 +227,9 @@ fn html() {
     );
     assert!(html.contains("<p>Total revenue: 370</p>"), "{html}");
     assert!(!html.contains("{{"), "{html}");
-    assert!(!html.contains("sheet Sales"), "{html}");
+    assert!(!html.contains("=sheet Sales\n\n=end sheet"), "{html}");
 
-    let text = "---\ntitle: Q1 <draft>\n---\n```omx\nsheet T\n\nA\n\"*not* <b>bold</b>\"\n```\n\n{{ T[A; 0] }}\n";
+    let text = "---\ntitle: Q1 <draft>\n---\n```omx\n=sheet T\n\nA\n\"*not* <b>bold</b>\"\n\n=end sheet\n```\n\n{{ T[A; 0] }}\n";
     let html = render("r.md", text, &load, Format::Html, Options::default()).output;
     assert!(html.contains("<title>Q1 &lt;draft&gt;</title>"), "{html}");
     assert!(
@@ -245,7 +245,7 @@ fn html() {
 
 #[test]
 fn bare_text_is_markdown() {
-    let text = "```omx\nsheet T\n\nID | Note\n1 | **bold**, [a link](there.md)\n2 | \"**as it is**\"\n3 | <b>a & b</b>\n4 | `x < y`\n\nsheet U\n\nID | Note | Made\n1 | * | *\n2 | * | *\n\nNote := T[; ID == U[ID; *]].Note\nMade := '_made_'\n```\n\n{{ T[Note; 0] }} and {{ T[Note; 1] }}\n";
+    let text = "```omx\n=sheet T\n\nID | Note\n1 | **bold**, [a link](there.md)\n2 | \"**as it is**\"\n3 | <b>a & b</b>\n4 | `x < y`\n\n=end sheet\n\n=sheet U\n\nID | Note | Made\n1 | * | *\n2 | * | *\n\nNote := T[; ID == U[ID; *]].Note\nMade := '_made_'\n\n=end sheet\n```\n\n{{ T[Note; 0] }} and {{ T[Note; 1] }}\n";
     let shown = markdown(text);
     assert!(
         shown.contains("| **bold**, [a link](there.md) |"),
@@ -299,7 +299,7 @@ fn text_with_no_markup_is_plain() {
 
 #[test]
 fn a_cell_of_a_formatted_column_is_shown_by_its_format() {
-    let text = "```omx\nsheet T\n\nTotal : Decimal['.2f]\nId    : Integer[#x]\n\nTotal     | Id\n12345.678 | 255\n3.5       | 16\n```\n\n\
+    let text = "```omx\n=sheet T\n\nTotal : Decimal['.2f]\nId    : Integer[#x]\n\nTotal     | Id\n12345.678 | 255\n3.5       | 16\n\n=end sheet\n```\n\n\
                 {{ T.Total[0] }}; {{ T.Id }}; {{ T.Total.sum() }}\n";
     let out = render(
         "report.md",
@@ -324,7 +324,7 @@ fn a_cell_of_a_formatted_column_is_shown_by_its_format() {
 
 #[test]
 fn a_cell_of_a_date_column_is_shown_by_its_format() {
-    let text = "```omx\nsheet Invoices\n\nDue : Date[%e %B %Y]\n\nDue\n2025-01-05\n2025-02-14\n```\n\n\
+    let text = "```omx\n=sheet Invoices\n\nDue : Date[%e %B %Y]\n\nDue\n2025-01-05\n2025-02-14\n\n=end sheet\n```\n\n\
                 {{ Invoices.Due[0] }}; {{ Invoices.Due }}\n";
     let out = render(
         "report.md",
@@ -365,11 +365,11 @@ files: [Sales.omx]
 # Sales
 
 ```omx
-plot Rev
-type: line
+=plot Rev
+\ntype: line
 data: Sales
 title: Revenue
-```
+\n=end plot\n```
 
 After.
 ";
@@ -385,7 +385,7 @@ fn a_plot_in_a_block_is_drawn_in_its_place() {
     let md = markdown(PLOTS);
     assert!(md.contains("<svg"), "{md}");
     assert!(md.contains(">Revenue<"));
-    assert!(!md.contains("plot Rev"));
+    assert!(!md.contains("=plot Rev\n\n=end plot"));
     assert!(md.contains("</svg>\n\nAfter."), "{md}");
 }
 
@@ -401,13 +401,13 @@ fn a_plot_is_an_html_block_in_a_page() {
 #[test]
 fn a_block_shows_its_sheet_and_its_plot() {
     let md = markdown(
-        "# Sales\n\n```omx\nsheet Sales\n\nMonth | Revenue\nJan   | 100\nFeb   | 120\n\nplot Rev\ntype: bar\ndata: Sales\n```\n\nAfter.\n",
+        "# Sales\n\n```omx\n=sheet Sales\n\nMonth | Revenue\nJan   | 100\nFeb   | 120\n\n=end sheet\n\n=plot Rev\n\ntype: bar\ndata: Sales\n\n=end plot\n```\n\nAfter.\n",
     );
     assert!(md.contains("| Jan"), "{md}");
     assert!(md.contains("<rect"), "{md}");
     assert!(md.find("| Jan").unwrap() < md.find("<svg").unwrap());
     let page = page_of(
-        "```omx\nsheet Sales\n\nMonth | Revenue\nJan   | 100\n\nplot Rev\ntype: bar\ndata: Sales\n```\n\nAfter.\n",
+        "```omx\n=sheet Sales\n\nMonth | Revenue\nJan   | 100\n\n=end sheet\n\n=plot Rev\n\ntype: bar\ndata: Sales\n\n=end plot\n```\n\nAfter.\n",
     );
     assert!(page.contains("<table") && page.contains("<svg"), "{page}");
 }
@@ -415,7 +415,7 @@ fn a_block_shows_its_sheet_and_its_plot() {
 #[test]
 fn a_plot_by_name_is_drawn_where_it_is_written() {
     let md = markdown(
-        "---\nfiles: [Sales.omx]\n---\n\n```omx\nplot Rev\ntype: pie\ndata: Sales\n```\n\nThe split:\n\n{{ Rev }}\n\nAfter.\n",
+        "---\nfiles: [Sales.omx]\n---\n\n```omx\n=plot Rev\n\ntype: pie\ndata: Sales\n\n=end plot\n```\n\nThe split:\n\n{{ Rev }}\n\nAfter.\n",
     );
     // Once, where it is written; the block draws it too.
     assert_eq!(md.matches("<svg").count(), 2, "{md}");
@@ -425,7 +425,7 @@ fn a_plot_by_name_is_drawn_where_it_is_written() {
 #[test]
 fn a_plot_takes_what_a_pipeline_gives() {
     let md = markdown(
-        "---\nfiles: [Sales.omx]\n---\n\n```omx\nplot Rev\ntype: bar\ndata: Sales |> filter(Revenue > 100)\nx: Month\ny: Revenue\n```\n",
+        "---\nfiles: [Sales.omx]\n---\n\n```omx\n=plot Rev\n\ntype: bar\ndata: Sales |> filter(Revenue > 100)\nx: Month\ny: Revenue\n\n=end plot\n```\n",
     );
     assert_eq!(md.matches("<rect").count(), 2, "{md}");
 }
@@ -434,7 +434,7 @@ fn a_plot_takes_what_a_pipeline_gives() {
 fn a_plot_with_a_mistake_is_reported_where_it_is() {
     let e = errors(&PLOTS.replace("type: line", "type: radar"));
     assert!(
-        e.contains("`radar` is not a kind of plot") && e.contains("report.md:9"),
+        e.contains("`radar` is not a kind of plot") && e.contains("report.md:10"),
         "{e}"
     );
     let e = errors(&PLOTS.replace("title: Revenue", "glow: red"));

@@ -434,7 +434,14 @@ pub fn draw_as(
     kind: &str,
     size: Option<(u32, u32)>,
 ) -> Result<(String, Vec<PlotHit>), Vec<Diagnostic>> {
-    draw_kind(engine, program, plot, kind, size, omasheet_plot::View::default())
+    draw_kind(
+        engine,
+        program,
+        plot,
+        kind,
+        size,
+        omasheet_plot::View::default(),
+    )
 }
 
 fn draw_kind(
@@ -526,6 +533,7 @@ fn draw_kind(
         _ => omasheet_plot::Fit::None,
     };
     spec.legend = plot.legend;
+    spec.points = plot.points;
     spec.palette = plot.palette.clone();
     let has = |word: &str| plot.map.split(' ').any(|w| w == word);
     if !plot.map.is_empty() {

@@ -11,6 +11,10 @@
 //! Everything the document names is one file. [`render`] calculates it and
 //! gives the document back as Markdown with the values in place, or as HTML.
 
+pub mod code;
+pub mod highlight;
+pub mod note;
+
 use omasheet_engine::omx::colfmt::Format as ColFormat;
 use omasheet_engine::omx::file::{is_zone_name, parse_file};
 use omasheet_engine::omx::ir::{ColSel, Func, Ir, Node};
@@ -233,7 +237,10 @@ fn take_zone(text: &mut String) -> Option<(String, usize)> {
     let mut at = 0;
     for line in text.split_inclusive('\n') {
         let trimmed = line.trim();
-        if trimmed.starts_with("sheet ") {
+        if trimmed.starts_with("=sheet")
+            || trimmed.starts_with("=view")
+            || trimmed.starts_with("=plot")
+        {
             return None;
         }
         if let Some(name) = trimmed.strip_prefix("zone ").map(str::trim)
@@ -400,6 +407,43 @@ fn aggregate_of(node: &Node) -> Option<(usize, usize)> {
 }
 
 /// Rows and columns of a sheet as a Markdown table, numbers to the right.
+/// A sheet shown with its notes: the note about the sheet as a paragraph
+/// above it, and the notes about its columns, rows and cells as a list
+/// under it.
+fn with_notes(notes: &[omasheet_engine::omx::file::NoteDecl], name: &str, table: String) -> String {
+    use omasheet_engine::omx::file::{NoteTarget, plain_links};
+    let mut above = String::new();
+    let mut under = String::new();
+    for note in notes {
+        match NoteTarget::parse(&note.target) {
+            Some(NoteTarget::Sheet(s)) if s == name => {
+                above.push_str(plain_links(note.text.trim()).as_str());
+                above.push_str("\n\n");
+            }
+            Some(t) if t.sheet() == Some(name) => {
+                let text = plain_links(note.text.trim());
+                let mut lines = text.lines();
+                under.push_str(&format!(
+                    "- `{}`: {}\n",
+                    t.text(),
+                    lines.next().unwrap_or("")
+                ));
+                for line in lines {
+                    under.push_str(&format!("  {line}\n"));
+                }
+            }
+            _ => {}
+        }
+    }
+    let under = if under.is_empty() {
+        under
+    } else {
+        format!("\n\n{under}")
+    };
+    format!("{above}{}{under}", table.trim_end_matches('\n'))
+        + if table.ends_with('\n') { "\n" } else { "" }
+}
+
 fn sheet(
     engine: &Engine,
     program: &omasheet_engine::omx::Program,
@@ -574,7 +618,7 @@ pre { overflow-x: auto; padding: 0.75rem; border: 1px solid color-mix(in srgb, c
 ";
 
 /// A Markdown document as an HTML page.
-fn page(markdown: &str, title: &str) -> String {
+fn html_page(markdown: &str, title: &str) -> String {
     let mut body = String::new();
     pulldown_cmark::html::push_html(&mut body, Parser::new_ext(markdown, extensions()));
     let safe = title
@@ -612,6 +656,54 @@ pub type Load<'a> = dyn Fn(&str) -> Result<(String, String), String> + 'a;
 ///
 /// Any diagnostic means the document was not rendered.
 pub fn render(name: &str, text: &str, load: &Load, format: Format, options: Options) -> Outcome {
+    render_over(name, text, None, load, format, options)
+}
+
+/// Render the `=report` of the `.omx` text `file`. A diagnostic names its
+/// place in the file.
+pub fn render_report(name: &str, file: &str, format: Format, options: Options) -> Outcome {
+    let Some(found) = parse_file(file, 0, &mut Vec::new()).report else {
+        let mut out = Outcome::default();
+        out.errors
+            .push(format!("{name}: error: the file has no `=report`\n"));
+        return out;
+    };
+    // The document is the file with all but the report's lines blanked, so
+    // that every place in the report is the same place in the file.
+    let text: String = file
+        .char_indices()
+        .map(|(at, c)| {
+            if found.body.contains(&at) || c == '\n' || c == '\r' {
+                c.to_string()
+            } else {
+                " ".repeat(c.len_utf8())
+            }
+        })
+        .collect();
+    let load = |_: &str| Err("a report reads the file it is in".to_string());
+    let mut out = render_over(name, &text, Some(file), &load, format, options);
+    if format == Format::Markdown && out.ok() {
+        let lines: Vec<&str> = out.output.lines().collect();
+        let first = lines.iter().position(|l| !l.trim().is_empty());
+        let last = lines.iter().rposition(|l| !l.trim().is_empty());
+        out.output = match (first, last) {
+            (Some(a), Some(b)) => format!("{}\n", lines[a..=b].join("\n")),
+            _ => String::new(),
+        };
+    }
+    out
+}
+
+/// [`render`], with `under` read as a file of the document, as one its front
+/// matter names is.
+fn render_over(
+    name: &str,
+    text: &str,
+    under: Option<&str>,
+    load: &Load,
+    format: Format,
+    options: Options,
+) -> Outcome {
     let mut out = Outcome::default();
     let mut sources = Sources::new();
     let md = sources.add(name, text);
@@ -622,6 +714,9 @@ pub fn render(name: &str, text: &str, load: &Load, format: Format, options: Opti
     // the text of the document with all but the blocks blanked out, so
     // that every place in a block is the same place in the document.
     let mut parts: Vec<(String, u32)> = Vec::new();
+    if let Some(file) = under {
+        parts.push((file.to_string(), sources.add(name, file.to_string())));
+    }
     let mut unread = Vec::new();
     for (path, range) in &front.files {
         match load(path) {
@@ -735,9 +830,10 @@ pub fn render(name: &str, text: &str, load: &Load, format: Format, options: Opti
                     rows: Rc::new((0..program.sheets[t].nrows).collect()),
                     cols: Rc::new((0..program.sheets[t].cols.len()).collect()),
                 };
+                let table = sheet(&engine, &program, &view, format, Some(decl));
                 (
                     decl.span.start,
-                    sheet(&engine, &program, &view, format, Some(decl)),
+                    with_notes(&declared.notes, &decl.name, table),
                 )
             })
             .collect();
@@ -902,8 +998,20 @@ pub fn render(name: &str, text: &str, load: &Load, format: Format, options: Opti
                 .title
                 .or_else(|| first_heading(&markdown))
                 .unwrap_or_else(|| name.to_string());
-            page(&markdown, &title)
+            html_page(&markdown, &title)
         }
     };
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_is_rendered_against_its_file() {
+        let file = "=sheet S\n\n| A |\n| - |\n| 2 |\n| 3 |\n\n=end sheet\n\n=report\n\nIt is {{ S.A.sum() }}.\n\n=end report\n";
+        let got = render_report("f.omx", file, Format::Markdown, Options::default());
+        assert_eq!(got.output, "It is 5.\n", "{:?}", got.errors);
+    }
 }

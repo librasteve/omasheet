@@ -1,23 +1,21 @@
-// Opening a big file: how long until the first screen of rows, for a CSV, two
-// workbooks and Parquet files of two sizes. Release build, measured
-// 2026-11-07. Warm is as the file was left, Cold is with the disk cache
-// purged first (not taken for the workbooks).
-//
-// A CSV or a workbook is read once into a Parquet copy, kept for the next
-// open: Copy is that one-off cost, warm. A Parquet file is never copied.
-// Size is the file in MB. Change is the cold time against the CSV's, and
-// Valid is whether it keeps to the target for the first screen.
+=note
+
+Opening a big file: how long until the first screen of rows, for a CSV, two workbooks and Parquet files of two sizes. Release build, measured 2026-11-07. Warm is as the file was left, Cold is with the disk cache purged first (not taken for the workbooks).
+
+A CSV or a workbook is read once into a Parquet copy, kept for the next open: Copy is that one-off cost, warm. A Parquet file is never copied. Size is the file in MB. Change is the cold time against the CSV's, and Valid is whether it keeps to the target for the first screen.
+
+=end note
 
 const Target = 50ms
 
-sheet Benchmark
+=sheet Benchmark
 
 Run    : String
 FileSize : Data[v_MiB; '.0f]
 Rows   : Integer
 Warm   : Time[v_ms; .1f]
 Cold   : Time[v_ms; .1f]
-Change : Percent
+Change : Percent[general]
 Beats_50ms  : Boolean[✓✗]
 
 | Run             | FileSize | Rows     | Cold | Warm | Change | Beats_50ms |
@@ -29,3 +27,25 @@ Beats_50ms  : Boolean[✓✗]
 
 Change := (Warm/Cold-1).Percent()
 Beats_50ms := Cold <= Target
+
+=end sheet
+
+=report
+
+<link rel="stylesheet" href="technical.css">
+
+# Opening a big file
+
+How long does it take to put the first screen of rows up? Every figure below is worked out from the sheet in [`benchmark.omx`](benchmark.omx): a CSV, two workbooks and Parquet files of two sizes, measured on a release build on 2026-11-07, against a target of {{ Target }}.
+
+## The runs
+
+Warm is the file as it was left, Cold is with the disk cache purged first, which was not taken for the workbooks. Change is the warm time against the cold one, and the last column says whether the cold time keeps to the target.
+
+{{ Benchmark |> select(Run, FileSize, Rows, Warm, Cold, Change, Beats_50ms) }}
+
+## What it shows
+
+The CSV of {{ Benchmark.FileSize[0] }} takes {{ Benchmark.Cold[0] }} cold, over the {{ Target }} target, and {{ Benchmark.Warm[0] }} warm. A Parquet file of {{ Benchmark.FileSize[3] }} is {{ Benchmark.Cold[3] }} cold, and the smaller one of {{ Benchmark.FileSize[2] }} just {{ Benchmark.Cold[2] }}.
+
+=end report

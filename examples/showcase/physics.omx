@@ -1,4 +1,4 @@
-sheet Planets[general]
+=sheet Planets[general]
 
 | Item                         | Value                                   |
 | ---------------------------- | -------------------------------------   |
@@ -15,7 +15,9 @@ sheet Planets[general]
 | Planets per human (galaxy)   | =([*; *-8]/[*; *-1])                    |
 | Planets per human (universe) | =([*; *-5]/[*; *-2]).round().Fraction() |
 
-sheet Caesium
+=end sheet
+
+=sheet Caesium
 
 Meeting_Length : Time[%H:%M]
 Frequency      : Frequency[*Hz; .2f]
@@ -28,7 +30,9 @@ Period         : Time[*s]
 |                    |                          |             |     | Plenary session | +01:00               | 66_186_948_744_000                    |
 |                    |                          | =1/[*-1; *] |     | Lunch break     | =[*+1; *]/[*-4; *-3] | 49_640_211_558_000                    |
 
-sheet Constants
+=end sheet
+
+=sheet Constants
 
 Value : Quantity[; _.10s]
 
@@ -67,3 +71,5 @@ Value : Quantity[; _.10s]
 | electron magnetic moment anomaly           | ae      | 1.159_652_180_46(18)e-3        | measured |
 | muon magnetic moment anomaly               | amu     | 1.165_920_62(41)e-3            | measured |
 | proton magnetic moment to nuclear magneton | mup/muN | 2.792_847_344_63(82)           | measured |
+
+=end sheet

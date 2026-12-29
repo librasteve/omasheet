@@ -93,6 +93,8 @@ pub enum Tok {
     /// `??` and `!!`: Raku's conditional, `c ?? a !! b`.
     Query,
     Bang,
+    /// `n!`: the factorial, after its operand.
+    Factorial,
     Lt,
     Gt,
     Le,
@@ -175,6 +177,7 @@ impl Tok {
             Tok::NotEq => "!=",
             Tok::Query => "??",
             Tok::Bang => "!!",
+            Tok::Factorial => "!",
             Tok::Lt => "<",
             Tok::Gt => ">",
             Tok::Le => "<=",
@@ -610,6 +613,7 @@ pub fn lex_with(text: &str, src: u32, base: usize, units: bool) -> Result<Vec<To
                 b';' => Tok::Semi,
                 b'.' => Tok::Dot,
                 b'^' => Tok::Caret,
+                b'!' => Tok::Factorial,
                 b'$' => Tok::Dollar,
                 _ => {
                     let ch = rest.chars().next().unwrap();

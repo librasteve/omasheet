@@ -257,6 +257,8 @@ pub enum Func {
     /// The next value after this one: a number plus one, or the next text
     /// in the way letters and digits count up, `AZ` to `BA`.
     Succ,
+    /// `n!`, the product of 1 to n.
+    Factorial,
     /// A step through a run of names, `Monday` to `Tuesday`: the value and
     /// how many places to move it.
     Cycle(Cyc),

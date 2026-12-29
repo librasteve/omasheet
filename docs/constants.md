@@ -8,7 +8,7 @@ These names are ready in every file, drawing on the 2019 SI and CODATA 2022:
 
 | Name | Is | Value |
 |---|---|---|
-| `pi`, `tau`, `e` | the mathematical constants | `3.141592653589793e0`, `6.283185307179586e0`, `2.718281828459045e0` |
+| `pi`, `tau`, `e`, `phi` | the mathematical constants, `phi` the golden ratio | `3.141592653589793e0`, `6.283185307179586e0`, `2.718281828459045e0`, `1.618033988749895e0` |
 | `c` | speed of light | `2.99792458e8m.s^-1` |
 | `planck` | Planck constant | `6.62607015e-34J.s` |
 | `hbar` | reduced Planck constant | `1.0545718176461565e-34J.s` |

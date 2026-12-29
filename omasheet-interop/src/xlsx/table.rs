@@ -248,7 +248,7 @@ pub(crate) fn plan(path: &Path) -> Result<String, String> {
             text.push('\n');
         }
         text.push_str(&format!(
-            "view {} := dataframe[{}]\n\n",
+            "=view {} := dataframe[{}]\n\n",
             named[g].sheet,
             omasheet_engine::omx::lexer::quoted(&format!("{full}#{}", sheets[g]))
         ));
@@ -270,6 +270,7 @@ pub(crate) fn plan(path: &Path) -> Result<String, String> {
                 }
             }
         }
+        text.push_str("\n=end view\n");
     }
 
     // Held to what the workbook has.

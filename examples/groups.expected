@@ -1,4 +1,4 @@
-sheet Sales
+=sheet Sales
 
 Region | Rep     | Units | Price
 -------|---------|-------|-------
@@ -12,7 +12,9 @@ East   | Donald  |     4 | $15.00
 East   | Ken     |    22 | $8.25
 East   | Dennis  |    22 | $8.00
 
-sheet Targets
+=end sheet
+
+=sheet Targets
 
 Region | Target
 -------|-------
@@ -20,7 +22,9 @@ North  |    300
 North  |    500
 South  |    400
 
-sheet Takings
+=end sheet
+
+=sheet Takings
 
 Region | Takings
 -------|----------
@@ -28,7 +32,9 @@ East   | 717.50USD
 North  | 438.00USD
 South  | 387.00USD
 
-sheet Wide
+=end sheet
+
+=sheet Wide
 
 Region | Range
 -------|------
@@ -36,7 +42,9 @@ East   |    36
 North  |    23
 South  |     7
 
-sheet Top
+=end sheet
+
+=sheet Top
 
 Region | Rep     | Units
 -------|---------|------
@@ -47,7 +55,9 @@ North  | Ada     |    12
 South  | Alan    |    25
 South  | Edsger  |    18
 
-sheet Ranks
+=end sheet
+
+=sheet Ranks
 
 Region | Rep     | Units
 -------|---------|------
@@ -61,7 +71,9 @@ North  | Linus   |     7
 South  | Alan    |    25
 South  | Edsger  |    18
 
-sheet Aims
+=end sheet
+
+=sheet Aims
 
 Region | Target
 -------|-------
@@ -69,14 +81,20 @@ North  |    300
 North  |    500
 South  |    400
 
-sheet Leader
+=end sheet
+
+=sheet Leader
 
 Region | Takings
 -------|----------
 East   | 717.50USD
 
-sheet Star
+=end sheet
+
+=sheet Star
 
 Region | Rep     | Units
 -------|---------|------
 East   | Barbara |    40
+
+=end sheet

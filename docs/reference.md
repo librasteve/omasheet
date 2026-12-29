@@ -17,6 +17,7 @@ An index of what the language has, by what it is for. Each group links to where 
 | Showing a value | `fmt('.2f')` |
 | Chance | `rand roll pick`, repeatable with `--seed` |
 | Among a column's values | `is_unique is_duplicated is_first_distinct is_last_distinct` |
+| Factorial | `n!` or `factorial(n)` |
 | Maths | `abs round floor ceil sqrt exp ln log10 log2 sin cos tan arcsinh arccosh arctanh` and more |
 | Complex | `re im conj arg sign` |
 | GPS | `lat lon alt measure distance bearing GPS split join` |
@@ -33,7 +34,7 @@ An index of what the language has, by what it is for. Each group links to where 
 
 ## Constants
 
-`pi tau e c gn planck hbar kB NA R qe G me au ly ld` are built in, and a column, constant or sheet of the same name replaces one. Their values are in [Constants and uncertainty](constants.md).
+`pi tau e phi c gn planck hbar kB NA R qe G me au ly ld` are built in, and a column, constant or sheet of the same name replaces one. Their values are in [Constants and uncertainty](constants.md).
 
 ## Operators
 

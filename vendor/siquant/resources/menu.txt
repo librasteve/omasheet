@@ -30,6 +30,8 @@ op | Operations
 OPS | OperationRate
 IOPS | OperationRate (I/O per second)
 px | Pixels
+loc | Lines
+loc.s^-1 | LineRate
 
 == Angle
 rad | Angle (radian)

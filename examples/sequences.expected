@@ -1,6 +1,6 @@
 const Rate = 0.5%
 
-sheet Numbers
+=sheet Numbers
 
 Odd | Double  | Fib  | Thirds       | Countdown
 ----|---------|------|--------------|----------
@@ -26,7 +26,9 @@ Odd | Double  | Fib  | Thirds       | Countdown
  39 |  524288 | 4181 | 1/1162261467 |         5
  41 | 1048576 | 6765 | 1/3486784401 |         0
 
-sheet Labels
+=end sheet
+
+=sheet Labels
 
 Col | Pair | Code
 ----|------|-------
@@ -36,7 +38,9 @@ C   | BA   | job-B0
 D   | BB   | job-B1
 E   | BC   | job-B2
 
-sheet Names
+=end sheet
+
+=sheet Names
 
 Day       | Short | Month    | Period   | Quarter
 ----------|-------|----------|----------|---------
@@ -49,7 +53,9 @@ Saturday  | Thu   | June     | Apr-2027 | Apr-2027
 Sunday    | Fri   | July     | May-2027 | Jul-2027
 Monday    | Sat   | August   | Jun-2027 | Oct-2027
 
-sheet Dates
+=end sheet
+
+=sheet Dates
 
 Week       | Slot  | Stamp            | Monthly    | MonthEnd   | Quarter    | Due
 -----------|-------|------------------|------------|------------|------------|-----------
@@ -59,7 +65,9 @@ Week       | Slot  | Stamp            | Monthly    | MonthEnd   | Quarter    | D
 2025-01-22 | 10:30 | 2025-03-01T11:00 | 2025-04-01 | 2025-04-30 | 2025-10-15 | 2025-04-30
 2025-01-29 | 11:00 | 2025-03-01T12:00 | 2025-05-01 | 2025-05-31 | 2026-01-15 | 2025-05-31
 
-sheet Chance
+=end sheet
+
+=sheet Chance
 
 Draw                   | Holds
 -----------------------|------
@@ -71,7 +79,9 @@ a shuffle keeps the 15 | 15
 a die is 1 to 6        | true
 xx draws afresh        | true
 
-sheet Symbols
+=end sheet
+
+=sheet Symbols
 
 Greek | Zodiac
 ------|-------
@@ -101,7 +111,9 @@ Greek | Zodiac
 ω     |
       |
 
-sheet Units
+=end sheet
+
+=sheet Units
 
 Step [m] | Scale | Money
 ---------|-------|------
@@ -112,7 +124,9 @@ Step [m] | Scale | Money
 1e3      | 1e4mm | £5.00
 1.25e3   | 1e5mm | £6.00
 
-sheet Loan
+=end sheet
+
+=sheet Loan
 
 Month | Opening   | Interest | Payment | Closing
 ------|-----------|----------|---------|---------
@@ -129,7 +143,9 @@ Oct   | £7704.47  | £38.52   | £300.00 | £7442.99
 Nov   | £7442.99  | £37.21   | £300.00 | £7180.21
 Dec   | £7180.21  | £35.90   | £300.00 | £6916.11
 
-sheet Repeat
+=end sheet
+
+=sheet Repeat
 
 Flag | Pattern | Lengths | Spread | Padded | N
 -----|---------|---------|--------|--------|--
@@ -140,7 +156,9 @@ Q    |       2 |       1 |      2 | Apr    | 4
 Q    |       1 |       2 |      2 |        | 5
 Q    |       2 |       3 |      2 |        | 6
 
-sheet Short
+=end sheet
+
+=sheet Short
 
 Step | Note   | Pick | Total
 -----|--------|------|------
@@ -150,3 +168,5 @@ Step | Note   | Pick | Total
   40 |        |    1 |   100
      |        |      |   100
      |        |      |   100
+
+=end sheet

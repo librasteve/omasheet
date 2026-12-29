@@ -72,6 +72,8 @@
 - {name: Operations,    dims: {Operation: 1},           unit: op}
 - {name: OperationRate, dims: {Operation: 1, Time: -1}, unit: OPS}
 - {name: Pixels,        dims: {Pixel: 1},               unit: px}
+- {name: Lines,         dims: {Line: 1},                unit: loc}
+- {name: LineRate,      dims: {Line: 1, Time: -1},      unit: "loc.s^-1"}
 
 - {name: Angle,             dims: {Angle: 1},                          unit: rad}
 - {name: SolidAngle,        dims: {Angle: 2},                          unit: sr}

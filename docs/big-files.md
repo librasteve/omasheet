@@ -3,13 +3,15 @@
 A sheet normally holds its rows in the `.omx` file. A **view** reads them from a Parquet or CSV file instead, so the data stays where it is and the file holds only the schema and the formulas.
 
 ```omx
-view Sales := dataframe['data/sales.parquet']
+=view Sales := dataframe['data/sales.parquet']
 
 Month   : String
 Revenue : Integer
 Cost    : Integer
 
 Profit := Revenue - Cost
+
+=end view
 ```
 
 `view` takes the place of `sheet`. The string names one Parquet or CSV file, read from beside the `.omx` file. No row is written in the file, and the row count comes from the Parquet.
@@ -17,7 +19,7 @@ Profit := Revenue - Cost
 ## Why
 
 - The `.omx` file stays small and diffs cleanly, whatever the size of the data.
-- A table of millions of rows is not read into memory whole: the row count comes from the Parquet, and the file is scanned lazily by Polars. How long a large file takes to open is the subject of `examples/showcase/benchmarks.md`.
+- A table of millions of rows is not read into memory whole: the row count comes from the Parquet, and the file is scanned lazily by Polars. How long a large file takes to open is the subject of the report in `examples/showcase/benchmark.omx`.
 - Calculated columns and queries over the view run on Polars. See [Queries on Polars](queries.md).
 
 ## Schema lines

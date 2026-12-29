@@ -15,6 +15,8 @@ Everything the app does is available on the command line. `omasheet` with no com
 | `omasheet import file.xlsx` | write an XLSX Workbook, CSV, JSON or Parquet file as an `.omx` |
 | `omasheet export file.omx --xlsx` | write the calculated sheets as XLSX, `--csv`, `--json` or `--parquet` |
 | `omasheet render report.md` | render a Markdown document with its files calculated |
+| `omasheet render file.omx` | render the [report](format.md#report) kept in a file |
+| `omasheet code file.omx` | print the code kept in a file's notes |
 | `omasheet theme load` | on Omarchy, print the theme in use as a sheet of its colors |
 | `omasheet theme apply file.omx --name NAME` | on Omarchy, make a sheet's `Role` and `Tint` columns a new theme and put it in use |
 | `omasheet filetypes` | on Linux, say what `.omx` and `.parquet` files open with; `omasheet filetypes register --parquet` makes them open with Omasheet |
@@ -28,7 +30,7 @@ omasheet eval '1/3 + 1/6'                       # 1/2, exactly
 omasheet eval examples/budget.omx 'Sales.Revenue.sum()'
 omasheet lint examples/budget.omx
 omasheet export examples/budget.omx --xlsx      # or --csv | --json | --parquet
-omasheet render examples/report.md --html -o report.html
+omasheet render examples/budget.omx --html -o report.html
 ```
 
 ## Options
@@ -48,7 +50,8 @@ These work on `print`, `eval`, `import`, `export` and `render`:
 - **`eval`** reads the expression from standard input when none is given. `omasheet eval file.omx 'expr'` is the same as `omasheet eval --file file.omx 'expr'`.
 - **`export`** writes beside the file: `budget.omx` as `budget.xlsx`, `budget.csv`, `budget.json` or `budget.parquet`. CSV and Parquet hold one sheet, so a file with several is written as `budget.Sales.csv`, and so on. `--sheet NAME` exports one sheet, and `-o FILE` writes it elsewhere. With `--parquet`, `--meta` keeps the file's formulas, constants and functions in the Parquet's metadata so that importing it gives them back, and `--decimal` writes a `Fraction` column as the nearest `Float64`.
 - **`import`** prints the file it makes, and reports anything that was changed or left behind. `-o FILE` writes it instead.
-- **`render`** prints Markdown, or an HTML page with `--html`. `-o FILE` writes it.
+- **`render`** prints Markdown, or an HTML page with `--html`. `-o FILE` writes it. Given an `.omx` file it renders its `=report`.
+- **`code`** prints the fenced blocks of the notes, joined in file order with nothing added: `omasheet code file.omx -o script.py` gives back a script split across them. Name a target, `omasheet code file.omx Sales`, for that note alone, and `--lang python` for one language; notes holding several languages need it. It only reads: nothing is run, so read the code before running it. A line `=end note` ends a note even inside a fence.
 - **`lint`** reports every mistake at once, with its line and, usually, a `help:` line that says what to write.
 
 From the source tree, `omasheet` is `cargo run --`.

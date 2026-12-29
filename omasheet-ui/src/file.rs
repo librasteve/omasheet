@@ -19,6 +19,17 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+/// The pages written for the browser, to be taken away as the app quits.
+static PAGES: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Remove the reports opened in the browser.
+pub fn remove_pages() {
+    for path in PAGES.lock().map(|mut p| p.split_off(0)).unwrap_or_default() {
+        // One already gone needs no taking away.
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
@@ -65,9 +76,39 @@ pub mod qobject {
         /// The whole file as JSON: sheets, constants and problems.
         #[qinvokable]
         fn snapshot_json(self: &File) -> QString;
+        /// The file's notes as JSON, `[{"target": "Sales.Revenue", "text": "..."}]`,
+        /// in the order written.
+        #[qinvokable]
+        fn notes_json(self: &File) -> QString;
+
+        /// A note's Markdown as the blocks the notes pane draws: `{t}` its
+        /// Markdown, `{t, h}` a heading of level `h`, `{c}` code as HTML.
+        #[qinvokable]
+        fn note_blocks(self: &File, text: &QString) -> QString;
+        /// Give what `target` says as a note, or take it out with an empty
+        /// `text`. The problem, or empty.
+        #[qinvokable]
+        fn set_note(self: Pin<&mut File>, target: &QString, text: &QString) -> QString;
         /// The names of the file's plots, as a JSON list of strings.
         #[qinvokable]
         fn plots_json(self: &File) -> QString;
+        /// The Markdown of the file's report, empty where it has none.
+        #[qinvokable]
+        fn report_text(self: &File) -> QString;
+        /// The report as JSON: `{"html"}`, a whole page, or `{"error"}`.
+        #[qinvokable]
+        fn report_html(self: &File) -> QString;
+        /// Write the report as a page to a temporary file: its URL, or empty
+        /// where it cannot be written.
+        #[qinvokable]
+        fn report_page(self: &File) -> QString;
+        /// Save the report to `url` as its suffix says: `.md` with the
+        /// values filled in, `.html` or `.pdf`. The problem, or empty.
+        #[qinvokable]
+        fn save_report(self: &File, url: &QUrl) -> QString;
+        /// Replace the Markdown of the report. The problem, or empty.
+        #[qinvokable]
+        fn set_report(self: Pin<&mut File>, text: &QString) -> QString;
         /// The sheet each of those reads, in the same order, as a JSON list.
         #[qinvokable]
         fn plot_parents_json(self: &File) -> QString;
@@ -95,6 +136,9 @@ pub mod qobject {
             height: i32,
             titled: bool,
         );
+        /// Zoom contour plot `name` by `factor` about the middle of its frame.
+        #[qinvokable]
+        fn plot_zoom_middle(self: Pin<&mut File>, name: &QString, factor: f64);
         /// Move contour plot `name`, as zoomed in, by a drag of (`dx`, `dy`) pixels.
         #[qinvokable]
         fn plot_drag(self: Pin<&mut File>, name: &QString, dx: f64, dy: f64);
@@ -719,6 +763,12 @@ pub mod qobject {
         /// Keep where the plot settings stand.
         #[qinvokable]
         fn save_plot_settings_below(self: &File, below: bool);
+        /// Where the notes stand: `left`, `top` or `bottom`.
+        #[qinvokable]
+        fn saved_notes_place(self: &File) -> QString;
+        /// Keep where the notes stand.
+        #[qinvokable]
+        fn save_notes_place(self: &File, place: &QString);
         /// The file last opened or saved, if it is still there; empty if not.
         #[qinvokable]
         fn last_file(self: &File) -> QString;
@@ -975,12 +1025,67 @@ impl qobject::File {
         self.as_mut().rust_mut().doc.set_base(dir);
     }
 
+    fn notes_json(&self) -> QString {
+        let mut out = String::from("[");
+        for (i, (target, text)) in self.rust().doc.notes().iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            out.push_str("{\"target\":");
+            json::string(&mut out, target);
+            out.push_str(",\"text\":");
+            json::string(&mut out, text);
+            out.push('}');
+        }
+        out.push(']');
+        QString::from(&out)
+    }
+
+    fn note_blocks(&self, text: &QString) -> QString {
+        use omasheet_md::note::Block;
+        let mut out = String::from("[");
+        for (i, block) in omasheet_md::note::blocks(&text.to_string())
+            .iter()
+            .enumerate()
+        {
+            if i > 0 {
+                out.push(',');
+            }
+            match block {
+                Block::Text(t) => {
+                    out.push_str("{\"t\":");
+                    json::string(&mut out, t);
+                }
+                Block::Heading(level, t) => {
+                    out.push_str(&format!("{{\"h\":{level},\"t\":"));
+                    json::string(&mut out, t);
+                }
+                Block::Code(html) => {
+                    out.push_str("{\"c\":");
+                    json::string(&mut out, html);
+                }
+            }
+            out.push('}');
+        }
+        out.push(']');
+        QString::from(&out)
+    }
+
+    fn set_note(self: Pin<&mut Self>, target: &QString, text: &QString) -> QString {
+        let (target, text) = (target.to_string(), text.to_string());
+        self.try_edit(|doc| doc.set_note(&target, &text))
+    }
+
     fn plots_json(&self) -> QString {
         QString::from(&json::strings(&self.rust().doc.plots()))
     }
 
     fn view_of(&self, name: &str) -> omasheet_plot::View {
-        self.rust().plot_views.get(name).copied().unwrap_or_default()
+        self.rust()
+            .plot_views
+            .get(name)
+            .copied()
+            .unwrap_or_default()
     }
 
     fn plot_zoom(
@@ -999,6 +1104,12 @@ impl qobject::File {
         self.as_mut().rust_mut().plot_views.insert(name, view);
     }
 
+    fn plot_zoom_middle(mut self: Pin<&mut Self>, name: &QString, factor: f64) {
+        let name = name.to_string();
+        let view = self.view_of(&name).zoomed(factor, (0.0, 0.0));
+        self.as_mut().rust_mut().plot_views.insert(name, view);
+    }
+
     fn plot_drag(mut self: Pin<&mut Self>, name: &QString, dx: f64, dy: f64) {
         let name = name.to_string();
         let view = self.view_of(&name).dragged((dx, dy));
@@ -1006,7 +1117,10 @@ impl qobject::File {
     }
 
     fn plot_reset_view(mut self: Pin<&mut Self>, name: &QString) {
-        self.as_mut().rust_mut().plot_views.remove(&name.to_string());
+        self.as_mut()
+            .rust_mut()
+            .plot_views
+            .remove(&name.to_string());
     }
 
     fn plot_zoom_of(&self, name: &QString) -> f64 {
@@ -1054,6 +1168,91 @@ impl qobject::File {
             &doc.plot_fit(&name),
             doc.plot_origin_in(&name),
         ))
+    }
+
+    fn report_text(&self) -> QString {
+        QString::from(&self.rust().doc.report())
+    }
+
+    fn report_html(&self) -> QString {
+        let (key, value) = match self.rendered(omasheet_md::Format::Html) {
+            Ok(html) => ("html", html),
+            Err(why) => ("error", why),
+        };
+        let mut out = format!("{{\"{key}\":");
+        json::string(&mut out, &value);
+        out.push('}');
+        QString::from(&out)
+    }
+
+    fn report_page(&self) -> QString {
+        let Ok(page) = self.rendered(omasheet_md::Format::Html) else {
+            return QString::default();
+        };
+        // Beside the file, as `~budget.report.html`, the `~` saying it is
+        // only for now, as a lock file's does; in the temporary folder for a
+        // file never saved, or in a folder that cannot be written.
+        let beside = self.rust().path.as_ref().and_then(|p| {
+            let stem = p.file_stem()?.to_string_lossy();
+            Some(p.with_file_name(format!("~{stem}.report.html")))
+        });
+        let spare =
+            std::env::temp_dir().join(format!("~omasheet-{}.report.html", std::process::id()));
+        let Some(path) = beside
+            .into_iter()
+            .chain([spare])
+            .find(|path| std::fs::write(path, &page).is_ok())
+        else {
+            return QString::default();
+        };
+        if let Ok(mut pages) = PAGES.lock() {
+            pages.push(path.clone());
+        }
+        let url = QUrl::from_local_file(&QString::from(&*path.to_string_lossy()));
+        url.to_qstring()
+    }
+
+    fn save_report(&self, url: &QUrl) -> QString {
+        let path = url.to_local_file_or_default().to_string();
+        let suffix = std::path::Path::new(&path)
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        let format = match suffix.as_str() {
+            "md" => omasheet_md::Format::Markdown,
+            "html" | "pdf" => omasheet_md::Format::Html,
+            _ => return QString::from("save a report as .pdf, .html or .md"),
+        };
+        let written = self.rendered(format).and_then(|out| {
+            let done = if suffix == "pdf" {
+                crate::pdf::write(&out, &path)
+            } else {
+                std::fs::write(&path, out).is_ok()
+            };
+            done.then_some(())
+                .ok_or_else(|| format!("cannot write {path}"))
+        });
+        written
+            .err()
+            .map_or_else(QString::default, |why| QString::from(&why))
+    }
+
+    /// The report rendered, or what is wrong with it.
+    fn rendered(&self, format: omasheet_md::Format) -> Result<String, String> {
+        let doc = &self.rust().doc;
+        let file = self.rust().path.as_ref().and_then(|p| p.file_name());
+        let file = file.map_or_else(|| "file.omx".into(), |f| f.to_string_lossy().into_owned());
+        let outcome = omasheet_md::render_report(&file, doc.text(), format, doc.options());
+        if outcome.ok() {
+            Ok(outcome.output)
+        } else {
+            Err(outcome.errors.join("\n"))
+        }
+    }
+
+    fn set_report(self: Pin<&mut Self>, text: &QString) -> QString {
+        let text = text.to_string();
+        self.try_edit(|doc| doc.set_report(&text))
     }
 
     fn add_plot(self: Pin<&mut Self>, name: &QString, kind: &QString, data: &QString) -> QString {
@@ -2452,6 +2651,19 @@ impl qobject::File {
         );
     }
 
+    fn saved_notes_place(&self) -> QString {
+        let text = crate::theme::read_config("notes-place");
+        match text.trim() {
+            "top" => QString::from("top"),
+            "bottom" => QString::from("bottom"),
+            _ => QString::from("left"),
+        }
+    }
+
+    fn save_notes_place(&self, place: &QString) {
+        crate::theme::write_config("notes-place", &place.to_string());
+    }
+
     fn last_file(&self) -> QString {
         let text = crate::theme::read_config("last-file");
         let path = text.trim();
@@ -2989,14 +3201,14 @@ fn table_as_sheet(doc: &Document, sheet: usize, name: &str) -> Result<String, St
         _ => omasheet_interop::csv::import(&stem, &bytes),
     }?;
     let source = imported.source;
-    if source.matches("\nsheet ").count() > 0 || !source.starts_with("sheet ") {
+    if source.matches("\n=sheet ").count() > 0 || !source.starts_with("=sheet ") {
         return Err(format!(
             "`{name}` is a file of several sheets: import it to edit it"
         ));
     }
     // The table's name, so that what refers to it still does.
     let (_, rest) = source.split_once('\n').unwrap_or((&source, ""));
-    Ok(format!("sheet {name}\n{rest}"))
+    Ok(format!("=sheet {name}\n\n{rest}"))
 }
 
 /// The units of `Set unit…`, a line each: group, symbol, hint. The groups and

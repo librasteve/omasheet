@@ -14,7 +14,7 @@ fn exact() -> Options {
 
 /// A ledger whose rows are not in date order, two accounts, one missing amount.
 const LEDGER: &str = "\
-sheet Tx
+=sheet Tx
 
 Date       | Account | Amount
 2025-01-03 | A       | 10
@@ -23,12 +23,12 @@ Date       | Account | Amount
 2025-01-05 | A       |
 2025-01-04 | B       | 20
 2025-01-06 | A       | 1
-";
+\n=end sheet\n";
 
 /// `LEDGER` with one formula column `Name := expression`.
 fn with(name: &str, formula: &str) -> String {
     let mut out = String::new();
-    for line in LEDGER.lines() {
+    for line in LEDGER.lines().filter(|l| *l != "=end sheet") {
         out.push_str(line);
         if line.starts_with("Date") {
             out.push_str(&format!(" | {name}"));
@@ -37,7 +37,7 @@ fn with(name: &str, formula: &str) -> String {
         }
         out.push('\n');
     }
-    out.push_str(&format!("\n{name} := {formula}\n"));
+    out.push_str(&format!("\n{name} := {formula}\n\n=end sheet\n"));
     out
 }
 

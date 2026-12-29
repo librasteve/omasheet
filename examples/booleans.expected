@@ -1,4 +1,4 @@
-sheet Truth
+=sheet Truth
 
 A | B | And | Or | Xor | Nand | Nor | Sum | Mul
 --|---|-----|----|-----|------|-----|-----|----
@@ -7,7 +7,9 @@ A | B | And | Or | Xor | Nand | Nor | Sum | Mul
 1 | 0 | 0   | 1  | 1   | 1    | 0   |   1 |   0
 1 | 1 | 1   | 1  | 0   | 0    | 0   |   2 |   1
 
-sheet Board
+=end sheet
+
+=sheet Board
 
 Row | A | B | C
 ----|---|---|--
@@ -15,7 +17,9 @@ Row | A | B | C
   2 | O | X | O
   3 | O | X | X
 
-sheet Lines
+=end sheet
+
+=sheet Lines
 
 Line     | X | O
 ---------|---|--
@@ -28,16 +32,22 @@ Column C | 0 | 0
 Diagonal | 1 | 0
 Reverse  | 0 | 0
 
-sheet Result
+=end sheet
+
+=sheet Result
 
 Winner
 ------
 X
 
-sheet Checklist
+=end sheet
+
+=sheet Checklist
 
 Task  | Done
 ------|-----
 Write | ✓
 Test  | ✓
 Ship  | ✗
+
+=end sheet

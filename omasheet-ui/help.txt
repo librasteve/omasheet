@@ -37,8 +37,10 @@ F1                   Functions help
 F2                   Edit
 F3                   View source
 F4                   Column sort, filter & settings
+F5                   Fix / Clear type
 F6                   Style bar
 F7                   Plot pane
+F8                   Show / Hide Notes
 F11                  Fullscreen
 
 A cell starting with = is a formula
