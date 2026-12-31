@@ -604,7 +604,50 @@ Orders for a **small** shop.
 - A report shows a sheet's note above its table and the others under it; an `.xlsx` export writes them as cell notes (a sheet's on the first header cell, a row's on its first cell); CSV, JSON and Parquet hold values only, and say that notes were left out.
 - A link `[text](#Target)` in a note goes to a place in the file, written as between the brackets of `=note[...]`: `#Orders`, `#Orders.Qty`, `#Orders[;3]`, `#Orders[Qty;3]`, with no spaces. In the app it shows the sheet and selects the target; a link in a cell does the same. A note's links follow renamed sheets and columns and inserted or deleted rows. `omasheet lint` warns of one to nothing in the file, and a report or an `.xlsx` export writes its text alone.
 - A note does not calculate. `omasheet print --notes` prints them after the sheets.
+- A note may keep fenced code, such as the script that fills its sheet; [`omasheet code`](cli.md#command-by-command) prints it back.
 - `//` is kept for the description of an `fn`, the comment the function directory shows.
+
+## Prompts
+
+A prompt is what an LLM is asked to build, or build again: a sheet or the whole file. It is written as a note is, with `=prompt` and `=end prompt`:
+
+```omx
+=prompt[Planets]
+
+The eight planets in order from the Sun, with mass, radius and a computed density.
+
+=end prompt
+```
+
+- `=prompt[Sheet]` is for a sheet, one each, and a bare `=prompt` for the whole file, any number. There are none for a column, row or cell. A one-liner takes no `=end prompt`.
+- A prompt may name a sheet that the file does not have yet.
+- In the app a sheet's prompt is in the notes pane, under its note, and is edited there. The file's is edited in the source view (F3).
+- Nothing is built by Omasheet itself, which has no LLM. [`omasheet prompts`](cli.md#command-by-command) prints the prompts, and the omasheet skill says how an assistant applies them: ask it to `omasheet run file.omx`, or `omasheet run file.omx, Planets`. [`examples/prompts.omx`](../examples/prompts.omx) is a small worked one.
+- A prompt does not calculate and is not shown by a report or an export. In the app a sheet's prompt follows the sheet when it is renamed, and goes with it when it is deleted.
+
+## Report
+
+A file may hold one report: Markdown calculated against the file, from a line `=report` to a line `=end report`:
+
+```omx
+=report
+
+# Fruit report
+
+Sales came to {{ Fruit.Total.sum() }}.
+
+{{ Fruit }}
+
+{{ Trend }}
+
+=end report
+```
+
+- `{{ expression }}` is replaced by its value, a sheet's name by its table and a plot's name by the plot, as in [a Markdown report](reports.md). It needs no `files:` front matter and no `omx` fences: the report reads the file it is in.
+- A note is commentary about a sheet or a cell, shown as written; the report is output, and calculated.
+- It is best kept at the end of the file; what the app adds to a file goes above it.
+- It calculates nothing for the file, and `omasheet print` leaves it out. `omasheet render file.omx` renders it; an expression in it that is wrong is reported there, with its line.
+- In the app the report button shows it in a pane at the far right, beside the plots if they are open, in the theme's colors, drawn again as the file changes. A pencil there edits its Markdown and an eye shows the page again. No script in it is run. `Save` there writes it as Markdown (the values filled in), a web page or a PDF.
 
 ## Plots
 
@@ -636,8 +679,9 @@ title: Value and limit
 | `units` | `x`, `y` or `both` writes the unit of a column of quantities (or of durations, `s`) at that axis; `y` also puts it after the column's name in the legend |
 | `origin` | `x`, `y` or `both` makes that axis reach zero, whatever the values are. Not on a log axis |
 | `logx`, `logy` | `true` makes the axis logarithmic: `x` for a line, step, area, scatter or bubble plot with numbers in `x`, `y` for a line, step, scatter or bubble. A value not above zero is left out, and error bars are not drawn |
-| `fit` | `none`, `polyline`, `straight`, `quadratic` or `bezier` (`true` is `straight`): `none` draws the points alone, and is what a plot has when `fit` is left out; `polyline` joins them in order by straight segments, the line of a line plot. The others draw a dashed curve through each series of a line, step, area, scatter or bubble plot: the least-squares line or parabola, with its equation, or a smooth curve through the points. A step or an area keeps its own shape whatever the fit. On log axes a line is a power law or an exponential |
+| `fit` | `none`, `polyline`, `straight`, `quadratic` or `bezier` (`true` is `straight`): `none` draws the points alone, and is what a plot has when `fit` is left out; `polyline` joins them in order by straight segments, the line of a line plot. The others draw a dashed curve through each series of a line, step, area, scatter or bubble plot: the least-squares line or parabola, with its equation, or a smooth curve through the points. An area is shaded up to the curve, which is drawn solid with its points over the data’s x. A step keeps its own shape whatever the fit. On log axes a line is a power law or an exponential |
 | `palette` | The colors: `classic` (the default), `vivid`, `pastel`, `earth`, `cool`, `warm` or `mono`, eight each, the first the major one |
+| `points` | `false` leaves out the points of a `line`, `area` or `scatter` plot, so that only its line, curve or area is drawn; they are shown when it is left out |
 | `legend` | `true` or `false` shows or hides the legend. Left out, there is one where there are several columns of values |
 
 - A plot has a name of its own: not that of a sheet, a constant or another plot. It may come before or after the sheet it reads.

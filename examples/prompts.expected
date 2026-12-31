@@ -1,0 +1,13 @@
+=sheet Planets
+
+Planet  | Mass       | Radius [km] | Density [g⋅cm⁻³] | Roman   | Greek     | Fact
+--------|------------|-------------|------------------|---------|-----------|---------------------------------------------
+Mercury | 3.301e23kg | 2439.7      | 5.43             | Mercury | Hermes    | Its solar day lasts two of its years
+Venus   | 4.867e24kg | 6051.8      | 5.24             | Venus   | Aphrodite | Spins backwards compared with most planets
+Earth   | 5.972e24kg | 6371.0      | 5.51             | Tellus  | Gaia      | The only planet known to host life
+Mars    | 6.417e23kg | 3389.5      | 3.93             | Mars    | Ares      | Has the Solar System's tallest volcano
+Jupiter | 1.898e27kg | 69911.0     | 1.33             | Jupiter | Zeus      | Outweighs all the other planets put together
+Saturn  | 5.683e26kg | 58232.0     | 0.69             | Saturn  | Cronus    | Its rings are mostly water ice
+Uranus  | 8.681e25kg | 25362.0     | 1.27             | Caelus  | Ouranos   | The first planet found with a telescope
+
+=end sheet

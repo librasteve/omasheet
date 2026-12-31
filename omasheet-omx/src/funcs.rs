@@ -588,6 +588,12 @@ pub const FUNCTIONS: &[FuncDoc] = &[
         "succ(x)",
         "The next value: a number plus one, or the text in alphabetical order, AZ to BA.",
     ),
+    doc(
+        MATH,
+        "factorial",
+        "factorial(n)",
+        "The product of the whole numbers from 1 to n, also written n!: 5! is 120.",
+    ),
     math_doc(
         MATH,
         "abs",

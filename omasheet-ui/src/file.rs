@@ -19,6 +19,17 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+/// The pages written for the browser, to be taken away as the app quits.
+static PAGES: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Remove the reports opened in the browser.
+pub fn remove_pages() {
+    for path in PAGES.lock().map(|mut p| p.split_off(0)).unwrap_or_default() {
+        // One already gone needs no taking away.
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 #[cxx_qt::bridge]
 pub mod qobject {
     unsafe extern "C++" {
@@ -52,6 +63,10 @@ pub mod qobject {
         #[qproperty(QString, theme_error)]
         #[qproperty(QString, theme_warning)]
         #[qproperty(QString, export_warning)]
+        /// Why the last save wrote nothing, where the open file is no longer
+        /// as it was opened or last saved: `changed`, `missing` or
+        /// `unreadable`; empty otherwise.
+        #[qproperty(QString, outside)]
         #[qproperty(QString, snapshot_path)]
         /// Whether something is being read in the background, for the
         /// spinner in the status bar.
@@ -65,13 +80,55 @@ pub mod qobject {
         /// in the order written.
         #[qinvokable]
         fn notes_json(self: &File) -> QString;
+
+        /// The file's prompts, as `notes_json` gives its notes.
+        #[qinvokable]
+        fn prompts_json(self: &File) -> QString;
+
+        /// A note's Markdown as the blocks the notes pane draws: `{t}` its
+        /// Markdown, `{t, h}` a heading of level `h`, `{c}` code as HTML.
+        #[qinvokable]
+        fn note_blocks(self: &File, text: &QString) -> QString;
         /// Give what `target` says as a note, or take it out with an empty
         /// `text`. The problem, or empty.
         #[qinvokable]
         fn set_note(self: Pin<&mut File>, target: &QString, text: &QString) -> QString;
+        /// Give a sheet its prompt, as `set_note` does a note.
+        #[qinvokable]
+        fn set_prompt(self: Pin<&mut File>, target: &QString, text: &QString) -> QString;
         /// The names of the file's plots, as a JSON list of strings.
         #[qinvokable]
         fn plots_json(self: &File) -> QString;
+        /// The Markdown of the file's report, empty where it has none.
+        #[qinvokable]
+        fn report_text(self: &File) -> QString;
+        /// The report as JSON: `{"html"}`, a whole page, or `{"error"}`.
+        #[qinvokable]
+        fn report_html(self: &File) -> QString;
+        /// Write the report as a page to a temporary file: its URL, or empty
+        /// where it cannot be written.
+        #[qinvokable]
+        fn report_page(self: &File) -> QString;
+        /// Save the report to `url` as its suffix says: `.md` with the
+        /// values filled in, `.html` or `.pdf`. The problem, or empty.
+        #[qinvokable]
+        fn save_report(self: &File, url: &QUrl) -> QString;
+
+        /// The plot as an SVG file of its own, drawn at this size: its ink
+        /// `currentColor`, not the theme's. Why, where it cannot be drawn.
+        #[qinvokable]
+        fn plot_source(self: &File, name: &QString, width: i32, height: i32) -> QString;
+
+        /// Write `plot_source` to the file. Why, where it cannot be.
+        #[qinvokable]
+        fn save_plot(self: &File, url: &QUrl, name: &QString, width: i32, height: i32) -> QString;
+
+        /// `plot_source` in a temporary file, for another app to open.
+        #[qinvokable]
+        fn plot_page(self: &File, name: &QString, width: i32, height: i32) -> QString;
+        /// Replace the Markdown of the report. The problem, or empty.
+        #[qinvokable]
+        fn set_report(self: Pin<&mut File>, text: &QString) -> QString;
         /// The sheet each of those reads, in the same order, as a JSON list.
         #[qinvokable]
         fn plot_parents_json(self: &File) -> QString;
@@ -173,9 +230,13 @@ pub mod qobject {
         fn open_path(self: Pin<&mut File>, path: &QString) -> bool;
         #[qinvokable]
         fn open_url(self: Pin<&mut File>, url: &QUrl) -> bool;
-        /// Save to the current file. False if there is none yet, or on failure.
+        /// Save to the current file. False if there is none yet, or on failure,
+        /// or if another program has changed the file since: `outside` says so.
         #[qinvokable]
         fn save(self: Pin<&mut File>) -> bool;
+        /// Save to the current file, whatever another program did to it.
+        #[qinvokable]
+        fn overwrite(self: Pin<&mut File>) -> bool;
         /// Whether the file on disk is now other than what was opened or
         /// saved here, and not already kept over by `keep_current`.
         #[qinvokable]
@@ -793,6 +854,8 @@ pub struct FileRust {
     watching: bool,
     /// What an export would lose, asked before it is written.
     export_warning: QString,
+    /// What another program did to the open file, found by a save.
+    outside: QString,
     /// Development aid: where to save a picture of the window, then quit.
     snapshot_path: QString,
     working: bool,
@@ -833,6 +896,15 @@ pub struct FileRust {
     told: HashSet<PathBuf>,
 }
 
+impl FileRust {
+    /// `text` is now what the file holds, as opened or saved. A version kept
+    /// over before this is forgotten: found on disk again, it is asked about.
+    fn set_saved(&mut self, text: String) {
+        self.saved = text;
+        self.seen.clear();
+    }
+}
+
 impl Default for FileRust {
     fn default() -> Self {
         let theme = theme::load(true);
@@ -847,6 +919,7 @@ impl Default for FileRust {
             rates_updating: std::cell::Cell::new(false),
             rates_failed: false,
             export_warning: QString::default(),
+            outside: QString::default(),
             can_undo: false,
             can_redo: false,
             dark_mode: theme.dark,
@@ -932,6 +1005,23 @@ fn index(n: i32) -> usize {
 /// held at a scale no Parquet decimal names.
 const WIDE_WARNING: &str = "values too large/small for Polars Decimal128, click to export anyway";
 
+/// Notes or prompts as JSON, `[{"target", "text"}]`.
+fn targeted(list: &[(String, String)]) -> QString {
+    let mut out = String::from("[");
+    for (i, (target, text)) in list.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"target\":");
+        json::string(&mut out, target);
+        out.push_str(",\"text\":");
+        json::string(&mut out, text);
+        out.push('}');
+    }
+    out.push(']');
+    QString::from(&out)
+}
+
 impl qobject::File {
     /// Publish the document's state after it changed.
     fn refresh(mut self: Pin<&mut Self>, status: &str) {
@@ -982,15 +1072,37 @@ impl qobject::File {
     }
 
     fn notes_json(&self) -> QString {
+        targeted(&self.rust().doc.notes())
+    }
+
+    fn prompts_json(&self) -> QString {
+        targeted(&self.rust().doc.prompts())
+    }
+
+    fn note_blocks(&self, text: &QString) -> QString {
+        use omasheet_md::note::Block;
         let mut out = String::from("[");
-        for (i, (target, text)) in self.rust().doc.notes().iter().enumerate() {
+        for (i, block) in omasheet_md::note::blocks(&text.to_string())
+            .iter()
+            .enumerate()
+        {
             if i > 0 {
                 out.push(',');
             }
-            out.push_str("{\"target\":");
-            json::string(&mut out, target);
-            out.push_str(",\"text\":");
-            json::string(&mut out, text);
+            match block {
+                Block::Text(t) => {
+                    out.push_str("{\"t\":");
+                    json::string(&mut out, t);
+                }
+                Block::Heading(level, t) => {
+                    out.push_str(&format!("{{\"h\":{level},\"t\":"));
+                    json::string(&mut out, t);
+                }
+                Block::Code(html) => {
+                    out.push_str("{\"c\":");
+                    json::string(&mut out, html);
+                }
+            }
             out.push('}');
         }
         out.push(']');
@@ -1000,6 +1112,11 @@ impl qobject::File {
     fn set_note(self: Pin<&mut Self>, target: &QString, text: &QString) -> QString {
         let (target, text) = (target.to_string(), text.to_string());
         self.try_edit(|doc| doc.set_note(&target, &text))
+    }
+
+    fn set_prompt(self: Pin<&mut Self>, target: &QString, text: &QString) -> QString {
+        let (target, text) = (target.to_string(), text.to_string());
+        self.try_edit(|doc| doc.set_prompt(&target, &text))
     }
 
     fn plots_json(&self) -> QString {
@@ -1096,6 +1213,132 @@ impl qobject::File {
         ))
     }
 
+    fn report_text(&self) -> QString {
+        QString::from(&self.rust().doc.report())
+    }
+
+    fn report_html(&self) -> QString {
+        let (key, value) = match self.rendered(omasheet_md::Format::Html) {
+            Ok(html) => ("html", html),
+            Err(why) => ("error", why),
+        };
+        let mut out = format!("{{\"{key}\":");
+        json::string(&mut out, &value);
+        out.push('}');
+        QString::from(&out)
+    }
+
+    fn report_page(&self) -> QString {
+        let Ok(page) = self.rendered(omasheet_md::Format::Html) else {
+            return QString::default();
+        };
+        self.temporary("report.html", &page)
+    }
+
+    fn plot_source(&self, name: &QString, width: i32, height: i32) -> QString {
+        let svg = self.drawn(&name.to_string(), width, height);
+        QString::from(&svg.unwrap_or_else(|why| why))
+    }
+
+    fn save_plot(&self, url: &QUrl, name: &QString, width: i32, height: i32) -> QString {
+        let path = url.to_local_file_or_default().to_string();
+        let written = self
+            .drawn(&name.to_string(), width, height)
+            .and_then(|svg| {
+                std::fs::write(&path, svg).map_err(|why| format!("cannot write {path}: {why}"))
+            });
+        written
+            .err()
+            .map_or_else(QString::default, |why| QString::from(&why))
+    }
+
+    fn plot_page(&self, name: &QString, width: i32, height: i32) -> QString {
+        let name = name.to_string();
+        let Ok(svg) = self.drawn(&name, width, height) else {
+            return QString::default();
+        };
+        // A plot's name is not held to what a file's may be.
+        let safe = name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "-");
+        self.temporary(&format!("{safe}.svg"), &svg)
+    }
+
+    fn save_report(&self, url: &QUrl) -> QString {
+        let path = url.to_local_file_or_default().to_string();
+        let suffix = std::path::Path::new(&path)
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        let format = match suffix.as_str() {
+            "md" => omasheet_md::Format::Markdown,
+            "html" | "pdf" => omasheet_md::Format::Html,
+            _ => return QString::from("save a report as .pdf, .html or .md"),
+        };
+        let written = self.rendered(format).and_then(|out| {
+            let done = if suffix == "pdf" {
+                crate::pdf::write(&out, &path)
+            } else {
+                std::fs::write(&path, out).is_ok()
+            };
+            done.then_some(())
+                .ok_or_else(|| format!("cannot write {path}"))
+        });
+        written
+            .err()
+            .map_or_else(QString::default, |why| QString::from(&why))
+    }
+
+    /// The plot as `plot_source` gives it.
+    fn drawn(&self, name: &str, width: i32, height: i32) -> Result<String, String> {
+        let size = (
+            width.clamp(100, 4000) as u32,
+            height.clamp(100, 4000) as u32,
+        );
+        let view = self.view_of(name);
+        self.rust().doc.plot_svg_view(name, size, view)
+    }
+
+    /// Write what is to be opened elsewhere beside the file, as
+    /// `~budget.report.html`, the `~` saying it is only for now, as a lock
+    /// file's does; in the temporary folder for a file never saved, or in a
+    /// folder that cannot be written. Its URL, empty where neither takes it.
+    fn temporary(&self, ending: &str, content: &str) -> QString {
+        let beside = self.rust().path.as_ref().and_then(|p| {
+            let stem = p.file_stem()?.to_string_lossy();
+            Some(p.with_file_name(format!("~{stem}.{ending}")))
+        });
+        let spare = std::env::temp_dir().join(format!("~omasheet-{}.{ending}", std::process::id()));
+        let Some(path) = beside
+            .into_iter()
+            .chain([spare])
+            .find(|path| std::fs::write(path, content).is_ok())
+        else {
+            return QString::default();
+        };
+        if let Ok(mut pages) = PAGES.lock() {
+            pages.push(path.clone());
+        }
+        let url = QUrl::from_local_file(&QString::from(&*path.to_string_lossy()));
+        url.to_qstring()
+    }
+
+    /// The report rendered, or what is wrong with it.
+    fn rendered(&self, format: omasheet_md::Format) -> Result<String, String> {
+        let doc = &self.rust().doc;
+        let file = self.rust().path.as_ref().and_then(|p| p.file_name());
+        let file = file.map_or_else(|| "file.omx".into(), |f| f.to_string_lossy().into_owned());
+        let outcome = omasheet_md::render_report(&file, doc.text(), format, doc.options());
+        if outcome.ok() {
+            Ok(outcome.output)
+        } else {
+            Err(outcome.errors.join("\n"))
+        }
+    }
+
+    fn set_report(self: Pin<&mut Self>, text: &QString) -> QString {
+        let text = text.to_string();
+        self.try_edit(|doc| doc.set_report(&text))
+    }
+
     fn add_plot(self: Pin<&mut Self>, name: &QString, kind: &QString, data: &QString) -> QString {
         let (name, kind, data) = (name.to_string(), kind.to_string(), data.to_string());
         self.try_edit(|doc| doc.add_plot(&name, &kind, &data))
@@ -1188,7 +1431,7 @@ impl qobject::File {
         {
             let mut rust = self.as_mut().rust_mut();
             rust.doc = document(BLANK);
-            rust.saved = BLANK.to_string();
+            rust.set_saved(BLANK.to_string());
         }
         self.as_mut().set_notes(QString::default());
         self.as_mut().set_path(None);
@@ -1227,7 +1470,7 @@ impl qobject::File {
         {
             let mut rust = self.as_mut().rust_mut();
             rust.doc = doc;
-            rust.saved = String::new();
+            rust.set_saved(String::new());
         }
         let file = path.file_name().unwrap_or_default().to_string_lossy();
         // No notes, and so no dialog: the table is there to be seen. The
@@ -1268,7 +1511,7 @@ impl qobject::File {
                     let mut rust = self.as_mut().rust_mut();
                     rust.doc = document(&source);
                     // Nothing of it is saved yet.
-                    rust.saved = String::new();
+                    rust.set_saved(String::new());
                 }
                 self.as_mut().set_notes(QString::from(&notices.join("\n")));
                 self.as_mut().set_path(None);
@@ -1307,7 +1550,7 @@ impl qobject::File {
                 {
                     let mut rust = self.as_mut().rust_mut();
                     rust.doc = document(&text);
-                    rust.saved = text;
+                    rust.set_saved(text);
                 }
                 self.as_mut().set_notes(QString::default());
                 self.as_mut().set_path(Some(path));
@@ -1330,11 +1573,22 @@ impl qobject::File {
         self.open_file(PathBuf::from(url.to_local_file_or_default().to_string()))
     }
 
-    fn save_file(mut self: Pin<&mut Self>, path: PathBuf) -> bool {
+    fn save_file(self: Pin<&mut Self>, path: PathBuf) -> bool {
         let text = self.rust().doc.text().to_string();
-        match std::fs::write(&path, &text) {
+        let wrote = std::fs::write(&path, &text);
+        self.wrote(path, text, wrote)
+    }
+
+    /// Take `text` as saved at `path`, or say why it is not.
+    fn wrote(
+        mut self: Pin<&mut Self>,
+        path: PathBuf,
+        text: String,
+        wrote: std::io::Result<()>,
+    ) -> bool {
+        match wrote {
             Ok(()) => {
-                self.as_mut().rust_mut().saved = text;
+                self.as_mut().rust_mut().set_saved(text);
                 let message = format!("Saved {}", path.display());
                 self.as_mut().set_path(Some(path));
                 self.refresh(&message);
@@ -1348,7 +1602,25 @@ impl qobject::File {
         }
     }
 
-    fn save(self: Pin<&mut Self>) -> bool {
+    fn save(mut self: Pin<&mut Self>) -> bool {
+        self.as_mut().set_outside(QString::default());
+        let Some(path) = self.rust().path.clone() else {
+            return false;
+        };
+        let text = self.rust().doc.text().to_string();
+        let known = [self.rust().saved.as_str(), self.rust().seen.as_str()];
+        match save_over(&path, known, &text) {
+            Ok(wrote) => self.wrote(path, text, wrote),
+            Err(outside) => {
+                let status = format!("Not saved: {} {}", file_name(&path), outside.note());
+                self.as_mut().set_status(QString::from(&status));
+                self.set_outside(QString::from(outside.kind()));
+                false
+            }
+        }
+    }
+
+    fn overwrite(self: Pin<&mut Self>) -> bool {
         match self.rust().path.clone() {
             Some(path) => self.save_file(path),
             None => false,
@@ -2917,6 +3189,49 @@ fn file_name(path: &std::path::Path) -> String {
         .unwrap_or_default()
 }
 
+/// What another program did to the open file since it was opened or saved.
+#[derive(Debug, PartialEq)]
+enum Outside {
+    Changed,
+    Missing,
+    /// It is there and cannot be read, so nobody knows.
+    Unreadable,
+}
+
+impl Outside {
+    fn kind(&self) -> &'static str {
+        match self {
+            Outside::Changed => "changed",
+            Outside::Missing => "missing",
+            Outside::Unreadable => "unreadable",
+        }
+    }
+
+    fn note(&self) -> &'static str {
+        match self {
+            Outside::Changed => "was changed by another program",
+            Outside::Missing => "was moved or deleted",
+            Outside::Unreadable => "cannot be read to see if it has changed",
+        }
+    }
+}
+
+/// Write `text` to the open file at `path`, unless it holds something other
+/// than the `known` texts: the one last opened or saved, and the one last
+/// kept over. A file that already holds `text` has nothing to lose.
+fn save_over(
+    path: &std::path::Path,
+    known: [&str; 2],
+    text: &str,
+) -> Result<std::io::Result<()>, Outside> {
+    match std::fs::read_to_string(path) {
+        Ok(now) if now == text || known.contains(&now.as_str()) => Ok(std::fs::write(path, text)),
+        Ok(_) => Err(Outside::Changed),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Outside::Missing),
+        Err(_) => Err(Outside::Unreadable),
+    }
+}
+
 /// `file` as a path from folder `dir`, climbing with `..` where it must.
 fn relative_path(file: &std::path::Path, dir: &std::path::Path) -> PathBuf {
     let file: Vec<_> = file.components().collect();
@@ -3132,5 +3447,80 @@ mod unit_order_tests {
         let hint = |s: &str| radiation.iter().find(|(u, _)| u == s).unwrap().1.clone();
         assert_eq!(hint("Ci"), "Radioactivity (curie)");
         assert_eq!(hint("Gy"), "Dose (gray)");
+    }
+}
+
+#[cfg(test)]
+mod save_tests {
+    use super::{Outside, save_over};
+    use std::path::PathBuf;
+
+    /// A file of this test's own, holding `text`.
+    fn file(name: &str, text: &str) -> PathBuf {
+        let name = format!("omasheet-save-{name}-{}.omx", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_save_leaves_what_another_program_wrote() {
+        let path = file("changed", "x := 2\n");
+        let saved = save_over(&path, ["x := 1\n", ""], "x := 3\n");
+        let on_disk = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(on_disk, "x := 2\n");
+        assert_eq!(saved.unwrap_err(), Outside::Changed);
+    }
+
+    #[test]
+    fn a_save_writes_over_what_it_knows() {
+        let path = file("known", "x := 1\n");
+        // As it was opened.
+        save_over(&path, ["x := 1\n", ""], "x := 3\n")
+            .unwrap()
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "x := 3\n");
+        // Changed by another program, and kept over.
+        std::fs::write(&path, "x := 2\n").unwrap();
+        save_over(&path, ["x := 3\n", "x := 2\n"], "x := 4\n")
+            .unwrap()
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "x := 4\n");
+        // Already what is being saved, by another's hand.
+        save_over(&path, ["x := 1\n", ""], "x := 4\n")
+            .unwrap()
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_save_forgets_what_was_kept_over_before_it() {
+        let mut rust = super::FileRust {
+            seen: "x := 2\n".to_string(),
+            ..Default::default()
+        };
+        rust.set_saved("x := 3\n".to_string());
+        assert!(rust.seen.is_empty());
+    }
+
+    #[test]
+    fn a_save_does_not_bring_back_a_deleted_file() {
+        let path = file("deleted", "x := 1\n");
+        std::fs::remove_file(&path).unwrap();
+        let saved = save_over(&path, ["x := 1\n", ""], "x := 3\n");
+        assert_eq!(saved.unwrap_err(), Outside::Missing);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_save_leaves_a_file_it_cannot_read() {
+        let path = file("unreadable", "");
+        std::fs::write(&path, b"\xff\xfe").unwrap();
+        let saved = save_over(&path, ["x := 1\n", ""], "x := 3\n");
+        let on_disk = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(saved.unwrap_err(), Outside::Unreadable);
+        assert_eq!(on_disk, b"\xff\xfe");
     }
 }

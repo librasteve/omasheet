@@ -42,7 +42,6 @@ jobs:
         with:
           repository: librasteve/omasheet.org
           path: site
-          token: ${{ secrets.SITE_TOKEN || github.token }}
 
       - name: Render the card
         run: |
@@ -70,27 +69,6 @@ jobs:
           { echo "![Omasheet $TAG](${url}) <!-- release-card -->"; echo; grep -v 'release-card -->' notes.md; } > new-notes.md
           gh release edit "$TAG" --notes-file new-notes.md
 
-      # The release page on github.com cannot be given a card, so this page on
-      # omasheet.org carries the Open Graph tags and sends people on to the
-      # release. Share https://omasheet.org/r/<tag>/ on Reddit, Discord etc.
-      # Needs a SITE_TOKEN secret: a fine-grained token with Contents: write on
-      # librasteve/omasheet.org (checked out above, so the push reuses it).
-      - name: Publish the share page
-        if: ${{ env.APPLY == 'true' }}
-        env:
-          SITE_TOKEN: ${{ secrets.SITE_TOKEN }}
-        run: |
-          [ -n "$SITE_TOKEN" ] || { echo "::warning::No SITE_TOKEN secret; the share page was not published."; exit 0; }
-          mkdir -p "site/r/$TAG"
-          cp card.png index.html "site/r/$TAG/"
-          cd site
-          git add "r/$TAG"
-          if git diff --cached --quiet; then echo "Share page already up to date."; exit 0; fi
-          git -c user.name="release-card" -c user.email="release-card@users.noreply.github.com" \
-            commit -m "card $TAG"
-          git push
-          echo "Share: https://omasheet.org/r/$TAG/" | tee -a "$GITHUB_STEP_SUMMARY"
-
       - name: Post to Discord
         if: ${{ env.APPLY == 'true' && github.event_name == 'release' }}
         env:
@@ -101,7 +79,7 @@ jobs:
           jq -n --arg tag "$TAG" --arg repo "$GITHUB_REPOSITORY" --arg name "$(jq -r .name release.json)" '{
             embeds: [{
               title: $name,
-              url: "https://omasheet.org/r/\($tag)/",
+              url: "https://github.com/\($repo)/releases/tag/\($tag)",
               color: 8381640,
               image: {url: "https://github.com/\($repo)/releases/download/\($tag)/card.png"}
             }]}' > payload.json

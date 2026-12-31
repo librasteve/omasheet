@@ -89,6 +89,9 @@ pub struct Plot {
     /// `None` is the plot's own choice: a legend where there are several
     /// columns of values.
     pub legend: Option<bool>,
+    /// Whether a line or area plot marks its points, and a scatter plot
+    /// draws them.
+    pub points: bool,
     /// The palette its colors come from; empty for the first.
     pub palette: String,
     /// The sheet its `data` is a view of, where it is known: its parent.
@@ -582,6 +585,31 @@ pub fn compile(text: &str, src: u32) -> (Program, Vec<Diagnostic>) {
                 );
             } else {
                 named.push(key);
+            }
+        }
+        // A prompt may name what is not built yet, so only how its target
+        // is written is checked, and that it is the only one for it.
+        let mut asked: Vec<String> = Vec::new();
+        for prompt in &ast.prompts {
+            let key: String = prompt.target.split_whitespace().collect();
+            use crate::file::NoteTarget;
+            if !matches!(
+                NoteTarget::parse(&prompt.target),
+                Some(NoteTarget::File | NoteTarget::Sheet(_))
+            ) {
+                ck.err_help(
+                    prompt.span,
+                    format!("`{}` is not what a prompt can be about", prompt.target),
+                    "a prompt is for the file, =prompt, or for a sheet, =prompt[Sheet]",
+                );
+            } else if asked.contains(&key) {
+                ck.err_help(
+                    prompt.span,
+                    format!("there is already a prompt for `{}`", prompt.target.trim()),
+                    "a sheet has one prompt: join the two",
+                );
+            } else if !key.is_empty() {
+                asked.push(key);
             }
         }
         let mut found = mem::take(&mut ck.cur);
@@ -1814,6 +1842,7 @@ impl<'a> Checker<'a> {
         let mut fit = "";
         let mut axis_flags = [(false, false); 4];
         let mut legend = None;
+        let mut points = true;
         let mut palette = "";
         let mut seen: Vec<&str> = Vec::new();
         for c in &decl.controls {
@@ -1895,6 +1924,7 @@ impl<'a> Checker<'a> {
                         match key {
                             "logx" => flags[0] = on,
                             "logy" => flags[1] = on,
+                            "points" => points = on,
                             _ => legend = Some(on),
                         }
                     }
@@ -2096,6 +2126,7 @@ impl<'a> Checker<'a> {
                 logy: flags[1],
                 fit: fit.to_string(),
                 legend,
+                points,
                 palette: palette.to_string(),
                 sheet: parent,
             });
@@ -5802,6 +5833,25 @@ impl<'a> Checker<'a> {
                 };
                 (Node::new(Ir::Call(Func::Succ, vec![arg]), span), ty)
             }
+            "factorial" => {
+                if !arity(self, 1, "factorial(n)") {
+                    return fail;
+                }
+                let (arg, aty) = self.lower(&args[0], sc);
+                let ty = match aty {
+                    Ty::Any => Ty::Any,
+                    Ty::Scalar(s) if matches!(s, S::Int | S::Any) => Ty::Scalar(s),
+                    Ty::Vector(s, n) if matches!(s, S::Int | S::Any) => Ty::Vector(s, n),
+                    other => {
+                        self.err(
+                            args[0].span,
+                            format!("`!` takes a whole number, found {}", other.describe()),
+                        );
+                        return fail;
+                    }
+                };
+                (Node::new(Ir::Call(Func::Factorial, vec![arg]), span), ty)
+            }
             "today" | "now" => {
                 if !arity(self, 0, &format!("{name}()")) {
                     return fail;
@@ -6970,6 +7020,8 @@ impl<'a> Checker<'a> {
                     ty,
                 )
             }
+            // A range is indexed as the vector of whole numbers it is.
+            Ty::Range => self.index(b, Ty::Vector(S::Int, None), slots, span, sc),
             Ty::Vector(s, n) => {
                 if slots.len() != 1 {
                     self.err(span, "a vector has one dimension: `[position]`");

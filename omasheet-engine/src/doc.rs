@@ -1481,7 +1481,10 @@ fn retarget_notes(text: &str, map: &dyn Fn(&NoteTarget) -> Option<NoteTarget>) -
     let text = &retarget_links(text, map);
     let ast = parse_file(text, 0, &mut Vec::new());
     let mut out = text.to_string();
-    for note in ast.notes.iter().rev() {
+    // The prompts follow their targets as the notes do, the last first.
+    let mut tagged: Vec<_> = ast.notes.iter().chain(&ast.prompts).collect();
+    tagged.sort_by_key(|n| n.span.start);
+    for note in tagged.into_iter().rev() {
         let Some(old) = NoteTarget::parse(&note.target) else {
             continue;
         };
@@ -3274,6 +3277,16 @@ impl Document {
 
     /// How dates and times are shown, and how they may be typed into a cell.
     /// The text of the file stays ISO whatever the style.
+    /// What the file is calculated with, for a report of it.
+    pub fn options(&self) -> Options {
+        Options {
+            base: self.base.clone(),
+            style: self.style,
+            names: self.names.clone(),
+            ..Options::default()
+        }
+    }
+
     pub fn set_style(&mut self, style: Style) {
         self.style = style;
         self.rebuild();
@@ -3308,17 +3321,44 @@ impl Document {
             .collect()
     }
 
+    /// The file's prompts, as `notes` gives its notes.
+    pub fn prompts(&self) -> Vec<(String, String)> {
+        self.ast()
+            .prompts
+            .iter()
+            .map(|n| (n.target.clone(), n.text.clone()))
+            .collect()
+    }
+
+    /// Give a sheet, or the file with an empty `target`, its prompt, or take
+    /// it out where `text` is empty, written as `set_note` writes a note.
+    pub fn set_prompt(&mut self, target: &str, text: &str) -> Result<(), String> {
+        if !matches!(
+            NoteTarget::parse(target),
+            Some(NoteTarget::File | NoteTarget::Sheet(_))
+        ) {
+            return Err("a prompt is for a sheet or the file".into());
+        }
+        self.set_tagged("prompt", target, text)
+    }
+
     /// Give what `target` (`Sales`, `Sales.Revenue`, `Sales[;3]`,
     /// `Sales[Revenue;3]`, or empty for the file) says: a note is made or
     /// changed, or taken out where `text` is empty. One line is written as a
     /// one-liner, more as a block. A new note goes just over its sheet.
     pub fn set_note(&mut self, target: &str, text: &str) -> Result<(), String> {
+        self.set_tagged("note", target, text)
+    }
+
+    /// `set_note` and `set_prompt`, `tag` being `note` or `prompt`.
+    fn set_tagged(&mut self, tag: &str, target: &str, text: &str) -> Result<(), String> {
         let Some(parsed) = NoteTarget::parse(target) else {
             return Err(format!("`{target}` is not what a note can be about"));
         };
         let text = text.trim_matches(['\n', '\r']);
-        if text.lines().any(|l| l.trim() == "=end note") {
-            return Err("a note cannot hold a line `=end note`".into());
+        let end = format!("=end {tag}");
+        if text.lines().any(|l| l.trim() == end) {
+            return Err(format!("a {tag} cannot hold a line `{end}`"));
         }
         let ast = self.ast();
         let sheet = parsed.sheet().map(str::to_string);
@@ -3328,20 +3368,24 @@ impl Document {
             return Err(format!("there is no sheet `{name}`"));
         }
         let key = parsed.text();
-        let same: Vec<_> = ast
-            .notes
+        let found = if tag == "note" {
+            &ast.notes
+        } else {
+            &ast.prompts
+        };
+        let same: Vec<_> = found
             .iter()
             .filter(|n| NoteTarget::parse(&n.target).is_some_and(|t| t.text() == key))
             .collect();
         let written = if text.trim().is_empty() {
             String::new()
         } else if text.contains('\n') {
-            format!("=note[{key}]\n\n{text}\n\n=end note\n")
+            format!("={tag}[{key}]\n\n{text}\n\n{end}\n")
         } else {
-            format!("=note[{key}] {}\n", text.trim())
+            format!("={tag}[{key}] {}\n", text.trim())
         };
         let written = if key.is_empty() {
-            written.replacen("=note[]", "=note", 1)
+            written.replacen(&format!("={tag}[]"), &format!("={tag}"), 1)
         } else {
             written
         };
@@ -3369,6 +3413,35 @@ impl Document {
                 ""
             };
             out.insert_str(at, &format!("{gap}{written}\n"));
+        }
+        self.commit(out);
+        Ok(())
+    }
+
+    /// The Markdown of the file's report, empty where it has none.
+    pub fn report(&self) -> String {
+        self.ast().report.map(|r| r.text).unwrap_or_default()
+    }
+
+    /// Replace the Markdown of the report, making one at the end of the file
+    /// where there is none.
+    pub fn set_report(&mut self, text: &str) -> Result<(), String> {
+        let text = text.trim_matches(['\n', '\r']);
+        if text.lines().any(|l| l.trim() == "=end report") {
+            return Err("a report cannot hold a line `=end report`".into());
+        }
+        let written = if text.trim().is_empty() {
+            "\n".to_string()
+        } else {
+            format!("\n{text}\n\n")
+        };
+        let mut out = self.text.clone();
+        match self.ast().report {
+            Some(found) => out.replace_range(found.body, &written),
+            None if text.trim().is_empty() => return Ok(()),
+            None => {
+                out = format!("{}\n\n=report\n{written}=end report\n", out.trim_end());
+            }
         }
         self.commit(out);
         Ok(())
@@ -3719,10 +3792,13 @@ impl Document {
         let first = lines.iter().position(|l| {
             let t = l.trim();
             if in_note {
-                in_note = t != "=end note";
+                in_note = !matches!(t, "=end note" | "=end prompt");
                 return false;
             }
-            if let Some(rest) = t.strip_prefix("=note") {
+            if let Some(rest) = t
+                .strip_prefix("=note")
+                .or_else(|| t.strip_prefix("=prompt"))
+            {
                 let mut depth = 0;
                 let mut tail = rest;
                 for (i, ch) in rest.char_indices() {
@@ -6374,7 +6450,7 @@ impl Document {
                     .rfind('\n')
                     .map_or(0, |i| i + 1)
             })
-            .unwrap_or(self.text.len());
+            .unwrap_or_else(|| self.end_at());
         let mut text = self.text.clone();
         text.insert_str(
             at,
@@ -6490,7 +6566,7 @@ impl Document {
                     .rfind('\n')
                     .map_or(0, |i| i + 1)
             })
-            .unwrap_or(self.text.len());
+            .unwrap_or_else(|| self.end_at());
         let mut text = self.text.clone();
         text.insert_str(
             at,
@@ -6630,15 +6706,27 @@ impl Document {
                 format!("{}{block}\n{}", &self.text[..start], &self.text[start..])
             }
             None => {
-                let mut text = self.text.trim_end().to_string();
+                let end = self.end_at();
+                let mut text = self.text[..end].trim_end().to_string();
                 if !text.is_empty() {
                     text.push_str("\n\n");
                 }
-                text + &block
+                let tail = &self.text[end..];
+                let gap = if tail.is_empty() { "" } else { "\n" };
+                format!("{text}{block}{gap}{tail}")
             }
         };
         self.commit(text);
         Ok(())
+    }
+
+    /// Where what is new at the end of the file goes: the end, or over the
+    /// `=report` line, as the report is kept last.
+    fn end_at(&self) -> usize {
+        self.ast().report.map_or(self.text.len(), |r| {
+            let head = self.text[..r.body.start].trim_end();
+            head.rfind('\n').map_or(0, |i| i + 1)
+        })
     }
 
     /// Whether a constant, a sheet or a plot has the name.
@@ -7077,7 +7165,7 @@ impl Document {
     /// above it, with the blank lines between them. Blank lines above all
     /// of it stay where they are.
     fn over_sheet(&self, text: &str, start: usize, name: &str) -> usize {
-        let notes = parse_file(text, 0, &mut Vec::new()).notes;
+        let ast = parse_file(text, 0, &mut Vec::new());
         let mut found = start;
         let mut probe = start;
         loop {
@@ -7102,8 +7190,10 @@ impl Document {
                 continue;
             }
             // A note about the sheet: a one-liner, or the end of a block.
-            let note = notes
+            let note = ast
+                .notes
                 .iter()
+                .chain(&ast.prompts)
                 .find(|n| (n.span.end as usize) > above && (n.span.end as usize) <= probe);
             match note {
                 Some(n)
@@ -7296,7 +7386,7 @@ impl Document {
         let ast = self.ast();
         let end = match self.sheet_decl(&ast, after) {
             Some(target) => self.sheet_lines(target).1,
-            None => self.text.len(),
+            None => self.end_at(),
         };
         let lead = if self.text[..end].ends_with("\n\n") || end == 0 {
             ""

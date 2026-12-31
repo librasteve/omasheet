@@ -4938,6 +4938,34 @@ impl<'p> Engine<'p> {
                 Value::Quantity(q) => Ok(Value::text(&crate::quantity::type_name(&q))),
                 other => Ok(Value::text(other.kind())),
             },
+            Func::Factorial => {
+                let of = |v: &Value| -> R {
+                    let n = match v {
+                        Value::Null => return Ok(Value::Null),
+                        Value::Int(n, _) => *n,
+                        other => {
+                            return fail(
+                                span,
+                                format!("`!` takes a whole number, found {}", other.kind()),
+                            );
+                        }
+                    };
+                    // Far past anything that can be read, and soon past
+                    // anything that can be worked out in good time.
+                    if !(0..=1000).contains(&n) {
+                        return fail(span, format!("`!` takes 0 to 1000, found {n}"));
+                    }
+                    (2..=n).try_fold(Value::int(1), |product, k| {
+                        arith(BinOp::Mul, &product, &Value::int(k)).or_else(|m| fail(span, m))
+                    })
+                };
+                match self.eval(&args[0], fr)? {
+                    Value::Vector(items) => Ok(Value::Vector(Rc::new(
+                        items.iter().map(of).collect::<R<Vec<_>>>()?,
+                    ))),
+                    single => of(&single),
+                }
+            }
             Func::Succ => {
                 let next = |v: &Value| -> R {
                     match v {
@@ -6068,6 +6096,24 @@ impl<'p> Engine<'p> {
                     Value::Vector(Rc::new(ps.iter().map(|&p| items[p].clone()).collect()))
                 }
             }),
+            // Picked from by counting, so that a long range is never
+            // written out.
+            Value::Range {
+                lo,
+                hi,
+                after,
+                exclusive,
+            } => {
+                let start = lo.saturating_add(after as i64);
+                let end = if exclusive { hi } else { hi.saturating_add(1) };
+                let len = end.saturating_sub(start).max(0) as usize;
+                let at = |p: usize| Value::int(start + p as i64);
+                Ok(match self.rows(rows, len, None, span, fr)? {
+                    Rows::One(None) => Value::Null,
+                    Rows::One(Some(p)) => at(p),
+                    Rows::Many(ps) => Value::Vector(Rc::new(ps.iter().map(|&p| at(p)).collect())),
+                })
+            }
             other => fail(span, format!("cannot index {}", other.kind())),
         }
     }

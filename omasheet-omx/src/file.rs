@@ -39,6 +39,22 @@ pub struct FileAst {
     pub plots: Vec<PlotDecl>,
     /// `=note[Target]` blocks, in file order.
     pub notes: Vec<NoteDecl>,
+    /// `=prompt[Target]` blocks, in file order: what an LLM is asked to
+    /// build there. Written as notes are.
+    pub prompts: Vec<NoteDecl>,
+    /// The `=report` block, if the file has one.
+    pub report: Option<ReportDecl>,
+}
+
+/// `=report` to `=end report`: Markdown that is calculated against the file
+/// and shown as its report.
+#[derive(Debug)]
+pub struct ReportDecl {
+    /// The text between the two lines, less the blank ones over and under it.
+    pub text: String,
+    /// Those lines in the file, whole: from the start of the first line under
+    /// `=report` to the start of the `=end report` line.
+    pub body: std::ops::Range<usize>,
 }
 
 /// `=note[Target]` to `=end note`: text that belongs to a sheet, a column,
@@ -124,11 +140,12 @@ impl NoteTarget {
     }
 }
 
-/// A note's opening line: its target (empty for a bare `=note`) and the
-/// text after it on the same line, which makes it a one-liner with no
-/// `=end note`; `None` if the line does not open a note.
-fn note_target(trimmed: &str) -> Option<(&str, &str)> {
-    let rest = trimmed.strip_prefix("=note")?;
+/// The opening line of a note or a prompt, `tag` being `=note` or `=prompt`:
+/// its target (empty for a bare one) and the text after it on the same line,
+/// which makes it a one-liner with no `=end` line; `None` if the line does
+/// not open one.
+fn tag_target<'a>(trimmed: &'a str, tag: &str) -> Option<(&'a str, &'a str)> {
+    let rest = trimmed.strip_prefix(tag)?;
     if let Some(after) = rest.strip_prefix('[') {
         // The brackets of a cell, `Sales[Revenue;3]`, are inside these.
         let mut depth = 1;
@@ -216,10 +233,10 @@ pub fn plain_links(text: &str) -> String {
 }
 
 /// The controls a `plot` takes.
-pub const PLOT_KEYS: &str = "type, data, x, y, y2, color, title, width, height, k, bins, levels, labels, ticks, units, origin, logx, logy, fit, map, shade, legend, palette";
+pub const PLOT_KEYS: &str = "type, data, x, y, y2, color, title, width, height, k, bins, levels, labels, ticks, units, origin, logx, logy, fit, map, shade, legend, points, palette";
 
 /// The controls of a plot that are `true` or `false`.
-pub const PLOT_FLAGS: [&str; 3] = ["logx", "logy", "legend"];
+pub const PLOT_FLAGS: [&str; 4] = ["logx", "logy", "legend", "points"];
 
 /// The words of a plot's `map`, a pair for each choice: the coastlines or a
 /// street map, in color or not, faint or not.
@@ -765,10 +782,18 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             continue;
         }
 
-        // =note[Target] ... =end note
-        if let Some((target, inline)) = note_target(trimmed) {
+        // =note[Target] ... =end note, and =prompt the same way
+        let tagged = [("note", "=note"), ("prompt", "=prompt")]
+            .into_iter()
+            .find_map(|(kind, tag)| tag_target(trimmed, tag).map(|found| (kind, found)));
+        if let Some((kind, (target, inline))) = tagged {
+            let into = if kind == "note" {
+                &mut ast.notes
+            } else {
+                &mut ast.prompts
+            };
             if !inline.is_empty() {
-                ast.notes.push(NoteDecl {
+                into.push(NoteDecl {
                     target: target.to_string(),
                     text: inline.to_string(),
                     span: Span::new(src, at, at + trimmed.len()),
@@ -776,14 +801,15 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                 i += 1;
                 continue;
             }
-            let close = (i + 1..lines.len()).find(|&j| lines[j].text.trim() == "=end note");
+            let end = format!("=end {kind}");
+            let close = (i + 1..lines.len()).find(|&j| lines[j].text.trim() == end);
             let Some(close) = close else {
                 diags.push(
                     Diagnostic::new(
                         Span::new(src, at, at + trimmed.len()),
-                        "this note is never closed",
+                        format!("this {kind} is never closed"),
                     )
-                    .with_help("end it with a line `=end note`"),
+                    .with_help(format!("end it with a line `{end}`")),
                 );
                 i += 1;
                 continue;
@@ -803,7 +829,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     .join("\n"),
                 _ => String::new(),
             };
-            ast.notes.push(NoteDecl {
+            into.push(NoteDecl {
                 target: target.to_string(),
                 text,
                 span: Span::new(
@@ -812,6 +838,52 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     lines[close].start + lines[close].text.trim_end().len(),
                 ),
             });
+            i = close + 1;
+            continue;
+        }
+
+        // =report ... =end report
+        if let Some(rest) = trimmed
+            .strip_prefix("=report")
+            .filter(|r| r.is_empty() || r.starts_with([' ', '\t']))
+        {
+            let head = Span::new(src, at, at + trimmed.len());
+            let close = (i + 1..lines.len()).find(|&j| lines[j].text.trim() == "=end report");
+            let Some(close) = close else {
+                diags.push(
+                    Diagnostic::new(head, "this report is never closed")
+                        .with_help("end it with a line `=end report`"),
+                );
+                i += 1;
+                continue;
+            };
+            if !rest.trim().is_empty() {
+                diags.push(
+                    Diagnostic::new(head, "a report takes no name")
+                        .with_help("write `=report` on a line of its own"),
+                );
+            } else if ast.report.is_some() {
+                diags.push(
+                    Diagnostic::new(head, "a file has one report")
+                        .with_help("add this one's text to the first"),
+                );
+            } else {
+                let body = &lines[i + 1..close];
+                let first = body.iter().position(|l| !l.text.trim().is_empty());
+                let last = body.iter().rposition(|l| !l.text.trim().is_empty());
+                let text = match (first, last) {
+                    (Some(a), Some(b)) => body[a..=b]
+                        .iter()
+                        .map(|l| l.text.trim_end())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    _ => String::new(),
+                };
+                ast.report = Some(ReportDecl {
+                    text,
+                    body: lines[i + 1].start..lines[close].start,
+                });
+            }
             i = close + 1;
             continue;
         }
@@ -1195,7 +1267,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                 Diagnostic::new(
                     Span::new(src, at, at + trimmed.len()),
                     "expected `=sheet <Name>`, `=view <Name> := dataframe['<path>']`, \
-                     `=plot <Name>`, `const <Name> = <expression>`, \
+                     `=plot <Name>`, `=report`, `const <Name> = <expression>`, \
                      `fn <Name>(<parameters>) = <expression>` or `zone <Area/City>`",
                 )
                 .with_help("rows of data belong between a `=sheet` line and its `=end sheet`"),

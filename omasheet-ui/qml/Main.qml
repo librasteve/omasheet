@@ -543,7 +543,80 @@ ApplicationWindow {
     // The web page in the preview pane, or "" with the pane away.
     property string previewUrl: ""
     readonly property bool showPreview: previewUrl.length > 0
-    readonly property int previewWidth: Math.max(fontSize * 18, Math.min(plotShare * width, width))
+    // The plots and the preview take their share of what the report leaves.
+    readonly property int previewWidth: Math.max(fontSize * 18, Math.min(plotShare * (width - reportWidth), width - reportWidth))
+    // The report pane, at the far right, and the share of the window it takes.
+    property bool showReport: false
+    property real reportShare: 0.35
+    readonly property int reportWidth: showReport ? Math.max(fontSize * 16, Math.min(reportShare * width, width)) : 0
+    // Whether its Markdown is being written, rather than read as a page.
+    property bool reportEdit: false
+    property string reportHtml: ""
+    property bool reportBlank: false
+    property string reportError: ""
+    // Whether the file has a report to see.
+    property bool hasReport: false
+    onShowReportChanged: {
+        if (!showReport)
+            finishReport();
+        drawReport();
+    }
+    // Draw the report as the file now has it, or, while it is being written
+    // and not typed into, take up what the file says.
+    function drawReport() {
+        hasReport = file.reportText().length > 0;
+        if (reportEdit) {
+            if (!reportEditor.activeFocus)
+                reportEditor.text = file.reportText();
+            return;
+        }
+        if (!showReport) {
+            // An empty page in the theme's colors, so that the web view is
+            // made, and has had its white first paint, before it is seen.
+            if (hasReport && reportHtml.length === 0) {
+                reportBlank = true;
+                reportHtml = themed("<html><head></head><body></body></html>", false);
+            }
+            return;
+        }
+        var drawn = hasReport ? JSON.parse(file.reportHtml()) : {};
+        reportError = drawn.error || "";
+        // The first page to be seen fades in.
+        var fade = reportBlank || reportHtml.length === 0;
+        reportBlank = false;
+        reportHtml = drawn.html !== undefined ? themed(drawn.html, fade) : "";
+    }
+    // A report's page in the theme's colors. It comes from a file that may
+    // be anyone's, so no script of it is run and nothing is fetched.
+    function themed(html, fade) {
+        var style = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">"
+            + "<style>html { background: " + pageColor + "; color: " + textColor + "; } a { color: " + accentColor
+            + "; } svg { max-width: 100%; height: auto; } body { margin: 1rem auto; }"
+            + (fade ? " @keyframes arrive { from { opacity: 0; } } body { animation: arrive 0.3s ease-in; }" : "")
+            + "</style></head>";
+        return html.replace("</head>", function() { return style; });
+    }
+    // Keep what has been written of the report.
+    function saveReport() {
+        if (!reportEdit || reportEditor.text === file.reportText())
+            return true;
+        var problem = file.setReport(reportEditor.text);
+        if (problem.length > 0)
+            notice = problem;
+        return problem.length === 0;
+    }
+    function finishReport() {
+        if (!reportEdit || !saveReport())
+            return;
+        reportEdit = false;
+        drawReport();
+    }
+    function editReport() {
+        reportEditor.text = file.reportText();
+        reportEdit = true;
+        reportEditor.forceActiveFocus();
+    }
+    Timer { id: reportTimer; interval: 400; onTriggered: win.drawReport() }
     // The share of the window the plot pane takes: half until the divider
     // is dragged, and kept as the window is resized.
     property real plotShare: 0.5
@@ -575,7 +648,7 @@ ApplicationWindow {
         ? Math.round(Math.max(fontSize * 16, Math.min(plotSettingsPref > 0 ? plotSettingsPref : fontSize * 22, width * 0.45))) : 0
     // What the plots take of the window, settings and all: the divider is
     // here, and it does not move as the settings come and go.
-    readonly property int plotTotalWidth: Math.max(fontSize * 18 + plotSettingsWidth, Math.min(plotShare * width, width))
+    readonly property int plotTotalWidth: Math.max(fontSize * 18 + plotSettingsWidth, Math.min(plotShare * (width - reportWidth), width - reportWidth))
     readonly property int plotPaneWidth: plotTotalWidth - plotSettingsWidth
     property var plotNames: []
     readonly property var plotKinds: ["line", "bar", "pie", "candle", "scatter", "area", "stacked", "step", "histogram", "box", "heatmap", "waterfall", "bubble", "donut", "hbar", "hstacked", "contour"]
@@ -671,6 +744,8 @@ ApplicationWindow {
         plotDrawError = plotSvg.indexOf("<svg") !== 0 ? plotSvg : "";
     }
     property string plotDrawError: ""
+    // Whether the plot pane shows the SVG's source in place of the drawing.
+    property bool plotSource: false
     // The zoom of the plot on view as a power of two, for its slider.
     property real plotZoomLevel: 0
     property string plotNote: ""
@@ -721,6 +796,48 @@ ApplicationWindow {
     // a column, row or cell is also shown by hovering it, and pinned from the
     // right-click menu.
     property bool showNotes: false
+    // The headings and code folded shut in the notes, by note and block.
+    property var foldedNotes: ({})
+    // The prompts of the file, and what tells the pane's cards apart. The keys
+    // change only with the sheet, so that keeping one card's text does not
+    // remake the other under the pointer.
+    property var promptList: []
+    property var noteCardKeys: []
+    function cardKey(card) { return card.kind + ":" + card.target; }
+    // A note's blocks, each heading and code block with the key it folds by.
+    function noteBlocksOf(target, text) {
+        var blocks = JSON.parse(file.noteBlocks(text)), seen = ({});
+        for (var i = 0; i < blocks.length; i++) {
+            var b = blocks[i];
+            var what = b.h ? b.t : b.c !== undefined ? "```" + b.c : "";
+            if (what.length === 0) continue;
+            seen[what] = (seen[what] || 0) + 1;
+            b.key = target + "\n" + seen[what] + "\n" + what;
+        }
+        return blocks;
+    }
+    // The keys of every heading, or every code block, in the notes pane.
+    function noteKeys(code) {
+        var keys = [];
+        for (var i = 0; i < noteCards.length; i++) {
+            var blocks = noteBlocksOf(cardKey(noteCards[i]), noteCards[i].text);
+            for (var j = 0; j < blocks.length; j++)
+                if (code ? blocks[j].c !== undefined : blocks[j].h !== undefined)
+                    keys.push(blocks[j].key);
+        }
+        return keys;
+    }
+    // Shut them all, or, where all are shut, open them all.
+    function foldNotes(keys) {
+        var shut = !allFolded(keys);
+        var folded = Object.assign({}, foldedNotes);
+        for (var i = 0; i < keys.length; i++)
+            folded[keys[i]] = shut;
+        foldedNotes = folded;
+    }
+    function allFolded(keys) {
+        return keys.length > 0 && keys.every(function(k) { return foldedNotes[k] === true; });
+    }
     // Every note of the file, `{target, text}`, as it was last read.
     property var noteList: []
     // What the pane lists: the note of this sheet, `{target, text}`.
@@ -741,7 +858,7 @@ ApplicationWindow {
     readonly property int notesWidth: Math.round(Math.max(fontSize * 12, Math.min(notesPref > 0 ? notesPref : fontSize * 22, width * 0.6)))
     readonly property int notesHeight: Math.round(Math.max(fontSize * 8, Math.min(notesTall > 0 ? notesTall : fontSize * 13, height * 0.6)))
     // Where the notes below the grid end on the right: at the plots.
-    readonly property int notesRight: width - (showPlot ? plotTotalWidth : showPreview ? previewWidth : 0)
+    readonly property int notesRight: width - reportWidth - (showPlot ? plotTotalWidth : showPreview ? previewWidth : 0)
     // What the notes take off the foot, for the plots beside them to take back.
     readonly property int notesInset: showNotes && !showSource && notesBelow ? notesHeight : 0
     // And what they take off the head, when they stand above the grid.
@@ -767,10 +884,17 @@ ApplicationWindow {
         try { all = JSON.parse(file.notesJson()); } catch (e) { all = []; }
         if (JSON.stringify(all) !== JSON.stringify(noteList))
             noteList = all;
+        var prompts = [];
+        try { prompts = JSON.parse(file.promptsJson()); } catch (e) { prompts = []; }
+        if (JSON.stringify(prompts) !== JSON.stringify(promptList))
+            promptList = prompts;
         var here = tabs.length > 0 && !sheet.isConsts ? sheet.name : "";
         var map = {}, cards = [];
-        if (here.length > 0)
-            cards.push({target: here, text: noteTextFor(here)});
+        if (here.length > 0) {
+            var asked = prompts.find(function(p) { return p.target === here; });
+            cards.push({kind: "note", target: here, text: noteTextFor(here)});
+            cards.push({kind: "prompt", target: here, text: asked ? asked.text : ""});
+        }
         for (var i = 0; i < all.length; i++) {
             var t = parseNote(all[i].target);
             if (!t || t.sheet !== here) continue;
@@ -783,6 +907,9 @@ ApplicationWindow {
             noteMap = map;
         if (JSON.stringify(cards) !== JSON.stringify(noteCards))
             noteCards = cards;
+        var keys = cards.map(cardKey);
+        if (JSON.stringify(keys) !== JSON.stringify(noteCardKeys))
+            noteCardKeys = keys;
     }
     // What the selection is, as something a note can be about: `{target}`.
     function selectionNoteTarget() {
@@ -795,8 +922,8 @@ ApplicationWindow {
         var c = sheet.columns[curCol];
         return c ? {target: n + "[" + c.name + ";" + curRow + "]"} : null;
     }
-    function saveNote(target, text) {
-        var problem = file.setNote(target, text);
+    function saveNote(target, text, kind) {
+        var problem = kind === "prompt" ? file.setPrompt(target, text) : file.setNote(target, text);
         if (problem.length > 0) notice = problem;
     }
     function pinNote() {
@@ -811,8 +938,8 @@ ApplicationWindow {
     onShowNotesChanged: notesTimer.restart()
     Connections {
         target: file
-        function onRevisionChanged() { plotTimer.restart(); notesTimer.restart(); }
-        function onThemeForegroundChanged() { plotTimer.restart(); }
+        function onRevisionChanged() { plotTimer.restart(); notesTimer.restart(); reportTimer.restart(); }
+        function onThemeForegroundChanged() { plotTimer.restart(); reportTimer.restart(); }
     }
     // Take the source as it has been edited: one step to undo.
     function applySource() {
@@ -2941,15 +3068,114 @@ ApplicationWindow {
     // Markdown cell of a notebook is. The pencil in its head, or a double
     // click on the words, edits; the eye, Ctrl-Enter, or leaving the text
     // keeps what was typed.
+    function inNotes(item) {
+        while (item && item !== notesPane)
+            item = item.parent;
+        return item === notesPane;
+    }
+    function stepNotes() {
+        if (showNotes && inNotes(activeFocusItem)) {
+            showNotes = false;
+            grid.forceActiveFocus();
+            return;
+        }
+        showNotes = true;
+        drawNotes();
+        Qt.callLater(focusFirstCard);
+    }
+    // A click in the pane brings the keyboard with it, so that Tab goes round
+    // the pane from there.
+    function holdNotes() {
+        if (showNotes && !inNotes(activeFocusItem))
+            notesPane.forceActiveFocus();
+    }
+    // Every place Tab stops in the notes pane, in the order it is laid out.
+    function noteStops() {
+        var out = [];
+        (function walk(item) {
+            if (!item.visible || !item.enabled) return;
+            if (item.activeFocusOnTab) out.push(item);
+            for (var i = 0; i < item.children.length; i++)
+                walk(item.children[i]);
+        })(notesPane);
+        return out;
+    }
+    function focusFirstCard() {
+        var stops = noteStops();
+        var first = stops.find(function(s) { return s.objectName === "noteToggle"; }) || stops[0];
+        if (first) first.forceActiveFocus(Qt.TabFocusReason);
+    }
+    // Tab goes round the pane; in a pinned note, which is not in it, round as usual.
+    function noteTab(from, way) {
+        var stops = noteStops(), at = stops.indexOf(from);
+        var next = at < 0 ? from.nextItemInFocusChain(way > 0) : stops[(at + way + stops.length) % stops.length];
+        if (next) next.forceActiveFocus(way > 0 ? Qt.TabFocusReason : Qt.BacktabFocusReason);
+    }
+    // Words to read that can be selected with the mouse and copied.
+    component CopyText: TextEdit {
+        readOnly: true
+        selectByMouse: true
+        textFormat: TextEdit.MarkdownText
+        wrapMode: TextEdit.Wrap
+        color: win.textColor
+        selectionColor: win.accentColor
+        selectedTextColor: win.pageColor
+        font.family: win.font.family
+        font.pixelSize: win.fontSize
+        HoverHandler { cursorShape: parent.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.IBeamCursor }
+    }
     component NoteCard: Rectangle {
         id: card
         property string target: ""
         property string noteText: ""
+        // "note" or "prompt".
+        property string kind: "note"
         property bool source: false
         // A cross in the head, for a note that stands over the sheet.
         property bool closable: false
         signal keep(string target, string text)
         signal closed()
+        // The note cut into its Markdown, headings and code.
+        readonly property var blocks: win.noteBlocksOf(win.cardKey(card), noteText)
+        // What of it is shown: nothing under a folded heading, up to the next
+        // heading as high.
+        readonly property var shownBlocks: {
+            var out = [], under = 0;
+            for (var i = 0; i < blocks.length; i++) {
+                var b = blocks[i];
+                if (b.h && (under === 0 || b.h <= under)) {
+                    var shut = win.foldedNotes[b.key] === true;
+                    under = shut ? b.h : 0;
+                    out.push({h: b.h, t: b.t, key: b.key, shut: shut});
+                } else if (under === 0) {
+                    out.push(b.c === undefined ? b
+                        : {c: b.c, key: b.key, shut: win.foldedNotes[b.key] === true});
+                }
+            }
+            return out;
+        }
+        // Code in a palette of its own, one for a dark page and one for a
+        // light, so that its parts are told apart in any theme.
+        readonly property string codeStyle: {
+            var dark = win.pageColor.hslLightness < 0.5;
+            var ink = dark
+                ? {k: "#c678dd", s: "#98c379", n: "#d19a66", f: "#61afef", t: "#e5c07b", v: "#e06c75", p: "#e06c75", a: "#e5c07b", o: "#56b6c2", c: "#7f848e"}
+                : {k: "#a626a4", s: "#3f8f3e", n: "#b35c00", f: "#2f66d0", t: "#9a6a00", v: "#c4372c", p: "#c4372c", a: "#9a6a00", o: "#0b7c99", c: "#8a8b90"};
+            var css = "";
+            for (var key in ink)
+                css += "." + key + "{color:" + ink[key]
+                    + (key === "k" ? ";font-weight:bold" : key === "c" ? ";font-style:italic" : "") + "} ";
+            return "<style>" + css + "</style>";
+        }
+        function edit() {
+            card.source = true;
+            editor.forceActiveFocus();
+        }
+        function fold(key) {
+            var folded = Object.assign({}, win.foldedNotes);
+            folded[key] = !folded[key];
+            win.foldedNotes = folded;
+        }
         color: win.pageColor
         border.color: win.lineColor
         radius: 4
@@ -2959,10 +3185,22 @@ ApplicationWindow {
             if (editor.text !== noteText)
                 card.keep(target, editor.text);
         }
+        // Keep the text and leave the keyboard on the pencil, so that Tab
+        // goes on round the notes and not to the grid.
+        function commit() {
+            card.finish();
+            card.source = false;
+            toggleButton.forceActiveFocus(Qt.TabFocusReason);
+            // Again once the edit has drawn, should that have moved it.
+            Qt.callLater(function() { toggleButton.forceActiveFocus(Qt.TabFocusReason); });
+        }
         function toggle() {
-            if (card.source) card.finish();
-            card.source = !card.source;
-            if (card.source) editor.forceActiveFocus();
+            if (card.source) {
+                card.commit();
+            } else {
+                card.source = true;
+                editor.forceActiveFocus();
+            }
         }
         onNoteTextChanged: if (!editor.activeFocus) editor.text = noteText
         ColumnLayout {
@@ -2976,15 +3214,34 @@ ApplicationWindow {
                 spacing: 2
                 Text {
                     Layout.fillWidth: true
-                    text: "Note"
+                    text: card.kind === "prompt" ? "Prompt" : "Note"
                     color: win.mutedColor
                     font.family: win.font.family
                     font.pixelSize: win.captionSize
                 }
                 // As GitHub does: a pencil to write, an eye to see it rendered.
                 Item {
+                    id: toggleButton
+                    objectName: "noteToggle"
+                    activeFocusOnTab: true
                     Layout.preferredWidth: win.fontSize * 1.6
                     Layout.preferredHeight: win.fontSize * 1.6
+                    Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                            card.toggle();
+                            event.accepted = true;
+                        }
+                    }
+                    Keys.onTabPressed: win.noteTab(toggleButton, 1)
+                    Keys.onBacktabPressed: win.noteTab(toggleButton, -1)
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 4
+                        color: "transparent"
+                        border.width: 2
+                        border.color: win.accentColor
+                        visible: toggleButton.activeFocus
+                    }
                     NoteIcon {
                         anchors.centerIn: parent
                         width: win.fontSize * 1.1
@@ -2998,7 +3255,7 @@ ApplicationWindow {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: card.toggle()
-                        onContainsMouseChanged: win.hover(this, containsMouse ? (card.source ? "Preview the note" : "Edit the note as Markdown") : "", false)
+                        onContainsMouseChanged: win.hover(this, containsMouse ? (card.source ? "Preview the " : "Edit the ") + card.kind + (card.source ? "" : " as Markdown") : "", false)
                         Component.onDestruction: win.hover(this, "", false)
                     }
                 }
@@ -3048,36 +3305,107 @@ ApplicationWindow {
                 Keys.onPressed: function(event) {
                     var ctrl = event.modifiers & (Qt.ControlModifier | Qt.MetaModifier);
                     if (ctrl && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
-                        card.finish();
-                        card.source = false;
+                        card.commit();
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Escape) {
-                        text = card.noteText;
-                        card.source = false;
+                        card.commit();
                         event.accepted = true;
                     }
                 }
             }
-            Text {
+            Column {
                 id: preview
                 visible: !card.source
                 width: parent.width
-                text: card.noteText.length > 0 ? card.noteText : "Double-click to write a note"
-                textFormat: card.noteText.length > 0 ? Text.MarkdownText : Text.PlainText
-                wrapMode: Text.Wrap
-                color: card.noteText.length > 0 ? win.textColor : win.mutedColor
-                font.family: win.font.family
-                font.pixelSize: win.fontSize
-                onLinkActivated: function(link) { win.openLink(link); }
-                HoverHandler { cursorShape: preview.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                TapHandler {
-                    acceptedButtons: Qt.LeftButton
-                    onDoubleTapped: {
-                        card.source = true;
-                        editor.forceActiveFocus();
+                spacing: 6
+                Text {
+                    visible: card.noteText.length === 0
+                    width: parent.width
+                    text: "Double-click to write a " + card.kind
+                    wrapMode: Text.Wrap
+                    color: win.mutedColor
+                    font.family: win.font.family
+                    font.pixelSize: win.fontSize
+                    TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: card.edit() }
+                }
+                Repeater {
+                    model: card.shownBlocks
+                    Item {
+                        id: piece
+                        required property var modelData
+                        readonly property bool heading: modelData.h !== undefined
+                        readonly property bool code: modelData.c !== undefined
+                        width: preview.width
+                        implicitHeight: code ? codeBox.height : words.implicitHeight
+                        // The caret of a heading or code: down while it is open.
+                        Item {
+                            visible: piece.heading || piece.code
+                            width: win.fontSize * 1.2
+                            height: piece.code ? win.fontSize * 1.6 + 4 : words.implicitHeight
+                            Chevron {
+                                anchors.centerIn: parent
+                                dir: piece.modelData.shut ? 90 : 180
+                                tint: caretArea.containsMouse ? win.accentColor : win.mutedColor
+                            }
+                            MouseArea {
+                                id: caretArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: card.fold(piece.modelData.key)
+                            }
+                        }
+                        CopyText {
+                            id: words
+                            visible: !piece.code
+                            x: piece.heading ? win.fontSize * 1.4 : 0
+                            width: parent.width - x
+                            text: piece.code ? "" : piece.modelData.t
+                            onLinkActivated: function(link) { win.openLink(link); }
+                            TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: card.edit() }
+                        }
+                        Rectangle {
+                            id: codeBox
+                            visible: piece.code
+                            x: win.fontSize * 1.4
+                            width: parent.width - x
+                            height: codeText.implicitHeight + 14
+                            color: win.panelColor
+                            radius: 4
+                            Flickable {
+                                x: 8
+                                y: 6
+                                width: parent.width - 16
+                                height: parent.height - 6
+                                contentWidth: codeText.implicitWidth
+                                contentHeight: codeText.implicitHeight
+                                flickableDirection: Flickable.HorizontalFlick
+                                boundsBehavior: Flickable.StopAtBounds
+                                clip: true
+                                ScrollBar.horizontal: ScrollBar {}
+                                CopyText {
+                                    id: codeText
+                                    text: piece.code ? card.codeStyle + "<div style=\"white-space: pre\">"
+                                        + (piece.modelData.shut ? piece.modelData.c.split("\n")[0] + " <span class=\"c\">\u2026</span>" : piece.modelData.c)
+                                        + "</div>" : ""
+                                    textFormat: TextEdit.RichText
+                                    wrapMode: TextEdit.NoWrap
+                                    TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: card.edit() }
+                                }
+                            }
+                        }
                     }
                 }
             }
+            }
+            CopyText {
+                visible: card.kind === "prompt"
+                Layout.fillWidth: true
+                textFormat: TextEdit.RichText
+                text: "Tell your LLM <i><font color=\"" + win.accentColor + "\">omasheet run "
+                    + file.fileName.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</font></i> to apply all"
+                color: win.mutedColor
+                font.pixelSize: win.captionSize
             }
         }
     }
@@ -3170,6 +3498,25 @@ ApplicationWindow {
                 c.lineTo(w * 0.8, h * 0.8);
                 c.moveTo(w * 0.8, h * 0.2);
                 c.lineTo(w * 0.2, h * 0.8);
+            } else if (kind === "report") {
+                // A page with a corner folded, a heading and a bar chart:
+                // words and figures together.
+                c.moveTo(w * 0.62, h * 0.06);
+                c.lineTo(w * 0.16, h * 0.06);
+                c.lineTo(w * 0.16, h * 0.94);
+                c.lineTo(w * 0.84, h * 0.94);
+                c.lineTo(w * 0.84, h * 0.28);
+                c.closePath();
+                c.lineTo(w * 0.62, h * 0.28);
+                c.lineTo(w * 0.84, h * 0.28);
+                c.moveTo(w * 0.3, h * 0.28);
+                c.lineTo(w * 0.48, h * 0.28);
+                c.moveTo(w * 0.33, h * 0.8);
+                c.lineTo(w * 0.33, h * 0.68);
+                c.moveTo(w * 0.5, h * 0.8);
+                c.lineTo(w * 0.5, h * 0.57);
+                c.moveTo(w * 0.67, h * 0.8);
+                c.lineTo(w * 0.67, h * 0.46);
             } else {
                 c.rect(w * 0.2, h * 0.08, w * 0.6, h * 0.84);
                 c.moveTo(w * 0.34, h * 0.32);
@@ -5489,7 +5836,24 @@ ApplicationWindow {
             saveDialog.open();
             return false;
         }
-        return file.save();
+        if (file.save())
+            return true;
+        // Another program got to the file first: what was to follow the save
+        // waits for the answer.
+        if (file.outside.length > 0)
+            changedDialog.askSaving();
+        else
+            pendingAction = "";
+        return false;
+    }
+
+    // Do what a save was asked for on the way to, if anything, once the file
+    // is written; if it could not be, stay.
+    function afterSave(saved) {
+        var action = pendingAction;
+        pendingAction = "";
+        if (saved && action.length > 0)
+            run(action);
     }
 
     onClosing: function(close) {
@@ -5516,6 +5880,7 @@ ApplicationWindow {
     Component.onCompleted: {
         wrapTimer.restart();
         plotTimer.restart();
+        reportTimer.restart();
         reload();
         if (file.filePath.length > 0)
             file.keepLastFile(file.filePath);
@@ -5628,7 +5993,9 @@ ApplicationWindow {
         }
     }
     Shortcut { sequence: "F7"; onActivated: win.stepPlotAreas() }
-    Shortcut { sequence: "F8"; enabled: !win.showSource; onActivated: win.showNotes = !win.showNotes }
+    // F8 opens the notes with the keyboard in them, moves it there where they
+    // are open already, and from inside them closes them.
+    Shortcut { sequence: "F8"; enabled: !win.showSource; onActivated: win.stepNotes() }
     // F6 moves the keyboard to the style bar and back: arrows choose, Enter acts, Esc leaves.
     Shortcut {
         sequence: "F6"; enabled: !win.editing && win.canStyle
@@ -5673,7 +6040,7 @@ ApplicationWindow {
                 anchors.rightMargin: 12
                 spacing: 10
 
-FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; active: win.showNotes; lit: win.noteList.length > 0; tip: "Show the notes of the file and the sheet (F8)"; onClicked: win.showNotes = !win.showNotes }
+FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; active: win.showNotes; lit: win.noteList.length + win.promptList.length > 0; tip: "Show the notes and prompt of the sheet (F8)"; onClicked: win.showNotes = !win.showNotes }
 
                 TextEdit {
                     id: barRef
@@ -6282,7 +6649,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             Layout.fillHeight: true
             visible: !win.showSource
             // The plot pane or the preview takes the right of it.
-            Layout.rightMargin: win.showPlot ? win.plotTotalWidth : win.showPreview ? win.previewWidth : 0
+            Layout.rightMargin: win.reportWidth + (win.showPlot ? win.plotTotalWidth : win.showPreview ? win.previewWidth : 0)
             // The notes take the left of it, or the top.
             Layout.leftMargin: win.showNotes && !win.showSource && !win.notesBelow && !win.notesAbove ? win.notesWidth : 0
             Layout.bottomMargin: win.notesInset
@@ -8208,6 +8575,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                 // Lit while the file defines functions of its own, as `plot` is while it has plots.
                 FooterButton { id: fnButton; label: "fn()"; quiet: true; lit: file.revision >= 0 && file.hasCustomFunctions(); tip: "The functions, and the ones this file defines (F1)"; onClicked: functionsDialog.open() }
                 FooterButton { id: plotButton; label: "plot"; bars: true; quiet: true; active: win.showPlot; lit: win.plotNames.length > 0; tip: "Show the plots of the file (F7)"; onClicked: win.showPlot = !win.showPlot }
+                FooterButton { id: reportButton; label: "report"; glyph: "report"; quiet: true; active: win.showReport; lit: win.hasReport; tip: "Show the report of the file"; onClicked: win.showReport = !win.showReport }
                 FooterButton { id: sourceButton; label: "</>"; quiet: true; active: win.showSource; onClicked: win.viewSource(!win.showSource) }
                 FooterButton { id: helpButton; label: "?"; quiet: true; onClicked: helpDialog.open() }
             }
@@ -8419,7 +8787,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         id: previewPane
         parent: root
         visible: win.showPreview && !win.showSource
-        x: root.width - win.previewWidth
+        x: root.width - win.reportWidth - win.previewWidth
         y: grid.y - win.notesTopInset
         width: win.previewWidth
         height: grid.height + win.notesTopInset
@@ -8436,7 +8804,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             }
             onPositionChanged: function(mouse) {
                 if (pressed)
-                    win.plotShare = Math.min(1, Math.max(0.1, (startWidth - (mapToItem(root, mouse.x, 0).x - startX)) / win.width));
+                    win.plotShare = Math.min(1, Math.max(0.1, (startWidth - (mapToItem(root, mouse.x, 0).x - startX)) / (win.width - win.reportWidth)));
             }
         }
 
@@ -8487,7 +8855,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                     return true;
                 for (var i = 0; i < over.children.length; i++) {
                     var c = over.children[i];
-                    if (c.visible && c.x + c.width > previewPane.x && c.y + c.height > previewPane.y)
+                    if (c.visible && c.x + c.width > previewPane.x && c.x < previewPane.x + previewPane.width && c.y + c.height > previewPane.y)
                         return false;
                 }
                 return true;
@@ -8500,6 +8868,200 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                     win.previewUrl = "";
                 }
             }
+        }
+    }
+
+    // The report of the file, at the far right, with a slider of its own, so
+    // that it can stand beside the plots. It is the file's, not a sheet's:
+    // changing sheet leaves it as it is.
+    Rectangle {
+        id: reportPane
+        parent: root
+        // Over the plots and the notes, where it is drawn across them.
+        z: 5
+        visible: win.showReport && !win.showSource
+        x: root.width - win.reportWidth
+        y: grid.y - win.notesTopInset
+        width: win.reportWidth
+        height: grid.height + win.notesTopInset + win.notesInset
+        color: win.pageColor
+        clip: true
+
+        PaneEdge {
+            lineAt: 0
+            property real startX: 0
+            property int startWidth: 0
+            onPressed: function(mouse) {
+                startX = mapToItem(root, mouse.x, 0).x;
+                startWidth = win.reportWidth;
+            }
+            onPositionChanged: function(mouse) {
+                if (pressed)
+                    win.reportShare = Math.min(1, Math.max(0.1, (startWidth - (mapToItem(root, mouse.x, 0).x - startX)) / win.width));
+            }
+        }
+
+        // Headed as a note is.
+        RowLayout {
+            id: reportHeader
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 10
+            anchors.rightMargin: 8
+            spacing: 2
+            Text {
+                Layout.fillWidth: true
+                text: "Report"
+                color: win.mutedColor
+                font.family: win.font.family
+                font.pixelSize: win.captionSize
+            }
+            // A pencil to write, an eye to see it rendered.
+            FooterButton {
+                tip: win.reportEdit ? "Preview the report" : "Edit the report as Markdown"
+                onClicked: win.reportEdit ? win.finishReport() : win.editReport()
+                NoteIcon {
+                    anchors.centerIn: parent
+                    width: win.fontSize * 1.1
+                    height: win.fontSize * 1.1
+                    kind: win.reportEdit ? "eye" : "pencil"
+                    ink: win.mutedColor
+                }
+            }
+            FooterButton {
+                tip: "Close the report"
+                onClicked: {
+                    win.showReport = false;
+                    grid.forceActiveFocus();
+                }
+                NoteIcon {
+                    anchors.centerIn: parent
+                    width: win.fontSize * 0.9
+                    height: win.fontSize * 0.9
+                    kind: "close"
+                    ink: win.mutedColor
+                }
+            }
+        }
+
+        // What takes the report elsewhere, at the bottom right.
+        Row {
+            id: reportFooter
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: 8
+            anchors.bottomMargin: 8
+            spacing: 6
+            PopupButton {
+                text: "Save"
+                visible: win.hasReport && win.reportError.length === 0
+                onClicked: if (win.saveReport()) reportChoice.open()
+            }
+            PopupButton {
+                text: "Open"
+                visible: !win.reportEdit && win.reportHtml.length > 0 && win.reportError.length === 0
+                onClicked: {
+                    var page = file.reportPage();
+                    if (page.length > 0)
+                        Qt.openUrlExternally(page);
+                }
+            }
+        }
+
+        // The Markdown, being written.
+        ScrollView {
+            visible: win.reportEdit
+            anchors.top: reportHeader.bottom
+            anchors.bottom: reportFooter.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: 8
+            anchors.leftMargin: 10
+            TextArea {
+                id: reportEditor
+                wrapMode: TextEdit.Wrap
+                selectByMouse: true
+                color: win.textColor
+                font.family: win.font.family
+                font.pixelSize: win.fontSize
+                placeholderText: "Markdown, with {{ values }}"
+                background: null
+                // Kept on leaving, and still being written: the sheet may be
+                // looked at, or changed, meanwhile.
+                onActiveFocusChanged: if (!activeFocus) win.saveReport()
+                Keys.onPressed: function(event) {
+                    var ctrl = event.modifiers & (Qt.ControlModifier | Qt.MetaModifier);
+                    if (ctrl && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                        win.finishReport();
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_Escape) {
+                        text = file.reportText();
+                        win.finishReport();
+                        event.accepted = true;
+                    }
+                }
+            }
+        }
+        // What is wrong with it, or that there is nothing in it yet.
+        TextEdit {
+            visible: !win.reportEdit && (win.reportHtml.length === 0 || win.reportError.length > 0)
+            anchors.top: reportHeader.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: 12
+            readOnly: true
+            selectByMouse: true
+            wrapMode: TextEdit.Wrap
+            textFormat: TextEdit.PlainText
+            text: win.reportError.length > 0 ? win.reportError : "No report yet: press the pencil to write one."
+            color: win.reportError.length > 0 ? win.errorColor : win.mutedColor
+            font.family: win.font.family
+            font.pixelSize: win.smallSize
+        }
+    }
+
+    // The report's web view. A native view is white when it is made, so it is
+    // made as soon as the file has a report and kept out of the window, to be
+    // moved over the pane once its page is painted.
+    Loader {
+        id: reportView
+        parent: root
+        z: 6
+        readonly property bool shown: {
+            if (!win.showReport || win.showSource || win.reportEdit || win.reportHtml.length === 0
+                    || win.reportError.length > 0 || !item || !item.painted)
+                return false;
+            // It is drawn over everything, so stands aside for a popup.
+            var over = reportPane.Overlay.overlay;
+            if (!over.visible)
+                return true;
+            for (var i = 0; i < over.children.length; i++) {
+                var c = over.children[i];
+                if (c.visible && c.x + c.width > reportPane.x && c.y + c.height > reportPane.y)
+                    return false;
+            }
+            return true;
+        }
+        x: shown ? reportPane.x + 6 : win.width * 2
+        y: reportPane.y + reportHeader.height
+        width: Math.max(1, (win.showReport ? win.reportWidth : win.reportShare * win.width) - 6)
+        height: Math.max(1, reportPane.height - reportHeader.height - reportFooter.height - 4)
+        active: win.showReport || win.hasReport
+        source: "Preview.qml"
+        onLoaded: item.html = Qt.binding(function() { return win.reportHtml; })
+        // With no web view to be had, the browser has the page.
+        function fallBack() {
+            if (status !== Loader.Error || !win.showReport)
+                return;
+            var page = file.reportPage();
+            if (page.length > 0)
+                Qt.openUrlExternally(page);
+            win.showReport = false;
+        }
+        onStatusChanged: fallBack()
+        Connections {
+            target: win
+            function onShowReportChanged() { reportView.fallBack(); }
         }
     }
 
@@ -8516,6 +9078,22 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         height: win.notesBelow || win.notesAbove ? win.notesHeight : grid.height
         color: win.pageColor
         clip: true
+        Keys.onEscapePressed: grid.forceActiveFocus()
+        // Tab from the pane itself, or from words selected in it.
+        Keys.onTabPressed: win.focusFirstCard()
+        Keys.onBacktabPressed: {
+            var stops = win.noteStops();
+            if (stops.length > 0) stops[stops.length - 1].forceActiveFocus(Qt.BacktabFocusReason);
+        }
+        // Over everything, to see a press and then let it through.
+        MouseArea {
+            anchors.fill: parent
+            z: 100
+            onPressed: function(mouse) {
+                mouse.accepted = false;
+                Qt.callLater(win.holdNotes);
+            }
+        }
 
         // Where it stands, at the top left: left of the grid, above it or
         // below it, the one in use lit.
@@ -8527,6 +9105,9 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                 model: ["left", "top", "bottom"]
                 FooterButton {
                     id: notesPlaceButton
+                    activeFocusOnTab: true
+                    Keys.onTabPressed: win.noteTab(notesPlaceButton, 1)
+                    Keys.onBacktabPressed: win.noteTab(notesPlaceButton, -1)
                     required property string modelData
                     active: win.notesPlace === modelData
                     tip: "Notes " + (modelData === "left" ? "beside" : modelData === "top" ? "above" : "below") + " the grid"
@@ -8536,6 +9117,49 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                         place: notesPlaceButton.modelData
                         ink: notesPlaceButton.active ? win.accentColor : win.mutedColor
                     }
+                }
+            }
+            Item { width: 12; height: 1 }
+            // Every heading of the notes folded or opened, and every code block.
+            FooterButton {
+                id: foldHeadings
+                activeFocusOnTab: true
+                Keys.onTabPressed: win.noteTab(foldHeadings, 1)
+                Keys.onBacktabPressed: win.noteTab(foldHeadings, -1)
+                readonly property var keys: win.noteKeys(false)
+                readonly property bool shut: win.allFolded(keys)
+                tip: "open/close heads"
+                HoverHandler { id: foldHeadingsHover }
+                ToolTip.visible: foldHeadingsHover.hovered
+                ToolTip.text: tip
+                ToolTip.delay: 500
+                onClicked: win.foldNotes(keys)
+                Chevron {
+                    anchors.centerIn: parent
+                    dir: foldHeadings.shut ? 90 : 180
+                    tint: foldHeadings.shut ? win.accentColor : win.mutedColor
+                }
+            }
+            FooterButton {
+                id: foldCode
+                activeFocusOnTab: true
+                Keys.onTabPressed: win.noteTab(foldCode, 1)
+                Keys.onBacktabPressed: win.noteTab(foldCode, -1)
+                readonly property var keys: win.noteKeys(true)
+                readonly property bool shut: win.allFolded(keys)
+                tip: "open/close code"
+                HoverHandler { id: foldCodeHover }
+                ToolTip.visible: foldCodeHover.hovered
+                ToolTip.text: tip
+                ToolTip.delay: 500
+                onClicked: win.foldNotes(keys)
+                Text {
+                    anchors.centerIn: parent
+                    text: "</>"
+                    color: foldCode.shut ? win.accentColor : win.mutedColor
+                    font.family: win.font.family
+                    font.pixelSize: win.noteSize
+                    font.bold: true
                 }
             }
         }
@@ -8554,13 +9178,15 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                 width: parent.width
                 spacing: 8
                 Repeater {
-                    model: win.noteCards
+                    model: win.noteCardKeys
                     NoteCard {
-                        required property var modelData
+                        required property string modelData
+                        readonly property var entry: win.noteCards.find(function(c) { return win.cardKey(c) === modelData; })
                         Layout.fillWidth: true
-                        target: modelData.target
-                        noteText: modelData.text
-                        onKeep: function(t, text) { win.saveNote(t, text); }
+                        kind: modelData.split(":")[0]
+                        target: modelData.split(":")[1]
+                        noteText: entry ? entry.text : ""
+                        onKeep: function(t, text) { win.saveNote(t, text, kind); }
                     }
                 }
             }
@@ -8604,7 +9230,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         id: plotPane
         parent: root
         visible: win.showPlot && !win.showSource
-        x: root.width - win.plotTotalWidth
+        x: root.width - win.reportWidth - win.plotTotalWidth
         y: grid.y - win.notesTopInset
         width: win.plotPaneWidth
         height: grid.height + win.notesInset + win.notesTopInset - win.plotSettingsHeight
@@ -8624,7 +9250,24 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             }
             onPositionChanged: function(mouse) {
                 if (pressed)
-                    win.plotShare = Math.min(1, Math.max(0.1, (startWidth - (mapToItem(root, mouse.x, 0).x - startX)) / win.width));
+                    win.plotShare = Math.min(1, Math.max(0.1, (startWidth - (mapToItem(root, mouse.x, 0).x - startX)) / (win.width - win.reportWidth)));
+            }
+        }
+
+        // A pencil to see the source, an eye to see it drawn, as the report has.
+        FooterButton {
+            id: plotSourceButton
+            visible: plotView.drawn
+            anchors.right: gearButton.left
+            anchors.verticalCenter: gearButton.verticalCenter
+            tip: win.plotSource ? "Show the plot" : "See the plot's SVG source"
+            onClicked: win.plotSource = !win.plotSource
+            NoteIcon {
+                anchors.centerIn: parent
+                width: win.fontSize * 1.1
+                height: win.fontSize * 1.1
+                kind: win.plotSource ? "eye" : "pencil"
+                ink: win.mutedColor
             }
         }
 
@@ -8710,7 +9353,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             id: plotHeader
             x: 8
             y: 6
-            width: parent.width - 16 - gearButton.width
+            width: parent.width - 16 - gearButton.width - (plotSourceButton.visible ? plotSourceButton.width : 0)
             spacing: 4
             onHeightChanged: plotTimer.restart()
 
@@ -8770,10 +9413,12 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         // blanks as the pane changes.
         Item {
             id: plotView
-            visible: win.plotSvg.indexOf("<svg") === 0
+            readonly property bool drawn: win.plotNames.length > 0 && win.plotSvg.indexOf("<svg") === 0
+            visible: win.plotSvg.indexOf("<svg") === 0 && !win.plotSource
             y: plotHeader.y + plotHeader.height + 8
             width: parent.width
-            height: Math.max(0, parent.height - y)
+            // The buttons under it have their room kept.
+            height: Math.max(0, parent.height - y - plotFooter.height - 12)
             property var front: null
             property var coming: null
             function show() {
@@ -8960,6 +9605,51 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             }
         }
 
+        // The SVG, to be read and copied from.
+        ScrollView {
+            visible: win.plotSource && plotView.drawn
+            x: 8
+            y: plotView.y
+            width: parent.width - 16
+            height: plotView.height
+            clip: true
+            TextArea {
+                readOnly: true
+                selectByMouse: true
+                // A tag to a line.
+                // Asked again whenever the plot is drawn again.
+                text: parent.visible && win.plotSvg.length > 0 ? file.plotSource(win.plotNames[win.plotIndex], win.plotDrawW, win.plotDrawH).replace(/></g, ">\n<") : ""
+                wrapMode: TextEdit.Wrap
+                color: win.textColor
+                font.family: win.font.family
+                font.pixelSize: win.smallSize
+                background: null
+            }
+        }
+
+        // What takes the plot elsewhere, at the bottom right.
+        Row {
+            id: plotFooter
+            visible: plotView.drawn
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: 8
+            anchors.bottomMargin: 8
+            spacing: 6
+            PopupButton {
+                text: "Save"
+                onClicked: plotDialog.ask()
+            }
+            PopupButton {
+                text: "Open"
+                onClicked: {
+                    var page = file.plotPage(win.plotNames[win.plotIndex], win.plotDrawW, win.plotDrawH);
+                    if (page.length > 0)
+                        Qt.openUrlExternally(page);
+                }
+            }
+        }
+
         // Nothing to draw: there is none, or it could not be.
         Text {
             // Not while the first drawing is still to come.
@@ -9015,7 +9705,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                 event.accepted = true;
             }
         }
-        x: root.width - width
+        x: root.width - win.reportWidth - width
         y: grid.y + grid.height + win.notesInset - height
         width: win.plotSettingsBelow ? win.plotTotalWidth : win.plotSettingsWidth
         height: win.plotSettingsBelow ? win.plotSettingsHeight : grid.height + win.notesInset + win.notesTopInset
@@ -9035,7 +9725,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                     return;
                 var wide = startWidth - (mapToItem(root, mouse.x, 0).x - startX);
                 if (win.plotSettingsBelow)
-                    win.plotShare = Math.min(1, Math.max(0.1, wide / win.width));
+                    win.plotShare = Math.min(1, Math.max(0.1, wide / (win.width - win.reportWidth)));
                 else
                     win.plotSettingsPref = wide;
             }
@@ -9552,6 +10242,12 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                             flag: "legend"
                             automatic: axes.current.length > 1 ? 1 : 0
                             text: "Legend"
+                        }
+                        SettingsCheck {
+                            visible: ["line", "area", "scatter"].indexOf(axes.kind) >= 0
+                            flag: "points"
+                            automatic: 1
+                            text: "Points"
                         }
                     }
                     Row {
@@ -10759,7 +11455,9 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                     return;
                 }
                 button.clicked();
-                grid.forceActiveFocus();
+                // One in the notes pane leaves the keyboard there.
+                if (!win.inNotes(button))
+                    grid.forceActiveFocus();
             }
             onDoubleClicked: function(mouse) {
                 if (mouse.button === Qt.LeftButton)
@@ -13791,6 +14489,109 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         onRejected: if (promptDialog.dataUrl.toString().length === 0) frameBox.checked = false
     }
 
+    // What to save the report as, asked as an export is.
+    Dialog {
+        font.pixelSize: win.dialogSize
+        id: reportChoice
+        anchors.centerIn: parent
+        modal: true
+        focus: true
+        width: 460
+        title: "Save report"
+        onOpened: markdownButton.forceActiveFocus()
+        function choose(kind) {
+            close();
+            reportDialog.ask(kind);
+        }
+        Shortcut { sequence: "M"; enabled: reportChoice.visible; onActivated: reportChoice.choose("md") }
+        Shortcut { sequence: "W"; enabled: reportChoice.visible; onActivated: reportChoice.choose("html") }
+        Shortcut { sequence: "P"; enabled: reportChoice.visible; onActivated: reportChoice.choose("pdf") }
+        ColumnLayout {
+            width: parent.width
+            spacing: 10
+            Button {
+                id: markdownButton
+                Layout.fillWidth: true
+                text: "Markdown (.md)    M"
+                font.family: win.font.family
+                font.features: win.font.features
+                font.pixelSize: win.dialogSize
+                onClicked: reportChoice.choose("md")
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
+            }
+            Button {
+                Layout.fillWidth: true
+                text: "Web page (.html)    W"
+                font.family: win.font.family
+                font.features: win.font.features
+                font.pixelSize: win.dialogSize
+                onClicked: reportChoice.choose("html")
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
+            }
+            Button {
+                Layout.fillWidth: true
+                text: "PDF (.pdf)    P"
+                font.family: win.font.family
+                font.features: win.font.features
+                font.pixelSize: win.dialogSize
+                onClicked: reportChoice.choose("pdf")
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
+            }
+        }
+        standardButtons: Dialog.Cancel
+    }
+
+    Dialogs.FileDialog {
+        id: reportDialog
+        property string kind: "pdf"
+        title: "Save the report"
+        fileMode: Dialogs.FileDialog.SaveFile
+        nameFilters: kind === "md" ? ["Markdown (*.md)"]
+                   : kind === "html" ? ["Web page (*.html)"] : ["PDF (*.pdf)"]
+        defaultSuffix: kind
+        function ask(as) {
+            kind = as;
+            var path = file.filePath;
+            if (path.length > 0)
+                selectedFile = Qt.url("file://" + encodeURI(path.replace(/\.[^.\/]*$/, "") + "-report." + as));
+            open();
+        }
+        onAccepted: {
+            var problem = file.saveReport(selectedFile);
+            if (problem.length > 0)
+                win.notice = problem;
+        }
+    }
+
+    Dialogs.FileDialog {
+        id: plotDialog
+        title: "Save the plot"
+        fileMode: Dialogs.FileDialog.SaveFile
+        nameFilters: ["SVG (*.svg)"]
+        defaultSuffix: "svg"
+        // The plot that was asked for, and the size it was drawn at.
+        property string plot: ""
+        property int wide: 0
+        property int high: 0
+        function ask() {
+            plot = win.plotNames[win.plotIndex];
+            wide = win.plotDrawW;
+            high = win.plotDrawH;
+            var path = file.filePath;
+            if (path.length > 0)
+                selectedFile = Qt.url("file://" + encodeURI(path.replace(/\.[^.\/]*$/, "") + "-" + plot.replace(/[\/\\:]/g, "-") + ".svg"));
+            open();
+        }
+        onAccepted: {
+            var problem = file.savePlot(selectedFile, plot, wide, high);
+            if (problem.length > 0)
+                win.notice = problem;
+        }
+    }
+
     Dialogs.FileDialog {
         id: saveDialog
         title: "Save file"
@@ -13799,11 +14600,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         defaultSuffix: "omx"
         onAccepted: {
             win.applySource();
-            if (file.saveUrl(selectedFile) && win.pendingAction.length > 0) {
-                var action = win.pendingAction;
-                win.pendingAction = "";
-                win.run(action);
-            }
+            win.afterSave(file.saveUrl(selectedFile));
         }
         onRejected: win.pendingAction = ""
     }
@@ -14284,8 +15081,8 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         interval: 1000
         repeat: true
         running: win.active && file.filePath.length > 0
-            && !changedDialog.visible && !unsavedDialog.visible
-        onTriggered: if (file.diskChanged()) changedDialog.open()
+            && !changedDialog.visible && !unsavedDialog.visible && !saveDialog.visible
+        onTriggered: if (file.diskChanged()) changedDialog.ask()
     }
 
     Dialog {
@@ -14295,29 +15092,51 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         modal: true
         width: 440
         focus: true
-        title: "File changed on disk"
-        function reload() { close(); file.reloadFromDisk(); }
-        function keep() { close(); file.keepCurrent(); }
-        function saveAs() { close(); file.keepCurrent(); saveDialog.open(); }
-        Shortcut { sequence: "R"; enabled: changedDialog.visible; onActivated: changedDialog.reload() }
+        // What a save found, where it was a save that asked; empty where the
+        // timer did.
+        property string found: ""
+        readonly property bool saving: found.length > 0
+        readonly property bool missing: found === "missing"
+        readonly property bool unreadable: found === "unreadable"
+        readonly property bool canReload: !missing && !unreadable
+        title: missing ? "File not found" : unreadable ? "File cannot be read" : "File changed on disk"
+        function ask() { found = ""; open(); }
+        function askSaving() { found = file.outside; open(); }
+        // The file is to be looked at, so a window that was closing stays.
+        function reload() { close(); win.pendingAction = ""; file.reloadFromDisk(); }
+        function keep() {
+            close();
+            if (saving)
+                win.afterSave(file.overwrite());
+            else
+                file.keepCurrent();
+        }
+        // Nothing is kept over yet: with the picker cancelled, Save asks again.
+        function saveAs() { close(); saveDialog.open(); }
+        Shortcut { sequence: "R"; enabled: changedDialog.visible && changedDialog.canReload; onActivated: changedDialog.reload() }
         Shortcut { sequence: "K"; enabled: changedDialog.visible; onActivated: changedDialog.keep() }
-        Shortcut { sequence: "S"; enabled: changedDialog.visible && file.modified; onActivated: changedDialog.saveAs() }
+        Shortcut { sequence: "S"; enabled: changedDialog.visible && saveAsButton.visible; onActivated: changedDialog.saveAs() }
         Label {
             width: parent.width
-            text: file.fileName + " was changed by another program."
-                + (file.modified ? " Reloading drops the changes that are not saved here." : "")
+            text: file.fileName
+                + (changedDialog.missing ? " was moved or deleted."
+                    : changedDialog.unreadable ? " cannot be read to see if it has changed."
+                    : " was changed by another program.")
+                + (changedDialog.saving ? " Nothing has been saved." : "")
+                + (changedDialog.canReload && file.modified ? " Reloading drops the changes that are not saved here." : "")
+                + (changedDialog.saving && !changedDialog.missing ? " Keeping yours writes over the file." : "")
             wrapMode: Text.Wrap
             font.family: win.font.family
             font.features: win.font.features
             font.pixelSize: win.dialogSize
         }
         footer: DialogButtonBox {
-            Button { text: "Reload    R"; onClicked: changedDialog.reload() }
-            Button { text: (file.modified ? "Keep mine" : "Keep current") + "    K"; onClicked: changedDialog.keep() }
-            Button { visible: file.modified; text: "Save as…    S"; onClicked: changedDialog.saveAs() }
+            Button { visible: changedDialog.canReload; text: "Reload    R"; onClicked: changedDialog.reload() }
+            Button { text: (changedDialog.saving || file.modified ? "Keep mine" : "Keep current") + "    K"; onClicked: changedDialog.keep() }
+            Button { id: saveAsButton; visible: changedDialog.saving || file.modified; text: "Save as…    S"; onClicked: changedDialog.saveAs() }
         }
-        // Escape keeps what is here: nothing is lost.
-        onRejected: file.keepCurrent()
+        // Escape keeps what is here, and writes nothing: nothing is lost.
+        onRejected: { win.pendingAction = ""; file.keepCurrent(); }
     }
 
     Dialog {

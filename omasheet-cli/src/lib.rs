@@ -17,7 +17,7 @@ use std::process::ExitCode;
 #[command(
     name = "omasheet",
     version,
-    about = "A text-native spreadsheet: open a file in the app, or print, evaluate, check, import, export and render .omx files",
+    about = "A text-native spreadsheet: open a file in the app, or print, evaluate, check, import, export and render .omx files, or print the code in their notes",
     args_conflicts_with_subcommands = true
 )]
 struct Cli {
@@ -205,13 +205,15 @@ enum Command {
         #[command(flatten)]
         env: Env,
     },
-    /// Render a Markdown document with its files calculated
+    /// Render the report in an .omx file, or a Markdown document
     ///
-    /// A fenced `omx` block is shown as its sheets, and {{ expression }} as
-    /// its value. `files: [budget.omx]` in the front matter names files
-    /// to read as well. The document is printed as Markdown, or as HTML.
+    /// `omasheet render budget.omx` renders the file's own `=report`, so no
+    /// Markdown file is needed. In a Markdown document a fenced `omx` block
+    /// is shown as its sheets, {{ expression }} as its value, and `files:
+    /// [budget.omx]` in the front matter names files to read as well. The
+    /// result is printed as Markdown, or as HTML.
     Render {
-        /// The Markdown document to render
+        /// An .omx file with a `=report`, or a Markdown document
         file: PathBuf,
 
         /// Write an HTML page
@@ -244,6 +246,38 @@ enum Command {
 
         #[command(flatten)]
         env: Env,
+    },
+    /// Print the code kept in a file's notes
+    ///
+    /// The fenced blocks of the `=note`s, joined in file order with nothing
+    /// added, so a script split across notes comes back whole. Nothing is
+    /// run: read the code before you run it.
+    Code {
+        /// The .omx file with the notes
+        file: PathBuf,
+
+        /// Only the note with these brackets, as `Sales`
+        target: Option<String>,
+
+        /// Only the blocks of this language, as `python`
+        #[arg(long)]
+        lang: Option<String>,
+
+        /// Write to this file rather than printing
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<PathBuf>,
+    },
+    /// Print the `=prompt`s of a file, for an LLM to apply
+    ///
+    /// They come in the order to apply them: the file's, then the sheets'.
+    /// Nothing is run or changed: the LLM reading
+    /// them does the building.
+    Prompts {
+        /// The .omx file with the prompts
+        file: PathBuf,
+
+        /// Only the prompt of this sheet, as `Orders`
+        target: Option<String>,
     },
     /// Read the Omarchy theme in use as a sheet, or make a sheet a new theme
     ///
@@ -523,7 +557,13 @@ fn render(
     } else {
         omasheet_md::Format::Markdown
     };
-    let mut outcome = omasheet_md::render(&file.to_string_lossy(), &text, &load, format, options);
+    let name = file.to_string_lossy();
+    let omx = file.extension().is_some_and(|e| e == "omx");
+    let mut outcome = if omx {
+        omasheet_md::render_report(&name, &text, format, options)
+    } else {
+        omasheet_md::render(&name, &text, &load, format, options)
+    };
     if let Some(path) = output.filter(|_| outcome.ok()) {
         write(path, std::mem::take(&mut outcome.output).as_bytes())?;
     }
@@ -566,6 +606,53 @@ fn plot(
         write(path, std::mem::take(&mut outcome.output).as_bytes())?
     }
     Ok(finish(outcome))
+}
+
+fn code(
+    file: &Path,
+    target: Option<&str>,
+    lang: Option<&str>,
+    output: Option<&Path>,
+) -> Result<ExitCode, ExitCode> {
+    let text = read(file)?;
+    let found = match omasheet_md::code::extract(&text, target, lang) {
+        Ok(found) => found,
+        Err(why) => {
+            eprintln!("omasheet: {}: {why}", file.display());
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+    match output {
+        Some(path) => {
+            let same = |p: &Path| p.canonicalize().ok();
+            if same(path).is_some() && same(path) == same(file) {
+                return usage("the code cannot be written over the file it comes from");
+            }
+            write(path, found.as_bytes())?;
+        }
+        None => print!("{found}"),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The file's prompts, one block each, as `print_notes` writes the notes.
+fn prompts(file: &Path, target: Option<&str>) -> Result<ExitCode, ExitCode> {
+    let text = read(file)?;
+    let found = match omasheet_md::code::prompts(&text, target) {
+        Ok(found) => found,
+        Err(why) => {
+            eprintln!("omasheet: {why}");
+            return Err(ExitCode::FAILURE);
+        }
+    };
+    for (target, text) in found {
+        let target = if target.is_empty() { "(file)" } else { &target };
+        println!("\nprompt {target}");
+        for line in text.lines() {
+            println!("  {line}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// The file's notes, one block each: the target, then the text indented.
@@ -726,6 +813,13 @@ fn run(cli: Cli, open: impl FnOnce(Option<&Path>) -> ExitCode) -> Result<ExitCod
             options.base = Some(beside(&file));
             plot(&file, &name, output.as_deref(), options)
         }
+        Some(Command::Code {
+            file,
+            target,
+            lang,
+            output,
+        }) => code(&file, target.as_deref(), lang.as_deref(), output.as_deref()),
+        Some(Command::Prompts { file, target }) => prompts(&file, target.as_deref()),
         Some(Command::Theme { action }) => theme(action),
         Some(Command::Filetypes { action, parquet }) => filetypes(action.is_some(), parquet),
         None => Ok(open(cli.file.as_deref())),

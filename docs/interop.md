@@ -366,8 +366,7 @@ Over := Sales[Profit; *] - Goal
   in, and nothing is written.
 
 A tool that does not know Omasheet shows the block as code and the braces
-as they are. [`examples/report.md`](../examples/report.md) is a worked
-document, with what it renders as beside it.
+as they are. A report may also be kept in the `.omx` file itself ([Report](format.md#report)): [`examples/budget.omx`](../examples/budget.omx) is a worked one, with what it renders as in `examples/report.expected`.
 
 ---
 

@@ -8,6 +8,7 @@ Each release's notes are in `docs/releases/`:
 
 | Notes | Covers |
 |---|---|
+| [0.1.17](releases/0.1.17.md) | prompts for AI, reports in the file, safer saving, plot and note improvements |
 | [0.1.16](releases/0.1.16.md) | notes, `.omx` files as notebooks, the `=sheet` form, opening on a double click, zoom |
 | [0.1.15](releases/0.1.15.md) | GPS points as GeoPolars has them, contour plots over maps, word scales and recut formats |
 | [0.1.14](releases/0.1.14.md) | `Color` and a color picker with Omarchy themes, `Bel` and `dB`, `??`/`!!`, template strings, the `Clock`, `Duration` and `Time` split |
