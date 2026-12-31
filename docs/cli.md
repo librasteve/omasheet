@@ -17,6 +17,7 @@ Everything the app does is available on the command line. `omasheet` with no com
 | `omasheet render report.md` | render a Markdown document with its files calculated |
 | `omasheet render file.omx` | render the [report](format.md#report) kept in a file |
 | `omasheet code file.omx` | print the code kept in a file's notes |
+| `omasheet prompts file.omx` | print the file's prompts for an LLM |
 | `omasheet theme load` | on Omarchy, print the theme in use as a sheet of its colors |
 | `omasheet theme apply file.omx --name NAME` | on Omarchy, make a sheet's `Role` and `Tint` columns a new theme and put it in use |
 | `omasheet filetypes` | on Linux, say what `.omx` and `.parquet` files open with; `omasheet filetypes register --parquet` makes them open with Omasheet |
@@ -52,6 +53,7 @@ These work on `print`, `eval`, `import`, `export` and `render`:
 - **`import`** prints the file it makes, and reports anything that was changed or left behind. `-o FILE` writes it instead.
 - **`render`** prints Markdown, or an HTML page with `--html`. `-o FILE` writes it. Given an `.omx` file it renders its `=report`.
 - **`code`** prints the fenced blocks of the notes, joined in file order with nothing added: `omasheet code file.omx -o script.py` gives back a script split across them. Name a target, `omasheet code file.omx Sales`, for that note alone, and `--lang python` for one language; notes holding several languages need it. It only reads: nothing is run, so read the code before running it. A line `=end note` ends a note even inside a fence.
+- **`prompts`** prints the file's [`=prompt`s](format.md#prompts) in the order to apply them: the file's, then the sheets'. Name a sheet, `omasheet prompts file.omx Orders`, for its prompt alone. It only reads.
 - **`lint`** reports every mistake at once, with its line and, usually, a `help:` line that says what to write.
 
 From the source tree, `omasheet` is `cargo run --`.

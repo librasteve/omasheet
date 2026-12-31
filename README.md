@@ -154,6 +154,8 @@ The Omarchy package also installs the skill to `/usr/share/omasheet/agent-skill/
 ln -sfn /usr/share/omasheet/agent-skill/omasheet ~/.claude/skills/omasheet
 ```
 
+With the skill loaded, write what you want built in a file as [`=prompt`](docs/format.md#prompts) blocks and ask your AI to `omasheet run file.omx`.
+
 ## Docs
 
 - [The file format](docs/format.md)

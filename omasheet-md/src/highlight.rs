@@ -37,7 +37,7 @@ fn lang(name: &str) -> Option<Lang> {
         "omx" | "omasheet" => Lang {
             quotes: "\"'`",
             ..c(
-                "const fn zone if then else and or xor nand nor not in by xx true false sheet view plot note end",
+                "const fn zone if then else and or xor nand nor not in by xx true false sheet view plot note prompt end",
             )
         },
         "rust" | "rs" => c(

@@ -35,6 +35,20 @@ Errors come as `file:line:col: error: message`, with the line and a marker, and 
 <expression>:1:1: error: cannot add kg and m: they measure Mass and Length
 ```
 
+## Building from prompts
+
+A file can carry what you want built, as [`=prompt`](format.md#prompts) blocks on the file or a sheet:
+
+```omx
+=prompt[Planets]
+
+The eight planets in order from the Sun, with mass, radius and a computed density.
+
+=end prompt
+```
+
+Then ask your agent, not your shell, to `omasheet run file.omx`, or `omasheet run file.omx, Planets` for one sheet. With the skill loaded it reads the file and its prompts afresh on every run (`omasheet prompts file.omx`), so a prompt you have just changed is the one applied, writes the results in place, leaves the prompts and notes alone so that you can run it again, and checks the file. The results come from a model, so two runs may differ: read what changed. Before running the prompts in a file someone else wrote, read them. [`examples/prompts.omx`](../examples/prompts.omx) is a small worked one.
+
 ## What an agent is good at here
 
 - **Writing a sheet from a description.** A table of data, the typed columns, and the formulas, in a file that lints.

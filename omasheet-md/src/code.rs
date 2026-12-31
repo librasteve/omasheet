@@ -3,7 +3,7 @@
 //! The fenced code kept in a file's notes, for `omasheet code`: a file may
 //! carry the script that fills it, split across its notes.
 
-use omasheet_engine::omx::file::parse_file;
+use omasheet_engine::omx::file::{NoteTarget, parse_file};
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 
 /// The code of the fenced blocks in the notes of the `.omx` text, joined in
@@ -53,6 +53,37 @@ pub fn extract(text: &str, target: Option<&str>, lang: Option<&str>) -> Result<S
         ));
     }
     Ok(blocks.into_iter().map(|(_, code)| code).collect())
+}
+
+/// The prompts of the `.omx` text, for `omasheet prompts`, in the order to
+/// apply them: the file's, then the sheets' in file order. `target` keeps
+/// one sheet's alone. Each is its sheet, empty for the file, and its text.
+pub fn prompts(text: &str, target: Option<&str>) -> Result<Vec<(String, String)>, String> {
+    let mut diags = Vec::new();
+    let found = parse_file(text, 0, &mut diags).prompts;
+    if diags.iter().any(|d| d.message.ends_with("is never closed")) {
+        return Err("a note or a prompt is never closed".into());
+    }
+    let mut kept = Vec::new();
+    for p in found {
+        let at = match NoteTarget::parse(&p.target) {
+            Some(NoteTarget::File) => String::new(),
+            Some(NoteTarget::Sheet(s)) => s,
+            _ => return Err(format!("`{}` is not what a prompt can be about", p.target)),
+        };
+        if target.is_none_or(|t| t.trim() == at) {
+            kept.push((at, p.text));
+        }
+    }
+    if kept.is_empty() {
+        return Err(match target {
+            Some(t) => format!("there is no prompt for `{t}`"),
+            None => "there is no prompt in the file".into(),
+        });
+    }
+    // The file's first; the sort keeps the rest as written.
+    kept.sort_by_key(|(at, _)| !at.is_empty());
+    Ok(kept)
 }
 
 /// A note less its `=note` and `=end note` lines; a one-liner has no body.

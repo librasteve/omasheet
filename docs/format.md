@@ -607,6 +607,24 @@ Orders for a **small** shop.
 - A note may keep fenced code, such as the script that fills its sheet; [`omasheet code`](cli.md#command-by-command) prints it back.
 - `//` is kept for the description of an `fn`, the comment the function directory shows.
 
+## Prompts
+
+A prompt is what an LLM is asked to build, or build again: a sheet or the whole file. It is written as a note is, with `=prompt` and `=end prompt`:
+
+```omx
+=prompt[Planets]
+
+The eight planets in order from the Sun, with mass, radius and a computed density.
+
+=end prompt
+```
+
+- `=prompt[Sheet]` is for a sheet, one each, and a bare `=prompt` for the whole file, any number. There are none for a column, row or cell. A one-liner takes no `=end prompt`.
+- A prompt may name a sheet that the file does not have yet.
+- In the app a sheet's prompt is in the notes pane, under its note, and is edited there. The file's is edited in the source view (F3).
+- Nothing is built by Omasheet itself, which has no LLM. [`omasheet prompts`](cli.md#command-by-command) prints the prompts, and the omasheet skill says how an assistant applies them: ask it to `omasheet run file.omx`, or `omasheet run file.omx, Planets`. [`examples/prompts.omx`](../examples/prompts.omx) is a small worked one.
+- A prompt does not calculate and is not shown by a report or an export. In the app a sheet's prompt follows the sheet when it is renamed, and goes with it when it is deleted.
+
 ## Report
 
 A file may hold one report: Markdown calculated against the file, from a line `=report` to a line `=end report`:

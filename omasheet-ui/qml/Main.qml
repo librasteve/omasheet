@@ -798,6 +798,12 @@ ApplicationWindow {
     property bool showNotes: false
     // The headings and code folded shut in the notes, by note and block.
     property var foldedNotes: ({})
+    // The prompts of the file, and what tells the pane's cards apart. The keys
+    // change only with the sheet, so that keeping one card's text does not
+    // remake the other under the pointer.
+    property var promptList: []
+    property var noteCardKeys: []
+    function cardKey(card) { return card.kind + ":" + card.target; }
     // A note's blocks, each heading and code block with the key it folds by.
     function noteBlocksOf(target, text) {
         var blocks = JSON.parse(file.noteBlocks(text)), seen = ({});
@@ -814,7 +820,7 @@ ApplicationWindow {
     function noteKeys(code) {
         var keys = [];
         for (var i = 0; i < noteCards.length; i++) {
-            var blocks = noteBlocksOf(noteCards[i].target, noteCards[i].text);
+            var blocks = noteBlocksOf(cardKey(noteCards[i]), noteCards[i].text);
             for (var j = 0; j < blocks.length; j++)
                 if (code ? blocks[j].c !== undefined : blocks[j].h !== undefined)
                     keys.push(blocks[j].key);
@@ -878,10 +884,17 @@ ApplicationWindow {
         try { all = JSON.parse(file.notesJson()); } catch (e) { all = []; }
         if (JSON.stringify(all) !== JSON.stringify(noteList))
             noteList = all;
+        var prompts = [];
+        try { prompts = JSON.parse(file.promptsJson()); } catch (e) { prompts = []; }
+        if (JSON.stringify(prompts) !== JSON.stringify(promptList))
+            promptList = prompts;
         var here = tabs.length > 0 && !sheet.isConsts ? sheet.name : "";
         var map = {}, cards = [];
-        if (here.length > 0)
-            cards.push({target: here, text: noteTextFor(here)});
+        if (here.length > 0) {
+            var asked = prompts.find(function(p) { return p.target === here; });
+            cards.push({kind: "note", target: here, text: noteTextFor(here)});
+            cards.push({kind: "prompt", target: here, text: asked ? asked.text : ""});
+        }
         for (var i = 0; i < all.length; i++) {
             var t = parseNote(all[i].target);
             if (!t || t.sheet !== here) continue;
@@ -894,6 +907,9 @@ ApplicationWindow {
             noteMap = map;
         if (JSON.stringify(cards) !== JSON.stringify(noteCards))
             noteCards = cards;
+        var keys = cards.map(cardKey);
+        if (JSON.stringify(keys) !== JSON.stringify(noteCardKeys))
+            noteCardKeys = keys;
     }
     // What the selection is, as something a note can be about: `{target}`.
     function selectionNoteTarget() {
@@ -906,8 +922,8 @@ ApplicationWindow {
         var c = sheet.columns[curCol];
         return c ? {target: n + "[" + c.name + ";" + curRow + "]"} : null;
     }
-    function saveNote(target, text) {
-        var problem = file.setNote(target, text);
+    function saveNote(target, text, kind) {
+        var problem = kind === "prompt" ? file.setPrompt(target, text) : file.setNote(target, text);
         if (problem.length > 0) notice = problem;
     }
     function pinNote() {
@@ -3052,17 +3068,75 @@ ApplicationWindow {
     // Markdown cell of a notebook is. The pencil in its head, or a double
     // click on the words, edits; the eye, Ctrl-Enter, or leaving the text
     // keeps what was typed.
+    function inNotes(item) {
+        while (item && item !== notesPane)
+            item = item.parent;
+        return item === notesPane;
+    }
+    function stepNotes() {
+        if (showNotes && inNotes(activeFocusItem)) {
+            showNotes = false;
+            grid.forceActiveFocus();
+            return;
+        }
+        showNotes = true;
+        drawNotes();
+        Qt.callLater(focusFirstCard);
+    }
+    // A click in the pane brings the keyboard with it, so that Tab goes round
+    // the pane from there.
+    function holdNotes() {
+        if (showNotes && !inNotes(activeFocusItem))
+            notesPane.forceActiveFocus();
+    }
+    // Every place Tab stops in the notes pane, in the order it is laid out.
+    function noteStops() {
+        var out = [];
+        (function walk(item) {
+            if (!item.visible || !item.enabled) return;
+            if (item.activeFocusOnTab) out.push(item);
+            for (var i = 0; i < item.children.length; i++)
+                walk(item.children[i]);
+        })(notesPane);
+        return out;
+    }
+    function focusFirstCard() {
+        var stops = noteStops();
+        var first = stops.find(function(s) { return s.objectName === "noteToggle"; }) || stops[0];
+        if (first) first.forceActiveFocus(Qt.TabFocusReason);
+    }
+    // Tab goes round the pane; in a pinned note, which is not in it, round as usual.
+    function noteTab(from, way) {
+        var stops = noteStops(), at = stops.indexOf(from);
+        var next = at < 0 ? from.nextItemInFocusChain(way > 0) : stops[(at + way + stops.length) % stops.length];
+        if (next) next.forceActiveFocus(way > 0 ? Qt.TabFocusReason : Qt.BacktabFocusReason);
+    }
+    // Words to read that can be selected with the mouse and copied.
+    component CopyText: TextEdit {
+        readOnly: true
+        selectByMouse: true
+        textFormat: TextEdit.MarkdownText
+        wrapMode: TextEdit.Wrap
+        color: win.textColor
+        selectionColor: win.accentColor
+        selectedTextColor: win.pageColor
+        font.family: win.font.family
+        font.pixelSize: win.fontSize
+        HoverHandler { cursorShape: parent.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.IBeamCursor }
+    }
     component NoteCard: Rectangle {
         id: card
         property string target: ""
         property string noteText: ""
+        // "note" or "prompt".
+        property string kind: "note"
         property bool source: false
         // A cross in the head, for a note that stands over the sheet.
         property bool closable: false
         signal keep(string target, string text)
         signal closed()
         // The note cut into its Markdown, headings and code.
-        readonly property var blocks: win.noteBlocksOf(target, noteText)
+        readonly property var blocks: win.noteBlocksOf(win.cardKey(card), noteText)
         // What of it is shown: nothing under a folded heading, up to the next
         // heading as high.
         readonly property var shownBlocks: {
@@ -3111,10 +3185,22 @@ ApplicationWindow {
             if (editor.text !== noteText)
                 card.keep(target, editor.text);
         }
+        // Keep the text and leave the keyboard on the pencil, so that Tab
+        // goes on round the notes and not to the grid.
+        function commit() {
+            card.finish();
+            card.source = false;
+            toggleButton.forceActiveFocus(Qt.TabFocusReason);
+            // Again once the edit has drawn, should that have moved it.
+            Qt.callLater(function() { toggleButton.forceActiveFocus(Qt.TabFocusReason); });
+        }
         function toggle() {
-            if (card.source) card.finish();
-            card.source = !card.source;
-            if (card.source) editor.forceActiveFocus();
+            if (card.source) {
+                card.commit();
+            } else {
+                card.source = true;
+                editor.forceActiveFocus();
+            }
         }
         onNoteTextChanged: if (!editor.activeFocus) editor.text = noteText
         ColumnLayout {
@@ -3128,15 +3214,34 @@ ApplicationWindow {
                 spacing: 2
                 Text {
                     Layout.fillWidth: true
-                    text: "Note"
+                    text: card.kind === "prompt" ? "Prompt" : "Note"
                     color: win.mutedColor
                     font.family: win.font.family
                     font.pixelSize: win.captionSize
                 }
                 // As GitHub does: a pencil to write, an eye to see it rendered.
                 Item {
+                    id: toggleButton
+                    objectName: "noteToggle"
+                    activeFocusOnTab: true
                     Layout.preferredWidth: win.fontSize * 1.6
                     Layout.preferredHeight: win.fontSize * 1.6
+                    Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                            card.toggle();
+                            event.accepted = true;
+                        }
+                    }
+                    Keys.onTabPressed: win.noteTab(toggleButton, 1)
+                    Keys.onBacktabPressed: win.noteTab(toggleButton, -1)
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: 4
+                        color: "transparent"
+                        border.width: 2
+                        border.color: win.accentColor
+                        visible: toggleButton.activeFocus
+                    }
                     NoteIcon {
                         anchors.centerIn: parent
                         width: win.fontSize * 1.1
@@ -3150,7 +3255,7 @@ ApplicationWindow {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: card.toggle()
-                        onContainsMouseChanged: win.hover(this, containsMouse ? (card.source ? "Preview the note" : "Edit the note as Markdown") : "", false)
+                        onContainsMouseChanged: win.hover(this, containsMouse ? (card.source ? "Preview the " : "Edit the ") + card.kind + (card.source ? "" : " as Markdown") : "", false)
                         Component.onDestruction: win.hover(this, "", false)
                     }
                 }
@@ -3200,12 +3305,10 @@ ApplicationWindow {
                 Keys.onPressed: function(event) {
                     var ctrl = event.modifiers & (Qt.ControlModifier | Qt.MetaModifier);
                     if (ctrl && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
-                        card.finish();
-                        card.source = false;
+                        card.commit();
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Escape) {
-                        text = card.noteText;
-                        card.source = false;
+                        card.commit();
                         event.accepted = true;
                     }
                 }
@@ -3218,7 +3321,7 @@ ApplicationWindow {
                 Text {
                     visible: card.noteText.length === 0
                     width: parent.width
-                    text: "Double-click to write a note"
+                    text: "Double-click to write a " + card.kind
                     wrapMode: Text.Wrap
                     color: win.mutedColor
                     font.family: win.font.family
@@ -3252,19 +3355,13 @@ ApplicationWindow {
                                 onClicked: card.fold(piece.modelData.key)
                             }
                         }
-                        Text {
+                        CopyText {
                             id: words
                             visible: !piece.code
                             x: piece.heading ? win.fontSize * 1.4 : 0
                             width: parent.width - x
                             text: piece.code ? "" : piece.modelData.t
-                            textFormat: Text.MarkdownText
-                            wrapMode: Text.Wrap
-                            color: win.textColor
-                            font.family: win.font.family
-                            font.pixelSize: win.fontSize
                             onLinkActivated: function(link) { win.openLink(link); }
-                            HoverHandler { cursorShape: words.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: card.edit() }
                         }
                         Rectangle {
@@ -3286,16 +3383,13 @@ ApplicationWindow {
                                 boundsBehavior: Flickable.StopAtBounds
                                 clip: true
                                 ScrollBar.horizontal: ScrollBar {}
-                                Text {
+                                CopyText {
                                     id: codeText
                                     text: piece.code ? card.codeStyle + "<div style=\"white-space: pre\">"
                                         + (piece.modelData.shut ? piece.modelData.c.split("\n")[0] + " <span class=\"c\">\u2026</span>" : piece.modelData.c)
                                         + "</div>" : ""
-                                    textFormat: Text.RichText
-                                    wrapMode: Text.NoWrap
-                                    color: win.textColor
-                                    font.family: win.font.family
-                                    font.pixelSize: win.fontSize
+                                    textFormat: TextEdit.RichText
+                                    wrapMode: TextEdit.NoWrap
                                     TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: card.edit() }
                                 }
                             }
@@ -3303,6 +3397,15 @@ ApplicationWindow {
                     }
                 }
             }
+            }
+            CopyText {
+                visible: card.kind === "prompt"
+                Layout.fillWidth: true
+                textFormat: TextEdit.RichText
+                text: "Tell your LLM <i><font color=\"" + win.accentColor + "\">omasheet run "
+                    + file.fileName.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</font></i> to apply all"
+                color: win.mutedColor
+                font.pixelSize: win.captionSize
             }
         }
     }
@@ -5890,7 +5993,9 @@ ApplicationWindow {
         }
     }
     Shortcut { sequence: "F7"; onActivated: win.stepPlotAreas() }
-    Shortcut { sequence: "F8"; enabled: !win.showSource; onActivated: win.showNotes = !win.showNotes }
+    // F8 opens the notes with the keyboard in them, moves it there where they
+    // are open already, and from inside them closes them.
+    Shortcut { sequence: "F8"; enabled: !win.showSource; onActivated: win.stepNotes() }
     // F6 moves the keyboard to the style bar and back: arrows choose, Enter acts, Esc leaves.
     Shortcut {
         sequence: "F6"; enabled: !win.editing && win.canStyle
@@ -5935,7 +6040,7 @@ ApplicationWindow {
                 anchors.rightMargin: 12
                 spacing: 10
 
-FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; active: win.showNotes; lit: win.noteList.length > 0; tip: "Show the notes of the file and the sheet (F8)"; onClicked: win.showNotes = !win.showNotes }
+FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; active: win.showNotes; lit: win.noteList.length + win.promptList.length > 0; tip: "Show the notes and prompt of the sheet (F8)"; onClicked: win.showNotes = !win.showNotes }
 
                 TextEdit {
                     id: barRef
@@ -8973,6 +9078,22 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
         height: win.notesBelow || win.notesAbove ? win.notesHeight : grid.height
         color: win.pageColor
         clip: true
+        Keys.onEscapePressed: grid.forceActiveFocus()
+        // Tab from the pane itself, or from words selected in it.
+        Keys.onTabPressed: win.focusFirstCard()
+        Keys.onBacktabPressed: {
+            var stops = win.noteStops();
+            if (stops.length > 0) stops[stops.length - 1].forceActiveFocus(Qt.BacktabFocusReason);
+        }
+        // Over everything, to see a press and then let it through.
+        MouseArea {
+            anchors.fill: parent
+            z: 100
+            onPressed: function(mouse) {
+                mouse.accepted = false;
+                Qt.callLater(win.holdNotes);
+            }
+        }
 
         // Where it stands, at the top left: left of the grid, above it or
         // below it, the one in use lit.
@@ -8984,6 +9105,9 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                 model: ["left", "top", "bottom"]
                 FooterButton {
                     id: notesPlaceButton
+                    activeFocusOnTab: true
+                    Keys.onTabPressed: win.noteTab(notesPlaceButton, 1)
+                    Keys.onBacktabPressed: win.noteTab(notesPlaceButton, -1)
                     required property string modelData
                     active: win.notesPlace === modelData
                     tip: "Notes " + (modelData === "left" ? "beside" : modelData === "top" ? "above" : "below") + " the grid"
@@ -8999,9 +9123,16 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             // Every heading of the notes folded or opened, and every code block.
             FooterButton {
                 id: foldHeadings
+                activeFocusOnTab: true
+                Keys.onTabPressed: win.noteTab(foldHeadings, 1)
+                Keys.onBacktabPressed: win.noteTab(foldHeadings, -1)
                 readonly property var keys: win.noteKeys(false)
                 readonly property bool shut: win.allFolded(keys)
-                tip: (shut ? "Open" : "Close") + " all headings"
+                tip: "open/close heads"
+                HoverHandler { id: foldHeadingsHover }
+                ToolTip.visible: foldHeadingsHover.hovered
+                ToolTip.text: tip
+                ToolTip.delay: 500
                 onClicked: win.foldNotes(keys)
                 Chevron {
                     anchors.centerIn: parent
@@ -9011,9 +9142,16 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             }
             FooterButton {
                 id: foldCode
+                activeFocusOnTab: true
+                Keys.onTabPressed: win.noteTab(foldCode, 1)
+                Keys.onBacktabPressed: win.noteTab(foldCode, -1)
                 readonly property var keys: win.noteKeys(true)
                 readonly property bool shut: win.allFolded(keys)
-                tip: (shut ? "Open" : "Close") + " all code blocks"
+                tip: "open/close code"
+                HoverHandler { id: foldCodeHover }
+                ToolTip.visible: foldCodeHover.hovered
+                ToolTip.text: tip
+                ToolTip.delay: 500
                 onClicked: win.foldNotes(keys)
                 Text {
                     anchors.centerIn: parent
@@ -9040,13 +9178,15 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                 width: parent.width
                 spacing: 8
                 Repeater {
-                    model: win.noteCards
+                    model: win.noteCardKeys
                     NoteCard {
-                        required property var modelData
+                        required property string modelData
+                        readonly property var entry: win.noteCards.find(function(c) { return win.cardKey(c) === modelData; })
                         Layout.fillWidth: true
-                        target: modelData.target
-                        noteText: modelData.text
-                        onKeep: function(t, text) { win.saveNote(t, text); }
+                        kind: modelData.split(":")[0]
+                        target: modelData.split(":")[1]
+                        noteText: entry ? entry.text : ""
+                        onKeep: function(t, text) { win.saveNote(t, text, kind); }
                     }
                 }
             }
@@ -9116,7 +9256,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
 
         // A pencil to see the source, an eye to see it drawn, as the report has.
         FooterButton {
-            id: sourceButton
+            id: plotSourceButton
             visible: plotView.drawn
             anchors.right: gearButton.left
             anchors.verticalCenter: gearButton.verticalCenter
@@ -9213,7 +9353,7 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
             id: plotHeader
             x: 8
             y: 6
-            width: parent.width - 16 - gearButton.width - (sourceButton.visible ? sourceButton.width : 0)
+            width: parent.width - 16 - gearButton.width - (plotSourceButton.visible ? plotSourceButton.width : 0)
             spacing: 4
             onHeightChanged: plotTimer.restart()
 
@@ -11315,7 +11455,9 @@ FooterButton { id: notesButton; label: "notes"; glyph: "note"; quiet: true; acti
                     return;
                 }
                 button.clicked();
-                grid.forceActiveFocus();
+                // One in the notes pane leaves the keyboard there.
+                if (!win.inNotes(button))
+                    grid.forceActiveFocus();
             }
             onDoubleClicked: function(mouse) {
                 if (mouse.button === Qt.LeftButton)

@@ -267,6 +267,18 @@ enum Command {
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
     },
+    /// Print the `=prompt`s of a file, for an LLM to apply
+    ///
+    /// They come in the order to apply them: the file's, then the sheets'.
+    /// Nothing is run or changed: the LLM reading
+    /// them does the building.
+    Prompts {
+        /// The .omx file with the prompts
+        file: PathBuf,
+
+        /// Only the prompt of this sheet, as `Orders`
+        target: Option<String>,
+    },
     /// Read the Omarchy theme in use as a sheet, or make a sheet a new theme
     ///
     /// `omasheet theme load` prints a sheet of the theme's colors, one row
@@ -623,6 +635,26 @@ fn code(
     Ok(ExitCode::SUCCESS)
 }
 
+/// The file's prompts, one block each, as `print_notes` writes the notes.
+fn prompts(file: &Path, target: Option<&str>) -> Result<ExitCode, ExitCode> {
+    let text = read(file)?;
+    let found = match omasheet_md::code::prompts(&text, target) {
+        Ok(found) => found,
+        Err(why) => {
+            eprintln!("omasheet: {why}");
+            return Err(ExitCode::FAILURE);
+        }
+    };
+    for (target, text) in found {
+        let target = if target.is_empty() { "(file)" } else { &target };
+        println!("\nprompt {target}");
+        for line in text.lines() {
+            println!("  {line}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 /// The file's notes, one block each: the target, then the text indented.
 fn print_notes(text: &str) {
     let ast = omasheet_omx::file::parse_file(text, 0, &mut Vec::new());
@@ -787,6 +819,7 @@ fn run(cli: Cli, open: impl FnOnce(Option<&Path>) -> ExitCode) -> Result<ExitCod
             lang,
             output,
         }) => code(&file, target.as_deref(), lang.as_deref(), output.as_deref()),
+        Some(Command::Prompts { file, target }) => prompts(&file, target.as_deref()),
         Some(Command::Theme { action }) => theme(action),
         Some(Command::Filetypes { action, parquet }) => filetypes(action.is_some(), parquet),
         None => Ok(open(cli.file.as_deref())),

@@ -39,6 +39,9 @@ pub struct FileAst {
     pub plots: Vec<PlotDecl>,
     /// `=note[Target]` blocks, in file order.
     pub notes: Vec<NoteDecl>,
+    /// `=prompt[Target]` blocks, in file order: what an LLM is asked to
+    /// build there. Written as notes are.
+    pub prompts: Vec<NoteDecl>,
     /// The `=report` block, if the file has one.
     pub report: Option<ReportDecl>,
 }
@@ -137,11 +140,12 @@ impl NoteTarget {
     }
 }
 
-/// A note's opening line: its target (empty for a bare `=note`) and the
-/// text after it on the same line, which makes it a one-liner with no
-/// `=end note`; `None` if the line does not open a note.
-fn note_target(trimmed: &str) -> Option<(&str, &str)> {
-    let rest = trimmed.strip_prefix("=note")?;
+/// The opening line of a note or a prompt, `tag` being `=note` or `=prompt`:
+/// its target (empty for a bare one) and the text after it on the same line,
+/// which makes it a one-liner with no `=end` line; `None` if the line does
+/// not open one.
+fn tag_target<'a>(trimmed: &'a str, tag: &str) -> Option<(&'a str, &'a str)> {
+    let rest = trimmed.strip_prefix(tag)?;
     if let Some(after) = rest.strip_prefix('[') {
         // The brackets of a cell, `Sales[Revenue;3]`, are inside these.
         let mut depth = 1;
@@ -778,10 +782,18 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
             continue;
         }
 
-        // =note[Target] ... =end note
-        if let Some((target, inline)) = note_target(trimmed) {
+        // =note[Target] ... =end note, and =prompt the same way
+        let tagged = [("note", "=note"), ("prompt", "=prompt")]
+            .into_iter()
+            .find_map(|(kind, tag)| tag_target(trimmed, tag).map(|found| (kind, found)));
+        if let Some((kind, (target, inline))) = tagged {
+            let into = if kind == "note" {
+                &mut ast.notes
+            } else {
+                &mut ast.prompts
+            };
             if !inline.is_empty() {
-                ast.notes.push(NoteDecl {
+                into.push(NoteDecl {
                     target: target.to_string(),
                     text: inline.to_string(),
                     span: Span::new(src, at, at + trimmed.len()),
@@ -789,14 +801,15 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                 i += 1;
                 continue;
             }
-            let close = (i + 1..lines.len()).find(|&j| lines[j].text.trim() == "=end note");
+            let end = format!("=end {kind}");
+            let close = (i + 1..lines.len()).find(|&j| lines[j].text.trim() == end);
             let Some(close) = close else {
                 diags.push(
                     Diagnostic::new(
                         Span::new(src, at, at + trimmed.len()),
-                        "this note is never closed",
+                        format!("this {kind} is never closed"),
                     )
-                    .with_help("end it with a line `=end note`"),
+                    .with_help(format!("end it with a line `{end}`")),
                 );
                 i += 1;
                 continue;
@@ -816,7 +829,7 @@ pub fn parse_file(text: &str, src: u32, diags: &mut Vec<Diagnostic>) -> FileAst 
                     .join("\n"),
                 _ => String::new(),
             };
-            ast.notes.push(NoteDecl {
+            into.push(NoteDecl {
                 target: target.to_string(),
                 text,
                 span: Span::new(

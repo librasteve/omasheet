@@ -81,6 +81,10 @@ pub mod qobject {
         #[qinvokable]
         fn notes_json(self: &File) -> QString;
 
+        /// The file's prompts, as `notes_json` gives its notes.
+        #[qinvokable]
+        fn prompts_json(self: &File) -> QString;
+
         /// A note's Markdown as the blocks the notes pane draws: `{t}` its
         /// Markdown, `{t, h}` a heading of level `h`, `{c}` code as HTML.
         #[qinvokable]
@@ -89,6 +93,9 @@ pub mod qobject {
         /// `text`. The problem, or empty.
         #[qinvokable]
         fn set_note(self: Pin<&mut File>, target: &QString, text: &QString) -> QString;
+        /// Give a sheet its prompt, as `set_note` does a note.
+        #[qinvokable]
+        fn set_prompt(self: Pin<&mut File>, target: &QString, text: &QString) -> QString;
         /// The names of the file's plots, as a JSON list of strings.
         #[qinvokable]
         fn plots_json(self: &File) -> QString;
@@ -998,6 +1005,23 @@ fn index(n: i32) -> usize {
 /// held at a scale no Parquet decimal names.
 const WIDE_WARNING: &str = "values too large/small for Polars Decimal128, click to export anyway";
 
+/// Notes or prompts as JSON, `[{"target", "text"}]`.
+fn targeted(list: &[(String, String)]) -> QString {
+    let mut out = String::from("[");
+    for (i, (target, text)) in list.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str("{\"target\":");
+        json::string(&mut out, target);
+        out.push_str(",\"text\":");
+        json::string(&mut out, text);
+        out.push('}');
+    }
+    out.push(']');
+    QString::from(&out)
+}
+
 impl qobject::File {
     /// Publish the document's state after it changed.
     fn refresh(mut self: Pin<&mut Self>, status: &str) {
@@ -1048,19 +1072,11 @@ impl qobject::File {
     }
 
     fn notes_json(&self) -> QString {
-        let mut out = String::from("[");
-        for (i, (target, text)) in self.rust().doc.notes().iter().enumerate() {
-            if i > 0 {
-                out.push(',');
-            }
-            out.push_str("{\"target\":");
-            json::string(&mut out, target);
-            out.push_str(",\"text\":");
-            json::string(&mut out, text);
-            out.push('}');
-        }
-        out.push(']');
-        QString::from(&out)
+        targeted(&self.rust().doc.notes())
+    }
+
+    fn prompts_json(&self) -> QString {
+        targeted(&self.rust().doc.prompts())
     }
 
     fn note_blocks(&self, text: &QString) -> QString {
@@ -1096,6 +1112,11 @@ impl qobject::File {
     fn set_note(self: Pin<&mut Self>, target: &QString, text: &QString) -> QString {
         let (target, text) = (target.to_string(), text.to_string());
         self.try_edit(|doc| doc.set_note(&target, &text))
+    }
+
+    fn set_prompt(self: Pin<&mut Self>, target: &QString, text: &QString) -> QString {
+        let (target, text) = (target.to_string(), text.to_string());
+        self.try_edit(|doc| doc.set_prompt(&target, &text))
     }
 
     fn plots_json(&self) -> QString {

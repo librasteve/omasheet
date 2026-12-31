@@ -587,6 +587,31 @@ pub fn compile(text: &str, src: u32) -> (Program, Vec<Diagnostic>) {
                 named.push(key);
             }
         }
+        // A prompt may name what is not built yet, so only how its target
+        // is written is checked, and that it is the only one for it.
+        let mut asked: Vec<String> = Vec::new();
+        for prompt in &ast.prompts {
+            let key: String = prompt.target.split_whitespace().collect();
+            use crate::file::NoteTarget;
+            if !matches!(
+                NoteTarget::parse(&prompt.target),
+                Some(NoteTarget::File | NoteTarget::Sheet(_))
+            ) {
+                ck.err_help(
+                    prompt.span,
+                    format!("`{}` is not what a prompt can be about", prompt.target),
+                    "a prompt is for the file, =prompt, or for a sheet, =prompt[Sheet]",
+                );
+            } else if asked.contains(&key) {
+                ck.err_help(
+                    prompt.span,
+                    format!("there is already a prompt for `{}`", prompt.target.trim()),
+                    "a sheet has one prompt: join the two",
+                );
+            } else if !key.is_empty() {
+                asked.push(key);
+            }
+        }
         let mut found = mem::take(&mut ck.cur);
         ck.done.append(&mut found);
     }
