@@ -640,9 +640,12 @@ pub fn arith(op: BinOp, a: &Value, b: &Value) -> Result<Value, String> {
         }
         (N::Exact(x), N::Exact(y)) if !floating => exact_arith(op, x, y).map(|v| match (a, b) {
             (Value::Percent(_), Value::Percent(_)) => v.percent(),
-            // Two whole numbers give a whole number where one holds it.
+            // Two whole numbers give a whole number where one holds it, and
+            // past 64 bits a `Fraction`, not a `Decimal`.
             (Value::Int(..), Value::Int(..)) => match v {
-                Value::Decimal(d) => d.to_i64().map_or(v, |n| Value::Int(n, base)),
+                Value::Decimal(d) => d
+                    .to_i64()
+                    .map_or_else(|| v.fraction(), |n| Value::Int(n, base)),
                 v => v,
             },
             _ => v,
