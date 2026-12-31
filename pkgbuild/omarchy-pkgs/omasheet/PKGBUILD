@@ -46,7 +46,7 @@ makedepends=(
   'qt6-declarative'
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('966441647a4202ed259e8b250ed5996bc003a7ced7bc4ba8d78d7c417cb54927')
+sha256sums=('6ac3a50fdbf5eafcd7570eb328e5dd290598598cb4e6df8507e4062b92a652de')
 
 prepare() {
   cd "$srcdir/$pkgname-$pkgver"
